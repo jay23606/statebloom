@@ -251,3 +251,25 @@ A package that bundles generated docs (`API.md`, `help-exports.json`) refuses to
 
 Every package under `packages/` is in `PUBLIC_PACKAGES`, after each workspace package it depends on.
 `pnpm test:guards` fails until a new package is added there in that order.
+
+## Deploying the docs
+
+The docs site (`site/`) is served by the Cloudflare Pages project `statebloom-docs` at
+`https://statebloom-docs.pages.dev`. It is deployed by the Deploy docs workflow
+(`.github/workflows/deploy-docs.yml`), dispatched by hand from the Actions tab of
+`statebloom/statebloom` on `main`. Nothing deploys on a push, and a dispatch from another branch
+fails before it builds.
+
+The workflow runs `pnpm run build:site` and `pnpm run check:docs-site-build-output`, the CI
+`docs-site` job's two steps, then uploads `site/dist` as a production deployment with a pinned
+`wrangler`. Raise that pin by hand; Dependabot does not see it.
+
+Before the first deploy, a repository admin adds two Actions secrets (repository Settings, Secrets
+and variables, Actions):
+
+- `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with the Cloudflare Pages Edit permission on the
+  account that owns the project;
+- `CLOUDFLARE_ACCOUNT_ID`: that account's id.
+
+To deploy from a maintainer's machine instead, log in with `npx wrangler login`, run
+`pnpm run build:site`, then `npx wrangler pages deploy site/dist --project-name statebloom-docs --branch main`.

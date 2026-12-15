@@ -13,8 +13,9 @@
 // checks that those agent instructions name this origin and that no shipped file, site page or
 // public file names another `*.pages.dev`-style or StateBloom-named origin.
 //
-// `statebloom-docs` is the Cloudflare Pages project name `docs-site-deploy` publishes to (see
-// site/README.md's "On-demand build & deploy"); `<project-name>.pages.dev` is the domain
-// Cloudflare Pages assigns by default on first deploy. When a custom domain is configured, update
-// this, re-run `docs-site-build`, and update `public/llms.txt` to match.
+// `statebloom-docs` is the Cloudflare Pages project the Deploy docs workflow
+// (.github/workflows/deploy-docs.yml; site/README.md "Deploy") publishes to;
+// `<project-name>.pages.dev` is the domain Cloudflare Pages assigns by default on first deploy.
+// When a custom domain is configured, update this, rebuild the site (`pnpm run build:site`), and
+// update `public/llms.txt` to match.
 export const SITE_URL = 'https://statebloom-docs.pages.dev';

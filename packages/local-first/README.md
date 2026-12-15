@@ -131,7 +131,7 @@ docs site as [Sync and conflict policy](https://statebloom-docs.pages.dev/local-
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
   `idColumn` and `revisionColumn` (defaults `'id'` and `'revision'`). Pass the same names as the
   table's `EntityOverlayDescriptor`, one pair per `SyncBackSinkEntry`; an upsert without a string
-  id or numeric revision in those columns is skipped with a `console.warn`.
+  id or numeric revision in those columns is skipped with one `console.warn` per batch.
 
 There is no CRDT, no operational transform and no automatic field-level merge. Concurrent edits to
 different fields of one row still conflict, because the revision is per row.
