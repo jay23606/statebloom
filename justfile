@@ -1,3 +1,7 @@
+# Machine-local recipes (not committed). Absent in a fresh clone; `import?`
+# skips it silently rather than erroring.
+import? 'private.just'
+
 # Run the test suite.
 #
 # Guarded: this repository has no test files yet. Vitest exits 1 on "no test

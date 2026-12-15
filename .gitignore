@@ -57,3 +57,6 @@ npm-debug.log*
 # nested .remember/.gitignore, but Prettier only reads the root .gitignore, so
 # without an entry here `just fmt-check` fails on scratch files.
 .remember/
+
+# Machine-local just recipes, pulled in by `import? 'private.just'`
+private.just
