@@ -279,7 +279,10 @@ structurally correct but unstyled beyond whatever you write.
 `style-src-attr 'unsafe-inline'`. No component writes a `style` attribute: the values that change
 at runtime (slider thumb and range positions, the progress fill width) are written through the
 CSSOM with `@statebloom/view`'s `styleProperties`, anchored popovers are placed through the CSSOM,
-and fixed positioning comes from utility classes. The package injects no `<style>` element.
+and fixed positioning comes from utility classes. The date-picker dialog (`[data-dp-dialog]`) takes
+`position: fixed` and `margin: 0` from the `fixed` and `m-0` classes until it is placed, so load
+`styles.css` or have Tailwind scan this package's sources. The package injects no `<style>`
+element.
 
 Serve `styles.css` (or your own Tailwind build) from an origin your `style-src` allows, such as
 `'self'`. Loading it from a CDN (the `esm.sh` link above) needs that origin in `style-src`.
@@ -493,10 +496,13 @@ same host-first rule (see below). A control disabled through `configuration.disa
 | `slider`                               | single                  | `name` = the value as a number string (`20`, `0.5`)               |
 | `slider`                               | `value: [lower, upper]` | `name-lower` and `name-upper` = number strings                    |
 | `select` (`@statebloom/view/overlays`) | single                  | `name` = the selected value; none while nothing is selected       |
-| `select` (`@statebloom/view/overlays`) | `multiple`              | one `name` entry per selected value                               |
+| `select` (`@statebloom/view/overlays`) | `multiple`              | one `name` entry per selected value; none when `name` is empty    |
 | `radio-group` (`@statebloom/view`)     | (none)                  | `name` = the checked radio's value; none while nothing is checked |
 | `input`, `textarea`, `input-otp`       | (any)                   | `name` = the typed string, `''` when empty (see below)            |
 
+- **A `multiple` select needs a name.** It submits nothing when its `name` is absent or empty, as the
+  platform does for every control. Renaming or removing its `name`, or toggling `multiple`, rebuilds
+  its submitted entries at once.
 - **Committed value only.** With `textEntry: true` the typed fields carry no `name`; the host
   submits the committed value, so text the picker rejected (`2026-02-30`) is never posted. A rejected
   entry also marks the element invalid through `setValidity` (a custom error carrying the same inline
@@ -630,6 +636,27 @@ draft as their state, and `input-otp` stores none.
 Pass `name` and every item checkbox submits under it: inside a `<form>`, each checked, enabled item
 contributes `name=item.value`, like a native set of same-named checkboxes. The "select all" summary
 never submits. Without `name` the group contributes nothing to a form.
+
+## `checkbox`: Enter submits the form
+
+Space toggles a focused `<sb-checkbox>`. Enter does not toggle it: it submits the associated form
+(through `requestSubmit()`, so validation runs), as a native checkbox does. This holds for the items
+and the select-all box of `checkboxGroup` too. Use Space, or `<sb-switch>` where Enter toggles, to
+change the value from the keyboard.
+
+## `DeclarativeFormElement`: field names and ids
+
+Every field `name` must be non-empty, well-formed (no lone surrogate) and unique within the
+configuration. Assigning a configuration that breaks this throws an `Error` naming the field, and the
+element keeps its previous configuration. Names with spaces, `%` or astral characters are accepted
+and percent-encoded into one id token.
+
+The element renders ids that embed a number unique to the instance, so two forms on one page never
+share an id: the error slot of a field is `declarative-form-<n>-<field>-error` (read it from
+`fieldErrorId(field)`), and a select or number control has the id
+`declarative-form-control-<n>-<field>`. A field name can never make a control id equal an error-slot
+id. The form-level summary id is `form-validation-error-<n>` (`validationSummaryId`). Do not
+hard-code these ids; query a control by `name` or `data-testid`.
 
 ## Headings in `emptyState` and `item`
 

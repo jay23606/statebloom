@@ -245,6 +245,11 @@ export interface DeclarativeFormOptions {
  * from its {@link DeclarativeFormConfiguration}, so the element itself carries no domain knowledge.
  * Not self-registering (see file header); register it via {@link defineDeclarativeForm}.
  *
+ * Assigning a configuration throws an `Error` naming the field when a field `name` is empty,
+ * contains a lone surrogate or is used by more than one field; the element keeps the previous
+ * configuration. The ids it renders embed a per-instance number: read an error slot's id from
+ * `fieldErrorId(field)` rather than hard-coding it.
+ *
  * One mounted element may be reused for another record: pushing a configuration whose
  * `initialValues` differ (structurally) from the last ones makes them the new baseline that
  * `isDirty` measures against and `resetDraft()` restores. Fields the user has not edited take the

@@ -764,6 +764,14 @@ window's selected rows. A host that acts on the selection resolves "every row of
 `except`" against its own data. The callback fires when the selection changes, not when the window
 moves. `selectedRanks` then returns every rank of the result, built on each read.
 
+## Grid row activation by pointer type
+
+A mouse press, or a pointer event with no `pointerType`, selects a `createVirtualList` or
+`createTable` row and fires `onActivate` (and `onSelect`) on `pointerdown`. A touch or pen tap does
+so on `pointerup` instead, and only when the contact moved at most 10 CSS px, the list did not
+scroll and no `pointercancel` arrived, so scrolling the list by touch never opens the row the
+finger started on. A non-primary touch is not a tap and cancels a pending one.
+
 ## Grid column layout needs no stylesheet
 
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header

@@ -227,7 +227,8 @@ export class SelectElement extends CompoundHostElement {
   }
 
   /** The value the element contributes to a form: the single value (or `null`), or a `FormData` of
-   * `name=value` entries in multiple mode. Exposed for tests + introspection. */
+   * `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform
+   * submits nothing for it). Exposed for tests + introspection. */
   public get formValue(): FormData | string | null {
     return this.#computeFormValue();
   }
