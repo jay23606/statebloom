@@ -1,0 +1,317 @@
+// Button primitive: a stateless lit-html template function,
+// `button(opts, ...children) => TemplateResult` (options first, content last). It carries only the
+// `variant`/`size`/`tone` axes and emits `@theme`-bridged utilities. Design reasoning:
+// packages/ui/DESIGN.md, "button.ts".
+//
+// Rules:
+//   - State: `disabled` is the native attribute only; Button emits no `data-*` state (ADR-0008).
+//   - Loading: `aria-busy="true"` + `aria-disabled="true"` + `pointer-events-none`/`cursor-wait`,
+//     and the `@click` binding is guarded. It never sets native `disabled`, so the button stays
+//     full-opacity and focusable. The children stay in the DOM at `opacity-0` (no layout shift)
+//     under a `border-current` spinner span: not `./spinner`, not inline SVG.
+//   - Event channel: `on` is keyed by real DOM event names (`keyof HTMLElementEventMap`) and passes
+//     the real event. It is a curated set of static bindings (click, dblclick, keydown, keyup,
+//     pointerdown, pointerup, focus, blur); to add one, extend `ButtonEventName` and add one binding.
+//   - Guard parity: `click`/`dblclick` never fire while loading or disabled. `keydown`/`keyup`/
+//     `focus`/`blur` are not loading-guarded; `pointer-events-none` blocks `pointerdown`/`pointerup`.
+//   - Scope: value callbacks on sibling factories (`onInput`, `onChange`, `onPageChange`) pass the
+//     extracted value and are not part of the `on` channel.
+//   - Icons are ordinary children: `button(opts, icon('Download', { size: 'sm' }), 'Export')`.
+//     There is no `leadingIcon`/`trailingIcon`; `buttonBase` carries `gap-2`. Use `size: 'sm'` icons.
+import { html, ifDefined, nothing, ref, type TemplateResult } from '@statebloom/view/view';
+import { cn } from './cn.js';
+import { TARGET_SIZE_MIN_BLOCK_CLASS } from './target-size.js';
+
+/** Visual weight: the §1 naming-spine vocabulary, identical words across every primitive. */
+export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'subtle';
+/** One size scale everywhere (§1). */
+export type ButtonSize = 'sm' | 'md' | 'lg';
+/** Semantic intent: the **industry-norm** tone set (§1), not an app's own accents. */
+export type ButtonTone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive';
+
+/**
+ * The curated set of real DOM event names Button wires as static lit-html `@event` bindings.
+ * Every member is a genuine `keyof HTMLElementEventMap`, so the `on` channel maps 1:1 to
+ * `addEventListener` (no camelCase synthetic names) and `lit-analyzer`'s `no-unknown-event` gate
+ * accepts each binding. Extend by adding a member here and its one static binding line in `button()`.
+ */
+export type ButtonEventName =
+  | 'click'
+  | 'dblclick'
+  | 'keydown'
+  | 'keyup'
+  | 'pointerdown'
+  | 'pointerup'
+  | 'focus'
+  | 'blur';
+
+/**
+ * The real-DOM-event handler channel: keyed by actual DOM event names, each handler receiving
+ * the correctly-typed platform event (`on.keydown` → `KeyboardEvent`). See the file header for the channel/guard rules and the value-callback scope note.
+ */
+export type ButtonEventHandlers = {
+  readonly [K in ButtonEventName]?: (event: HTMLElementEventMap[K]) => void;
+};
+
+/** Extra `aria-*`/`data-*` attributes. `undefined` omits the attribute; booleans/numbers are
+ * stringified. The attributes the button owns itself (`aria-label`, `aria-busy`, `aria-disabled`) are
+ * ignored here; use `ariaLabel`/`loading`/`disabled` for those. */
+export type ButtonAttributes = {
+  readonly [K in `aria-${string}` | `data-${string}`]?: string | number | boolean | undefined;
+};
+
+/** Options for `button()`. */
+export interface ButtonOptions {
+  /** Accessible name when the visible content is icon-only. */
+  readonly ariaLabel?: string;
+  /** Extra `aria-*`/`data-*` attributes, e.g. `{ 'aria-expanded': open, 'aria-pressed': on }`. */
+  readonly attrs?: ButtonAttributes;
+  /**
+   * Escape-hatch extra classes: **the override contract** (§2/§9). Merged last through `cn`. Once
+   * `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically beats the
+   * primitive's own default (`button({ class: 'px-8' })` → the `px-4` default is dropped, `px-8`
+   * wins) instead of both surviving and leaving the winner to fragile CSS source order.
+   */
+  readonly class?: string;
+  readonly disabled?: boolean;
+  /** The `form` attribute: the id of the `<form>` this button belongs to, so a submit button
+   * outside the form's subtree (e.g. a dialog footer) still submits it. */
+  readonly form?: string;
+  /** Passthrough to the native `id` attribute. */
+  readonly id?: string;
+  /**
+   * Busy/in-flight state. Sets `aria-busy`/`aria-disabled`, blocks pointer interaction and
+   * `on.click`, and swaps the content for a currentColor spinner overlaid on the (visually hidden but
+   * still space-reserving) original children, so the button neither dims nor changes width. Does not
+   * set the native `disabled` attribute; see the file header for why.
+   */
+  readonly loading?: boolean;
+  /** The native `name`: with `type: 'submit'` and `value`, contributes `name=value` to the
+   * owning form's `FormData` when this button is the submitter. */
+  readonly name?: string;
+  /**
+   * The **real-DOM-event** handler channel: `on: { click, dblclick, keydown, keyup,
+   * pointerdown, pointerup, focus, blur }`, keyed by actual DOM event names (1:1 with
+   * `addEventListener`) with correctly-typed platform events. `on.click`/`on.dblclick` do not fire while `disabled`/`loading`. See the file header.
+   */
+  readonly on?: ButtonEventHandlers;
+  readonly size?: ButtonSize;
+  /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
+  readonly testId?: string;
+  readonly title?: string;
+  readonly tone?: ButtonTone;
+  readonly type?: 'button' | 'reset' | 'submit';
+  /** The native `value`; see {@link ButtonOptions.name}. */
+  readonly value?: string;
+  readonly variant?: ButtonVariant;
+}
+
+// `min-h-[24px]`: WCAG 2.2 SC 2.5.8's 24px floor, on the base rather than on any one size recipe,
+// because the shortfall is a property of the content, not of the size (see `buttonSizes` below).
+// Block axis only: a button's inline size is `px-*` + its label, which clears 24px in every
+// size/density combination measured, and an explicit `min-width` would replace the flex
+// `min-width: auto` content floor that keeps a squeezed button from cutting into its own label (see
+// target-size.ts's header for that distinction).
+const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
+
+// The loading-state overlay's spinner: not `./spinner` (its `border-accent-strong` would be invisible
+// on a `primary` button's accent-colored fill) and not a new inline SVG element (banned by the
+// `design-token-inline-svg` guardrail outside icon.ts). `border-current` inherits the button's own
+// text color, so it stays legible across every variant/tone pairing. No `motion-reduce:animate-none`,
+// as with `./spinner`: a frozen loading ring reads as "hung", not "reduced motion".
+const loadingSpinnerClass =
+  'inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent';
+
+// A size recipe here is padding + type scale, never a height, so the rendered height is `py-*` +
+// whatever line box the content establishes:
+//
+//   sm + a text label  →  py-1.5 (2×6px) + `text-sm`'s 20px line box  = 32px
+//   sm + a lone icon   →  py-1.5 (2×6px) + `size-4`'s 16px box        = 28px
+//
+// That is expected, not a defect in `sm`: a flex container with no inline text child establishes no
+// line box, so `text-sm`'s `line-height` has nothing to act on and the icon's own box is the whole
+// content height. "The sm recipe is 32px tall" holds for text only. The floor that makes the
+// icon-only case safe under compact density lives on `buttonBase` above rather than here: a
+// `min-height` on the recipe would have to be repeated per size and would still miss any future one.
+const buttonSizes: Record<ButtonSize, string> = {
+  sm: 'px-3 py-1.5 text-sm',
+  md: 'px-4 py-2 text-sm',
+  lg: 'px-6 py-2.5 text-base',
+};
+
+// tone × variant colour matrix. Every tone has a strong fill + paired contrast fg
+// (`--color-{tone}-strong`/`--color-{tone}-strong-hover`/`--color-{tone}-contrast`), sourced from the
+// tonal ramp's step-9/step-10 solids and bridged per theme by the alias layer, so `primary` is a real
+// filled button for all five tones (`destructive` uses `--color-destructive`). `outline`/`ghost`/
+// `subtle` stay on each tone's `-soft*` family for every tone: those are deliberately tinted,
+// lower-emphasis variants. `neutral`'s non-primary variants use the plain surface/border/text-fg
+// tokens rather than `neutral-soft*`: a plain-surface secondary/ghost/subtle button is the correct
+// convention for "no tone", not a tinted one.
+//
+// `subtle` carries `border-border-control`. Without a border it is easy to confuse with `ghost` at a
+// glance: the two would differ only by background tint, and `ghost`'s hover state shows the same
+// tinted background `subtle` shows at rest. The border uses the neutral, uniform `--border-control`
+// token (the ≥3:1 interactive-boundary gray) rather than each tone's `-soft-border`: a tone-colored
+// border is `outline`'s job (it is `outline`'s only structural signal against `ghost`), so giving
+// `subtle` the same tone-colored edge would make `outline`/`subtle` collapse into each other. A
+// neutral gray edge reads as "a lower-emphasis boundary" without competing with `outline`'s
+// stronger, tone-colored one. `disabled` drops any border (`disabled:border-transparent` on
+// `buttonBase`) rather than relying on the `disabled:opacity-50` fade alone: a border that only fades
+// to 50% opacity keeps its shape legible, which reads as "a dimmed interactive control" rather than
+// "a flat, non-interactive one".
+const buttonTones: Record<ButtonTone, Record<ButtonVariant, string>> = {
+  neutral: {
+    primary: 'bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
+    outline: 'border border-border-strong bg-transparent text-app-fg hover:bg-surface-muted',
+    ghost: 'bg-transparent text-app-fg hover:bg-surface-muted',
+    subtle: 'border border-border-control bg-surface-muted text-app-fg hover:bg-surface',
+  },
+  info: {
+    primary: 'bg-info-strong text-info-contrast hover:bg-info-strong-hover',
+    outline: 'border border-info-soft-border bg-transparent text-info-soft-text hover:bg-info-soft',
+    ghost: 'bg-transparent text-info-soft-text hover:bg-info-soft',
+    subtle: 'border border-border-control bg-info-soft text-info-soft-text hover:bg-info-soft',
+  },
+  success: {
+    primary: 'bg-success-strong text-success-contrast hover:bg-success-strong-hover',
+    outline:
+      'border border-success-soft-border bg-transparent text-success-soft-text hover:bg-success-soft',
+    ghost: 'bg-transparent text-success-soft-text hover:bg-success-soft',
+    subtle:
+      'border border-border-control bg-success-soft text-success-soft-text hover:bg-success-soft',
+  },
+  warning: {
+    primary: 'bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
+    outline:
+      'border border-warning-soft-border bg-transparent text-warning-soft-text hover:bg-warning-soft',
+    ghost: 'bg-transparent text-warning-soft-text hover:bg-warning-soft',
+    subtle:
+      'border border-border-control bg-warning-soft text-warning-soft-text hover:bg-warning-soft',
+  },
+  destructive: {
+    primary: 'bg-destructive text-destructive-contrast hover:bg-destructive-hover',
+    outline:
+      'border border-destructive-soft-border bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
+    ghost: 'bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
+    subtle:
+      'border border-border-control bg-destructive-soft text-destructive-soft-text hover:bg-destructive-soft',
+  },
+};
+
+/** Compose the resolved class string for a button (exported for callers and tests). */
+export function buttonClass(options: ButtonOptions = {}): string {
+  const {
+    variant = 'primary',
+    size = 'md',
+    tone = 'neutral',
+    loading = false,
+    class: extra,
+  } = options;
+  // `extra` is passed last so `cn` resolves any conflict in the consumer's favour once
+  // `@statebloom/ui/merge` is loaded (the override contract, §2/§9).
+  return cn(
+    buttonBase,
+    buttonSizes[size],
+    buttonTones[tone][variant],
+    // Loading blocks interaction without the native `disabled` attribute (see file header), so the
+    // pointer/cursor treatment `disabled:pointer-events-none` would otherwise give it is applied
+    // explicitly here.
+    loading && 'pointer-events-none cursor-wait',
+    extra
+  );
+}
+
+// Attributes the button manages itself; `attrs` never overrides them.
+const OWNED_ATTRIBUTES: ReadonlySet<string> = new Set(['aria-busy', 'aria-disabled', 'aria-label']);
+const appliedAttributes = new WeakMap<Element, ReadonlySet<string>>();
+
+// Applies `attrs` to the rendered <button> through a `ref` (lit has no attribute spread) and removes
+// any attribute a previous render applied that is no longer present. The no-attrs case uses one stable
+// callback so lit does not re-run a ref per render for the common button.
+function attributesRef(attrs: ButtonAttributes | undefined): (element?: Element) => void {
+  if (attrs === undefined) return clearAttributes;
+  return (element) => {
+    if (element === undefined) return;
+    const next = new Set<string>();
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === undefined || OWNED_ATTRIBUTES.has(name)) continue;
+      element.setAttribute(name, String(value));
+      next.add(name);
+    }
+    for (const name of appliedAttributes.get(element) ?? []) {
+      if (!next.has(name)) element.removeAttribute(name);
+    }
+    appliedAttributes.set(element, next);
+  };
+}
+const clearAttributes = (element?: Element): void => {
+  if (element === undefined) return;
+  for (const name of appliedAttributes.get(element) ?? []) element.removeAttribute(name);
+  appliedAttributes.delete(element);
+};
+
+/** A `loading` button stays focusable (no native `disabled`), so Enter/Space/implicit submission
+ * still synthesize a click whose default action would submit/reset the form again. */
+const blockLoadingActivation = (event: Event): void => {
+  event.preventDefault();
+};
+
+/**
+ * The generic Button primitive. Options-first, content-last (§3):
+ *
+ * ```ts
+ * button({ variant: 'primary', size: 'sm', on: { click: save } }, 'Save plan');
+ * button({ variant: 'ghost', tone: 'destructive', on: { click: del } }, icon, 'Delete');
+ * ```
+ */
+export function button(options: ButtonOptions = {}, ...children: unknown[]): TemplateResult {
+  const {
+    type = 'button',
+    disabled = false,
+    loading = false,
+    on,
+    testId,
+    ariaLabel,
+    title,
+    attrs,
+    form,
+    id,
+    name,
+    value,
+  } = options;
+  return html`<button
+    class=${buttonClass(options)}
+    type=${type}
+    ?disabled=${disabled}
+    form=${ifDefined(form)}
+    id=${ifDefined(id)}
+    name=${ifDefined(name)}
+    value=${ifDefined(value)}
+    aria-label=${ariaLabel ?? nothing}
+    aria-busy=${ifDefined(loading ? 'true' : undefined)}
+    aria-disabled=${ifDefined(loading ? 'true' : undefined)}
+    title=${ifDefined(title)}
+    data-testid=${testId ?? nothing}
+    @click=${loading ? blockLoadingActivation : (on?.click ?? nothing)}
+    @dblclick=${loading ? nothing : (on?.dblclick ?? nothing)}
+    @keydown=${on?.keydown ?? nothing}
+    @keyup=${on?.keyup ?? nothing}
+    @pointerdown=${on?.pointerdown ?? nothing}
+    @pointerup=${on?.pointerup ?? nothing}
+    @focus=${on?.focus ?? nothing}
+    @blur=${on?.blur ?? nothing}
+    ${ref(attributesRef(attrs))}
+  >
+    ${
+      loading
+        ? html`<span class="inline-flex items-center gap-2 opacity-0">${children}</span>
+            <span
+              class="absolute inset-0 inline-flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <span class=${loadingSpinnerClass}></span>
+            </span>`
+        : children
+    }
+  </button>`;
+}

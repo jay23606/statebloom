@@ -1,0 +1,112 @@
+id: signal-polling
+snapshots:
+  "const count = signal(0);\nconst ready = computed(() => count() > 0);\nsetInterval(() => {\n  if (ready()) render(count());\n}, 500);\n":
+    labels:
+      - source: |-
+          setInterval(() => {
+            if (ready()) render(count());
+          }, 500)
+        style: primary
+        start: 68
+        end: 127
+      - source: setInterval
+        style: secondary
+        start: 68
+        end: 79
+      - source: ready
+        style: secondary
+        start: 94
+        end: 99
+      - source: ()
+        style: secondary
+        start: 99
+        end: 101
+      - source: ready
+        style: secondary
+        start: 31
+        end: 36
+      - source: computed(() => count() > 0)
+        style: secondary
+        start: 39
+        end: 66
+      - source: ready = computed(() => count() > 0)
+        style: secondary
+        start: 31
+        end: 66
+      - source: ready = computed(() => count() > 0)
+        style: secondary
+        start: 31
+        end: 66
+      - source: ready()
+        style: secondary
+        start: 94
+        end: 101
+      - source: |-
+          () => {
+            if (ready()) render(count());
+          }
+        style: secondary
+        start: 80
+        end: 121
+      - source: |-
+          () => {
+            if (ready()) render(count());
+          }
+        style: secondary
+        start: 80
+        end: 121
+  "const draft = signal('');\nconst id = window.setInterval(() => {\n  log(draft());\n}, 100);\n":
+    labels:
+      - source: |-
+          window.setInterval(() => {
+            log(draft());
+          }, 100)
+        style: primary
+        start: 37
+        end: 87
+      - source: window.setInterval
+        style: secondary
+        start: 37
+        end: 55
+      - source: draft
+        style: secondary
+        start: 70
+        end: 75
+      - source: ()
+        style: secondary
+        start: 75
+        end: 77
+      - source: draft
+        style: secondary
+        start: 6
+        end: 11
+      - source: signal('')
+        style: secondary
+        start: 14
+        end: 24
+      - source: draft = signal('')
+        style: secondary
+        start: 6
+        end: 24
+      - source: draft = signal('')
+        style: secondary
+        start: 6
+        end: 24
+      - source: draft()
+        style: secondary
+        start: 70
+        end: 77
+      - source: |-
+          () => {
+            log(draft());
+          }
+        style: secondary
+        start: 56
+        end: 81
+      - source: |-
+          () => {
+            log(draft());
+          }
+        style: secondary
+        start: 56
+        end: 81

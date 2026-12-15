@@ -1,0 +1,257 @@
+# statebloom-lint-preset
+
+The oxlint config + ast-grep rule pack for StateBloom's view-layer authoring patterns — the generic
+guardrails from the host app's app-specific `scripts/check-*.sh` gate, so the framework itself "teaches
+you the pattern" instead of every app that adopts StateBloom having to reinvent the same
+checks locally.
+
+## Why oxlint + ast-grep, not an ESLint plugin
+
+The host app's own gate runs `oxlint` (see the repo root's `oxlint.config.ts`) plus a handful of
+hand-rolled `ast-grep`/regex checks under `scripts/`. Packaging these rules the same way
+means the host app consumes this preset directly — no ESLint flat-config translation layer, no
+second rule engine to keep in sync. `ast-grep` (0.44.0+) is a single static binary with no Node
+runtime dependency, which matters for a preset that other, non-Node StateBloom consumers might one day
+want to run standalone.
+
+Most of this package is pure YAML (ast-grep rules) plus a `.jq` script, with no build step. The one
+exception is `oxlint/preset.ts` (oxlint config, `typescript/no-explicit-any`): oxlint's own TS/JS
+config loader can execute the raw `.ts` source directly via Node's native type-stripping when
+imported by relative path (as this repo's own root `oxlint.config.ts` does) — but Node refuses
+to strip types for any module resolved through a `node_modules` segment
+(`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), which is exactly how a real, non-workspace install
+of this package resolves a bare-specifier deep import like `statebloom-lint-preset/oxlint/preset.js`.
+So `oxlint/preset.ts` does have a `tsc` build (`dist/oxlint/preset.js` +
+`dist/oxlint/preset.d.ts`), routed via this package's `exports` map — bare-specifier consumers
+(e.g. `create-statebloom`'s template) get the compiled JS; relative-path consumers keep importing the
+`.ts` source directly, unaffected.
+
+The repo pins `ast-grep` as the root devDependency `@ast-grep/cli` (0.51.3 or later; it honours `// ast-grep-ignore`). The justfile puts `node_modules/.bin` first on `PATH`, so recipes and the scripts they run use that pinned binary, not a system one.
+
+## Rules
+
+### `mount-host-compose` (ast-grep, `rules/mount-host-compose.yml`)
+
+**Pattern doc:** [ADR-0006 — Reactive Controller protocol + scoped registry](../../adrs/0006-reactive-controller-protocol-scoped-registry.md).
+
+Any exported top-level `mount<Name>(...)` function is the ADR's "imperative façade" — the stable
+entry point a caller uses to wire up a stateful, composed view. The façade must not hand-roll its
+own subscribe/render/teardown lifecycle; it must compose `MountHost` (directly, via
+`new MountHost(...)`, or through a primitive that already does), so every consumer gets the same
+correctness guarantees the protocol exists to provide, instead of a bespoke copy of the pattern that
+can silently regress (the exact class of bug — an async-rebuild race — ADR-0006 cites as motivation).
+
+The rule matches the violation directly: an exported `mount*` function whose entire body never
+references the `MountHost` identifier. A function that only creates a custom element with
+`document.createElement(...)`, configures it and appends it (`append`/`appendChild`, with no
+`effect(...)` of its own) is exempt: the element's class owns its `MountHost`. The rule's code is
+SB106. A consuming app may layer its own additional "this primitive
+already composes MountHost" allowlist on top (the host app's own
+`mountRoutedListController`/`mountRoutedGridController`, which internally own a `MountHost` without
+referencing the identifier by name at every call site) — that's app-specific domain knowledge this
+generic rule can't have, so it isn't baked in here. See the `mount-host-compose` check in the
+main repo for a worked example of layering that local allowance on top of this rule's result.
+
+**Tested via `ast-grep test`** (`rule-tests/mount-host-compose-test.yml` +
+`rule-tests/__snapshots__/`): a direct-`MountHost` composition and a non-`mount*` export are the
+`valid` (non-firing) fixtures; the hand-wired `push()`/manual-teardown pattern is the
+`invalid` (firing) fixture.
+
+### `custom-element-registration` (ast-grep, `rules/custom-element-registration.yml` +
+
+`rules/custom-element-registration.tsx.yml`)
+
+**Pattern doc:** the MDN [`CustomElementRegistry.define()`](https://developer.mozilla.org/en-US/docs/Web/API/CustomElementRegistry/define)
+contract (a second `define()` call for an already-registered name throws `NotSupportedError`) — this
+is a platform-level fact, not a framework convention, so it applies to any custom-element-based app.
+Catching it at build time beats finding out reactively, whenever the second `define()` call happens
+to execute.
+
+`customElements.define(tagName, ctor)` writes to the one global, page-wide registry. This rule is the
+structural half of the guardrail: it identifies every literal-tag registration call site so a
+companion aggregator can compare tags across every matched call site, including across files —
+and flag any tag registered more than once. That cross-site/cross-file comparison is inherently _not_
+expressible as a single ast-grep rule (ast-grep matches within one syntax tree at a time — it has no
+"does this literal reappear in another file's match" primitive), so it lives in
+`bin/find-duplicate-tags.jq` instead: a small, pattern-agnostic jq aggregator over the concatenated
+`ast-grep --json` match arrays.
+
+The `.tsx.yml` companion exists because ast-grep's TypeScript parser silently skips `.tsx` files —
+the same two-file-per-rule convention `scripts/projection-boundary/` uses in the main repo.
+
+A wrapped-registration-helper shape (a project's own `defineFormElement(tag, ctor)` that itself calls
+`customElements.define(name, ctor)` with a non-literal name) is common but app-specific: this generic
+rule only matches the direct, literal-tag call shape. A consumer with its own wrapper adds a second,
+local ast-grep invocation for that shape and merges its matches into the same aggregator.
+`pnpm run check:element-registration` is a worked example: it scans with this rule plus local
+patterns for `defineElement` and `defineFormElement`, and compares the literal tags across every match.
+
+**Tested via `ast-grep test`** for the structural half (`rule-tests/custom-element-registration-test.yml`):
+a file with no registration call is `valid`; a file with one literal-tag `customElements.define(...)`
+call is `invalid` (fires — "found a registration site to feed the aggregator", not itself a
+violation in isolation; see the rule's own header comment). The cross-file duplicate behavior
+(the actual violation the guardrail as a whole exists to catch) is exercised end-to-end by the
+consuming script's own test coverage instead, since it is the aggregator — not a single ast-grep
+rule — that decides "duplicate", per the ast-grep limitation above.
+
+### `no-bare-custom-element-define` (ast-grep, `rules/no-bare-custom-element-define.yml` +
+
+`rules/no-bare-custom-element-define.tsx.yml`)
+
+**Pattern doc:** ADR-0006 §2 (`adrs/0006-reactive-controller-protocol-scoped-registry.md`).
+
+A genuinely different check from `custom-element-registration` above, not a severity bump of it:
+`custom-element-registration` is a deliberately non-failing structural marker feeding the cross-file
+duplicate aggregator (changing its severity would break that pipeline — see its own section above).
+This rule is an actual, error-severity violation: a literal-tag `customElements.define($TAG, $CLASS)`
+call site should never be authored directly. `@statebloom/view`'s `defineElement` (`define-element.ts`) is
+the single registration authority — it wraps the same platform call with collision handling that is
+fail-loud in dev/test and fail-soft (warn, keep the first registration) in production, instead of every
+call site hand-rolling its own guard or leaving `customElements.define`'s `NotSupportedError` to throw
+reactively on a collision. Call sites should register through `defineElement` directly, or through a
+wrapper that itself calls `defineElement` (`defineFormElement`, `defineView`'s `tag` option).
+
+The rule constrains its `$TAG` capture to a string-literal argument (`constraints: TAG: kind: string`)
+— the same "is this a literal-tag call" test the duplicate aggregator's own jq filter applies
+— so it does not fire on `defineElement`'s (or `defineFormElement`'s) own internal
+`customElements.define(name, ctor)` call, where the arguments are function parameters, not literals:
+that is the registration authority's own implementation, not a call site that should route through
+itself. That constraint is the whole exemption: the rule carries no path-based `ignores:` list, so
+it behaves the same in this monorepo and in an adopter's project.
+
+**Tested via `ast-grep test`** (`rule-tests/no-bare-custom-element-define-test.yml` +
+`rule-tests/__snapshots__/`): no registration call, the authority's own non-literal internal shape, and
+a call already routed through `defineElement` are the `valid` (non-firing) fixtures; a literal-tag bare
+`customElements.define(...)` call is the `invalid` (firing) fixture.
+
+### Runtime-footgun rules (ast-grep, `rules/<rule>.yml`)
+
+**Pattern doc:** the public [diagnostics page](https://statebloom-docs.pages.dev/diagnostics/). Each
+rule reports a mistake that otherwise shows only at runtime, or not at all. Its message carries the
+mistake's stable `SB` code, names the fix, and links the page section for that code; the code and
+link come from `@statebloom/view`'s diagnostic registry (`diagnostic-registry.ts`), which lists each
+rule file among the code's sources.
+
+| Rule                  | Code  | Severity | Reports                                                                                        | Fix                                                                       |
+| --------------------- | ----- | -------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `bare-signal-read`    | SB201 | error    | `${count}` in an `html`/`raw` template, where `count` is declared from `signal()`/`computed()` | `${count()}`                                                              |
+| `inert-key-attribute` | SB202 | error    | `key=`, `.key=` or `?key=` in an `html`/`raw` template                                         | `keyedRepeat(items, keyFn, itemTemplate)`                                 |
+| `signal-polling`      | SB204 | warning  | an inline `setInterval` callback that reads a signal and does not write it                     | read it in `effect()`, or derive with `computed()`                        |
+| `hand-built-overlay`  | SB403 | warning  | `<dialog>`, an overlay `role=`, `aria-modal` or `popover` in a template; `showModal()`         | `dialog()`/`drawer()` from `@statebloom/ui`, `<sb-popover>`/`<sb-menu>`/… |
+| `store-data-any-cast` | SB501 | error    | `as any` or `: any` on a store `project()`/`projectionAt()`/`logAt()` read                     | type the store (`createLocalStore<Todo>`) or parse the value              |
+
+**Errors and warnings.** A rule is an error when a match is wrong every time it occurs (a bare signal
+renders the function, a `key=` reconciles nothing, the store read already has a type). It is a
+warning when the pattern has legitimate uses: a periodic timer that reads a signal (an autosave), or
+an overlay the library primitives cannot express. `ast-grep scan` fails on an error and reports a
+warning without failing. To keep a flagged line, put `// ast-grep-ignore: <rule-id>` on the line
+above it (ast-grep 0.51 honors it; the scaffold pins `@ast-grep/cli` ^0.51.3).
+
+**What ast-grep can and cannot see.** ast-grep has no types and does not parse the markup inside a
+template, so each rule trades some reach for precision:
+
+- `bare-signal-read` proves a name is a signal from its initializer: a variable declared from
+  `signal()` or `computed()` in an enclosing scope, or a `defineView` `state` member. A signal that
+  arrives as a prop, an import or a store field is left to the runtime check
+  (`SignalStringifiedError`). It skips property, event and boolean bindings (`.x=`, `@x=`, `?x=`),
+  which pass the signal on purpose. A non-signal that shadows a signal's name is a false positive.
+- `inert-key-attribute` and `hand-built-overlay` match the template's literal text pieces
+  (`string_fragment`) with a regex: `key` must start an attribute name inside an open tag. A `key=`
+  inside a quoted attribute value is a false positive.
+- `signal-polling` inspects only a callback written inline; `setInterval(tick, 1000)` is not read.
+  A callback that writes the signal it reads (a clock) is a timer, not a poll, and does not fire.
+- `store-data-any-cast` matches the store's read methods by name, so another object's `project()`
+  matches too.
+
+These rules are `language: TypeScript`, which covers `.ts` files; ast-grep's TypeScript parser does
+not read `.tsx`, and a StateBloom template lives in `.ts`.
+
+**Tested via `ast-grep test`** (`rule-tests/<rule>-test.yml` + `rule-tests/__snapshots__/`): each
+test file holds `valid` cases that must not fire (the correct form, and the near-misses each rule
+is built to skip) and `invalid` cases that must.
+
+### `typescript/no-explicit-any` (oxlint config entry, `oxlint/preset.ts`)
+
+**Pattern doc:** "parse, don't validate" — `as any` (and bare `any`)
+is the sharpest escape hatch from the type system and defeats every downstream type check a
+parse-once boundary depends on.
+
+This is not a custom ast-grep rule: oxlint already ships a built-in rule for exactly this
+(`typescript/no-explicit-any`, ESLint-compatible alias `@typescript-eslint/no-explicit-any`), so
+reimplementing it as an ast-grep pattern would just be a slower, parallel copy of a check the linter
+you're already running does natively. This file is purely an oxlint config entry enabling that
+built-in rule at `warn` severity.
+
+Severity is `warn`, not `error`: this generic default only enables the rule with the mildest
+useful severity; a consumer that wants a hard-blocking gate overrides it in their own `extends`
+chain (see [oxlint's `extends` docs](https://oxc.rs/docs/guide/usage/linter/config.html) — later
+entries in an `extends` array win). The host app itself keeps it at `warn` because the repo carries
+existing `any` usages, mostly in test files.
+
+## Using this preset from another oxlint config
+
+Within this monorepo (a relative-path import — the host app's own root `oxlint.config.ts` uses this
+form):
+
+```ts
+// oxlint.config.ts
+import { defineConfig } from 'oxlint';
+import statebloom from './packages/statebloom-lint-preset/oxlint/preset.ts';
+
+export default defineConfig({
+  extends: [statebloom],
+  // ...your own rules; entries later in `extends`, and this file's own `rules`, win on conflict.
+});
+```
+
+From a real `statebloom-lint-preset` install (e.g. `create-statebloom`'s scaffolded template) — a
+bare-specifier deep import, which resolves to the compiled `dist/oxlint/preset.js` via this
+package's `exports` map, not the raw `.ts` source:
+
+```ts
+// oxlint.config.ts
+import { defineConfig } from 'oxlint';
+import statebloom from 'statebloom-lint-preset/oxlint/preset.js';
+
+export default defineConfig({
+  extends: [statebloom],
+});
+```
+
+`create-statebloom`'s scaffold runs every ast-grep rule in this package: its `sgconfig.yml` lists
+`node_modules/statebloom-lint-preset/rules` as the rule directory, its `lint` script ends with
+`ast-grep scan src`, and it installs the [`ast-grep`](https://ast-grep.github.io/) binary through
+the `@ast-grep/cli` dev dependency. To do the same in another project, copy that `sgconfig.yml` and
+run `ast-grep scan src`. oxlint never runs these rules.
+
+```yaml
+# sgconfig.yml
+ruleDirs:
+  - node_modules/statebloom-lint-preset/rules
+```
+
+To run one rule without a project config, pass its file:
+
+```bash
+ast-grep scan -r node_modules/statebloom-lint-preset/rules/bare-signal-read.yml src
+```
+
+Inside this monorepo the same rules are at `packages/statebloom-lint-preset/rules/`, which is how
+the host app's `scripts/check-*.sh` call the registration rules. The monorepo does not run the
+runtime-footgun rules: its own TypeScript-parser checks (`scripts/check-template-signal-read.ts`,
+which also resolves types, and `scripts/check-inert-key-attr.ts`) cover SB201 and SB202, and
+StateBloom's own packages build the overlays `hand-built-overlay` steers adopters toward.
+`custom-element-registration` is a non-failing marker (severity `info`); on its own it reports every
+literal-tag registration, and only the duplicate aggregator (`bin/find-duplicate-tags.jq`, see its
+section above) turns the matches into a finding.
+
+## Testing this package
+
+```bash
+cd packages/statebloom-lint-preset
+ast-grep test          # or: pnpm --filter statebloom-lint-preset test
+```
+
+Uses `ast-grep test`'s own fixture/snapshot convention (`rule-tests/*.yml` + generated
+`rule-tests/__snapshots__/`) rather than a parallel test mechanism — see
+<https://ast-grep.github.io/guide/test-rule.html>.

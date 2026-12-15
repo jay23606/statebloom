@@ -1,0 +1,90 @@
+// @statebloom/ui: the installable styled component layer of generic styled component factories.
+//
+// It is the styled counterpart to the framework-neutral `@statebloom/view`: the runtime ships the
+// element/render/signals/forms machinery with no opinion on appearance; this package ships generic,
+// domain-free primitives that emit Tailwind-v4 utility class strings bridged to `@theme` design
+// tokens (ADR-0008; guides/design_system_authoring.md). The styling contract is the
+// light-DOM, `data-state`/`aria-*`-attribute, `@theme`-bridged-utility model: a consumer themes via
+// those tokens (ship `@statebloom/ui/tokens.css`, or provide equivalent `@theme` tokens) and via the
+// `class` passthrough, which wins on conflict through `cn` once `@statebloom/ui/merge` is loaded.
+//
+// No app-domain coupling crosses this boundary: no host app, no i18n, no
+// `scanForCoerciveLanguage`, no signals/experiment/notice domain types. App-coupled factories
+// (`signalExplanation`, `icon`, `registerCombobox`, `dataIntegrityNotice`, `experimentBadge`) stay in
+// the app. Icon-using primitives (`avatar`, `date-picker`) consume `@statebloom/view`'s generic icon
+// mechanism; the host registers its own catalog.
+
+// Class-merge helper: `cx` (the runtime's join), plus tailwind-merge once `@statebloom/ui/merge` is loaded. Re-consumed
+// by the app's `src/lib/cn.ts` so there is one implementation.
+export { cn, type ClassValue } from './cn.js';
+
+// aria-describedby composition helper, shared by the text-entry primitives.
+export { composeDescribedBy } from './aria.js';
+
+// Content/display primitives (function factories → `TemplateResult`).
+export * from './badge.js';
+// Breadcrumb navigation: an ordered `<nav>`/`<ol>` trail with `aria-current="page"` on the last
+// (non-link) crumb. See packages/ui/DESIGN.md, "breadcrumb.ts", for the current-crumb-as-text, separator, RTL,
+// and target-size reasoning.
+export * from './breadcrumb.js';
+export * from './button.js';
+export * from './card.js';
+// Key/value definition-list primitive: a semantic `<dl>` with `<dt>`/`<dd>` pairs as direct siblings
+// (no wrapping `<div>`, to avoid a `display: contents` requirement; see `data-list.ts`'s file
+// header) and a container-query two-column reflow. No `tone` axis: it is pure structure, like
+// `item.ts`.
+export * from './data-list.js';
+export * from './emptyState.js';
+export * from './errorState.js';
+// List-row primitive.
+export * from './item.js';
+export * from './pagination.js';
+export * from './progress.js';
+export * from './skeleton.js';
+export * from './sparkline.js';
+export * from './spinner.js';
+
+// Interactive primitives (owned custom elements + their configuration/option types).
+export * from './avatar.js';
+export * from './checkbox.js';
+// Grouped-summary Checkbox Group: `checkboxGroup()` composes `checkbox.js` (a "select all" summary +
+// N item checkboxes), owning the parent/child checked-state derivation
+// (all/none/some -> checked/unchecked/indeterminate) and the toggle-all commit. Ownership argument:
+// packages/ui/DESIGN.md; tag-ownership note: `checkbox-group.ts`'s header.
+export * from './checkbox-group.js';
+// `radioCardClass()`/`radioGroupCardClass()`: pure class-string functions that compose
+// `@statebloom/view`'s headless `radio-group.js` into a card-styled visual variant without any
+// change to that primitive (it ships no CSS by design; see `radio-card.ts`'s file header for why it
+// has no primitive attribute).
+export * from './radio-card.js';
+// `segmentedControlClass()`/`segmentedItemClass()`: pure class-string functions that compose
+// `@statebloom/view`'s headless `toggle-group.js` (`type="single"`) into a Segmented Control visual
+// variant without any change to that primitive (its `type="single"` mode is deselectable, which is
+// the segmented-control behavior; see `segmented-control.ts`'s file header).
+export * from './segmented-control.js';
+export * from './date-picker.js';
+// `dialog()` / `alertDialog()`: the generic imperative modal factories, composing
+// `@statebloom/view`'s headless `OverlayElement` (focus trap, Escape, backdrop hit-test) and adding
+// only the role distinction plus the message/body/actions body shape. See packages/ui/DESIGN.md, "dialog.ts",
+// for the i18n-boundary and `dismissable` arguments.
+export * from './dialog.js';
+// `drawer()`: the Drawer/Sheet slide-in panel primitive, composing the same `OverlayElement`
+// `dialog()` does, plus a `placement` axis on `OverlayConfiguration` and a direction-aware enter
+// animation through the owned `AnimationController`. See `drawer.ts`'s file header for the
+// anchor-naming, one-primitive-vs-two, sizing, and motion decisions.
+export * from './drawer.js';
+// `input.js` also exports `InputAddon` and the `prefixAddon`/`suffixAddon` fields on
+// `InputConfiguration` (prefix/suffix icon/text/action composition); see `input.ts`'s file header
+// for the design rationale.
+export * from './input.js';
+export * from './slider.js';
+export * from './switch.js';
+export * from './tabs.js';
+// Multiline sibling of `input.js`: a separate element/config type, not a `multiline` flag on
+// `InputConfiguration` (see `textarea.ts`'s file header for why).
+export * from './textarea.js';
+// The multi-box one-time-code input: one real `<input>` (label, autocomplete="one-time-code",
+// inputmode=numeric) plus `aria-hidden` presentational boxes, never N separate real inputs. See
+// packages/ui/DESIGN.md, "input-otp.ts", for the autofill/screen-reader/auto-advance argument against N
+// inputs.
+export * from './input-otp.js';

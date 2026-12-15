@@ -1,0 +1,68 @@
+id: hand-built-overlay
+snapshots:
+  "const d = document.createElement('dialog');\n":
+    labels:
+      - source: document.createElement('dialog')
+        style: primary
+        start: 10
+        end: 42
+  "html`${header}<ul role=\"menu\"><li>a</li></ul><div popover>tip</div>`;\n":
+    labels:
+      - source: <ul role="menu"><li>a</li></ul><div popover>tip</div>
+        style: primary
+        start: 14
+        end: 67
+      - source: html
+        style: secondary
+        start: 0
+        end: 4
+      - source: html`${header}<ul role="menu"><li>a</li></ul><div popover>tip</div>`
+        style: secondary
+        start: 0
+        end: 68
+      - source: '`${header}<ul role="menu"><li>a</li></ul><div popover>tip</div>`'
+        style: secondary
+        start: 4
+        end: 68
+  "html`<dialog open>x</dialog>`;\n":
+    labels:
+      - source: <dialog open>x</dialog>
+        style: primary
+        start: 5
+        end: 28
+      - source: html
+        style: secondary
+        start: 0
+        end: 4
+      - source: html`<dialog open>x</dialog>`
+        style: secondary
+        start: 0
+        end: 29
+      - source: '`<dialog open>x</dialog>`'
+        style: secondary
+        start: 4
+        end: 29
+  "html`<div role=\"dialog\" aria-modal=\"true\">x</div>`;\n":
+    labels:
+      - source: <div role="dialog" aria-modal="true">x</div>
+        style: primary
+        start: 5
+        end: 49
+      - source: html
+        style: secondary
+        start: 0
+        end: 4
+      - source: html`<div role="dialog" aria-modal="true">x</div>`
+        style: secondary
+        start: 0
+        end: 50
+      - source: '`<div role="dialog" aria-modal="true">x</div>`'
+        style: secondary
+        start: 4
+        end: 50
+  "panel.showModal();\n":
+    labels:
+      - source: panel.showModal()
+        style: primary
+        start: 0
+        end: 17

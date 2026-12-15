@@ -1,0 +1,338 @@
+/** @vitest-environment jsdom */
+// a11y coverage for the generic Button primitive. Like the other `.a11y.test.ts` files, it renders
+// the template into a container and asserts the ARIA/semantic state a screen reader consumes and
+// real focus, not just class strings.
+// `cn` merges Tailwind conflicts only once the merge entry is loaded (a host does so at boot).
+import './merge.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { html, render } from '@statebloom/view';
+import { button, buttonClass } from './button.js';
+
+let container: HTMLDivElement;
+
+function mount(node: unknown): HTMLButtonElement {
+  container = document.createElement('div');
+  document.body.append(container);
+  render(node, container);
+  return container.querySelector('button')!;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('button — semantics + focus', () => {
+  it('renders a real <button type="button"> with the text content as its accessible name', () => {
+    const btn = mount(button({}, 'Save plan'));
+    expect(btn.tagName).toBe('BUTTON');
+    expect(btn.type).toBe('button');
+    expect(btn.textContent?.trim()).toBe('Save plan');
+  });
+
+  it('is keyboard-focusable (native button, real focus)', () => {
+    const btn = mount(button({}, 'Focus me'));
+    btn.focus();
+    expect(document.activeElement).toBe(btn);
+  });
+
+  it('honours type=submit/reset', () => {
+    expect(mount(button({ type: 'submit' }, 'Go')).type).toBe('submit');
+    expect(mount(button({ type: 'reset' }, 'Clear')).type).toBe('reset');
+  });
+
+  it('fires on.click when clicked, and never when disabled', () => {
+    const onClick = vi.fn();
+    mount(button({ on: { click: onClick } }, 'Click')).click();
+    expect(onClick).toHaveBeenCalledOnce();
+
+    const disabledOnClick = vi.fn();
+    const disabled = mount(button({ disabled: true, on: { click: disabledOnClick } }, 'Nope'));
+    expect(disabled.disabled).toBe(true);
+    disabled.click();
+    expect(disabledOnClick).not.toHaveBeenCalled();
+  });
+
+  it('applies aria-label (icon-only accessible name) and data-testid passthrough', () => {
+    const btn = mount(button({ ariaLabel: 'Delete', testId: 'button.delete' }, html`<svg></svg>`));
+    expect(btn.getAttribute('aria-label')).toBe('Delete');
+    expect(btn.getAttribute('data-testid')).toBe('button.delete');
+  });
+
+  it('omits optional attributes entirely when not supplied (no stringy empties)', () => {
+    const btn = mount(button({}, 'Plain'));
+    expect(btn.hasAttribute('aria-label')).toBe(false);
+    expect(btn.hasAttribute('data-testid')).toBe(false);
+    expect(btn.hasAttribute('title')).toBe(false);
+  });
+});
+
+// Loading state: spinner overlay + aria-busy, no layout shift (children stay in the DOM,
+// visually hidden but still sizing the button), no native `disabled` (so `disabled:opacity-50`
+// doesn't dim it) and no click firing while loading.
+describe('button — loading state', () => {
+  it('sets aria-busy/aria-disabled, drops native disabled, disables pointer interaction, shows a spinner, and keeps the label present for width-preservation', () => {
+    const btn = mount(button({ loading: true }, 'Save'));
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.hasAttribute('disabled')).toBe(false);
+    expect(btn.disabled).toBe(false);
+    expect(btn.className).toContain('pointer-events-none');
+    expect(btn.querySelector('.animate-spin')).not.toBeNull();
+    // The original label stays in the DOM (inside an opacity-0 wrapper) so the button's content
+    // reserves the same width as the loaded state: no layout shift.
+    expect(btn.textContent?.trim()).toBe('Save');
+  });
+
+  it('does not fire on.click while loading', () => {
+    const onClick = vi.fn();
+    const btn = mount(button({ loading: true, on: { click: onClick } }, 'Save'));
+    btn.click();
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('has no aria-busy and no spinner when not loading', () => {
+    const btn = mount(button({}, 'Save'));
+    expect(btn.hasAttribute('aria-busy')).toBe(false);
+    expect(btn.hasAttribute('aria-disabled')).toBe(false);
+    expect(btn.querySelector('.animate-spin')).toBeNull();
+  });
+});
+
+// The real-DOM-event handler channel (`on: { click, keydown, … }`). Keyed by actual DOM event names
+// so the mapping to addEventListener is 1:1 (no React-style camelCase: it is `dblclick`, never
+// `onDoubleClick`). Activation events (`click`/`dblclick`) do not fire while loading or disabled.
+describe('button — real-DOM-event `on` channel', () => {
+  it('delivers a real MouseEvent through on.click and fires on .click()', () => {
+    const onEvent = vi.fn();
+    const btn = mount(button({ on: { click: onEvent } }, 'Click'));
+    btn.click();
+    expect(onEvent).toHaveBeenCalledOnce();
+    const [event] = onEvent.mock.calls[0]!;
+    expect(event).toBeInstanceOf(MouseEvent);
+    expect(event.type).toBe('click');
+  });
+
+  it('delivers a real KeyboardEvent through on.keydown on a dispatched keydown', () => {
+    const onEvent = vi.fn();
+    const btn = mount(button({ on: { keydown: onEvent } }, 'Type'));
+    btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onEvent).toHaveBeenCalledOnce();
+    const [event] = onEvent.mock.calls[0]!;
+    expect(event).toBeInstanceOf(KeyboardEvent);
+    expect(event.type).toBe('keydown');
+    expect(event.key).toBe('Enter');
+  });
+
+  it('does not fire on.click while disabled', () => {
+    const onEvent = vi.fn();
+    const btn = mount(button({ disabled: true, on: { click: onEvent } }, 'Nope'));
+    expect(btn.disabled).toBe(true);
+    btn.click();
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not fire on.click while loading', () => {
+    const onEvent = vi.fn();
+    const btn = mount(button({ loading: true, on: { click: onEvent } }, 'Save'));
+    btn.click();
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+});
+
+// Icon-slot convention: a consistent gap between icon and label children, provided by the
+// primitive itself rather than by each call site.
+describe('buttonClass — icon gap convention', () => {
+  it('includes a consistent gap utility alongside the flex layout', () => {
+    const cls = buttonClass({});
+    expect(cls).toContain('gap-2');
+    expect(cls).toContain('inline-flex');
+    expect(cls).toContain('items-center');
+    expect(cls).toContain('justify-center');
+  });
+});
+
+describe('buttonClass — variant/size/tone mapping (bridged @theme utilities only)', () => {
+  it('defaults to primary/md/neutral — a genuine neutral-strong filled button', () => {
+    const cls = buttonClass({});
+    expect(cls).toContain('bg-neutral-strong');
+    expect(cls).toContain('text-neutral-contrast');
+    expect(cls).toContain('px-4 py-2');
+  });
+
+  it('maps each variant to its weight for the neutral tone', () => {
+    expect(buttonClass({ variant: 'ghost' })).toContain('bg-transparent');
+    expect(buttonClass({ variant: 'outline' })).toContain('border-border-strong');
+    expect(buttonClass({ variant: 'subtle' })).toContain('bg-surface-muted');
+  });
+
+  // Low-emphasis variants must stay visually distinct: `subtle` carries a neutral
+  // `border-border-control` edge (distinct from `outline`'s tone-colored, stronger
+  // `border-border-strong`/`-soft-border`), and `disabled` explicitly drops any border rather than
+  // relying on the opacity fade alone.
+  it('gives subtle a neutral border-control edge, distinct from outline’s tone-colored border', () => {
+    expect(buttonClass({ variant: 'subtle' })).toContain('border-border-control');
+    expect(buttonClass({ variant: 'subtle', tone: 'info' })).toContain('border-border-control');
+    expect(buttonClass({ variant: 'subtle', tone: 'success' })).toContain('border-border-control');
+    expect(buttonClass({ variant: 'subtle', tone: 'warning' })).toContain('border-border-control');
+    expect(buttonClass({ variant: 'subtle', tone: 'destructive' })).toContain(
+      'border-border-control'
+    );
+  });
+
+  it('drops any border on disabled regardless of variant', () => {
+    expect(buttonClass({})).toContain('disabled:border-transparent');
+    expect(buttonClass({ variant: 'outline' })).toContain('disabled:border-transparent');
+    expect(buttonClass({ variant: 'subtle' })).toContain('disabled:border-transparent');
+  });
+
+  it('keeps outline/ghost/subtle/disabled-outline distinct by border-related classes for the neutral tone', () => {
+    const outline = buttonClass({ variant: 'outline' });
+    const ghost = buttonClass({ variant: 'ghost' });
+    const subtle = buttonClass({ variant: 'subtle' });
+    // Token-exact membership, not substring: `hover:bg-surface-muted` legitimately appears on both
+    // `outline` and `ghost` (their hover state shows the tint `subtle` shows at rest), so a
+    // `.toContain('bg-surface-muted')` substring check would false-fail on the hover-prefixed token.
+    const tokensOf = (cls: string) => cls.split(/\s+/);
+
+    // outline: tone-colored border, no background tint at rest
+    expect(tokensOf(outline)).toContain('border-border-strong');
+    expect(tokensOf(outline)).not.toContain('border-border-control');
+    expect(tokensOf(outline)).not.toContain('bg-surface-muted');
+
+    // ghost: no border at all, no background tint at rest
+    expect(tokensOf(ghost)).not.toContain('border-border-strong');
+    expect(tokensOf(ghost)).not.toContain('border-border-control');
+    expect(tokensOf(ghost)).not.toContain('bg-surface-muted');
+
+    // subtle: neutral border-control edge + background tint at rest
+    expect(tokensOf(subtle)).toContain('border-border-control');
+    expect(tokensOf(subtle)).not.toContain('border-border-strong');
+    expect(tokensOf(subtle)).toContain('bg-surface-muted');
+
+    // all three differ from one another
+    expect(outline).not.toBe(ghost);
+    expect(ghost).not.toBe(subtle);
+    expect(outline).not.toBe(subtle);
+  });
+
+  it('maps size to padding scale', () => {
+    expect(buttonClass({ size: 'sm' })).toContain('px-3 py-1.5');
+    expect(buttonClass({ size: 'lg' })).toContain('px-6 py-2.5');
+  });
+
+  it('destructive tone uses the destructive token family', () => {
+    expect(buttonClass({ tone: 'destructive' })).toContain('bg-destructive');
+    expect(buttonClass({ tone: 'destructive', variant: 'ghost' })).toContain(
+      'text-destructive-soft-text'
+    );
+  });
+
+  it('info tone uses the real info token family (not the accent-soft borrow)', () => {
+    expect(buttonClass({ tone: 'info' })).toContain('bg-info-strong');
+    expect(buttonClass({ tone: 'info', variant: 'outline' })).toContain('border-info-soft-border');
+    expect(buttonClass({ tone: 'info', variant: 'ghost' })).toContain('text-info-soft-text');
+  });
+
+  it('appends escape-hatch class last', () => {
+    expect(buttonClass({ class: 'w-full' }).endsWith('w-full')).toBe(true);
+  });
+
+  // The override contract: a consumer `class` is merged via tailwind-merge, so a conflicting
+  // consumer utility deterministically beats the primitive default (the last of a conflicting group
+  // wins), rather than both surviving in the string and leaving the winner to CSS source order.
+  it('lets a conflicting consumer utility deterministically win the primitive default', () => {
+    const cls = buttonClass({ class: 'px-8' });
+    expect(cls).toContain('px-8');
+    expect(cls).not.toContain('px-4');
+  });
+});
+
+describe('button — loading vs native form submission', () => {
+  function mountForm(opts: Parameters<typeof button>[0]) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const submit = vi.fn((e: Event) => e.preventDefault());
+    render(
+      html`<form @submit=${(e: Event) => submit(e)}>
+        <input name="t" value="x" />${button(opts, 'Save')}
+      </form>`,
+      host
+    );
+    return { submit, btn: host.querySelector('button')!, input: host.querySelector('input')! };
+  }
+
+  it('a loading submit button dispatches no submit event (click/Enter/Space all synthesize a click)', () => {
+    const { submit, btn } = mountForm({ type: 'submit', loading: true });
+    btn.click();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('implicit submission from a text field does not submit through a loading default button', () => {
+    const { submit, input } = mountForm({ type: 'submit', loading: true });
+    // jsdom has no implicit submission; Enter in a field activates the default button via click().
+    input.form!.querySelector('button')!.click();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('on.click is not called while loading', () => {
+    const click = vi.fn();
+    const { btn } = mountForm({ type: 'submit', loading: true, on: { click } });
+    btn.click();
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('a non-loading submit button still submits', () => {
+    const { submit, btn } = mountForm({ type: 'submit' });
+    btn.click();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('button — name/value/form/id/attrs passthrough', () => {
+  it('a submit button with name/value contributes name=value to the owning form FormData', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    let data: FormData | undefined;
+    render(
+      html`<form
+        @submit=${(e: SubmitEvent) => {
+          e.preventDefault();
+          data = new FormData(e.target as HTMLFormElement, e.submitter);
+        }}
+      >
+        ${button({ name: 'a', type: 'submit', value: 'b' }, 'Go')}
+      </form>`,
+      host
+    );
+    host.querySelector('button')!.click();
+    expect(data?.get('a')).toBe('b');
+  });
+
+  it('renders id and form, and omits them when absent', () => {
+    const btn = mount(button({ form: 'edit-form', id: 'save-btn' }, 'Save'));
+    expect(btn.id).toBe('save-btn');
+    expect(btn.getAttribute('form')).toBe('edit-form');
+    const plain = mount(button({}, 'x'));
+    for (const attr of ['id', 'form', 'name', 'value'])
+      expect(plain.hasAttribute(attr)).toBe(false);
+  });
+
+  it('applies aria-*/data-* attrs, removes dropped ones on re-render, and never overrides owned attributes', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    const draw = (opts: Parameters<typeof button>[0]) => render(button(opts, 'Menu'), container);
+    draw({ attrs: { 'aria-expanded': true, 'aria-pressed': false, 'data-x': 1 } });
+    const btn = container.querySelector('button')!;
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(btn.getAttribute('data-x')).toBe('1');
+    draw({ attrs: { 'aria-expanded': false } });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(btn.hasAttribute('aria-pressed')).toBe(false);
+    expect(btn.hasAttribute('data-x')).toBe(false);
+    draw({ attrs: { 'aria-busy': 'false' }, loading: true });
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    draw({});
+    expect(btn.hasAttribute('aria-expanded')).toBe(false);
+  });
+});

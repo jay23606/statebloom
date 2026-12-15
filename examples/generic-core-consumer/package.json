@@ -1,0 +1,24 @@
+{
+  "name": "generic-core-consumer",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated packaging smoke test for the generic-core ESM packages: imports @statebloom/view, @statebloom/boundaries, and @statebloom/local-first via their built dist output — bare and tree-shakeable subpath specifiers — with no app coupling.",
+  "main": "./dist/smoke.js",
+  "types": "./dist/smoke.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*",
+    "@statebloom/local-first": "workspace:*",
+    "@statebloom/boundaries": "workspace:*",
+    "@statebloom/view": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

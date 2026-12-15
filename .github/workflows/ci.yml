@@ -1,0 +1,185 @@
+# Generated artifacts, the publish-integrity pack check, the prose check, StateBloom's guards, every
+# package's unit tests, the docs-site build and the real-browser conformance checks (native upgrade,
+# framework interop, island).
+# Each runs with the repository's own scripts; nothing here needs a task runner, and none has a
+# prerequisite that is not in the command (the generated, pack and docs-site jobs regenerate their
+# docs and install site/'s dependencies themselves; the unit-tests job builds the packages and the
+# browser-conformance job builds the runtime, and both install the three browser engines).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generated:
+    # Regenerates API.md (five packages), the API pages, help-exports.json and the counts stamped into
+    # llms.txt and the view README, and fails when a committed file differs from its regenerated
+    # content. Remedy: `node scripts/check-statebloom-generated.mjs --write`, then commit.
+    name: Generated files match their sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:generated
+      - name: Committed generated files are unchanged
+        run: git diff --exit-code
+
+  pack:
+    # Builds and packs every publishable package, runs publint and attw on the tarballs, checks the
+    # bundled docs and manifests, and installs the closure into a clean project.
+    name: Pack check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run pack:check
+
+  prose:
+    # Em-dash density and boilerplate constructions in the published prose (package READMEs, site
+    # pages, guides, ADRs, this README and CONTRIBUTING), against scripts/statebloom-prose-baseline.json.
+    # A file may not get worse than its ceiling and a new file is held to the limit in the script.
+    # Remedy: reword the lines listed; after improving a file, `node scripts/check-statebloom-prose.mjs
+    # --update-baseline` lowers its ceiling (it never raises one).
+    name: Prose reads plainly
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+      - run: node scripts/check-statebloom-prose.mjs
+
+  guards:
+    # Lint (oxlint with the repository config; warnings do not fail it), then StateBloom's own
+    # invariants, each a script in scripts/statebloom-guards/ (header comment: what it checks and the
+    # remedy), then the guards' negative controls: every guard must fail on a planted violation and
+    # pass without it.
+    name: StateBloom guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run check:baseline-expiries
+      - run: pnpm run check:design-tokens
+      - run: pnpm run check:element-registration
+      - run: pnpm run check:layout-animations
+      - run: pnpm run check:lit-analyzer
+      - run: pnpm run check:aria-invalid-styling
+      - run: pnpm run check:inline-style-attributes
+      - run: pnpm run check:parse-once
+      - run: pnpm run check:ui-styles-drift
+      - run: pnpm run test:guards
+
+  unit-tests:
+    # `pnpm test`: builds every package, then runs each package's own test script. Those include the
+    # `*.browser.test.ts` files, which drive Chromium, Firefox and WebKit through Playwright (a
+    # fixture page on a loopback origin), so the engines are installed first, as in the
+    # browser-conformance job. A hosted runner is a loaded machine, so the test deadlines are
+    # stretched with STATEBLOOM_TIMEOUT_SCALE (vitest.config.ts: an integer 1-8, deadlines only,
+    # never a timing assertion). No test reads CI, GITHUB_ACTIONS or the platform, and the browser
+    # tests launch headless by default, so nothing else differs from a local run.
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STATEBLOOM_TIMEOUT_SCALE: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm test
+
+  docs-site:
+    # Builds the docs site (generated API pages, designer docs, Astro, Markdown mirrors, llms-full.txt)
+    # and checks that its agent-readiness files landed in site/dist/.
+    name: Docs site builds with its agent-readiness files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:site
+      - run: pnpm run check:docs-site-build-output
+
+  browser-conformance:
+    # Builds the runtime with its workspace dependencies and runs five real-browser checks, one step
+    # each, after one install of the Playwright engines, then the bundle-size budget:
+    #   - check:native-upgrade serves the built files unbundled and loads
+    #     scripts/native-upgrade-conformance/fixture.html in Chromium, Firefox and WebKit: an element
+    #     gets properties and children before its definition arrives, then the browser's own custom
+    #     element upgrade has to keep them (ADR-0017; happy-dom cannot prove it).
+    #   - check:framework-interop runs the shared interop specification (18 cases) against eight
+    #     hosts (plain DOM, React, Vue, Svelte, Solid, Angular, Lit, Preact) in the same three engines.
+    #   - check:island packs @statebloom/ui, serves it with its dependency closure behind a bare
+    #     import map (no bundler) and checks in Chromium that the no-build island hydrates, styles
+    #     and validates.
+    #   - check:create-statebloom-nobuild loads the shipped no-build page (an import map, no build
+    #     step) in Chromium against the built `@statebloom/view/view` entry and its workspace
+    #     dependencies, checks the counter renders and increments, and checks the request graph
+    #     reaches lit-html but never @floating-ui/dom or motion. lit-html comes from esm.sh.
+    #   - smoke:create-statebloom packs the packages, scaffolds a new app with create-statebloom from
+    #     those packs and runs it.
+    # check:size-budget bundles the built `@statebloom/view/view` entry and fails when its minified
+    # gzip size is over packages/view/size-budget.json, or the budget is more than 10% above it.
+    # A failure prints the page errors, console errors and failed requests. Remedy: fix the upgrade,
+    # content-projection or hydration path the failure names. When the native-upgrade page cannot
+    # resolve a module specifier, add that package to WORKSPACE_IMPORTS in
+    # scripts/check-native-upgrade-conformance.mjs; for the no-build page the failure names the package
+    # to add to WORKSPACE_IMPORTS in scripts/create-statebloom-nobuild-check.mjs; island follows the
+    # package manifests, so declare the dependency in the package that imports it, and interop is
+    # bundled, so its build names it. A smoke failure names its failing step;
+    # fix the template or the published package surface it names.
+    name: Browser conformance in real browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm run check:native-upgrade
+      - run: pnpm run check:framework-interop
+      - run: pnpm run check:island
+      - run: pnpm run check:create-statebloom-nobuild
+      - run: pnpm run check:size-budget
+      - run: pnpm run smoke:create-statebloom

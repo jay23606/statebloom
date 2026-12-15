@@ -1,0 +1,332 @@
+// The publish workflow's invariants (.github/workflows/publish.yml): it runs only when dispatched
+// by hand, a dispatch is a dry run unless someone unticks `dry-run`, the OIDC permission sits on
+// the publish job and nowhere above it, the publish job alone runs in the `npm-publish`
+// environment (so a dry run never waits for an approval), every action is pinned to a commit, no
+// secret reaches it, and an input reaches a shell only through `env:`. Each rule must report a planted violation and
+// pass without it; the last case holds the committed workflow to every rule.
+//
+// No YAML parser is a dependency of the workspace root (js-yaml belongs to site/, which installs
+// separately), so the rules read the text with anchored, indentation-aware patterns. The workflow
+// keeps the block style they read: two-space indentation, one key per line.
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/** The index of the first content line `pattern` matches at `indent`, after `from`; -1 if none. */
+function lineAt(lines: string[], pattern: RegExp, indent: number, from = -1): number {
+  return lines.findIndex(
+    (line, index) => index > from && indentOf(line) === indent && pattern.test(line.trim())
+  );
+}
+
+/** The content lines nested under `lines[at]`, up to the next line at its indentation or less. */
+function body(lines: string[], at: number): string[] {
+  const nested = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+    if (indentOf(line) <= indentOf(lines[at])) break;
+    nested.push(line);
+  }
+  return nested;
+}
+
+/** The entries one level under `lines[at]`, trimmed (`contents: read`). */
+function entries(lines: string[], at: number): string[] {
+  const nested = body(lines, at);
+  const level = nested.length > 0 ? indentOf(nested[0]) : 0;
+  return nested.filter((line) => indentOf(line) === level).map((line) => line.trim());
+}
+
+/** A pinned action: `owner/repo[/path]@<40-hex commit> # v<version>`. */
+const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40} # v\d/;
+
+/** An input reaching a step through its `env:` block: `NAME: ${{ inputs.<name> }}`. */
+const INPUT_IN_ENV = /^[A-Z][A-Z0-9_]*: \$\{\{ inputs\.[\w-]+ \}\}$/;
+
+/**
+ * Every rule `text` (a publish workflow) breaks, each a sentence naming the rule.
+ *
+ * @param text The workflow's YAML text.
+ */
+function publishWorkflowFindings(text: string): string[] {
+  const lines = text.split('\n');
+  const findings = [];
+
+  const triggers = lines.filter((line) => /^["']?(?:on|true)["']?\s*:/.test(line));
+  const on = lineAt(lines, /^on:$/, 0);
+  const triggerNames = on === -1 ? [] : entries(lines, on);
+  if (triggers.length !== 1 || on === -1 || triggerNames.join() !== 'workflow_dispatch:') {
+    findings.push(
+      'The workflow must trigger on `workflow_dispatch` alone, as an `on:` block; found ' +
+        `${JSON.stringify([...triggers, ...triggerNames])}.`
+    );
+  }
+
+  const dispatch = on === -1 ? -1 : lineAt(lines, /^workflow_dispatch:$/, 2, on);
+  const inputs = dispatch === -1 ? -1 : lineAt(lines, /^inputs:$/, 4, dispatch);
+  const dryRun = inputs === -1 ? -1 : lineAt(lines, /^dry-run:$/, 6, inputs);
+  const dryRunEntries = dryRun === -1 ? [] : entries(lines, dryRun);
+  if (!dryRunEntries.includes('type: boolean') || !dryRunEntries.includes('default: true')) {
+    findings.push(
+      'The `dry-run` input must be `type: boolean` with `default: true`, so a dispatch publishes ' +
+        `nothing unless someone unticks it; found ${JSON.stringify(dryRunEntries)}.`
+    );
+  }
+
+  const topPermissions = lines.filter((line) => /^permissions\s*:/.test(line));
+  const top = lineAt(lines, /^permissions:$/, 0);
+  const topEntries = top === -1 ? [] : entries(lines, top);
+  if (topPermissions.length !== 1 || topEntries.join() !== 'contents: read') {
+    findings.push(
+      'The top-level `permissions` must be `contents: read` alone; `id-token: write` belongs on ' +
+        `the publish job. Found ${JSON.stringify([...topPermissions, ...topEntries])}.`
+    );
+  }
+
+  const jobPermissions = lines.flatMap((line, index) =>
+    indentOf(line) === 4 && line.trim() === 'permissions:' ? [index] : []
+  );
+  const jobEntries = jobPermissions.map((index) => entries(lines, index).sort().join(', '));
+  if (jobEntries.join(' | ') !== 'contents: read, id-token: write') {
+    findings.push(
+      'One job, the publish job, sets `permissions`, to `contents: read` and `id-token: write`; ' +
+        `found ${JSON.stringify(jobEntries)}.`
+    );
+  }
+
+  const jobs = lineAt(lines, /^jobs:$/, 0);
+  const publishJob = jobs === -1 ? -1 : lineAt(lines, /^publish:$/, 2, jobs);
+  const dryRunJob = jobs === -1 ? -1 : lineAt(lines, /^dry-run:$/, 2, jobs);
+  const publishEntries = publishJob === -1 ? [] : entries(lines, publishJob);
+  const dryRunJobEntries = dryRunJob === -1 ? [] : entries(lines, dryRunJob);
+  if (
+    !publishEntries.includes('environment: npm-publish') ||
+    !publishEntries.includes("if: '!inputs.dry-run'")
+  ) {
+    findings.push(
+      "The `publish` job must run only on a real publish (`if: '!inputs.dry-run'`) and in " +
+        `\`environment: npm-publish\`, whose required reviewer approves it; found ${JSON.stringify(publishEntries.filter((entry) => /^(?:if|environment):/.test(entry)))}.`
+    );
+  }
+  if (
+    !dryRunJobEntries.includes('if: inputs.dry-run') ||
+    dryRunJobEntries.some((entry) => /^(?:environment|permissions):/.test(entry))
+  ) {
+    findings.push(
+      'The `dry-run` job must run only on a dry run (`if: inputs.dry-run`) and set no ' +
+        '`environment` or `permissions`, so it waits for no approval and cannot exchange an OIDC ' +
+        `token; found ${JSON.stringify(dryRunJobEntries.filter((entry) => /^(?:if|environment|permissions):/.test(entry)))}.`
+    );
+  }
+
+  const uses = lines.flatMap((line) => /^\s*(?:- )?uses:\s*(.*)$/.exec(line)?.[1] ?? []);
+  if (uses.length === 0) findings.push('The workflow uses no action; expected the setup steps.');
+  for (const action of uses) {
+    if (PINNED_ACTION.test(action)) continue;
+    findings.push(
+      `\`uses: ${action}\` is not pinned to a 40-hex commit SHA with a \`# v<version>\` comment.`
+    );
+  }
+
+  if (/\$\{\{\s*secrets\./.test(text)) {
+    findings.push(
+      'The workflow reads a secret; trusted publishing needs no registry token, so none may ' +
+        'reach the publish job.'
+    );
+  }
+
+  for (const line of lines) {
+    if (!/\binputs\./.test(line) || !line.includes('${{')) continue;
+    if (INPUT_IN_ENV.test(line.trim())) continue;
+    findings.push(
+      `\`${line.trim()}\` expands an input outside an \`env:\` entry; pass inputs to a shell ` +
+        'through `env:` only.'
+    );
+  }
+  return findings;
+}
+
+const SHA = 'a'.repeat(40);
+
+const VALID = `# Header.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    if: inputs.dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@${SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pnpm release --dry-run
+  publish:
+    if: '!inputs.dry-run'
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@${SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@${SHA} # v6.1.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release --no-git-tag
+`;
+
+describe('publish workflow', () => {
+  it('passes a workflow that keeps every rule', () => {
+    expect(publishWorkflowFindings(VALID)).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'a push trigger',
+      from: '  workflow_dispatch:\n',
+      to: '  push:\n  workflow_dispatch:\n',
+      expected: '`on:` block',
+    },
+    {
+      name: 'a second, inline trigger key',
+      from: 'on:\n',
+      to: '"on": [push]\non:\n',
+      expected: '`on:` block',
+    },
+    {
+      name: 'a top-level id-token',
+      from: '  contents: read\n\n',
+      to: '  contents: read\n  id-token: write\n\n',
+      expected: 'top-level',
+    },
+    {
+      name: 'top-level write-all',
+      from: 'permissions:\n  contents: read\n',
+      to: 'permissions: write-all\n',
+      expected: 'top-level',
+    },
+    {
+      name: 'a job without id-token',
+      from: '      id-token: write\n',
+      to: '',
+      expected: 'One job, the publish job',
+    },
+    {
+      name: 'a job with another write permission',
+      from: '      id-token: write\n',
+      to: '      id-token: write\n      packages: write\n',
+      expected: 'One job, the publish job',
+    },
+    {
+      name: 'a publish job without its environment',
+      from: '    environment: npm-publish\n',
+      to: '',
+      expected: '`publish` job must run only on a real publish',
+    },
+    {
+      name: 'a publish job in another environment',
+      from: 'environment: npm-publish',
+      to: 'environment: production',
+      expected: '`publish` job must run only on a real publish',
+    },
+    {
+      name: 'a publish job that also runs on a dry run',
+      from: "    if: '!inputs.dry-run'\n",
+      to: '',
+      expected: '`publish` job must run only on a real publish',
+    },
+    {
+      name: 'a dry-run job in the environment',
+      from: '    if: inputs.dry-run\n',
+      to: '    if: inputs.dry-run\n    environment: npm-publish\n',
+      expected: '`dry-run` job must run only on a dry run',
+    },
+    {
+      name: 'a dry-run job that is not selected by the input',
+      from: '    if: inputs.dry-run\n',
+      to: '',
+      expected: '`dry-run` job must run only on a dry run',
+    },
+    {
+      name: 'a tag pin',
+      from: `pnpm/action-setup@${SHA} # v6.1.0`,
+      to: 'pnpm/action-setup@v6',
+      expected: '`uses: pnpm/action-setup@v6` is not pinned',
+    },
+    {
+      name: 'a short SHA',
+      from: `actions/checkout@${SHA}`,
+      to: `actions/checkout@${SHA.slice(0, 12)}`,
+      expected: 'is not pinned',
+    },
+    {
+      name: 'a pin without its version comment',
+      from: `@${SHA} # v6.1.0`,
+      to: `@${SHA}`,
+      expected: 'is not pinned',
+    },
+    {
+      name: 'a dry-run default of false',
+      from: 'default: true',
+      to: 'default: false',
+      expected: '`dry-run` input',
+    },
+    {
+      name: 'a dry-run without a default',
+      from: '        default: true\n',
+      to: '',
+      expected: '`dry-run` input',
+    },
+    {
+      name: 'a string dry-run',
+      from: 'type: boolean',
+      to: 'type: string',
+      expected: '`dry-run` input',
+    },
+    {
+      name: 'a registry token',
+      from: '      - run: pnpm install',
+      to: '      - env:\n          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n        run: pnpm install',
+      expected: 'reads a secret',
+    },
+    {
+      name: 'an input expanded in a script',
+      from: 'run: pnpm release --dry-run',
+      to: 'run: echo ${{ inputs.dry-run }}; pnpm release --dry-run',
+      expected: 'outside an `env:` entry',
+    },
+  ])('reports $name', ({ from, to, expected }) => {
+    const planted = VALID.replace(from, to);
+    expect(planted).not.toBe(VALID);
+    expect(publishWorkflowFindings(planted)).toEqual([expect.stringContaining(expected)]);
+  });
+
+  it('holds for .github/workflows/publish.yml', () => {
+    const text = readFileSync(resolve(REPO_ROOT, '.github/workflows/publish.yml'), 'utf8');
+    expect(publishWorkflowFindings(text)).toEqual([]);
+  });
+});

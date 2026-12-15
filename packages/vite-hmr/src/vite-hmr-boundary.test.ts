@@ -1,0 +1,134 @@
+// Real Vite module-graph + HMR pipeline (no browser): editing a scaffolded component must
+// produce a hot `update` payload, not a `full-reload`. Runs against a copy of create-statebloom's own
+// `template/src` with stub `@statebloom/*` packages (the test needs the module graph, not working views).
+// The edit is delivered by emitting `change` on the server's watcher, so the server runs with `watch: null`
+// (an inert watcher that still carries Vite's own listeners). A real watcher on macOS also reports fixture
+// files written a few milliseconds before it started as `change` events nobody made, about 100 ms later and
+// after `ready`. No condition the server exposes marks them done, and one for `todo-store.ts` (which
+// `app.ts` does not accept) is a legitimate `full-reload`.
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { afterEach, describe, expect, it } from 'vitest';
+import { statebloomDefineViewHmr } from './vite-statebloom-hmr.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const templateSrc = path.resolve(here, '../../create-statebloom/template/src');
+const runtimeVersion = (
+  JSON.parse(readFileSync(path.resolve(here, '../../view/package.json'), 'utf8')) as {
+    version: string;
+  }
+).version;
+
+let scratch: string | null = null;
+afterEach(() => {
+  if (scratch !== null) rmSync(scratch, { force: true, recursive: true });
+  scratch = null;
+});
+
+function makeApp(): string {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'sb-hmr-')));
+  const app = scratch;
+  mkdirSync(path.join(app, 'src'));
+  for (const f of ['app', 'hello-counter', 'rename-title', 'todo-store']) {
+    cpSync(path.join(templateSrc, `${f}.ts`), path.join(app, 'src', `${f}.ts`));
+  }
+  writeFileSync(path.join(app, 'package.json'), '{"name":"hmrapp","type":"module"}');
+  const stubs: Record<string, string> = {
+    view:
+      'export const defineView=()=>class{};export const html=()=>"";export const signal=()=>({});' +
+      'export const installUnregisteredElementCheck=()=>{};export const installDefineViewHotReload=()=>{};' +
+      'export const acceptDefineViewHotReload=()=>{};export const computed=()=>({});export const announce=()=>{};' +
+      'export const createRef=()=>({});export const ref=()=>{};',
+    core: 'export const asEntityId=(x)=>x;',
+    'local-first': 'export const createLocalStore=()=>({});',
+  };
+  for (const [name, source] of Object.entries(stubs)) {
+    const dir = path.join(app, 'node_modules/@statebloom', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: `@statebloom/${name}`,
+        version: name === 'view' ? runtimeVersion : '0.1.0',
+        type: 'module',
+        exports: { '.': './index.js' },
+      })
+    );
+    writeFileSync(path.join(dir, 'index.js'), source);
+  }
+  return app;
+}
+
+async function editAndCollect(file: string): Promise<string[]> {
+  const app = makeApp();
+  const server = await createServer({
+    root: app,
+    configFile: false,
+    logLevel: 'silent',
+    server: {
+      middlewareMode: true,
+      watch: null,
+      hmr: { port: 24_811 + Math.floor(Math.random() * 500) },
+    },
+    optimizeDeps: { noDiscovery: true },
+    plugins: [statebloomDefineViewHmr()],
+  });
+  const sent: string[] = [];
+  const hot = server.environments.client.hot;
+  const origSend = hot.send.bind(hot) as (...a: unknown[]) => void;
+  hot.send = ((...args: unknown[]) => {
+    sent.push((args[0] as { type?: string }).type ?? '');
+    origSend(...args);
+  }) as typeof hot.send;
+  try {
+    await server.transformRequest('/src/app.ts');
+    await server.transformRequest(`/src/${file}`);
+    server.watcher.emit('change', path.join(app, 'src', file));
+    await new Promise((r) => setTimeout(r, 400));
+  } finally {
+    await server.close();
+  }
+  return sent;
+}
+
+describe('statebloomDefineViewHmr() against the scaffold, real Vite HMR', () => {
+  it('editing the scaffold hello-counter.ts sends a hot update, not a full-reload', async () => {
+    const sent = await editAndCollect('hello-counter.ts');
+    expect(sent).toContain('update');
+    expect(sent).not.toContain('full-reload');
+  });
+
+  it('a top-level defineView module is itself an HMR boundary', async () => {
+    const app = makeApp();
+    const server = await createServer({
+      root: app,
+      configFile: false,
+      logLevel: 'silent',
+      server: { middlewareMode: true, hmr: false },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [statebloomDefineViewHmr()],
+    });
+    try {
+      writeFileSync(
+        path.join(app, 'src/top.ts'),
+        "import { defineView, html } from '@statebloom/view';\ndefineView({ tag: 'x-top', state: () => ({}), template: () => html`t` });\n"
+      );
+      await server.transformRequest('/src/top.ts');
+      const mod = await server.environments.client.moduleGraph.getModuleByUrl('/src/top.ts');
+      expect(mod?.isSelfAccepting).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});

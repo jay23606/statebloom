@@ -1,0 +1,594 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+import { DIAGNOSTICS } from '../../../packages/view/src/diagnostic-registry.ts';
+// Target of the "See:" links in StateBloom's development-time diagnostics. The section ids are a
+// public contract: each diagnostic message links to /diagnostics/#<id>, so never rename an id. The
+// codes (SB201) are a public contract too and come from the one registry the emitters use
+// (packages/view/src/diagnostic-registry.ts); `codeOf` throws on an id the registry lacks, so a
+// section cannot outlive its diagnostic unnoticed.
+const codeOf = (anchor: string): string => {
+  const entry = DIAGNOSTICS.find((d) => d.anchor === anchor);
+  if (entry === undefined) throw new Error(`diagnostics.astro: no registry entry for #${anchor}`);
+  return entry.code;
+};
+const helpCommand = `npx statebloom-help SB201      # a diagnostic code
+npx statebloom-help signal      # an export: kind, signature, import path, docs link`;
+const stateRead = `// Wrong: runs once, so the value is captured and never updates.
+const doubled = count() * 2;
+return { template: () => html\`<p>\${doubled}</p>\` };
+
+// Right: read inside a computed(), effect(), template() or a returned closure.
+const doubled = computed(() => count() * 2);
+return { template: () => html\`<p>\${doubled()}</p>\` };`;
+const callbackProp = `// React: assign the callback as a DOM property through a ref.
+<sb-todo-item ref={(el) => { if (el) el.onToggle = handleToggle; }} />
+
+// Vue: bind it as a DOM property.
+<sb-todo-item .onToggle="handleToggle" />
+
+// Solid: force the property channel.
+<sb-todo-item prop:onToggle={handleToggle} />`;
+const invalidAttr = `<!-- Wrong: "many" is not a number, so the prop's parse rejects it. -->
+<sb-stepper max="many"></sb-stepper>
+
+<!-- Right: a value the declaration accepts, or no attribute for the declared default. -->
+<sb-stepper max="10"></sb-stepper>`;
+const undeclaredEvent = `defineView({
+  tag: 'sb-volume-control',
+  events: { 'volume-change': eventType<{ volume: number }>() }, // declare the event ...
+  state: (_inputs, host) => ({
+    change: (volume: number) => host.emit('volume-change', { volume }), // ... then emit it
+  }),
+});`;
+const rowId = `createVirtualList({
+  // ...
+  rowId: (row) => row.id, // selection and edits follow the row, not its rank
+  onSelectionChange: (selection) => {},
+});`;
+const iconRegistry = `import { registerIcons, svg } from '@statebloom/view';
+
+registerIcons({ Download: svg\`<path d="…" />\` });`;
+
+const typeOnlyImport = `// Wrong: a type-only import may let the bundler drop the defining module.
+import type { TodoView } from './todo-view.js';
+
+// Right: keep the type import, and make sure the module that calls
+// defineElement()/defineView() is imported for its effect somewhere.
+import type { TodoView } from './todo-view.js';
+import './todo-view.js';`;
+
+const unregistered = `import { installUnregisteredElementCheck } from '@statebloom/view';
+
+if (import.meta.env.DEV) {
+  installUnregisteredElementCheck();
+}`;
+
+const bareSignal = `const count = signal(0);
+
+html\`<p>Count: \${count}</p>\`;   // wrong: renders the signal function itself
+html\`<p>Count: \${count()}</p>\`; // right: reads the value and subscribes`;
+
+const inertKey = `// Wrong: key= is just an attribute; the list is still updated by position.
+html\`<ul>\${todos().map((t) => html\`<li key=\${t.id}>\${t.title}</li>\`)}</ul>\`;
+
+// Right: keyedRepeat reconciles items by identity.
+html\`<ul>\${keyedRepeat(todos(), (t) => t.id, (t) => html\`<li>\${t.title}</li>\`)}</ul>\`;`;
+
+const dedupe = `npm ls @statebloom/view
+pnpm why @statebloom/view`;
+
+const lintRun = `ast-grep scan src          # with the scaffold's sgconfig.yml
+ast-grep scan -r node_modules/statebloom-lint-preset/rules/signal-polling.yml src`;
+
+const signalPolling = `// Wrong: checks every 500 ms whether the signal changed.
+setInterval(() => {
+  if (saved()) showSavedNotice();
+}, 500);
+
+// Right: the effect re-runs when saved() changes.
+effect(() => {
+  if (saved()) showSavedNotice();
+});`;
+
+const handBuiltOverlay = `// Wrong: focus, Escape, scroll locking and stacking are all yours to get right.
+html\`<div role="dialog" aria-modal="true">…</div>\`;
+
+// Right: the library dialog handles them.
+import { dialog } from '@statebloom/ui';
+const handle = dialog({ title: 'Rename project', body, actions });`;
+
+const storeAnyCast = `// Wrong: every field read after this is unchecked.
+const todo = store.project(id) as any;
+
+// Right: the store is generic over its value type.
+const store = createLocalStore<Todo>({ signalFactory: signal });
+const title = store.project(id)?.value.title;`;
+const flushLoop = `// Wrong: every update requests the next one, so the drain never settles.
+hostUpdated() {
+  this.host.requestUpdate();
+}
+
+// Right: request an update only when the value changed.
+hostUpdated() {
+  if (this.value !== this.rendered) this.host.requestUpdate();
+}`;
+const reactiveCycle = `// Wrong: the effect reads count and writes it, so it triggers itself.
+effect(() => count.set(count() + 1));
+
+// Right: read the snapshot without subscribing.
+effect(() => count.set(count.peek() + 1));`;
+const mountCompose = `// Wrong: a mount function with its own lifecycle and no MountHost, or a MountHost that does nothing.
+export function mountPicker(container: HTMLElement) {
+  const host = new MountHost(() => {});
+  ...
+}
+
+// Right: the element's class owns its MountHost; the function creates it, configures it and places it.
+export function mountPicker(container: HTMLElement, config: PickerConfig): Dispose {
+  const el = document.createElement('app-picker') as PickerElement;
+  el.configuration = config;
+  container.append(el);
+  return () => el.remove();
+}`;
+const latencyBudget = `// Strict mode: throws LatencyBudgetError when the work takes longer than 50 ms.
+measureBudget('render-list', 50, () => renderList(rows));`;
+---
+<DocsLayout title="Diagnostics">
+  <h1>Diagnostics</h1>
+
+  <p>
+    StateBloom reports a few common mistakes in development builds, as a thrown error or a
+    <code>console.warn</code>. Each message ends with a link to a section on this page that explains
+    what went wrong and how to fix it. Production builds skip these checks.
+  </p>
+
+  <p>
+    Some mistakes are also, or only, reported before the code runs, by the ast-grep rules in
+    <code>statebloom-lint-preset</code>. A project created with <code>create-statebloom</code> runs
+    them as part of <code>npm run lint</code>; elsewhere, run them with the
+    <a href="https://ast-grep.github.io/">ast-grep</a> CLI. A rule's message carries the same code and
+    link as the runtime check. Error-severity rules fail the scan; warnings are advice and do not. To
+    keep a line a rule flags on purpose, put <code>// ast-grep-ignore</code> on the line above it.
+  </p>
+  <pre><code>{lintRun}</code></pre>
+
+  <p>
+    Each diagnostic also has a short code such as <code>SB201</code>, printed in brackets before the
+    message. Codes and section ids are stable: a code is never renumbered, reused or removed, so a
+    message copied from a log or an issue keeps resolving. The hundreds digit names the area: 1xx
+    elements and registration, 2xx reactivity and templates, 3xx component inputs, 4xx widgets, 5xx
+    local-first data, 6xx performance gates.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Code</th><th>Diagnostic</th><th>Rewrite</th></tr>
+    </thead>
+    <tbody>
+      {DIAGNOSTICS.map((d) => (
+        <tr>
+          <td><code>{d.code}</code></td>
+          <td><a href={`#${d.anchor}`}>{d.title}</a></td>
+          <td>{d.rewrite}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <h2 id="statebloom-help">Look a code or export up offline</h2>
+
+  <p>
+    <code>@statebloom/view</code> ships a <code>statebloom-help</code> command. It takes a diagnostic
+    code or the name of an export, and prints the answer from files installed with the package: no
+    network, no site visit. Ask it before guessing.
+  </p>
+  <pre><code>{helpCommand}</code></pre>
+  <p>
+    For a code it prints the title, the rewrite and the link to its section here. For an export it
+    prints the kind, the signature, the import path and the link to its API reference entry, read from
+    the generated API docs. An unknown name exits non-zero and suggests close matches;
+    <code>statebloom-help --list</code> prints every code.
+  </p>
+
+  <h2 id="custom-element-registration-safety">Custom-element registration safety <code class="diag-code">{codeOf('custom-element-registration-safety')}</code></h2>
+
+  <p>
+    <code>defineElement()</code> and <code>defineView()</code> register a custom element under a tag
+    name. A hot reload that re-runs the same module with the same constructor is a silent no-op. Two
+    real conflicts are not:
+  </p>
+  <ul>
+    <li>
+      <strong>The same tag name with a different constructor.</strong> Two components picked the same
+      tag. In development this throws, naming the tag. In production StateBloom logs a warning and
+      keeps the first registration.
+    </li>
+    <li>
+      <strong>The same constructor under a second tag name.</strong> The Custom Elements specification
+      forbids binding one class to two tags. In development this throws, naming both tags and the
+      class, instead of the browser's generic <code>NotSupportedError</code>.
+    </li>
+  </ul>
+  <p>
+    <strong>Fix:</strong> give each component its own tag name, or define a subclass for the second
+    tag. If a collision is expected, pass an <code>onCollision</code> option to choose the behavior
+    yourself.
+  </p>
+  <p>
+    A related trap: if every import of a component's module is <code>import type</code>, a bundler may
+    drop the module, so its registration never runs and the element never upgrades in production
+    (tests running without tree-shaking still pass). Keep a plain import of the module that registers
+    the element:
+  </p>
+  <pre><code>{typeOnlyImport}</code></pre>
+
+  <h2 id="unregistered-custom-element">Unregistered custom element in the DOM <code class="diag-code">{codeOf('unregistered-custom-element')}</code></h2>
+
+  <p>
+    StateBloom never registers an element as a side effect of importing it. You call
+    <code>defineElement()</code> or <code>defineView()</code> yourself. If you forget that call, or
+    forget to pass a <code>tag</code>, the browser treats the tag as an unknown element: you see an
+    empty box and no error. This catches many people coming from React or Vue, where importing a
+    component is enough.
+  </p>
+  <p>
+    <code>installUnregisteredElementCheck()</code> finds these elements. Call it once at startup in
+    development builds:
+  </p>
+  <pre><code>{unregistered}</code></pre>
+  <p>
+    It scans the page for elements with your tag prefix that have no registered definition, and logs
+    one warning per tag. Before warning it waits to see whether the tag gets registered later, so
+    registering an element after it is already in the DOM does not trigger a false warning. Behind a
+    development-only guard, the check and its message are removed from production bundles.
+  </p>
+  <p>
+    <strong>Fix:</strong> call the component's <code>defineElement()</code>/<code>defineView()</code>
+    (with its <code>tag</code>) before or after the element appears, and make sure the module doing so
+    is actually imported.
+  </p>
+
+  <h2 id="bare-signal-read">Bare signal read in a template interpolation <code class="diag-code">{codeOf('bare-signal-read')}</code></h2>
+
+  <p>
+    A StateBloom signal is a callable reactive cell: <code>count()</code> reads its value (and
+    subscribes when read inside an effect or computed), and <code>count.set(v)</code> writes it. If
+    you are used to React, Vue or Svelte, you may write <code>{'${count}'}</code> in an
+    <code>html</code> template. That inserts the signal function, not its value, and TypeScript does not
+    report it, because a template interpolation accepts almost any type.
+  </p>
+  <pre><code>{bareSignal}</code></pre>
+  <p>
+    In development builds, converting a signal to a string throws a
+    <code>SignalStringifiedError</code> that names the signal (when it has a debug name) and tells you
+    to call it. This covers text and attribute interpolations, <code>String(count)</code> and string
+    template literals. Property, event and boolean bindings never convert to a string, so passing a
+    signal there is fine. Production builds skip the check.
+  </p>
+  <p>
+    <strong>Fix:</strong> write <code>{'${count()}'}</code>, never <code>{'${count}'}</code>, in text
+    and attribute positions.
+  </p>
+  <p>
+    The lint rule <code>bare-signal-read</code> (error) reports the same mistake before the code runs,
+    when the interpolated name is declared from <code>signal()</code> or <code>computed()</code> in an
+    enclosing scope or in a <code>defineView</code> <code>state</code> object. A signal that reaches
+    the template any other way is left to the runtime check.
+  </p>
+
+  <h2 id="inert-key-attribute">Inert <code>key=</code> attribute in an <code>html</code> template <code class="diag-code">{codeOf('inert-key-attribute')}</code></h2>
+
+  <p>
+    In JSX, <code>key=</code> on a list item tells React to match items by identity. In lit-html
+    templates a <code>key</code>, <code>.key</code> or <code>?key</code> binding does nothing of the
+    sort: it only sets a plain attribute or property on the element. The list is still updated by
+    position, so reordering, filtering or editing items can lose focus, element state and CSS
+    transitions.
+  </p>
+  <pre><code>{inertKey}</code></pre>
+  <p>
+    <strong>Fix:</strong> use <code>keyedRepeat(items, keyFn, itemTemplate)</code> from
+    <code>@statebloom/view</code> for lists whose items move. A static list that never reorders needs
+    neither: a plain <code>items.map(...)</code> is fine.
+  </p>
+  <p>
+    The lint rule <code>inert-key-attribute</code> (error) reports a <code>key</code>,
+    <code>.key</code> or <code>?key</code> attribute in an <code>html</code> or <code>raw</code>
+    template.
+  </p>
+
+  <h2 id="duplicate-runtime-copies">Duplicate runtime copies <code class="diag-code">{codeOf('duplicate-runtime-copies')}</code></h2>
+
+  <p>
+    <code>@statebloom/view</code> is a singleton: the signal graph, the icon registry
+    (<code>registerIcons</code>), the tag prefix and the latency-budget mode are module-level state.
+    Two installed copies are two independent frameworks. A signal from your app's copy, read inside an
+    element rendered by another copy (for example one from <code>@statebloom/ui</code>), is never
+    tracked: the element renders once, never updates, and no error appears.
+  </p>
+  <p>
+    <code>@statebloom/ui</code>, <code>@statebloom/router</code>, <code>@statebloom/devtools</code> and
+    <code>@statebloom/vite-hmr</code> declare <code>@statebloom/view</code> as a peer dependency, so
+    your app installs it once and the package manager reports a version outside the peer range at
+    install time. In development builds, when a second copy loads on the same page, StateBloom logs one
+    warning naming both versions. The warning is absent from production bundles.
+  </p>
+  <p>
+    <strong>Fix:</strong> make sure your lockfile holds a single <code>@statebloom/view</code>. Find
+    where the copies come from:
+  </p>
+  <pre><code>{dedupe}</code></pre>
+  <p>
+    Then pick a version range that satisfies every peer, or add a package-manager override that pins
+    one version.
+  </p>
+
+  <h2 id="top-level-signal-read">Signal read at the top level of <code>state()</code> <code class="diag-code">{codeOf('top-level-signal-read')}</code></h2>
+
+  <p>
+    A <code>defineView</code> <code>state()</code> function runs once per element. A signal or prop
+    read directly in its body, outside <code>computed()</code>, <code>effect()</code>,
+    <code>template()</code> or a returned closure, is captured once: the value never updates. In
+    development builds StateBloom logs one warning per call site, naming the element and, when it has
+    a debug name, the signal.
+  </p>
+  <pre><code>{stateRead}</code></pre>
+  <p>
+    <strong>Fix:</strong> read the signal inside <code>computed()</code>, <code>effect()</code>,
+    <code>template()</code> or a returned closure. A deliberate one-time snapshot goes in
+    <code>untrack()</code> or <code>.peek()</code>, which silences the warning.
+  </p>
+
+  <h2 id="signal-polling">Polling a signal with <code>setInterval</code> <code class="diag-code">{codeOf('signal-polling')}</code></h2>
+
+  <p>
+    A signal reports its own changes, so there is nothing to poll. A <code>setInterval</code> that
+    reads a signal to see whether it changed reacts late by up to one interval, keeps running while
+    nothing changes, and is one more timer to clear. The lint rule <code>signal-polling</code>
+    (warning) reports an inline <code>setInterval</code> callback that calls a signal declared with
+    <code>signal()</code> or <code>computed()</code>. A callback that also writes that signal, such as
+    a clock that counts seconds, is a timer and is not reported.
+  </p>
+  <pre><code>{signalPolling}</code></pre>
+  <p>
+    <strong>Fix:</strong> read the signal in <code>effect()</code> to act when it changes, or derive a
+    value with <code>computed()</code>. A timer that really is periodic, such as an autosave or a
+    refresh against a server, stays a <code>setInterval</code> inside <code>effect()</code> with
+    <code>clearInterval</code> in its cleanup; put <code>// ast-grep-ignore</code> above it.
+  </p>
+
+  <h2 id="callback-prop-intercepted">Callback prop taken for an event listener <code class="diag-code">{codeOf('callback-prop-intercepted')}</code></h2>
+
+  <p>
+    A callback property such as <code>onToggle</code> is a plain DOM property. Some host frameworks
+    treat a prop named <code>on…</code> on a custom element as an event registration: they call
+    <code>addEventListener</code> for a derived event name and never set the property, so the callback
+    never fires. StateBloom notices when an element gets a listener for the name derived from a
+    callback property that is still at its default, and warns once per property in development builds.
+    The message names the host frameworks that derive that event name and the fix for each.
+  </p>
+  <pre><code>{callbackProp}</code></pre>
+  <p>
+    <strong>Fix:</strong> assign the callback as a DOM property with the syntax your host provides
+    (shown above), or listen for a declared event instead.
+  </p>
+
+  <h2 id="invalid-attribute-value">Invalid attribute value <code class="diag-code">{codeOf('invalid-attribute-value')}</code></h2>
+
+  <p>
+    An attribute-backed prop converts its attribute with the declaration's <code>parse</code> (or the
+    built-in conversion for its default's type) and checks the result with <code>validate</code>. A
+    value either step rejects is a defect in the markup. In development and test builds the element
+    throws a <code>DefineViewInvalidAttributeError</code> naming the tag, attribute and value. In
+    production it logs this diagnostic and falls back to the prop's declared default.
+  </p>
+  <pre><code>{invalidAttr}</code></pre>
+  <p>
+    <strong>Fix:</strong> pass a value the declaration accepts, or remove the attribute to use the
+    declared default.
+  </p>
+
+  <h2 id="undeclared-event">Emitting an undeclared event <code class="diag-code">{codeOf('undeclared-event')}</code></h2>
+
+  <p>
+    <code>host.emit(name, detail)</code> builds the event from the declaration in the definition's
+    <code>events</code> option. A name that is not declared has no contract to build from. TypeScript
+    rejects it, so this reaches you from plain JavaScript or a cast. Development builds throw; production
+    builds log this diagnostic and do not dispatch the event.
+  </p>
+  <pre><code>{undeclaredEvent}</code></pre>
+  <p>
+    <strong>Fix:</strong> add the event to <code>events</code>, or emit a name that is declared.
+  </p>
+
+  <h2 id="virtual-list-row-identity">Virtual list without a row identity <code class="diag-code">{codeOf('virtual-list-row-identity')}</code></h2>
+
+  <p>
+    Without <code>rowId</code>, <code>createVirtualList</code> keys selection and an open editor by
+    rank. After a live reorder the same rank is a different row, so a selection can move or an edit
+    can commit against the wrong row. Development builds warn once per list that gives
+    <code>onSelectionChange</code> or <code>onEditCommit</code> without <code>rowId</code>.
+  </p>
+  <pre><code>{rowId}</code></pre>
+  <p>
+    <strong>Fix:</strong> pass <code>rowId: (row) =&gt; row.id</code> (any stable string per row).
+  </p>
+
+  <h2 id="unregistered-icon">Unregistered icon name <code class="diag-code">{codeOf('unregistered-icon')}</code></h2>
+
+  <p>
+    <code>icon(name)</code> looks the name up in the catalog registered with
+    <code>registerIcons()</code>. A name nothing registered throws in development and test builds.
+    In production it logs this diagnostic once per name and renders a blank icon.
+  </p>
+  <pre><code>{iconRegistry}</code></pre>
+  <p>
+    <strong>Fix:</strong> register the icon at boot, or correct the name.
+  </p>
+
+  <h2 id="hand-built-overlay">Hand-built overlay <code class="diag-code">{codeOf('hand-built-overlay')}</code></h2>
+
+  <p>
+    A dialog, menu, popover or tooltip owes its users focus trapping and return, Escape and
+    outside-click dismissal, scroll locking, stacking and the matching ARIA. StateBloom ships these:
+    <code>dialog()</code>, <code>alertDialog()</code> and <code>drawer()</code> in
+    <code>@statebloom/ui</code>, and <code>&lt;sb-popover&gt;</code>, <code>&lt;sb-menu&gt;</code>,
+    <code>&lt;sb-context-menu&gt;</code>, <code>&lt;sb-menubar&gt;</code>,
+    <code>&lt;sb-tooltip&gt;</code>, <code>&lt;sb-select&gt;</code>, <code>&lt;sb-combobox&gt;</code>
+    and <code>&lt;sb-command&gt;</code> in <code>@statebloom/view</code>. The lint rule
+    <code>hand-built-overlay</code> (warning) reports a template that opens a
+    <code>&lt;dialog&gt;</code>, declares an overlay role (<code>dialog</code>,
+    <code>alertdialog</code>, <code>menu</code>, <code>menubar</code>, <code>tooltip</code>), sets <code>aria-modal</code> or uses the native <code>popover</code>
+    attribute, and a call to <code>showModal()</code> or <code>document.createElement('dialog')</code>.
+  </p>
+  <pre><code>{handBuiltOverlay}</code></pre>
+  <p>
+    <strong>Fix:</strong> use the library overlay. When a design needs something none of them can
+    express, build it and put <code>// ast-grep-ignore</code> above the line.
+  </p>
+
+  <h2 id="store-data-any-cast"><code>any</code> on store data <code class="diag-code">{codeOf('store-data-any-cast')}</code></h2>
+
+  <p>
+    A <code>@statebloom/local-first</code> store is generic over its value type, so
+    <code>store.project(id)</code> is already typed. Casting a read to <code>any</code>, or assigning
+    it to a variable typed <code>any</code>, turns off every check after it, which is where a renamed
+    or dropped field would have been caught. The lint rule <code>store-data-any-cast</code> (error)
+    reports <code>as any</code> and <code>: any</code> on a <code>project()</code>,
+    <code>projectionAt()</code> or <code>logAt()</code> read.
+  </p>
+  <pre><code>{storeAnyCast}</code></pre>
+  <p>
+    <strong>Fix:</strong> type the store (<code>createLocalStore&lt;Todo&gt;(...)</code>) or the
+    projection source (<code>source&lt;Params, Row&gt;(name)</code>), or parse the value at the
+    boundary.
+  </p>
+
+  <h2 id="mount-host-flush-loop"><code>MountHost</code> update loop <code class="diag-code">{codeOf('mount-host-flush-loop')}</code></h2>
+
+  <p>
+    A <code>MountHost</code> renders a template into a container and drives reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
+    controller that requests another update there is drained in the same turn. When that drain
+    still has not settled after the iteration cap, StateBloom throws a <code>MountHostFlushLoopError</code> from the
+    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
+    loudly instead of freezing the tab. The cause is almost always a controller that calls
+    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
+  </p>
+  <pre><code>{flushLoop}</code></pre>
+  <p>
+    <strong>Fix:</strong> request an update only when something actually changed, for example by
+    comparing the new value with the one you last rendered, or move the work into a signal and let the
+    template read it. The error is thrown in every build, production included.
+  </p>
+
+  <h2 id="define-view-flush-loop"><code>defineView</code> update loop <code class="diag-code">{codeOf('define-view-flush-loop')}</code></h2>
+
+  <p>
+    A <code>defineView</code> element re-renders when its signals change and drives its reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
+    controller that requests another update there is drained in the same turn. When that drain
+    still has not settled after the iteration cap, StateBloom throws a <code>DefineViewFlushLoopError</code> from the
+    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
+    loudly instead of freezing the tab. The cause is almost always a controller that calls
+    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
+  </p>
+  <pre><code>{flushLoop}</code></pre>
+  <p>
+    <strong>Fix:</strong> request an update only when something actually changed, for example by
+    comparing the new value with the one you last rendered, or move the work into a signal and let the
+    template read it. The error is thrown in every build, production included.
+  </p>
+
+  <h2 id="mount-host-compose"><code>mount*</code> function without a <code>MountHost</code> <code class="diag-code">{codeOf('mount-host-compose')}</code></h2>
+
+  <p>
+    An exported <code>mount&lt;Name&gt;(...)</code> function is the entry point a caller uses to put a
+    stateful view on the page. It must not hand-roll its own subscribe, render and teardown lifecycle:
+    the lifecycle belongs to a <code>MountHost</code>, which coalesces re-renders and connects and
+    disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) reports an
+    exported <code>mount*</code> function whose body never mentions <code>MountHost</code>. A function
+    that only creates a custom element with <code>document.createElement()</code>, configures it and
+    appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
+    its <code>MountHost</code>.
+  </p>
+  <pre><code>{mountCompose}</code></pre>
+  <p>
+    <strong>Fix:</strong> when the view is an element, make the class own its
+    <code>MountHost</code> and have the function create, configure and append that element, returning
+    a disposer that removes it. Otherwise build a real <code>new MountHost(render)</code> whose
+    callback does the painting, and call <code>host.connect()</code> and
+    <code>host.disconnect()</code> from the mount and its disposer. A host built with an empty
+    callback inside the mount function, <code>new MountHost(() => {'{}'})</code>, silences the rule
+    without composing anything: a no-op host is for an element class that needs a controller host
+    (see <a href="/content-projection/">content projection</a>), not for the mount function.
+  </p>
+
+  <h2 id="reactive-cycle">Reactive cycle <code class="diag-code">{codeOf('reactive-cycle')}</code></h2>
+
+  <p>
+    Signals, computeds and effects form a graph that StateBloom settles in order. A
+    <code>ReactiveCycleError</code> means a reaction touched itself while it was running: an
+    <code>effect()</code> that writes a signal it also reads, a <code>computed()</code> that reads
+    itself (directly, or through other computeds), a <code>reducerSignal</code> whose reducer
+    dispatches from inside its own <code>apply()</code>, or two effects that keep writing each other's
+    inputs so the graph is still unsettled after 10,000 rounds. The graph has no defined result for any
+    of these, so it throws instead of running once silently or overflowing the stack. The error is
+    thrown in every build.
+  </p>
+  <pre><code>{reactiveCycle}</code></pre>
+  <p>
+    <strong>Fix:</strong> break the loop. Read the value you only need as a snapshot with
+    <code>.peek()</code> or <code>untrack()</code>, derive it with <code>computed()</code> instead of
+    writing it from an effect, or write to a signal the effect does not read. The message names the
+    signal when it has a debug name.
+  </p>
+
+  <h2 id="latency-budget-exceeded">Latency budget exceeded <code class="diag-code">{codeOf('latency-budget-exceeded')}</code></h2>
+
+  <p>
+    A latency budget is a time limit you put on a piece of work with
+    <code>measureBudget()</code>, <code>measureBudgetAsync()</code> or
+    <code>assertWithinBudget()</code>. In strict mode, the default in development and in tests that set
+    <code>PERF_STRICT=1</code>, a measurement over its budget throws a
+    <code>LatencyBudgetError</code> whose <code>report</code> carries the name, the budget and the
+    measured duration. In lenient mode, the production posture, the overrun is reported and the result
+    is returned.
+  </p>
+  <pre><code>{latencyBudget}</code></pre>
+  <p>
+    <strong>Fix:</strong> make the measured work faster, or, if the budget no longer matches what the
+    work legitimately costs, change the budget deliberately. A slow shared machine can push a correct
+    run over; read the numbers in the report before raising a limit.
+  </p>
+
+
+  <p>For how templates treat untrusted input, see <a href="/security/">Security model</a>.</p>
+
+  <style>
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+    table {
+      border-collapse: collapse;
+      margin: 1rem 0;
+    }
+    th,
+    td {
+      padding: 0.35rem 0.75rem;
+      border: 1px solid var(--docs-border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .diag-code {
+      font-size: 0.7em;
+      margin-inline-start: 0.5em;
+    }
+  </style>
+</DocsLayout>

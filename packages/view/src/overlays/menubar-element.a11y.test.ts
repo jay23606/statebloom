@@ -1,0 +1,424 @@
+/** @vitest-environment jsdom */
+// a11y coverage for MenubarElement, following `menu-element.a11y.test.ts`'s structure (mount helper +
+// plain DOM assertions), extended for the two things a single-level dropdown doesn't have: a
+// horizontal roving-tabindex strip across top-level items, and recursive submenu open/close. See
+// `menubar-element.ts`'s module header for the full DOM contract (`data-menubar-item` /
+// `data-menu-content` / `data-menu-item`) and design rationale.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { MenubarElement } from './menubar-element.js';
+
+beforeAll(() => {
+  if (!customElements.get('sb-menubar')) {
+    customElements.define('sb-menubar', MenubarElement);
+  }
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function key(target: HTMLElement, k: string, opts: KeyboardEventInit = {}): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, ...opts });
+  target.dispatchEvent(event);
+  return event;
+}
+
+/**
+ * Builds a two-level-deep menubar: File[New, Open Recent > [doc1, doc2], Print(disabled)], Edit[Cut, Copy].
+ * Matches the shape `menubar-element.ts`'s module header documents as the light-DOM contract.
+ */
+function mount(): {
+  copy: HTMLButtonElement;
+  cut: HTMLButtonElement;
+  doc1: HTMLButtonElement;
+  doc2: HTMLButtonElement;
+  editItem: HTMLDivElement;
+  el: MenubarElement;
+  fileItem: HTMLDivElement;
+  newItem: HTMLButtonElement;
+  onSelect: ReturnType<typeof vi.fn>;
+  openRecent: HTMLDivElement;
+  print: HTMLButtonElement;
+} {
+  const el = document.createElement('sb-menubar') as MenubarElement;
+  const onSelect = vi.fn();
+
+  const fileItem = document.createElement('div');
+  fileItem.dataset.menubarItem = '';
+  fileItem.textContent = 'File';
+  const fileContent = document.createElement('div');
+  fileContent.dataset.menuContent = '';
+
+  const newItem = document.createElement('button');
+  newItem.dataset.menuItem = '';
+  newItem.textContent = 'New';
+  newItem.addEventListener('click', () => onSelect('New'));
+
+  const openRecent = document.createElement('div');
+  openRecent.dataset.menuItem = '';
+  openRecent.textContent = 'Open Recent';
+  const submenuContent = document.createElement('div');
+  submenuContent.dataset.menuContent = '';
+  const doc1 = document.createElement('button');
+  doc1.dataset.menuItem = '';
+  doc1.textContent = 'doc1.txt';
+  doc1.addEventListener('click', () => onSelect('doc1.txt'));
+  const doc2 = document.createElement('button');
+  doc2.dataset.menuItem = '';
+  doc2.textContent = 'doc2.txt';
+  doc2.addEventListener('click', () => onSelect('doc2.txt'));
+  submenuContent.append(doc1, doc2);
+  openRecent.append(submenuContent);
+
+  const print = document.createElement('button');
+  print.dataset.menuItem = '';
+  print.textContent = 'Print';
+  print.setAttribute('aria-disabled', 'true');
+  print.addEventListener('click', () => onSelect('Print'));
+
+  fileContent.append(newItem, openRecent, print);
+  fileItem.append(fileContent);
+
+  const editItem = document.createElement('div');
+  editItem.dataset.menubarItem = '';
+  editItem.textContent = 'Edit';
+  const editContent = document.createElement('div');
+  editContent.dataset.menuContent = '';
+  const cut = document.createElement('button');
+  cut.dataset.menuItem = '';
+  cut.textContent = 'Cut';
+  cut.addEventListener('click', () => onSelect('Cut'));
+  const copy = document.createElement('button');
+  copy.dataset.menuItem = '';
+  copy.textContent = 'Copy';
+  copy.addEventListener('click', () => onSelect('Copy'));
+  editContent.append(cut, copy);
+  editItem.append(editContent);
+
+  el.append(fileItem, editItem);
+  document.body.append(el);
+
+  return { copy, cut, doc1, doc2, editItem, el, fileItem, newItem, onSelect, openRecent, print };
+}
+
+describe('MenubarElement a11y — structure', () => {
+  it('wires role=menubar on the container and role=menuitem + aria-haspopup/aria-expanded on top items', () => {
+    const { el, editItem, fileItem } = mount();
+    expect(el.getAttribute('role')).toBe('menubar');
+    for (const item of [fileItem, editItem]) {
+      expect(item.getAttribute('role')).toBe('menuitem');
+      expect(item.getAttribute('aria-haspopup')).toBe('menu');
+      expect(item.getAttribute('aria-expanded')).toBe('false');
+      expect(item.hasAttribute('aria-controls')).toBe(true);
+    }
+  });
+
+  it('exactly one top-level item is tabindex=0 initially (roving tabindex), and carries data-highlighted', () => {
+    const { editItem, fileItem } = mount();
+    expect(fileItem.getAttribute('tabindex')).toBe('0');
+    expect(fileItem.hasAttribute('data-highlighted')).toBe(true);
+    expect(editItem.getAttribute('tabindex')).toBe('-1');
+    expect(editItem.hasAttribute('data-highlighted')).toBe(false);
+  });
+
+  it('marks nested menu content role=menu, hidden, and closed', () => {
+    const { fileItem } = mount();
+    const content = fileItem.querySelector<HTMLElement>('[data-menu-content]')!;
+    expect(content.getAttribute('role')).toBe('menu');
+    expect(content.hidden).toBe(true);
+    expect(content.getAttribute('data-state')).toBe('closed');
+  });
+
+  it('marks a submenu-owning item role=menuitem + aria-haspopup=menu, and a leaf item role=menuitem only', () => {
+    const { newItem, openRecent } = mount();
+    expect(openRecent.getAttribute('role')).toBe('menuitem');
+    expect(openRecent.getAttribute('aria-haspopup')).toBe('menu');
+    expect(newItem.getAttribute('role')).toBe('menuitem');
+    expect(newItem.hasAttribute('aria-haspopup')).toBe(false);
+  });
+});
+
+describe('MenubarElement a11y — opening a top-level menu', () => {
+  it('ArrowDown on a top item opens its menu and focuses the first item', () => {
+    const { fileItem, newItem } = mount();
+    key(fileItem, 'ArrowDown');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(newItem);
+    expect(newItem.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('ArrowUp on a top item opens its menu focused on the LAST item', () => {
+    const { fileItem, print } = mount();
+    key(fileItem, 'ArrowUp');
+    expect(document.activeElement).toBe(print);
+  });
+
+  it('Enter and Space on a top item also open the menu to the first item', () => {
+    for (const k of ['Enter', ' ']) {
+      const { fileItem, newItem } = mount();
+      key(fileItem, k);
+      expect(document.activeElement).toBe(newItem);
+    }
+  });
+
+  it('click on a top item opens its menu', () => {
+    const { fileItem, newItem } = mount();
+    fileItem.click();
+    expect(fileItem.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(newItem);
+  });
+});
+
+describe('MenubarElement a11y — roving tabindex across top-level items', () => {
+  it('ArrowRight/ArrowLeft move the active top item WITHOUT opening a menu, and WRAP', () => {
+    const { editItem, fileItem } = mount();
+    key(fileItem, 'ArrowRight');
+    expect(editItem.getAttribute('tabindex')).toBe('0');
+    expect(fileItem.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(editItem);
+    expect(editItem.getAttribute('aria-expanded')).toBe('false');
+
+    key(editItem, 'ArrowRight'); // wraps past the end back to File
+    expect(fileItem.getAttribute('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(fileItem);
+
+    key(fileItem, 'ArrowLeft'); // wraps the other way back to Edit
+    expect(editItem.getAttribute('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(editItem);
+  });
+
+  it('Home/End jump to the first/last top item', () => {
+    const { editItem, fileItem } = mount();
+    key(fileItem, 'End');
+    expect(document.activeElement).toBe(editItem);
+    key(editItem, 'Home');
+    expect(document.activeElement).toBe(fileItem);
+  });
+
+  it('calls preventDefault for the bound keys', () => {
+    const { fileItem } = mount();
+    expect(key(fileItem, 'ArrowRight').defaultPrevented).toBe(true);
+    expect(key(fileItem, 'Home').defaultPrevented).toBe(true);
+  });
+});
+
+describe('MenubarElement a11y — the menubar-distinguishing behavior: lateral traversal while open', () => {
+  it('ArrowRight with a menu open closes it and opens the ADJACENT top-level menu', () => {
+    const { cut, editItem, fileItem, newItem } = mount();
+    key(fileItem, 'ArrowDown'); // opens File, focuses New
+    expect(document.activeElement).toBe(newItem);
+
+    key(newItem, 'ArrowRight'); // New owns no submenu + depth 0 -> move to Edit, open it
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(editItem.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(cut);
+    // roving tabindex on the strip followed too
+    expect(editItem.getAttribute('tabindex')).toBe('0');
+    expect(fileItem.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('ArrowLeft with a menu open closes it and opens the PREVIOUS top-level menu (wrapping)', () => {
+    const { cut, editItem, fileItem } = mount();
+    key(fileItem, 'ArrowDown');
+    key(document.activeElement as HTMLElement, 'ArrowLeft'); // wraps to Edit (the only other item)
+    expect(editItem.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(cut);
+  });
+});
+
+describe('MenubarElement a11y — submenu open/close (recursive)', () => {
+  it('ArrowRight on a submenu-owning item opens the submenu and focuses its first item', () => {
+    const { doc1, fileItem, newItem, openRecent } = mount();
+    key(fileItem, 'ArrowDown'); // open File, focus New
+    key(newItem, 'ArrowDown'); // move highlight to Open Recent
+    expect(document.activeElement).toBe(openRecent);
+    key(openRecent, 'ArrowRight'); // open submenu
+    expect(openRecent.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(doc1);
+    // the parent level's own expanded state is untouched — only the submenu opened
+    expect(fileItem.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('Enter/Space on a submenu-owning item also opens the submenu (not activation)', () => {
+    const { fileItem, newItem, onSelect, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'Enter');
+    expect(openRecent.getAttribute('aria-expanded')).toBe('true');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('ArrowLeft on an item inside an open submenu closes ONE level and returns focus to the owning item', () => {
+    const { doc1, fileItem, newItem, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowRight');
+    expect(document.activeElement).toBe(doc1);
+
+    key(doc1, 'ArrowLeft');
+    expect(openRecent.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(openRecent);
+    // the parent (File) dropdown itself must still be open — only one level closed
+    expect(fileItem.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('Escape closes ONE level at a time: submenu first, then the top-level dropdown', () => {
+    const { doc1, fileItem, newItem, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowRight');
+    expect(document.activeElement).toBe(doc1);
+
+    key(doc1, 'Escape');
+    expect(openRecent.getAttribute('aria-expanded')).toBe('false');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('true'); // one level only
+    expect(document.activeElement).toBe(openRecent);
+
+    key(openRecent, 'Escape');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fileItem);
+  });
+
+  it('activating a leaf item deep in a submenu closes the ENTIRE tree and restores focus to the top-level item', () => {
+    const { doc2, fileItem, newItem, onSelect, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowRight');
+    key(document.activeElement as HTMLElement, 'ArrowDown'); // move to doc2
+    expect(document.activeElement).toBe(doc2);
+    key(doc2, 'Enter');
+    expect(onSelect).toHaveBeenCalledWith('doc2.txt');
+    expect(openRecent.getAttribute('aria-expanded')).toBe('false');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fileItem);
+  });
+
+  it('closes after activating a leaf item with a pointer click, restoring focus to the top item', () => {
+    const { fileItem, newItem, onSelect } = mount();
+    fileItem.click();
+    newItem.click();
+    expect(onSelect).toHaveBeenCalledWith('New');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fileItem);
+  });
+});
+
+describe('MenubarElement a11y — disabled items', () => {
+  it('a disabled item carries aria-disabled, never the native disabled attribute', () => {
+    const { print } = mount();
+    expect(print.getAttribute('aria-disabled')).toBe('true');
+    expect(print.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('a disabled item stays in the roving-tabindex sequence (focusable/discoverable)', () => {
+    const { fileItem, newItem, openRecent, print } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown'); // Open Recent
+    key(openRecent, 'ArrowDown'); // Print — disabled, but still reachable
+    expect(document.activeElement).toBe(print);
+  });
+
+  it('Enter/Space on a disabled item does not activate it', () => {
+    const { fileItem, newItem, onSelect, openRecent, print } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowDown');
+    expect(document.activeElement).toBe(print);
+    key(print, 'Enter');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a pointer click on a disabled item does not activate it', () => {
+    const { fileItem, onSelect, print } = mount();
+    fileItem.click();
+    print.click();
+    expect(onSelect).not.toHaveBeenCalledWith('Print');
+  });
+});
+
+describe('MenubarElement a11y — Escape and Tab at the top-level dropdown', () => {
+  it('Escape at depth 0 closes the dropdown and keeps focus on the SAME top item (no lateral move)', () => {
+    const { fileItem, newItem } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'Escape');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fileItem);
+  });
+
+  it('Tab closes the whole open tree (dismiss-before-leaving), and does not preventDefault', () => {
+    const { doc1, fileItem, newItem, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowRight');
+    expect(document.activeElement).toBe(doc1);
+    const event = key(doc1, 'Tab');
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(openRecent.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fileItem);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe('MenubarElement a11y — outside pointer close', () => {
+  it('closes the open menu on an outside pointerdown without stealing focus back', () => {
+    const { fileItem, newItem } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    key(fileItem, 'ArrowDown');
+    expect(document.activeElement).toBe(newItem);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(fileItem.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).not.toBe(fileItem);
+  });
+});
+
+describe('MenubarElement a11y — hover follows highlight within an open level', () => {
+  it('hovering an item in an open level highlights AND focuses it', () => {
+    const { fileItem, newItem, print } = mount();
+    key(fileItem, 'ArrowDown');
+    expect(document.activeElement).toBe(newItem);
+    print.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(print.getAttribute('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(print);
+  });
+});
+
+describe('MenubarElement a11y — reconnect resync', () => {
+  it('resets to fully closed after a disconnect while open, and opens correctly on the next interaction', () => {
+    const { el, fileItem, newItem } = mount();
+    key(fileItem, 'ArrowDown');
+    expect(document.activeElement).toBe(newItem);
+
+    el.remove();
+    document.body.append(el);
+
+    const reFile = el.querySelector<HTMLElement>('[data-menubar-item]')!;
+    expect(reFile.getAttribute('aria-expanded')).toBe('false');
+    key(reFile, 'ArrowDown');
+    expect(reFile.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+// The dropdown is nested inside its top-level item, so a click on non-item content inside it (a
+// separator, a label, padding) resolves to the owning top item; it must not re-open its menu and
+// reset the highlight to the first item.
+describe('MenubarElement — a click on non-item content inside an open dropdown', () => {
+  it('keeps the menu open and the highlighted item highlighted', () => {
+    const el = document.createElement('sb-menubar') as MenubarElement;
+    el.innerHTML = `<div data-menubar-item>File<div data-menu-content>
+      <button data-menu-item>New</button><hr data-sep><button data-menu-item>Open</button></div></div>`;
+    document.body.append(el);
+    const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
+    const [newItem, openItem] = Array.from(el.querySelectorAll<HTMLElement>('[data-menu-item]'));
+    top.click(); // open File
+    expect(top.getAttribute('aria-expanded')).toBe('true');
+    openItem!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    expect(openItem!.hasAttribute('data-highlighted')).toBe(true);
+
+    el.querySelector<HTMLElement>('[data-sep]')!.click();
+
+    expect(top.getAttribute('aria-expanded')).toBe('true');
+    expect(openItem!.hasAttribute('data-highlighted')).toBe(true);
+    expect(newItem!.hasAttribute('data-highlighted')).toBe(false);
+  });
+});

@@ -1,0 +1,129 @@
+/** @vitest-environment jsdom */
+// A failed commit reaches `commitFailed` with the original thrown object, which may return issues to
+// show instead of the generic save-failed string, so a server field error (409/422) can reach the
+// field it names.
+import { afterEach, describe, expect, it } from 'vitest';
+import { html, type TemplateResult } from 'lit-html';
+import {
+  defineFormElement,
+  FormAssociatedElement,
+  type FormSchemaIssue,
+  type FormSchemaResult,
+} from './form-associated-element.js';
+
+interface TitleDraft {
+  title: string;
+}
+
+class FieldError extends Error {
+  public constructor(
+    public readonly field: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+class CommitErrorProbe extends FormAssociatedElement<TitleDraft, TitleDraft, TitleDraft> {
+  public failure: unknown = new Error('offline');
+  public mapFailure: ((error: unknown) => readonly FormSchemaIssue[] | void) | undefined;
+  public readonly observed: unknown[] = [];
+
+  public submitNow(): Promise<void> {
+    return this.handleSubmit(new Event('submit', { cancelable: true }));
+  }
+
+  public get draftTitle(): string {
+    return this.draft.title;
+  }
+
+  protected commitValue(): Promise<void> {
+    return Promise.reject(this.failure);
+  }
+
+  protected override commitFailed(
+    error: unknown,
+    configuration: TitleDraft
+  ): readonly FormSchemaIssue[] | void {
+    this.observed.push(error);
+    return this.mapFailure === undefined
+      ? super.commitFailed(error, configuration)
+      : this.mapFailure(error);
+  }
+
+  protected createDraft(configuration: TitleDraft): TitleDraft {
+    return { ...configuration };
+  }
+
+  protected fieldLabel(field: string): string {
+    return field;
+  }
+
+  protected parseDraft(draft: TitleDraft): FormSchemaResult<TitleDraft> {
+    return { data: draft, success: true };
+  }
+
+  protected template(): TemplateResult {
+    return html`${this.validationSummary()}<input name="title" .value=${this.draft.title} />`;
+  }
+}
+defineFormElement('sb-commit-error-probe', CommitErrorProbe);
+
+function mount(element: CommitErrorProbe): CommitErrorProbe {
+  document.body.append(element);
+  element.configuration = { title: 'Launch plan' };
+  return element;
+}
+
+const summaryText = (element: HTMLElement): string =>
+  element.querySelector('[role="alert"]')?.textContent?.trim() ?? '';
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('FormAssociatedElement — commit failures', () => {
+  it('a field issue from a failed commit marks the field, shows its message, keeps the draft', async () => {
+    const element = mount(new CommitErrorProbe());
+    element.failure = new FieldError('title', 'Title already used in this project');
+    element.mapFailure = (error) =>
+      error instanceof FieldError ? [{ message: error.message, path: [error.field] }] : undefined;
+
+    await element.submitNow();
+
+    const input = element.querySelector('input[name="title"]')!;
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(summaryText(element)).toBe('Title already used in this project');
+    expect(element.draftTitle).toBe('Launch plan');
+  });
+
+  it('a form-level issue from a failed commit shows its message in the summary', async () => {
+    const element = mount(new CommitErrorProbe());
+    element.mapFailure = () => [{ message: 'This task was changed by someone else.', path: [] }];
+
+    await element.submitNow();
+
+    expect(summaryText(element)).toBe('This task was changed by someone else.');
+    expect(element.querySelector('input[name="title"]')!.hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('commitFailed receives the original error object', async () => {
+    const element = mount(new CommitErrorProbe());
+    const failure = new TypeError("Cannot read properties of undefined (reading 'save')");
+    element.failure = failure;
+
+    await element.submitNow();
+
+    expect(element.observed).toEqual([failure]);
+    expect(element.observed[0]).toBe(failure);
+  });
+
+  it('an unmapped failure keeps the generic message', async () => {
+    const element = mount(new CommitErrorProbe());
+
+    await element.submitNow();
+
+    expect(summaryText(element)).toBe('Changes were not saved. Review the form and try again.');
+    expect(element.hasAttribute('data-loading')).toBe(false);
+  });
+});

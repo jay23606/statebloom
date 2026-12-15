@@ -1,0 +1,34 @@
+# positive (invalid) and negative (valid) cases for rules/hand-built-overlay.yml.
+id: hand-built-overlay
+valid:
+  # The library overlay.
+  - |
+    dialog({ title: 'Rename', body: html`<p>Name</p>`, actions: [] });
+  # StateBloom's own elements.
+  - |
+    html`<sb-popover><button slot="trigger">Open</button><p>Body</p></sb-popover>`;
+  # Words that only contain an overlay name.
+  - |
+    html`<div class="dialog-panel" data-role="menu">x</div>`;
+  # An always-visible listbox is not an overlay.
+  - |
+    html`<ul role="listbox" aria-label="Members"><li role="option">a</li></ul>`;
+  # Not an html``/raw`` template.
+  - |
+    const s = '<div role="dialog"></div>';
+invalid:
+  # role="dialog" with aria-modal.
+  - |
+    html`<div role="dialog" aria-modal="true">x</div>`;
+  # A native <dialog>.
+  - |
+    html`<dialog open>x</dialog>`;
+  # role="menu" after an interpolation, and the native popover attribute.
+  - |
+    html`${header}<ul role="menu"><li>a</li></ul><div popover>tip</div>`;
+  # Imperative modal.
+  - |
+    panel.showModal();
+  # Created by hand.
+  - |
+    const d = document.createElement('dialog');

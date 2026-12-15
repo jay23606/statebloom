@@ -1,0 +1,652 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// StateBloom Concepts: the canonical, framework-neutral source of truth for StateBloom's mental
+// model. Every "Coming from <Framework>" page (coming-from-react.astro, coming-from-vue.astro,
+// coming-from-svelte.astro, coming-from-angular.astro, coming-from-solid.astro) is a small
+// translation that maps that framework's idioms onto the concepts defined here and links back with
+// `#<anchor>` fragments: this page owns the depth, the framework pages own the mapping. Section ids
+// below are linked from elsewhere: framework pages and coming-from-react.astro deep-link to them.
+// Do not rename an id without updating every inbound link (grep `href="/concepts/#` across
+// site/src/pages/).
+//
+// Deep pages that already own a concept are linked, not duplicated: /content-projection/ (content
+// composition), /context/ (context), /theming/ (styling tokens), /getting-started/ (inputs
+// walkthrough, lists/keys, cx, fromObject, devtools install).
+---
+<DocsLayout title="StateBloom Concepts">
+  <h1>StateBloom Concepts</h1>
+
+  <p>
+    This page is the single, framework-neutral description of how StateBloom thinks — not a mapping
+    from any one framework's vocabulary. If you already know React, Vue, Svelte, Angular, or Solid,
+    the short "Coming from&hellip;" pages translate <em>from</em> here; this page is what they
+    translate <em>to</em>. Read it on its own if you have no framework background at all, or if you
+    want the real API and the honest edges without a translation layer in between.
+  </p>
+
+  <p>
+    StateBloom is a different runtime, not a dialect of any framework you already know. Its APIs
+    borrow familiar words on purpose (signal, effect, computed, controller) because the underlying
+    ideas — fine-grained reactivity, composable lifecycle-scoped behavior, real DOM events — are not
+    novel. What's different is the surface: no virtual DOM, no diffing pass, no JSX, a light-DOM-only
+    component model, and a deliberately small set of primitives you compose rather than a large
+    built-in ecosystem. Adopting StateBloom is a reorientation toward web-platform primitives, not a
+    port of syntax you already know — every section below says plainly where that reorientation
+    costs you something.
+  </p>
+
+  <nav aria-label="Concepts on this page">
+    <p><strong>On this page:</strong></p>
+    <ul class="toc">
+      <li><a href="#signals">Signals</a></li>
+      <li><a href="#computed">Computed values</a></li>
+      <li><a href="#effects">Effects &amp; cleanup</a></li>
+      <li><a href="#templates">Templates</a></li>
+      <li><a href="#inputs">Component inputs &amp; outputs</a></li>
+      <li><a href="#content">Content composition</a></li>
+      <li><a href="#context">Context</a></li>
+      <li><a href="#lifecycle">Lifecycle &amp; controllers</a></li>
+      <li><a href="#forms">Forms</a></li>
+      <li><a href="#routing">Routing boundaries</a></li>
+      <li><a href="#async">Async resources</a></li>
+      <li><a href="#testing">Testing</a></li>
+      <li><a href="#accessibility">Accessibility</a></li>
+      <li><a href="#debugging">Debugging</a></li>
+    </ul>
+  </nav>
+
+  <h2 id="signals">Signals</h2>
+
+  <p>
+    A <strong>signal</strong> is a writable reactive cell: <code>signal(initial)</code> returns a
+    callable accessor. <em>Calling it reads the value</em> — and, if you're inside a running
+    <code>effect</code>/<code>computed</code>/<code>template</code>, subscribes that reaction to it —
+    while <code>.set(next)</code> writes a new value and notifies subscribers. There is no
+    dependency array to declare: what a reaction reads <em>is</em> its dependency set, re-derived
+    every run.
+  </p>
+
+  <pre><code>{`import { signal } from '@statebloom/view';
+
+const count = signal(0);
+count();          // 0 — reads, and tracks if inside a reaction
+count.get();       // same read, method form (aligns with the TC39 Signals proposal)
+count.peek();      // reads WITHOUT tracking — use inside event handlers
+count.set(1);       // writes; flushes any subscribed effects before returning`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> <code>.set()</code> takes a direct next value only —
+    there is no <code>set(prev =&gt; next)</code> functional-updater overload (a deliberate
+    rejection, not an oversight: a function-typed <code>T</code> would make <code>set(fn)</code>
+    ambiguous). Read-modify-write is one extra call: <code>count.set(count.peek() + 1)</code>. And a
+    <code>.set()</code> flushes synchronously, before it returns — React and Solid both coalesce
+    writes onto a microtask; StateBloom doesn't, unless you wrap the writes in <code>batch(fn)</code>.
+    See <a href="/coming-from-react/#rmw">the React page's read-modify-write note</a> and
+    <a href="/coming-from-react/#sync-timing">its timing section</a> for the full worked examples —
+    the behavior is the same regardless of which framework you're coming from.
+  </p>
+
+  <h2 id="computed">Computed values</h2>
+
+  <p>
+    A <strong>computed</strong> is a lazy, memoized derivation: <code>computed(() =&gt; …)</code>
+    re-runs only when a signal it actually reads changes, and only recomputes on the next
+    <em>read</em> after that (not eagerly on the write) — a push-then-pull design that settles a
+    diamond dependency (two derivations of one source, joined) with exactly one recompute, never a
+    double-fire. No dependency array here either; reads inside the derivation function are the
+    dependencies.
+  </p>
+
+  <pre><code>{`import { computed, signal } from '@statebloom/view';
+
+const count = signal(2);
+const doubled = computed(() => count() * 2);
+doubled();   // 4 — recomputed lazily, memoized until count() changes`}</code></pre>
+
+  <p>
+    <strong>Eject/interop:</strong> a <code>Computed</code> exposes <code>.dispose()</code> to
+    detach it from its sources for good (freezing its last value). Most call sites never need it:
+    a computed is subscribed to its sources only while an effect or another observed computed reads
+    it, so once the last of those is disposed (a view unmounting) its sources let it go, and a later
+    read recomputes it only if a source changed in the meantime.
+  </p>
+
+  <h2 id="effects">Effects &amp; cleanup</h2>
+
+  <p>
+    An <strong>effect</strong> runs its body once immediately, tracks whatever signals it read, and
+    re-runs whenever any of them change. If the body returns a function, that function is treated as
+    a <strong>cleanup</strong>: it runs right before the next re-run, and once more when the effect is
+    disposed — the same cleanup-return convention React's <code>useEffect</code> popularized, kept
+    verbatim because it's a good idea, not because StateBloom imitates React specifically.
+  </p>
+
+  <pre><code>{`import { effect, signal } from '@statebloom/view';
+
+const seconds = signal(0);
+const dispose = effect(() => {
+  const id = setInterval(() => seconds.set(seconds.peek() + 1), 1000);
+  return () => clearInterval(id);   // cleanup: runs before the next re-run, and on dispose
+});
+
+dispose();   // detaches the effect and runs the cleanup one final time`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> that cleanup contract is a <em>per-run</em> concern, not
+    a component-lifetime concern — an effect created inside a component's state and never disposed
+    keeps re-running/cleaning-up on every dependency write, connected or not. It has no
+    built-in dependency array to opt out of re-running (there is nothing to opt out of — tracking is
+    automatic), and no microtask batching by default (see <a href="#signals">Signals</a> above). For
+    work that should run exactly once per component lifetime, scope it explicitly — a
+    <code>ReactiveController</code>'s <code>hostConnected</code>/<code>hostDisconnected</code> (see
+    <a href="#lifecycle">Lifecycle &amp; controllers</a>), or a <code>defineView</code> element's
+    <code>host.addDisposer(...)</code>.
+  </p>
+
+  <p>
+    <strong>Nested effects:</strong> an effect created while another effect (or a computed) is
+    running is owned by it, as in Solid: it is disposed before that parent's next run and when the
+    parent is disposed, so an inner effect keyed on the current selection never piles up one copy
+    per selection. When an effect's lifetime belongs to something else — work a callback starts,
+    one entry of a keyed collection — create it with <code>unowned(() =&gt; effect(…))</code> and
+    dispose it yourself. Elements and controllers already do this: what a <code>defineView</code>
+    element's connection or a controller's <code>hostConnected</code> creates lives until it
+    disconnects, even when a parent's render connected it.
+  </p>
+
+  <h2 id="templates">Templates</h2>
+
+  <p>
+    StateBloom renders with <code>lit-html</code> tagged templates, re-exported from
+    <code>@statebloom/view</code> so a consumer never imports <code>lit-html</code> directly (the
+    dependency stays swappable behind the package boundary). <code>html`…`</code> interpolates
+    values with <code>${'{'}…{'}'}</code>, binds a real DOM event with <code>@event=${'{'}…{'}'}</code>, sets a
+    property (rather than an attribute) with <code>.prop=${'{'}…{'}'}</code>, and toggles a boolean
+    attribute with <code>?attr=${'{'}…{'}'}</code>. There is no virtual DOM diff underneath: an effect
+    that reads a signal re-runs the template function and hands the result to <code>lit-html</code>'s
+    own DOM-patch step, which only touches the specific bindings that changed.
+  </p>
+
+  <pre><code>{`import { html, signal } from '@statebloom/view';
+
+const count = signal(0);
+const view = () => html\`
+  <button @click=\${() => count.set(count() + 1)}>count is \${count()}</button>
+\`;`}</code></pre>
+
+  <p>
+    A <strong>static</strong> list of templates needs nothing special — a plain
+    <code>items.map((i) =&gt; html`…`)</code> renders in order. A list that can be
+    <strong>reordered, filtered, or edited in place</strong> needs identity-keyed reconciliation, or
+    DOM (focus, in-flight transitions, per-row state) gets reused by position and silently lost. Use
+    <code>keyedRepeat(items, keyFn, itemTemplate)</code> for that case; a <code>key=</code> attribute
+    in an <code>html``</code> template is <strong>inert</strong> — it sets a plain HTML attribute
+    and reconciles nothing. See <a href="/getting-started/#lists">Getting Started's list-rendering
+    section</a> for the full worked example and the static check
+    (<code>inert-key-attr-check</code>) that flags the inert-attribute trap.
+  </p>
+
+  <h2 id="inputs">Component inputs &amp; outputs</h2>
+
+  <p>
+    A component built with <code>defineView</code> declares external input across two separate,
+    orthogonal channels rather than one combined props bag — because the platform draws a real line
+    a single object hides: an HTML <em>attribute</em> is a string the DOM can reflect and markup can
+    set; a rich value (object, array, callback, renderable content) can only travel as a JS property.
+  </p>
+
+  <ul>
+    <li>
+      <strong><code>props</code></strong> — coercible primitives (<code>string | number |
+      boolean</code>) that HTML markup can set. Reflected as a kebab-cased observed attribute
+      <em>and</em> a settable JS property; coerced on read.
+    </li>
+    <li>
+      <strong><code>properties</code></strong> — objects, arrays, callbacks (an "output" in the Vue/
+      Angular sense is just a callback here — <code>onSelect: (value) =&gt; void</code>), or
+      <code>Renderable</code> content, handed from JS only. Never reflected, never coerced, writes
+      deduped by <code>Object.is</code>.
+    </li>
+  </ul>
+
+  <pre><code>{`import { defineView, html } from '@statebloom/view';
+
+defineView({
+  tag: 'sb-user-card',
+  props: { heading: '' },                 // string -> observed attribute + property
+  properties: {
+    user: { name: '' },                   // object -> property only
+    onSelect: (_name: string) => {},      // callback ("output") -> property only
+  },
+  state: () => ({}),
+  template: (_s, { heading, user, onSelect }) => html\`
+    <h3>\${heading()}</h3>
+    <button @click=\${() => onSelect()(user().name)}>\${user().name}</button>
+  \`,
+});`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> a colliding input name (one that shadows a real
+    <code>HTMLElement</code>/<code>Element</code>/<code>Node</code> member — <code>title</code>,
+    <code>slot</code>, <code>id</code>, …) throws an <code>Error</code> at definition time rather than
+    silently hijacking the native member. The full decision table and the reserved-name rule are the
+    single source of truth on <a href="/getting-started/#inputs">Getting Started's "Rich inputs"
+    section</a> — this page doesn't restate it.
+  </p>
+
+  <h2 id="content">Content composition</h2>
+
+  <p>
+    When a consumer authors markup <em>between</em> your component's tags declaratively —
+    <code>&lt;user-card&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/user-card&gt;</code> — that's
+    <strong>content composition</strong>, distinct from a <code>properties</code> value handed from
+    JS. Every <code>defineView</code> element exposes it as <code>inputs.content</code>: the
+    element's real light-DOM children, moved (never cloned) into the template wherever you
+    interpolate it.
+  </p>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> <code>defineView</code> components are light DOM with no
+    shadow root, so there is no live <code>&lt;slot&gt;</code> — a native slot only projects inside a
+    shadow tree. <code>inputs.content</code> is captured <em>once</em>, at first connect; it is a
+    plain, non-signal value, not reactive to a later <code>appendChild</code>/<code>innerHTML</code>
+    write. Content that must change after connect belongs in a <code>properties</code> entry typed
+    <code>Renderable</code> instead. The full composition-mechanism map (content vs. properties vs.
+    the ADR-0010 compound-parts convention) and the "coming from Lit — where's my
+    <code>&lt;slot&gt;</code>?" answer live on <a href="/content-projection/">Content &amp; Slots</a>
+    — the authoritative page for this concept.
+  </p>
+
+  <h2 id="context">Context</h2>
+
+  <p>
+    <strong>Context</strong> is dependency injection for a mid-tree concern (theme, density, an i18n
+    namespace) that would otherwise have to be threaded as props/properties through components that
+    don't care about it. StateBloom implements the Web Components Community Group
+    <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/context.md">Context
+    Protocol</a> from scratch — a <code>context-request</code> event, the same wire protocol
+    <code>@lit/context</code> uses — so a StateBloom provider can serve a Lit consumer and vice versa
+    with zero shared dependency.
+  </p>
+
+  <pre><code>{`import { ContextProvider, consume, createContext } from '@statebloom/view';
+
+const ThemeContext = createContext<'light' | 'dark'>(Symbol('theme'));
+// Provider: new ContextProvider(host, () => host, ThemeContext, themeSignal)
+// Consumer: const theme = consume(host, () => host, ThemeContext); // ReadonlySignal<T | undefined>`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> the nearest provider up the DOM tree answers a request
+    and stops its propagation — there is no module-level "context value," so two independent app
+    roots on one page never collide. Provide a <code>Signal&lt;T&gt;</code> (rather than a plain
+    value) and every consumer re-renders reactively when it changes, with no extra subscription
+    protocol. Full API and the side-by-side idiom mapping live on
+    <a href="/context/">Where's context?</a> — the authoritative page for this concept.
+  </p>
+
+  <h2 id="lifecycle">Lifecycle &amp; controllers</h2>
+
+  <p>
+    Reusable, stateful behavior (a subscription, a keyboard-navigation manager, a positioning engine)
+    factors into a <strong>reactive controller</strong> — a small class attached to a host element via
+    <code>host.addController(this)</code> — rather than a hook or a mixin. Its
+    <code>hostConnected</code>/<code>hostDisconnected</code> callbacks acquire and release resources
+    symmetrically across reconnects; <code>hostUpdate</code>/<code>hostUpdated</code> hook the render
+    cycle itself. The member names are Lit's, verbatim and deliberately — a Lit
+    <code>ReactiveController</code> is structurally interoperable with a StateBloom host, and vice versa,
+    with zero shared runtime dependency.
+  </p>
+
+  <pre><code>{`import { defineView, RovingTabindexController } from '@statebloom/view';
+
+defineView({
+  tag: 'member-picker',
+  state: (_props, host) => {
+    // Constructed right here — the controller attaches itself via host.addController(this).
+    new RovingTabindexController(host, {
+      container: () => host.querySelector('[role="listbox"]'),
+      items: () => Array.from(host.querySelectorAll('[role="option"]')),
+    });
+    return {};
+  },
+  template: () => html\`…\`,
+});`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> a controller's <code>hostConnected</code>/
+    <code>hostDisconnected</code> re-fire on every real connect/disconnect cycle (symmetric,
+    reacquire-on-reconnect) — that's different from an <code>effect()</code>'s per-run cleanup (see
+    <a href="#effects">Effects &amp; cleanup</a>), which knows nothing about the host's own lifecycle.
+    A component that needs one-shot, terminal (non-reacquiring) teardown for an effect scoped to the
+    whole component lifetime uses <code>host.addDisposer(...)</code> instead of a controller.
+  </p>
+
+  <h2 id="forms">Forms</h2>
+
+  <p>
+    A <strong>field</strong> pairs a label with a control, wiring the
+    <code>for</code>/<code>id</code> association and <code>aria-describedby</code>/
+    <code>aria-invalid</code> chaining for you; <code>field()</code> is a stateless render-callback
+    primitive, not a stateful control of its own. A form-associated element that submits,
+    participates in native validity, and reports a value the surrounding <code>&lt;form&gt;</code>
+    can read extends <code>FormAssociatedElement</code> — draft-then-commit, backed by
+    <code>ElementInternals</code>, not a parallel React-only state tree.
+  </p>
+
+  <pre><code>{`import { html } from '@statebloom/view';
+import { field } from '@statebloom/view/forms';
+
+field(
+  { id: 'title', label: 'Title', error: titleError },
+  ({ id, describedBy, ariaInvalid }) => html\`<input
+    id=\${id}
+    aria-describedby=\${describedBy ?? nothing}
+    aria-invalid=\${ariaInvalid}
+  />\`
+);`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> there is no controlled-input abstraction unifying
+    "value + change handler" the way React/Vue's <code>v-model</code>-style bindings do — a control's
+    value is a signal you read/write explicitly. <code>FormAssociatedElement</code> validates a draft
+    against a Zod-shaped schema and surfaces per-field issues individually
+    (<code>fieldError</code>/<code>fieldErrorEntries</code>) rather than one opaque error object.
+  </p>
+
+  <h2 id="routing">Routing boundaries</h2>
+
+  <p>
+    <code>@statebloom/router</code> is a framework-neutral Navigation-API SPA router: pure URL/path
+    functions (<code>parsePath</code>, <code>matchRoutes</code>), three interchangeable
+    <code>RouterNavigator</code> implementations (in-memory, History API, Navigation API), and a
+    module-level <code>currentMatch</code> signal the host's router loop writes and any view reads
+    reactively. It has zero knowledge of your domain: a route's dependency keys are a generic
+    <code>TDepKey</code> the host binds to its own closed union.
+  </p>
+
+  <pre><code>{`import { matchRoutes, type RouteObject } from '@statebloom/router';
+
+type AppRouteDepKey = 'authStore' | 'navigator';
+const routes = [
+  { path: '/', mount, deps: ['authStore', 'navigator'] },
+] as const satisfies RouteObject<AppRouteDepKey>[];
+
+const matches = matchRoutes(routes, location.pathname);`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> there is no built-in data-loader/route-action
+    integration (React Router's loaders, SvelteKit's <code>load</code>) — a route boundary matches a
+    URL to a mount function and its declared dependencies; fetching data inside that mount is the
+    same <a href="#async">async resource</a> or kernel-projection story as anywhere else in the app.
+    The package is pre-publish (<code>private: true</code>) — see its
+    <a href="https://github.com/statebloom/statebloom/tree/main/packages/router#readme">README</a>
+    for the current maturity/consumer story.
+  </p>
+
+  <h2 id="async">Async resources</h2>
+
+  <p>
+    <code>createAsyncResource()</code> names the <code>{'{'}data, loading, error{'}'}</code> shape a
+    one-off REST/imperative fetch always needs, plus one-in-flight cancellation (a newer
+    <code>run()</code> aborts and supersedes an older one). It is a small userland helper built on
+    <code>signal</code> and an abort-handle — not a new reactive primitive, and not a data-sync
+    mechanism.
+  </p>
+
+  <pre><code>{`import { createAsyncResource } from '@statebloom/view';
+
+const resource = createAsyncResource<Item[]>();
+await resource.run((signal) => fetch('/api/items', { signal }).then((r) => r.json()));
+resource.data();     // Item[] | undefined
+resource.loading();  // boolean
+resource.error();    // unknown`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> there is no <code>&lt;Suspense&gt;</code> boundary that
+    suspends a subtree while data loads — the pending/loaded/error state is an ordinary signal a
+    template branches on explicitly. And this is deliberately <em>not</em> the answer for synced,
+    durable, or shared data: reach for a kernel-backed projection for
+    anything that syncs — <code>createAsyncResource</code> is scoped narrowly to the one-off,
+    non-kernel REST path.
+  </p>
+
+  <h2 id="testing">Testing</h2>
+
+  <p>
+    <code>@statebloom/testing</code> is the adopter-facing component-testing kit: registry-safe
+    fresh tags (the <code>CustomElementRegistry</code> can never un-define a tag, so tests need
+    disposable ones), fixture mount/cleanup, and connect/disconnect/reconnect lifecycle helpers, plus
+    an opt-in DOM-shims entry (<code>@statebloom/testing/setup</code>) for jsdom/happy-dom environment
+    gaps unrelated to any specific component.
+  </p>
+
+  <pre><code>{`import { cleanup, freshTag, mount, settle } from '@statebloom/testing';
+import { defineView, html, signal } from '@statebloom/view';
+
+afterEach(cleanup);
+
+it('increments on click', async () => {
+  const tag = freshTag();
+  const count = signal(0);
+  defineView({ tag, state: () => ({ count }), template: ({ count }) => html\`<button>\${count()}</button>\` });
+
+  const { el } = mount(tag);
+  count.set(1);
+  await settle();
+  expect(el.querySelector('button')?.textContent).toBe('1');
+});`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> the kit is deliberately dependency-free and does not
+    bundle Testing-Library-style query/interaction helpers or an assertion library — it owns element
+    lifecycle and DOM fixture hygiene only. Add <code>@testing-library/dom</code>, <code>user-event</code>,
+    or <code>axe-core</code> yourself for querying/interacting/asserting; see the package's own
+    <a href="https://github.com/statebloom/statebloom/tree/main/packages/testing#readme">README</a>
+    "Interop recipes" for the exact recipes.
+  </p>
+
+  <h2 id="accessibility">Accessibility</h2>
+
+  <p>
+    Accessibility is a baked-in construction rule for every shipped primitive, not a bolt-on layer:
+    interactive state (selected, disabled, loading) is exposed as a <code>data-*</code> attribute a
+    consumer can style, and composite widgets are built as reusable
+    <a href="#lifecycle">reactive controllers</a> that own the real WAI-ARIA pattern.
+    <code>RovingTabindexController</code> is the canonical example: it applies
+    <code>role="listbox"</code>/<code>role="option"</code>, manages roving <code>tabindex</code>
+    (exactly one item is a Tab stop), and re-syncs on every re-render — not just at connect — so a
+    filtered/reordered item set never leaves stray Tab stops behind.
+  </p>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> there is no accessibility framework or automatic
+    audit built into the runtime itself — <code>RovingTabindexController</code> and friends encode
+    one correct pattern each, and a new composite widget still has to pick and implement the right
+    WAI-ARIA APG pattern deliberately. Verify with real tooling (<code>axe-core</code>, a screen
+    reader) via <a href="#testing">the testing kit's interop recipes</a> above, not by assumption.
+    <a href="/accessibility/">Accessible Components</a> is the authoring guide: the rules, the test
+    that proves StateBloom follows each one, and what a component's own <code>.a11y.test.ts</code>
+    should contain.
+  </p>
+
+  <h3 id="announcing">Announcing transient messages</h3>
+
+  <p>
+    <code>announce(message, options)</code> is the one entry point for a transient screen-reader
+    message — a save confirmation, a validation summary, a background sync notice. It owns a single
+    polite/assertive live-region pair, created once per document and already present in the DOM before
+    any text is written into it (a live region inserted <em>with</em> its text often never announces).
+    No component should author its own <code>aria-live</code> element for a message that comes and
+    goes — reach for <code>announce()</code> instead.
+  </p>
+
+  <p>
+    Two failure modes look similar but are not the same problem, and <code>announce()</code> handles
+    them differently. Writing the exact same text into a live region twice in a row often produces no
+    second announcement at all, because nothing about the DOM node's content changed — a deliberate
+    repeat (the user retries and hits the same error again) still has to speak. <code>announce()</code>
+    clears the region and re-writes the message a beat later so the two writes land as distinct
+    mutations, at the cost that a screen reader batching same-tick DOM changes can still occasionally
+    coalesce them. Separately, two independent call sites reacting to <em>one</em> underlying event —
+    say, a durable inline error and a supplemental toast both describing the same failed request —
+    calling <code>announce()</code> with identical text within a short window collapse to a single
+    spoken announcement instead of two.
+  </p>
+
+  <p>
+    <strong>Reserve <code>{'{ politeness: \'assertive\' }'}</code> for genuinely interrupting
+    conditions</strong> — a session about to expire, a destructive action about to auto-commit —
+    where losing the interruption would cause real harm. For most errors, a <strong>durable
+    surface</strong> the user can return to and re-read (an inline field error, a
+    <code>role="alert"</code> summary that stays on screen) is the more correct answer than an
+    assertive interruption that vanishes the moment it is spoken; pair it with a <code>polite</code>
+    announcement, or no announcement at all if the surface's own appearance already draws the eye.
+  </p>
+
+  <h3 id="notification-policy">Notification policy — transient toasts vs. persistent errors</h3>
+
+  <p>
+    A toast (<code>toast.error()</code> / <code>toast.success()</code>) is for a
+    <strong>transient acknowledgement</strong>: it auto-dismisses on a default timer and is gone
+    whether or not the user saw it. That is the right shape for "Saved" or a low-stakes error the
+    user can simply retry. It is the <em>wrong</em> shape for a <strong>recovery-relevant
+    failure</strong> — one the user needs to actually read, understand, and act on — because the
+    same default timer can make it vanish before that happens.
+  </p>
+
+  <p>
+    Reach for <code>toast.critical(message, options?)</code> (sugar for
+    <code>toast.error(message, {'{ ...options, persistent: true }'})</code>) for that second case.
+    A persistent toast never starts an auto-dismiss timer — not "a very long one" — so it stays
+    until the user dismisses it (its dismiss button is always present) or the emitting code calls
+    <code>toast.retract(id)</code> once the underlying condition resolves on its own (the id is the
+    return value of <code>toast.error</code>/<code>toast.success</code>/<code>toast.critical</code>).
+    There is no magic duration value for this — <code>{'{ duration: Infinity }'}</code> is
+    deliberately not the answer, because a reader of that call site would have to already know the
+    toaster's internals to know what it means.
+  </p>
+
+  <p>
+    <strong>A persistent toast supplements a durable surface; it does not replace one.</strong> A
+    critical, recovery-relevant failure should <em>also</em> have a durable inline/page/dialog
+    representation — an inline field error, an <code>errorState()</code> banner, a dialog — with a
+    recovery action where one exists. The toast is a supplementary heads-up, not the sole place the
+    failure lives; if the toast is the only place a critical error shows up, that is a signal the
+    durable surface is missing, not that the toast should try to be one.
+  </p>
+
+  <p>
+    Pairing a durable surface with a supplemental toast for <em>one</em> failure raises the same
+    double-announcement risk <a href="#announcing">described above</a> — and it is solved the same
+    way. A persistent toast keeps its <code>role="alert"</code>/<code>role="status"</code> (so a
+    screen reader inspecting the notification region still finds it identified by type) but adds an
+    explicit <code>aria-live="off"</code> override and speaks through the shared
+    <code>announce()</code> primitive instead of its role's own implicit announcement. If a durable
+    surface describing the same failure also calls <code>announce()</code> with matching text within
+    the de-dupe window, the two collapse into a single spoken announcement automatically — no
+    coordination code needed at either call site. Ordinary (non-persistent) toasts are unaffected:
+    they keep announcing through their role exactly as before, since they are never expected to be
+    paired with a durable surface in the first place.
+  </p>
+
+  <h3 id="focus-not-obscured">Focus not obscured</h3>
+
+  <p>
+    <strong>WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum), Level AA:</strong> "When a user
+    interface component receives keyboard focus, the component is not entirely hidden due to
+    author-created content." Sticky headers/footers and toast notifications are the canonical
+    failure shapes the spec names — both exist in StateBloom, so both get a policy rather than an
+    assumption.
+  </p>
+
+  <p>
+    A sticky element that stays in normal document flow (a mobile header pinned with
+    <code>position: sticky</code>) can end up covering a control scrolled into view by
+    <code>Tab</code> or <code>scrollIntoView()</code> unless the scroll container reserves the
+    sticky element's height as <code>scroll-padding-top</code>. StateBloom ties both sides to <em>one</em>
+    CSS custom property — the sticky element's own <code>min-height</code> and the scroll padding
+    that compensates for it — so they cannot silently drift apart as either one changes.
+  </p>
+
+  <p>
+    The toast stack (<code>fixed</code>, top-anchored) cannot be structurally guaranteed to never
+    overlap a focused control the same way — at Level AA, partial overlap is conforming, only
+    <em>total</em> coverage violates the criterion. Rather than assume that, StateBloom's own component
+    gallery measures it directly: <code>document.elementFromPoint()</code>, sampled across a grid of
+    points on a focused control (not just its center, and not rect-intersection alone — paint order
+    and stacking matter), at the narrowest/shortest supported viewports, with the toast present. That
+    measurement is the durable regression guard, not a one-time check.
+  </p>
+
+  <h2 id="debugging">Debugging</h2>
+
+  <p>
+    <code>@statebloom/devtools</code> is the dev-only, opt-in debugging surface: one call,
+    <code>installStatebloomDevtools(...)</code>, enables an inspector (intents, traces, subscriptions —
+    <kbd>⌥⇧I</kbd>), a render-profiler HUD (<kbd>⌥⇧P</kbd>: input-to-paint latency and
+    signal propagation cost per turn, then renders per host), a signal graph (<kbd>⌥⇧G</kbd>: what a
+    selected signal reads, what reads it and its last change), and — the piece with no equivalent in a
+    React/Redux DevTools story — a <strong>time-travel scrubber</strong> over an append-only intent
+    log.
+  </p>
+
+  <pre><code>{`if (import.meta.env.DEV) {
+  const { installStatebloomDevtools } = await import('@statebloom/devtools');
+  installStatebloomDevtools({ store: myStoreSource, timeTravel: myIntentLogSource });
+}`}</code></pre>
+
+  <p>
+    <strong>Honest non-equivalence:</strong> the Lit DevTools browser extension does not inspect
+    StateBloom elements — StateBloom elements are plain <code>HTMLElement</code> subclasses rendering via
+    bare <code>lit-html</code>, not <code>LitElement</code>s, so the extension's
+    <code>ReactiveElement</code>-based discovery never finds them. The browser's own Elements panel
+    (light-DOM custom elements are just tags with inspectable children) covers the "see my tree" need
+    natively instead. Keep the install call behind a dev gate — the whole package tree-shakes out of
+    a production build.
+  </p>
+
+  <h2 id="translations">Framework translations</h2>
+
+  <p>
+    Coming from a specific framework? These pages map its idioms onto the concepts above — small
+    translations, not a second copy of this depth:
+  </p>
+
+  <ul>
+    <li><a href="/coming-from-react/">Coming from React</a></li>
+    <li><a href="/coming-from-vue/">Coming from Vue</a></li>
+    <li><a href="/coming-from-svelte/">Coming from Svelte</a></li>
+    <li><a href="/coming-from-angular/">Coming from Angular</a></li>
+    <li><a href="/coming-from-solid/">Coming from Solid</a></li>
+  </ul>
+
+  <p>
+    None of these — including this page — promise ecosystem breadth or syntax-compatible imitation of
+    any framework. StateBloom is a small, auditable runtime for local-first, desktop-class applications;
+    adopting it is a reorientation toward web-platform primitives, and every honest-non-equivalence
+    note above is the map of exactly where that reorientation costs you something.
+  </p>
+
+  <style>
+    .toc {
+      column-count: 2;
+      column-gap: 2rem;
+    }
+    @media (max-width: 40rem) {
+      .toc {
+        column-count: 1;
+      }
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+  </style>
+</DocsLayout>

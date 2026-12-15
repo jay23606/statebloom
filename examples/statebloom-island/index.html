@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>StateBloom island — no-build</title>
+    <link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
+    <!--
+      This import map is the entire toolchain: no bundler, no framework. The page imports the
+      @statebloom/ui root entry, whose modules reach @statebloom/view's root barrel and overlays
+      entry, which re-export AnchorController/AnimationController and pull in @floating-ui/dom and
+      motion's full transitive graph. The keys are exactly @statebloom/ui and the dependency
+      closure of its package.json, less the workspace packages no module of the page imports:
+      @statebloom/view declares @statebloom/boundaries for types only and loads
+      @statebloom/observe only where process.env.NODE_ENV exists, which it does not on this page.
+      scripts/check-statebloom-island-conformance.mjs fails, naming the specifier, when they differ.
+      The CDN URLs/versions here are for local dev convenience only and are not the verified path:
+      the check proves the island against a packed tarball with its own rewritten import map. See
+      this directory's README for that distinction. The third-party pins must still sit inside the
+      ranges the packages declare: bump them along with those package.json ranges. The
+      @statebloom/* pins are 0.1.0, the workspace version; those packages are not published yet, so
+      these URLs are not verified to resolve.
+    -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@statebloom/ui": "https://esm.sh/@statebloom/ui@0.1.0",
+          "@statebloom/view": "https://esm.sh/@statebloom/view@0.1.0",
+          "tslib": "https://esm.sh/tslib@2.9.1",
+          "tailwind-merge": "https://esm.sh/tailwind-merge@3.7.0",
+          "lit-html": "https://esm.sh/lit-html@3.3.3",
+          "motion": "https://esm.sh/motion@12.42.2",
+          "framer-motion": "https://esm.sh/framer-motion@12.42.2",
+          "motion-dom": "https://esm.sh/motion-dom@12.42.2",
+          "motion-utils": "https://esm.sh/motion-utils@12.39.0",
+          "@floating-ui/dom": "https://esm.sh/@floating-ui/dom@1.8.0",
+          "@floating-ui/core": "https://esm.sh/@floating-ui/core@1.8.0",
+          "@floating-ui/utils": "https://esm.sh/@floating-ui/utils@0.2.12"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!--
+      data-initial-value stands in for what a real Django/Rails/HTMX template would interpolate
+      server-side, e.g. `data-initial-value="{{ user.full_name }}"`.
+    -->
+    <div id="name-field-mount" data-initial-value="Ada Lovelace"></div>
+
+    <script type="module">
+      import { defineInput } from '@statebloom/ui';
+
+      defineInput(); // registers sb-input under its default tag
+
+      const mount = document.querySelector('#name-field-mount');
+      const inputEl = document.createElement('sb-input');
+      mount.replaceWith(inputEl);
+
+      // Gates whether an empty field is shown as invalid. Without this, `invalid` would recompute
+      // on every keystroke (`onInput` below fires on every keystroke, not just on blur), so
+      // clearing the field would flip data-invalid/aria-invalid immediately, and the focusout
+      // listener's re-render would be a no-op, since it re-renders with the same already-current
+      // value. `touched` makes "shows once the user leaves the field" hold: it stays false (and
+      // invalid stays false) until focusout sets it true.
+      let touched = false;
+
+      function validate(value) {
+        return value.trim().length > 0 ? null : 'Full name is required.';
+      }
+
+      function render(value) {
+        const error = validate(value);
+        const invalid = touched && error !== null;
+        inputEl.configuration = {
+          label: 'Full name',
+          name: 'full_name',
+          value,
+          invalid,
+          errorMessage: invalid ? error : undefined,
+          onInput: (next) => render(next),
+        };
+      }
+
+      render(mount.dataset.initialValue ?? '');
+
+      // `blur` does not bubble; `focusout` does. This is how the page learns the user left the
+      // field, to surface validity without re-rendering on every keystroke.
+      document.addEventListener('focusout', (event) => {
+        if (event.target === inputEl.querySelector('input')) {
+          touched = true;
+          render(inputEl.querySelector('input').value);
+        }
+      });
+    </script>
+  </body>
+</html>

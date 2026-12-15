@@ -1,0 +1,404 @@
+/** @vitest-environment jsdom */
+// a11y coverage for `ContextMenuElement`, in the same plain-DOM-assertion, mount-and-assert shape as
+// `menu-element.a11y.test.ts`, because both primitives share the dropdown behavior/a11y contract
+// (roving-tabindex menuitems, Escape/outside-click/Tab dismissal, activate-runs-then-closes); only the
+// open trigger and the anchor reference differ. See packages/view/DESIGN.md, `overlays/context-menu-element.ts`, for why
+// those two differ.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ContextMenuElement } from './context-menu-element.js';
+
+beforeAll(() => {
+  if (!customElements.get('sb-context-menu')) {
+    customElements.define('sb-context-menu', ContextMenuElement);
+  }
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+interface Mounted {
+  content: HTMLElement;
+  disabledItem: HTMLButtonElement;
+  items: HTMLButtonElement[];
+  onSelect: ReturnType<typeof vi.fn>;
+  trigger: HTMLDivElement;
+}
+
+function mount(labels: string[] = ['Rename', 'Duplicate', 'Delete']): Mounted {
+  const el = document.createElement('sb-context-menu');
+  // A plain, non-natively-focusable `<div>`, not a `<button>`, so the suite proves the
+  // primitive makes an arbitrary target area keyboard-reachable itself (tabindex), rather than relying
+  // on the caller happening to pick a focusable element.
+  const trigger = document.createElement('div');
+  trigger.dataset.contextMenuTrigger = '';
+  trigger.textContent = 'Right-click this row';
+  const content = document.createElement('div');
+  content.dataset.contextMenuContent = '';
+  const onSelect = vi.fn();
+  const items = labels.map((label) => {
+    const item = document.createElement('button');
+    item.dataset.contextMenuItem = '';
+    item.textContent = label;
+    item.addEventListener('click', () => onSelect(label));
+    content.append(item);
+    return item;
+  });
+  // A disabled row carries `aria-disabled`, never the native `disabled` attribute.
+  const disabledItem = document.createElement('button');
+  disabledItem.dataset.contextMenuItem = '';
+  disabledItem.setAttribute('aria-disabled', 'true');
+  disabledItem.textContent = 'Archive (unavailable)';
+  disabledItem.addEventListener('click', () => onSelect('Archive'));
+  content.append(disabledItem);
+  el.append(trigger, content);
+  document.body.append(el);
+  return { content, disabledItem, items, onSelect, trigger };
+}
+
+function contextMenuEvent(x: number, y: number): MouseEvent {
+  return new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y });
+}
+
+function keydown(target: EventTarget, key: string, shiftKey = false): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, shiftKey });
+  target.dispatchEvent(event);
+  return event;
+}
+
+describe('ContextMenuElement a11y', () => {
+  it('wires menu-button ARIA and menuitem roles, makes the trigger focusable, starts closed', () => {
+    const { content, items, trigger } = mount();
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-controls')).toBe(content.id);
+    // The target is a plain `<div>` — the primitive must make it keyboard-reachable itself, since the
+    // Shift+F10 / ContextMenu-key path requires DOM focus on it.
+    expect(trigger.tabIndex).toBe(0);
+    expect(content.getAttribute('role')).toBe('menu');
+    expect(content.hidden).toBe(true);
+    for (const item of items) expect(item.getAttribute('role')).toBe('menuitem');
+  });
+
+  it('does not override an already-focusable trigger’s tabindex', () => {
+    const el = document.createElement('sb-context-menu');
+    const trigger = document.createElement('button');
+    trigger.dataset.contextMenuTrigger = '';
+    const content = document.createElement('div');
+    content.dataset.contextMenuContent = '';
+    el.append(trigger, content);
+    document.body.append(el);
+    // A native `<button>` is focusable with no explicit `tabindex` attribute (IDL `.tabIndex` is `0`);
+    // the primitive must not add a redundant attribute over that.
+    expect(trigger.hasAttribute('tabindex')).toBe(false);
+    expect(trigger.tabIndex).toBe(0);
+  });
+
+  it('contextmenu opens the menu, anchored at the pointer, and suppresses the native menu', () => {
+    const { content, items, trigger } = mount();
+    const event = contextMenuEvent(240, 80);
+    trigger.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(content.getAttribute('data-state')).toBe('open');
+    expect(document.activeElement).toBe(items[0]);
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  it('a contextmenu dispatched on an unrelated element is left alone (native menu not suppressed)', () => {
+    const { trigger } = mount();
+    const outside = document.createElement('div');
+    document.body.append(outside);
+    const event = contextMenuEvent(10, 10);
+    outside.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('Shift+F10 opens the menu, anchored to the trigger (no pointer position available)', () => {
+    const { content, items, trigger } = mount();
+    trigger.focus();
+    const event = keydown(trigger, 'F10', true);
+    expect(event.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('the ContextMenu key opens the menu', () => {
+    const { content, trigger } = mount();
+    trigger.focus();
+    const event = keydown(trigger, 'ContextMenu');
+    expect(event.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('F10 without Shift does not open the menu', () => {
+    const { content, trigger } = mount();
+    trigger.focus();
+    keydown(trigger, 'F10', false);
+    expect(content.hidden).toBe(true);
+  });
+
+  it('moves the roving highlight with ArrowDown/ArrowUp/Home/End (clamped)', () => {
+    const { content, items, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0)); // opens on item 0
+    const key = (k: string): void =>
+      void content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+
+    key('ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    key('ArrowUp');
+    key('ArrowUp'); // clamps at the top
+    expect(document.activeElement).toBe(items[0]);
+    key('End'); // lands on the trailing disabled row — still navigable, just not activatable
+    key('ArrowUp');
+    expect(document.activeElement).toBe(items[2]);
+    key('Home');
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('activates the highlighted item on Enter, then closes and restores focus to the trigger', () => {
+    const { content, onSelect, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    expect(onSelect).toHaveBeenCalledWith('Duplicate');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes after activating an item with a pointer click', () => {
+    const { items, onSelect, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    items[2]?.click();
+    expect(onSelect).toHaveBeenCalledWith('Delete');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on Escape and restores focus to the trigger', () => {
+    const { content, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Tab closes the menu', () => {
+    const { content, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Tab' }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on an outside pointer press without stealing focus back', () => {
+    const { content, trigger } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    expect(content.hidden).toBe(false);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).not.toBe(trigger);
+  });
+
+  it('a primary pointerdown on the trigger closes the open menu without stealing focus back ', () => {
+    const { content, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    expect(content.hidden).toBe(false);
+    trigger.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).not.toBe(trigger);
+  });
+
+  it('a right-click on the trigger still closes and reopens the menu', () => {
+    const { content, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2 }));
+    trigger.dispatchEvent(contextMenuEvent(40, 50));
+    expect(content.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a disabled item exposes aria-disabled (not the native attribute), stays navigable, and never activates', () => {
+    const { content, disabledItem, items, onSelect, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(0, 0));
+    expect(disabledItem.getAttribute('aria-disabled')).toBe('true');
+    expect(disabledItem.hasAttribute('disabled')).toBe(false);
+    expect(disabledItem.getAttribute('role')).toBe('menuitem');
+
+    // Keyboard: navigate onto it and press Enter — no activation, menu stays open.
+    for (let i = 0; i < items.length; i += 1) {
+      content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+    }
+    expect(document.activeElement).toBe(disabledItem);
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(content.hidden).toBe(false);
+
+    // Pointer: a direct click on the disabled item must not run its own handler or close the menu.
+    disabledItem.click();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(content.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('never touches item classes (no injected fixed-height class) — role/tabindex/data-* only', () => {
+    // Set the caller's classes before the element connects (mounting/`connectedCallback` is the only
+    // place the primitive could inject a class), then assert they survive byte-for-byte, proving the
+    // primitive never adds a fixed `h-*` (or any other) class of its own, unlike a primitive that
+    // renders its own item markup (`command-element.ts`'s rows, which own their sizing deliberately).
+    const el = document.createElement('sb-context-menu');
+    const trigger = document.createElement('div');
+    trigger.dataset.contextMenuTrigger = '';
+    const content = document.createElement('div');
+    content.dataset.contextMenuContent = '';
+    const item = document.createElement('button');
+    item.dataset.contextMenuItem = '';
+    item.className = 'caller-owned-class no-fixed-height';
+    content.append(item);
+    el.append(trigger, content);
+    document.body.append(el); // fires connectedCallback
+    expect(item.className).toBe('caller-owned-class no-fixed-height');
+  });
+
+  it('re-right-clicking while open repositions rather than leaving a stale open menu behind', () => {
+    const { content, items, trigger } = mount();
+    trigger.dispatchEvent(contextMenuEvent(10, 10));
+    expect(document.activeElement).toBe(items[0]);
+    const second = contextMenuEvent(300, 300);
+    trigger.dispatchEvent(second);
+    expect(second.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+    expect(document.activeElement).toBe(items[0]);
+  });
+});
+
+// The trigger must carry a role that permits `aria-haspopup`/`aria-expanded`. A bare `<div>`'s
+// implicit role is `generic`, and neither attribute is global, so neither is permitted there: axe
+// reports `aria-allowed-attr` at impact critical, and to a screen reader the state is invalid markup
+// to be ignored.
+describe('ContextMenuElement — trigger role supports its ARIA attributes', () => {
+  it('gives a role-less trigger role="button", so aria-haspopup/aria-expanded are allowed', () => {
+    const { trigger } = mount();
+    expect(trigger.getAttribute('role')).toBe('button');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('does not clobber a role the caller chose', () => {
+    const el = document.createElement('sb-context-menu');
+    const trigger = document.createElement('div');
+    trigger.dataset.contextMenuTrigger = '';
+    trigger.setAttribute('role', 'gridcell');
+    const content = document.createElement('div');
+    content.dataset.contextMenuContent = '';
+    const item = document.createElement('button');
+    item.dataset.contextMenuItem = '';
+    content.append(item);
+    el.append(trigger, content);
+    document.body.append(el);
+    expect(trigger.getAttribute('role')).toBe('gridcell');
+  });
+
+  it('leaves a native <button> trigger without an explicit role attribute', () => {
+    const el = document.createElement('sb-context-menu');
+    const trigger = document.createElement('button');
+    trigger.dataset.contextMenuTrigger = '';
+    const content = document.createElement('div');
+    content.dataset.contextMenuContent = '';
+    const item = document.createElement('button');
+    item.dataset.contextMenuItem = '';
+    content.append(item);
+    el.append(trigger, content);
+    document.body.append(el);
+    expect(trigger.hasAttribute('role')).toBe(false);
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+  });
+});
+
+// Taking `role="button"` obliges button behavior. It is also the substance of WCAG 2.1.1 here:
+// Shift+F10 and the ContextMenu key are correct but obscure and missing from most laptop keyboards.
+describe('ContextMenuElement — Enter/Space open the menu', () => {
+  it('opens on Enter and focuses the first item', () => {
+    const { content, items, trigger } = mount();
+    const event = keydown(trigger, 'Enter');
+    expect(event.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('opens on Space and prevents the default page scroll', () => {
+    const { content, trigger } = mount();
+    const event = keydown(trigger, ' ');
+    expect(event.defaultPrevented).toBe(true);
+    expect(content.hidden).toBe(false);
+  });
+
+  it('ignores Enter with a modifier held', () => {
+    const { content, trigger } = mount();
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'Enter',
+    });
+    trigger.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(content.hidden).toBe(true);
+  });
+
+  // Enter/Space from controls nested inside the trigger belong to those controls.
+  describe('keys originating from controls nested in the trigger', () => {
+    function mountNested(): {
+      button: HTMLButtonElement;
+      input: HTMLInputElement;
+      trigger: HTMLElement;
+    } {
+      const { trigger } = mount();
+      const input = document.createElement('input');
+      const button = document.createElement('button');
+      trigger.append(input, button);
+      return { button, input, trigger };
+    }
+    const key = (k: string, init: KeyboardEventInit = {}): KeyboardEvent =>
+      new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+
+    it('does not swallow Space/Enter from a nested input/button nor open the menu', () => {
+      const { button, input, trigger } = mountNested();
+      const space = key(' ');
+      input.dispatchEvent(space);
+      expect(space.defaultPrevented).toBe(false);
+      const enter = key('Enter');
+      button.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(false);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('Enter/Space on the trigger itself still opens the menu', () => {
+      const { trigger } = mountNested();
+      const enter = key('Enter');
+      trigger.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('ContextMenu key and Shift+F10 still open it from a focused descendant', () => {
+      const first = mountNested();
+      const ctxKey = key('ContextMenu');
+      first.input.dispatchEvent(ctxKey);
+      expect(ctxKey.defaultPrevented).toBe(true);
+      expect(first.trigger.getAttribute('aria-expanded')).toBe('true');
+      document.body.replaceChildren();
+      const second = mountNested();
+      second.button.dispatchEvent(key('F10', { shiftKey: true }));
+      expect(second.trigger.getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+});

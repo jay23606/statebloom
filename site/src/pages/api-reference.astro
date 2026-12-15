@@ -1,0 +1,117 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// The five per-package pages, plus @statebloom/view's four subpath pages, are generated
+// (src/pages/api/<slug>.md / src/pages/api/<slug>/<subpath>.md, gitignored) by `npm run gen:api`
+// (scripts/gen-api-reference.mjs, which derives real signatures via the TypeScript Compiler API);
+// run it before `astro build`/`astro dev`.
+// Each package page is that package's own README rendered natively (links fixed up so nothing 404s
+// on this site) plus a generated "Public exports" reference: one entry per exported symbol, with its
+// real signature/generics/option-fields/return-type, doc comment, and source link, all read straight
+// off the package's actual TypeScript declarations (never hand-transcribed), so the reference cannot
+// drift from the package's real exports. Each subpath page is the same treatment applied to one
+// `@statebloom/view` entry point (`package.json`'s `exports` map) instead of the whole package.
+//
+// `slug` is the packages/ directory name and drives the generated route; `name` is the published
+// npm package name shown to readers.
+const packages = [
+  {
+    slug: 'view',
+    name: '@statebloom/view',
+    role: 'Signals + the owned custom-element renderer — `defineView` and the Reactive Controller protocol.',
+  },
+  {
+    slug: 'local-first',
+    name: '@statebloom/local-first',
+    role: 'The data-layer core — store handle, projection registry, optimism-as-join intent machine, sync.',
+  },
+  {
+    slug: 'boundaries',
+    name: '@statebloom/boundaries',
+    role: 'The boundary-contract types (`ProjectionSource`, `Intent`, `CommandDefinition`, …) — types only, no runtime code.',
+  },
+  {
+    slug: 'core',
+    name: '@statebloom/core',
+    role: 'Common foundation types, branded identifiers, and structural contracts.',
+  },
+  {
+    slug: 'observe',
+    name: '@statebloom/observe',
+    role: 'Diagnostic logging, performance observer hooks, and telemetry integration seams.',
+  },
+];
+
+// @statebloom/view's adopter-facing subpaths (its package.json `exports` map, minus the discouraged
+// `/bundle` convenience specifier). Kept in sync with gen-api-reference.mjs's `RUNTIME_SUBPATHS` by
+// hand (both read the same real `package.json` exports map as their source of truth; nothing here
+// is invented independently of it).
+const runtimeSubpaths = [
+  { slug: 'signals', label: '@statebloom/view/signals' },
+  { slug: 'latency-budget', label: '@statebloom/view/latency-budget' },
+  { slug: 'forms', label: '@statebloom/view/forms' },
+  { slug: 'overlays', label: '@statebloom/view/overlays' },
+];
+---
+<DocsLayout title="API Reference">
+  <h1>API Reference</h1>
+  <p>
+    Together these packages are StateBloom's generic core. Each page below renders that
+    package's own README verbatim (the maintained, canonical prose) plus a <strong>generated</strong>
+    "Public exports" reference — every exported symbol's real signature, generics, option fields, and
+    return type, read directly off its actual TypeScript declaration via the TypeScript Compiler
+    API, not a hand-transcribed summary. Neither the prose nor the export reference is retyped by
+    hand here, so neither can silently drift from the packages themselves.
+  </p>
+  <ul>
+    {
+      packages.map((pkg) => (
+        <li>
+          <a href={`/api/${pkg.slug}/`}>
+            <code>{pkg.name}</code>
+          </a>{' '}
+          — {pkg.role}
+        </li>
+      ))
+    }
+  </ul>
+  <h2>@statebloom/view subpaths</h2>
+  <p>
+    Four tree-shakeable entry points into <code>@statebloom/view</code>, each importable on its own
+    without pulling in the rest of the package (its <code>package.json</code> <code>exports</code>
+    map, not a convention layered on top of it):
+  </p>
+  <ul>
+    {
+      runtimeSubpaths.map((sub) => (
+        <li>
+          <a href={`/api/view/${sub.slug}/`}>
+            <code>{sub.label}</code>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <p>
+    New to StateBloom? Start at <a href="/getting-started/">Getting Started</a> — the authoring surface
+    is exactly two idioms, <code>defineView</code> and the <code>ReactiveController</code> protocol.
+    <code>mount*</code> also appears in these READMEs; it is the host app's own internal migration adapter,
+    not part of the public authoring surface, and is called out as such where it appears.
+  </p>
+  <p>
+    See also the <a href="/components/">Component Gallery</a> for every primitive rendered live, and
+    the <a href="/tutorial/">Tutorial</a> for a worked <code>defineView</code> → controller → eject
+    walkthrough.
+  </p>
+  <h2>Documentation policy</h2>
+  <p>
+    <code>npm run gen:api</code>, and so the site's build, fails if either holds: (1) an exported
+    symbol in a covered barrel/subpath has no doc comment from any of (a) real JSDoc on its own
+    declaration, (b) the barrel's one-line comment on the re-export, or (c) narrowly, for the
+    interactive-primitive files documented under "Accessible role, keyboard interaction, and focus
+    behavior", that file's module-header comment; or (2) a relative link this generator rewrites
+    resolves to neither a real in-repo path nor a known in-site route. The only exemption is an
+    explicitly named list in <code>gen-api-reference.mjs</code>
+    (<code>KNOWN_UNDOCUMENTED_EXPORTS</code>); no other undocumented export is exempt.
+  </p>
+</DocsLayout>

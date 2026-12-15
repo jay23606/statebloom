@@ -1,0 +1,256 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// "Coming from Vue": a concise translation from Vue's Composition API onto the canonical concepts
+// defined at /concepts/. This page intentionally does not restate the depth that lives there or on
+// /content-projection/, /context/, /getting-started/; it maps and links.
+---
+<DocsLayout title="Coming from Vue">
+  <h1>Coming from Vue</h1>
+
+  <p>
+    This is a short translation, not a second tutorial: it maps Vue's Composition API idioms onto
+    StateBloom's concepts, each linked back to <a href="/concepts/">StateBloom Concepts</a>, the canonical,
+    framework-neutral source of truth for what each one actually is. StateBloom is not a Vue dialect;
+    where the idioms genuinely diverge, this page says so plainly.
+  </p>
+
+  <h2>The mapping</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Vue (Composition API)</th><th>StateBloom concept</th><th>Note</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>const n = ref(0)</code> / <code>n.value</code></td>
+          <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+          <td>Vue's <code>ref</code> is a boxed <code>.value</code> property; a StateBloom signal is
+            callable: <code>n()</code> reads, <code>n.set(v)</code> writes.</td>
+        </tr>
+        <tr>
+          <td><code>reactive({'{'} a, b {'}'})</code></td>
+          <td><a href="/concepts/#signals">Signal</a> bag: <code>fromObject({'{'} a, b {'}'})</code></td>
+          <td>Vue's <code>reactive</code> is a deep Proxy: nested mutation is tracked. StateBloom's
+            <code>fromObject</code> is shallow, one signal per top-level key; a nested object is
+            replaced wholesale, never deep-tracked.</td>
+        </tr>
+        <tr>
+          <td><code>computed(() =&gt; …)</code></td>
+          <td><a href="/concepts/#computed">Computed value</a>: <code>computed(() =&gt; …)</code></td>
+          <td>Same idea, same laziness. StateBloom's is memoized against the previous value the same
+            way.</td>
+        </tr>
+        <tr>
+          <td><code>watchEffect(() =&gt; …)</code></td>
+          <td><a href="/concepts/#effects">Effect</a>: <code>effect(() =&gt; …)</code></td>
+          <td>Both auto-track reads. <code>watch(source, cb)</code>'s explicit-dependency form maps to
+            <code>effect(on(source, cb))</code>.</td>
+        </tr>
+        <tr>
+          <td><code>&lt;script setup&gt;</code> + <code>&lt;template&gt;</code></td>
+          <td><a href="/concepts/#templates">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+          <td>One factory call in place of the two-block SFC split; templates are
+            <code>lit-html</code> tagged templates, not Vue's template-compiler DSL.</td>
+        </tr>
+        <tr>
+          <td><code>defineProps</code></td>
+          <td><a href="/concepts/#inputs">props / properties</a></td>
+          <td>Vue's single <code>props</code> object splits into two channels: coercible primitives
+            (<code>props</code>) vs. rich values (<code>properties</code>).</td>
+        </tr>
+        <tr>
+          <td><code>defineEmits</code> / <code>emit('update:x', v)</code></td>
+          <td><a href="/concepts/#inputs">a callback <code>properties</code> entry</a></td>
+          <td>No separate emit channel; an "output" is just a callback you're handed as a property
+            (<code>onUpdate: (v) =&gt; void</code>).</td>
+        </tr>
+        <tr>
+          <td><code>&lt;slot&gt;</code> / named slots</td>
+          <td><a href="/concepts/#content"><code>inputs.content</code></a></td>
+          <td>One unnamed zone only, captured once at connect: see "What doesn't map" below.</td>
+        </tr>
+        <tr>
+          <td><code>provide</code> / <code>inject</code></td>
+          <td><a href="/concepts/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
+          <td>Same DI-down-the-tree shape; StateBloom's is the Web Components CG Context Protocol, not
+            Vue-internal.</td>
+        </tr>
+        <tr>
+          <td>a composable <code>useThing()</code></td>
+          <td><a href="/concepts/#lifecycle">Reactive controller</a></td>
+          <td>A class attached via <code>host.addController(this)</code> rather than a function called
+            at setup time; <code>hostConnected</code>/<code>hostDisconnected</code> replace
+            <code>onMounted</code>/<code>onUnmounted</code>.</td>
+        </tr>
+        <tr>
+          <td><code>v-for ... :key="id"</code></td>
+          <td><a href="/concepts/#templates"><code>keyedRepeat</code></a></td>
+          <td>A plain <code>.map()</code> covers a static list; <code>key=</code> in an
+            <code>html``</code> template is inert: <code>keyedRepeat</code> is the real
+            identity-keyed reconciler.</td>
+        </tr>
+        <tr>
+          <td><code>v-model</code></td>
+          <td><a href="/concepts/#forms"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+          <td>No two-way-binding directive; a control's value is a signal you read/write explicitly.</td>
+        </tr>
+        <tr>
+          <td>Vue Router</td>
+          <td><a href="/concepts/#routing"><code>@statebloom/router</code></a></td>
+          <td>A Navigation-API router with zero domain coupling, not a batteries-included router.</td>
+        </tr>
+        <tr>
+          <td>Vue Test Utils</td>
+          <td><a href="/concepts/#testing"><code>@statebloom/testing</code></a></td>
+          <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
+        </tr>
+        <tr>
+          <td>Vue Devtools</td>
+          <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
+          <td>Plus a differentiator Vue Devtools doesn't have: intent-log time-travel.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What doesn't map</h2>
+
+  <ul>
+    <li>
+      <strong>DOM ownership.</strong> Which side owns writing to a given DOM region once a StateBloom
+      element is mounted (self-rendered output, captured content, hand-authored enhancement targets,
+      or an opt-in shadow tree) is the same normative contract for every host,
+      whatever the framework. See
+      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017: Progressive custom-element ownership contract</a>
+      rather than this page restating it per-framework.
+    </li>
+    <li>
+      <strong>Deep reactivity.</strong> Vue's <code>reactive()</code> Proxy tracks nested mutation
+      automatically. StateBloom has no Proxy-based deep reactivity; <code>fromObject</code> is
+      shallow, and a nested value is one whole signal replaced on write, not walked field-by-field.
+    </li>
+    <li>
+      <strong>Named/multiple slots.</strong> Vue's <code>&lt;slot name="header"&gt;</code> has no
+      StateBloom equivalent yet: <code>inputs.content</code> is exactly one unnamed zone. Compose it
+      with <code>properties</code> entries for additional projected regions in the meantime.
+    </li>
+    <li>
+      <strong>Single-file-component compiler.</strong> There is no template DSL, no
+      <code>v-if</code>/<code>v-for</code> directives compiled ahead of time; control flow in a
+      <code>lit-html</code> template is plain JavaScript (a ternary, a <code>.map()</code>).
+    </li>
+  </ul>
+
+  <p>
+    <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; mount one inside
+    an existing Vue app the same way you'd mount any web component (no wrapper library required for
+    the common case), or go the other direction and keep Vue for a content-first shell while a
+    StateBloom island owns one interactive region. Neither app "takes over" the other; the boundary is
+    the DOM element itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and
+    each concept's honest non-equivalence note for where this reorientation costs something.
+  </p>
+
+  <h2>Verified interoperability</h2>
+
+  <p>
+    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
+    StateBloom element: a host rerender that must not reset the element's own state, a keyed
+    replacement that is replacement rather than state loss, one-time content projection with node
+    identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
+    state → element input) asserted to converge inside an explicit bound, including the degenerate
+    case where the host writes back the value it was just handed. Sixteen of the eighteen run on every
+    push; all eighteen run in chromium, webkit and firefox on demand. The rules they test are
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Plain DOM (control)</td>
+          <td>n/a</td>
+          <td><code>el.config = value</code></td>
+        </tr>
+        <tr>
+          <td>React</td>
+          <td>19.2.7</td>
+          <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
+            callback prop</td>
+        </tr>
+        <tr>
+          <td>Vue</td>
+          <td>3.5.41</td>
+          <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
+        </tr>
+        <tr>
+          <td>Svelte</td>
+          <td>5.56.9</td>
+          <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
+            an <code>on*</code>-named callback prop</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
+    that are meant to be used from another framework declare a kebab-case custom event alongside
+    every callback prop that crosses the boundary, and Vue subscribes to it the way it subscribes to
+    any event: <code>&lt;sb-count-button @count-change="handler" /&gt;</code>. That is the path that
+    works, and it is the one to reach for first. Which events an element declares is a fact you can
+    look up rather than guess: they are listed in the package's <code>custom-elements.json</code>.
+  </p>
+
+  <p>
+    <strong>Why the callback prop does not work, and what to do when there is no event.</strong> Vue
+    treats any <code>on*</code> prop as an event listener (<code>onCountChange</code> becomes
+    <code>addEventListener('count-change')</code>) so the element's property never receives it, and
+    a development build warns about it in the console, naming the element and the property. (Vue
+    hyphenates, which is why the habitual <code>onCountChange</code> spelling happens to reach a
+    <code>count-change</code> event here and reaches nothing in React or Svelte. Don't generalise
+    from it.) For a callback prop with no paired event, Vue is the one host with a declarative way
+    out: the <code>.</code> prop modifier, <code>&lt;my-el .onCountChange="handler" /&gt;</code>,
+    forces the DOM-property path. It works before the element is defined too, which the plain form
+    does not.
+  </p>
+
+  <p>
+    <strong>Intentional limits, all asserted rather than assumed.</strong> Before the element's tag is
+    defined React, Vue and Svelte fall back to the attribute channel, so a rich object would be stringified to
+    <code>[object Object]</code>; assign it through the element reference and StateBloom replays it
+    on upgrade. A conditional block (<code>&#123;#if&#125;</code> / <code>v-if</code> / a React conditional)
+    <em>re-creates</em> the element with fresh state when it comes back; the reconnect contract that
+    preserves state applies to the same node being re-inserted, which no vdom host does on its own.
+    A changed identity key is likewise replacement, not state loss. Content projection is one-time:
+    children you author between the tags are moved into the rendered region on first connect and
+    never re-captured. Nothing here ships an adapter or wrapper library; where a framework needs an
+    escape hatch, it is the three lines above.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

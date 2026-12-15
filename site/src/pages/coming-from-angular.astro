@@ -1,0 +1,269 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// "Coming from Angular": a concise translation from Angular (signals-based, current APIs) onto the
+// canonical concepts defined at /concepts/. Intentionally does not restate the depth living there
+// or on /content-projection/, /context/, /getting-started/; it maps and links.
+---
+<DocsLayout title="Coming from Angular">
+  <h1>Coming from Angular</h1>
+
+  <p>
+    This is a short translation, not a second tutorial: it maps Angular's current, signals-based
+    APIs onto StateBloom's concepts, each linked back to <a href="/concepts/">StateBloom Concepts</a>, the
+    canonical, framework-neutral source of truth. StateBloom is not an Angular dialect; where the
+    idioms genuinely diverge (and Angular carries a lot that has no StateBloom equivalent at all: DI,
+    modules/standalone components, decorators, RxJS-first APIs, Zone.js), this page says so plainly.
+  </p>
+
+  <h2>The mapping</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Angular</th><th>StateBloom concept</th><th>Note</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>n = signal(0)</code></td>
+          <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+          <td>The closest name-and-shape match on this whole page; Angular's own signals API calls
+            it a signal too, and reads it the same callable way (<code>n()</code>). Writing differs
+            slightly: Angular also has <code>.update(fn)</code> alongside <code>.set(v)</code>;
+            StateBloom has <code>.set(v)</code> only (see <a href="/concepts/#signals">Signals</a>'s
+            honest non-equivalence note on the rejected functional-updater overload).</td>
+        </tr>
+        <tr>
+          <td><code>d = computed(() =&gt; …)</code></td>
+          <td><a href="/concepts/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
+          <td>Same name, same laziness, same auto-tracking.</td>
+        </tr>
+        <tr>
+          <td><code>effect(() =&gt; {'{'} … {'}'})</code></td>
+          <td><a href="/concepts/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
+          <td>Same name. Angular's <code>effect()</code> schedules its re-run through Angular's own
+            change-detection/microtask machinery; StateBloom's flushes synchronously on the write
+            unless wrapped in <code>batch()</code>: see the timing note on
+            <a href="/concepts/#signals">Signals</a>.</td>
+        </tr>
+        <tr>
+          <td><code>@Component({'{'} template {'}'})</code> class</td>
+          <td><a href="/concepts/#templates">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+          <td>No decorator, no class, no Angular template DSL (<code>*ngIf</code>/<code>*ngFor</code>/
+            pipes); a template is a <code>lit-html</code> tagged template, plain JavaScript
+            expressions and calls.</td>
+        </tr>
+        <tr>
+          <td><code>@Input() x</code> / <code>input()</code> signal input</td>
+          <td><a href="/concepts/#inputs">props / properties</a></td>
+          <td>Angular's newer <code>input()</code> is itself a signal-shaped read; structurally
+            close to a StateBloom <code>props</code>/<code>properties</code> entry, just without the
+            attribute/property channel split.</td>
+        </tr>
+        <tr>
+          <td><code>@Output() x = new EventEmitter()</code> / <code>output()</code></td>
+          <td><a href="/concepts/#inputs">a callback <code>properties</code> entry</a></td>
+          <td>No <code>EventEmitter</code> type; an "output" is a plain callback function handed in
+            as a property.</td>
+        </tr>
+        <tr>
+          <td><code>&lt;ng-content&gt;</code> / <code>&lt;ng-content select="…"&gt;</code></td>
+          <td><a href="/concepts/#content"><code>inputs.content</code></a></td>
+          <td>One unnamed, captured-once zone only: see "What doesn't map" below for
+            <code>select</code>-based named projection.</td>
+        </tr>
+        <tr>
+          <td>Dependency Injection (<code>inject()</code>, providers, tokens)</td>
+          <td><a href="/concepts/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
+          <td>The closest conceptual sibling, not an equivalent: Angular's injector is a
+            whole hierarchical DI system resolved at compile/bootstrap time; StateBloom's context is a
+            single DOM-tree-scoped request/response event with no injector, no providers array, no
+            multi-token resolution.</td>
+        </tr>
+        <tr>
+          <td>a directive / injectable service used from a component</td>
+          <td><a href="/concepts/#lifecycle">Reactive controller</a></td>
+          <td>A class attached via <code>host.addController(this)</code>;
+            <code>hostConnected</code>/<code>hostDisconnected</code> replace
+            <code>ngOnInit</code>/<code>ngOnDestroy</code>. No DI container resolves it: you
+            construct it directly in <code>state()</code>.</td>
+        </tr>
+        <tr>
+          <td><code>*ngFor="let i of items; trackBy: …"</code></td>
+          <td><a href="/concepts/#templates"><code>keyedRepeat</code></a></td>
+          <td>Angular's <code>trackBy</code> and StateBloom's <code>keyedRepeat</code> key function play
+            the identical identity-preservation role. A plain <code>.map()</code> covers a static
+            list; a <code>key=</code> attribute (unlike <code>trackBy</code>) is inert in an
+            <code>html``</code> template.</td>
+        </tr>
+        <tr>
+          <td>Reactive Forms (<code>FormControl</code>) / <code>[(ngModel)]</code></td>
+          <td><a href="/concepts/#forms"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+          <td>No <code>FormGroup</code>/<code>FormControl</code> tree or validators registry; a
+            control's value is a signal, and <code>FormAssociatedElement</code> validates a draft
+            against a Zod-shaped schema directly.</td>
+        </tr>
+        <tr>
+          <td>Angular Router</td>
+          <td><a href="/concepts/#routing"><code>@statebloom/router</code></a></td>
+          <td>A Navigation-API SPA router with zero domain coupling: no route resolvers/guards
+            module, no lazy-loaded feature modules.</td>
+        </tr>
+        <tr>
+          <td>TestBed / Angular Testing Library</td>
+          <td><a href="/concepts/#testing"><code>@statebloom/testing</code></a></td>
+          <td>No injector/module test harness to configure; lifecycle + fixture hygiene only, and
+            no DI to mock.</td>
+        </tr>
+        <tr>
+          <td>Angular DevTools</td>
+          <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
+          <td>Plus intent-log time-travel, which has no Angular-DevTools equivalent.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What doesn't map</h2>
+
+  <ul>
+    <li>
+      <strong>DOM ownership.</strong> Which side owns writing to a given DOM region once a StateBloom
+      element is mounted (self-rendered output, captured content, hand-authored enhancement targets,
+      or an opt-in shadow tree) is the same normative contract for every host,
+      whatever the framework. See
+      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017: Progressive custom-element ownership contract</a>
+      rather than this page restating it per-framework.
+    </li>
+    <li>
+      <strong>Dependency injection.</strong> Angular's hierarchical injector (modules, providers,
+      injection tokens, multi-provider arrays) has no StateBloom equivalent. StateBloom's
+      <a href="/concepts/#context">context</a> covers the single "hand a value down the tree" need;
+      it is not a general-purpose service locator.
+    </li>
+    <li>
+      <strong>Decorators and NgModules / standalone bootstrapping ceremony.</strong> There is no
+      <code>@Component</code>/<code>@Injectable</code> decorator model and no module system:
+      <code>defineView({'{'} tag, state, template {'}'})</code> is the whole authoring surface.
+    </li>
+    <li>
+      <strong>RxJS-first APIs.</strong> Angular's signals interop with RxJS Observables
+      (<code>toSignal</code>/<code>toObservable</code>); StateBloom has no Observable primitive and no
+      RxJS dependency anywhere in the runtime.
+    </li>
+    <li>
+      <strong>Named/selector-based content projection.</strong> <code>&lt;ng-content
+      select="[header]"&gt;</code>-style multi-zone projection has no equivalent:
+      <code>inputs.content</code> is exactly one unnamed zone.
+    </li>
+    <li>
+      <strong>Zone.js / automatic change detection.</strong> There is no zone patching async APIs to
+      trigger re-render; a StateBloom re-render only ever happens because a read signal changed.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; Angular has
+    first-class custom-elements support (<code>@angular/elements</code>-adjacent patterns and plain
+    DOM APIs both work), so mounting one inside an existing Angular app needs no wrapper. Going the
+    other direction, keep Angular for a content-first shell while a StateBloom island owns one
+    interactive region. Neither framework "takes over" the other; the boundary is the DOM element
+    itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and each concept's
+    honest non-equivalence note for where this reorientation costs something.
+  </p>
+
+  <h2>Verified interoperability</h2>
+
+  <p>
+    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
+    StateBloom element: a host rerender that must not reset the element's own state, a keyed
+    replacement that is replacement rather than state loss, one-time content projection with node
+    identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
+    state → element input) asserted to converge inside an explicit bound. Sixteen of the eighteen
+    cases run on every push, and the same specification runs in chromium,
+    webkit and firefox on demand. The rules they test are
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Angular</td>
+          <td>22.2.2 (zoneless, JIT)</td>
+          <td><code>[config]</code> property bindings for data, under
+            <code>CUSTOM_ELEMENTS_SCHEMA</code>; a <code>#ref</code> view query for an
+            <code>on*</code>-named callback prop</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    <strong>Add <code>CUSTOM_ELEMENTS_SCHEMA</code>; it is your obligation, not StateBloom's.</strong>
+    Every component whose template uses a StateBloom tag needs
+    <code>schemas: [CUSTOM_ELEMENTS_SCHEMA]</code>. Without it, Angular reports a tag that is not yet
+    defined as an unknown element (NG0304) and each property binding on it as unknown (NG0303).
+    StateBloom does not work around this, and no other host in the matrix needs it.
+  </p>
+
+  <p>
+    <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
+    that are meant to be used from another framework declare a kebab-case custom event alongside
+    every callback prop that crosses the boundary, and Angular subscribes to it verbatim:
+    <code>&lt;sb-count-button (count-change)="onCount($event)"&gt;</code>. A colon is Angular's
+    global-target separator (<code>(window:resize)</code>), so a namespaced name like
+    <code>overlay:close</code> cannot be bound at all: another reason StateBloom's events are
+    <code>overlay-close</code>-style.
+  </p>
+
+  <p>
+    <strong>Why the callback prop does not work, and the trap in Angular's own error.</strong>
+    Angular refuses <code>[onCountChange]="handler"</code> outright (NG0306, "Binding to event
+    property 'onCountChange' is disallowed for security reasons, please use (CountChange)=...") and
+    never writes the property. That error is the good part. The fix it proposes is the trap:
+    <code>(CountChange)</code> listens for an event the element never emits, so the callback is lost
+    without a word. A StateBloom development build warns when that happens, naming the element and
+    the property. For a callback prop with no paired event, take a template reference
+    (<code>#el</code> plus a <code>@ViewChild</code>) and assign <code>el.onCountChange</code> after
+    render.
+  </p>
+
+  <p>
+    <strong>Intentional limits, all asserted rather than assumed.</strong> Angular binds properties,
+    not attributes, so before the element's tag is defined a rich object becomes an own property
+    StateBloom replays on upgrade instead of being stringified. An <code>@if</code> that hides the
+    element and shows it again <em>re-creates</em> it with fresh state. Angular has no keyed block; a
+    one-item <code>@for</code> tracked by your key gives you replacement on a key change; track a
+    field (<code>track item.key</code>), because tracking the bare value by identity makes Angular's
+    dev build warn NG0956 on exactly that replacement. Content projection is one-time. What was
+    measured is Angular's JIT template compiler in a zoneless application; the AOT build's template
+    type-checker is not part of the suite, because its compiler needs a TypeScript version this
+    repository does not use. Nothing here ships an adapter or wrapper library.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

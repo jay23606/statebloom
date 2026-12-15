@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+// The compile-and-behaviour guarantee behind the "one spectrum" tutorial: every stage the tutorial
+// doc quotes lives here as real, tested TypeScript, and the doc is extracted from these files, not
+// written freehand. Follows `devtools-panel.test.ts`'s style (happy-dom, `afterEach` DOM cleanup,
+// click/dispatch-driven assertions).
+import { afterEach, describe, expect, it } from 'vitest';
+import { MEMBERS } from './member-data';
+import { defineMemberPickerStage1, MEMBER_PICKER_STAGE1_TAG } from './member-picker-stage1';
+import { defineMemberPickerStage2, MEMBER_PICKER_STAGE2_TAG } from './member-picker-stage2';
+import { mountMemberPicker, MEMBER_PICKER_STAGE3_TAG } from './member-picker-stage3';
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function optionNames(el: Element): string[] {
+  return Array.from(el.querySelectorAll('[data-testid="member-picker-option"]')).map(
+    (node) => node.textContent?.trim() ?? ''
+  );
+}
+
+function typeQuery(el: Element, value: string): void {
+  const input = el.querySelector<HTMLInputElement>('[data-testid="member-picker-input"]');
+  if (!input) {
+    throw new Error('member-picker input not found');
+  }
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+describe('member picker — stage 1 (defineView, no controller)', () => {
+  it('renders every member and narrows by name as the query changes', () => {
+    defineMemberPickerStage1();
+    const el = document.createElement(MEMBER_PICKER_STAGE1_TAG);
+    document.body.append(el);
+
+    expect(optionNames(el)).toEqual(MEMBERS.map((member) => member.name));
+
+    typeQuery(el, 'ada');
+    expect(optionNames(el)).toEqual(['Ada Lovelace']);
+  });
+
+  it('applies no listbox/option roles — stage 1 attaches no controller', () => {
+    defineMemberPickerStage1();
+    const el = document.createElement(MEMBER_PICKER_STAGE1_TAG);
+    document.body.append(el);
+
+    expect(el.querySelector('[data-testid="member-picker-list"]')?.getAttribute('role')).toBeNull();
+    expect(
+      el.querySelector('[data-testid="member-picker-option"]')?.getAttribute('role')
+    ).toBeNull();
+  });
+});
+
+describe('member picker — stage 2 (+ RovingTabindexController, same state/template shape)', () => {
+  it('renders and filters identically to stage 1', () => {
+    defineMemberPickerStage2();
+    const el = document.createElement(MEMBER_PICKER_STAGE2_TAG);
+    document.body.append(el);
+
+    expect(optionNames(el)).toEqual(MEMBERS.map((member) => member.name));
+    typeQuery(el, 'hopper');
+    expect(optionNames(el)).toEqual(['Grace Hopper']);
+  });
+
+  it('attaches the controller: listbox/option roles + roving tabindex on connect', () => {
+    defineMemberPickerStage2();
+    const el = document.createElement(MEMBER_PICKER_STAGE2_TAG);
+    document.body.append(el);
+
+    const list = el.querySelector('[data-testid="member-picker-list"]');
+    expect(list?.getAttribute('role')).toBe('listbox');
+
+    const options = el.querySelectorAll('[data-testid="member-picker-option"]');
+    expect(options.length).toBe(MEMBERS.length);
+    options.forEach((option, index) => {
+      expect(option.getAttribute('role')).toBe('option');
+      expect(option.getAttribute('tabindex')).toBe(index === 0 ? '0' : '-1');
+      expect(option.getAttribute('aria-selected')).toBe(index === 0 ? 'true' : 'false');
+    });
+  });
+
+  it('moves the active item on ArrowDown, mirroring RovingTabindexController.a11y.test.ts', () => {
+    defineMemberPickerStage2();
+    const el = document.createElement(MEMBER_PICKER_STAGE2_TAG);
+    document.body.append(el);
+
+    const list = el.querySelector('[data-testid="member-picker-list"]');
+    list?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+
+    const options = el.querySelectorAll('[data-testid="member-picker-option"]');
+    expect(options[0]?.getAttribute('tabindex')).toBe('-1');
+    expect(options[1]?.getAttribute('tabindex')).toBe('0');
+  });
+});
+
+describe('member picker — stage 3 (ejected element + mount* + configuration)', () => {
+  it('renders and filters via the SAME query signal + filterMembers helper', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    mountMemberPicker(container, { members: MEMBERS, onSelect: () => {} });
+    const el = container.querySelector(MEMBER_PICKER_STAGE3_TAG);
+    if (!el) throw new Error('member picker element not mounted');
+
+    expect(optionNames(el)).toEqual(MEMBERS.map((member) => member.name));
+    typeQuery(el, 'katherine');
+    expect(optionNames(el)).toEqual(['Katherine Johnson']);
+  });
+
+  it('attaches the SAME RovingTabindexController — identical role/tabindex behavior to stage 2', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    mountMemberPicker(container, { members: MEMBERS, onSelect: () => {} });
+    const el = container.querySelector(MEMBER_PICKER_STAGE3_TAG);
+    if (!el) throw new Error('member picker element not mounted');
+
+    const list = el.querySelector('[data-testid="member-picker-list"]');
+    expect(list?.getAttribute('role')).toBe('listbox');
+    const options = el.querySelectorAll('[data-testid="member-picker-option"]');
+    expect(options.length).toBe(MEMBERS.length);
+    options.forEach((option, index) => {
+      expect(option.getAttribute('role')).toBe('option');
+      expect(option.getAttribute('tabindex')).toBe(index === 0 ? '0' : '-1');
+    });
+  });
+
+  it('invokes the configured onSelect with the clicked member (the audited input crossing)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    let selectedName: string | undefined;
+    mountMemberPicker(container, {
+      members: MEMBERS,
+      onSelect: (member) => {
+        selectedName = member.name;
+      },
+    });
+    const el = container.querySelector(MEMBER_PICKER_STAGE3_TAG);
+    if (!el) throw new Error('member picker element not mounted');
+
+    el.querySelector<HTMLLIElement>('[data-testid="member-picker-option"]')?.click();
+    expect(selectedName).toBe(MEMBERS[0]?.name);
+  });
+
+  it('tears down cleanly via the mount* disposer', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const dispose = mountMemberPicker(container, { members: MEMBERS, onSelect: () => {} });
+    expect(container.querySelector(MEMBER_PICKER_STAGE3_TAG)).not.toBeNull();
+
+    dispose();
+    expect(container.querySelector(MEMBER_PICKER_STAGE3_TAG)).toBeNull();
+  });
+});

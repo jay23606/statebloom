@@ -1,0 +1,257 @@
+// Dev-only signal-graph introspection: for a `signal`/`computed`/`effect` handle, what it read
+// (sources), what reads it (dependents) and its last change (value and time). It is the data behind
+// the `@statebloom/devtools` signals panel.
+//
+// Mechanism. `signals.ts` creates one registry in development builds and calls it at node creation:
+// `trackSignal` (wraps the accessor's `set` to record the committed value), `computedProbe` (wraps the
+// compute function to record each evaluation, settled against the node's `version` so only an
+// evaluation that changed the value counts) and `trackEffect`. Every record hangs off a `WeakMap`
+// keyed by the public handle or by the internal node, so an unreferenced node is still collected. The
+// graph itself is read straight from the live `sources`/`observers` sets at inspection time, never
+// copied or mirrored, so a snapshot is always the current graph.
+//
+// Dev-only and absent from production. `signals.ts` reaches this module only inside the bare
+// `process.env.NODE_ENV !== 'production'` branch that also installs the stringify and strict-read
+// guards, so a production bundle folds the call away and `"sideEffects": false` drops the module.
+// Production cost: one `!== undefined` check per node creation, nothing on the read or write path.
+// `signal-graph-inspect.prod-bundle.test.ts` asserts the absence against a real bundler.
+//
+// The registry retains the last changed value of each tracked node (development only), so a large
+// value stays reachable as long as its node does.
+
+/** What kind of node a handle is. An `effect` is a leaf: it has sources and no dependents. */
+export type NodeKind = 'signal' | 'computed' | 'effect';
+
+/** The last committed change of a node: the value it took and the wall-clock time (`Date.now()`). */
+export interface NodeChange {
+  readonly at: number;
+  readonly value: unknown;
+}
+
+/** A node in a snapshot's `sources`/`dependents`. `inspect()` takes a fresh snapshot of it, so a
+ * consumer can walk the graph without holding the original handle. */
+export interface NodeRef {
+  /** Stable for the node's lifetime; assigned in creation order. */
+  readonly id: number;
+  inspect(): NodeInspection;
+  readonly kind: NodeKind;
+  /** `name`, or `(unnamed <kind> #<id>)` when none was given. */
+  readonly label: string;
+  /** The `options.name` the node was created with. */
+  readonly name: string | undefined;
+}
+
+/** A point-in-time view of one node and its neighbours in the reactive graph. */
+export interface NodeInspection extends NodeRef {
+  /** How many changes were recorded. */
+  readonly changeCount: number;
+  /** What currently reads this node. A computed nothing observes has none. */
+  readonly dependents: readonly NodeRef[];
+  /** False for an effect, and for a computed that has not evaluated yet. */
+  readonly hasValue: boolean;
+  /** The last change, or `undefined` when none was recorded since the node was created. An effect
+   * has none. */
+  readonly lastChange: NodeChange | undefined;
+  /** What this node read on its latest run. */
+  readonly sources: readonly NodeRef[];
+  /** The value observers currently see. For a computed this is the value of its last change, so
+   * inspecting it never forces a recompute. */
+  readonly value: unknown;
+}
+
+/** The structural slice of `signals.ts`'s `Producer`/`Reaction` the registry reads. */
+export interface GraphNode {
+  readonly disposed?: boolean | undefined;
+  readonly name?: string | undefined;
+  readonly observers?: ReadonlySet<GraphNode>;
+  readonly sources?: ReadonlySet<GraphNode>;
+  readonly version?: number;
+}
+
+/** A writable signal handle, as far as the registry is concerned. */
+interface SignalHandle {
+  peek(): unknown;
+  set(next: never): void;
+}
+
+/** What `computed()` swaps in for its compute function. `bind` runs once, after the node exists. */
+export interface ComputedProbe<T> {
+  bind(handle: object, node: GraphNode): void;
+  readonly compute: () => T;
+}
+
+export interface NodeRegistry {
+  /** Make `view` (a `readonly()` wrapper) resolve to the node `target` resolves to. */
+  alias(view: object, target: object): void;
+  computedProbe<T>(fn: () => T): ComputedProbe<T>;
+  inspect(handle: object): NodeInspection | undefined;
+  /** Live nodes that were given a name, in creation order. */
+  named(): NodeRef[];
+  /** `listener` runs after a recorded change. Not per-write: only writes that changed a value. */
+  subscribe(listener: () => void): () => void;
+  trackEffect(handle: object, node: GraphNode): void;
+  trackSignal(handle: SignalHandle, node: GraphNode): void;
+}
+
+interface Entry {
+  changeCount: number;
+  readonly id: number;
+  readonly kind: NodeKind;
+  lastChange: NodeChange | undefined;
+  readonly node: GraphNode;
+  peek: (() => unknown) | undefined;
+  /** Computed only: attribute the latest evaluation to a change or discard it. */
+  settle: (() => void) | undefined;
+}
+
+export function createNodeRegistry(): NodeRegistry {
+  const byHandle = new WeakMap<object, Entry>();
+  const byNode = new WeakMap<GraphNode, Entry>();
+  const namedEntries = new Set<WeakRef<Entry>>();
+  const listeners = new Set<() => void>();
+  let nextId = 1;
+
+  const notify = (): void => {
+    for (const listener of Array.from(listeners)) listener();
+  };
+
+  const labelOf = (entry: Entry): string =>
+    entry.node.name ?? `(unnamed ${entry.kind} #${entry.id})`;
+
+  const refOf = (entry: Entry): NodeRef => ({
+    id: entry.id,
+    kind: entry.kind,
+    name: entry.node.name,
+    label: labelOf(entry),
+    inspect: () => snapshot(entry),
+  });
+
+  const refsOf = (nodes: ReadonlySet<GraphNode> | undefined): NodeRef[] => {
+    const refs: NodeRef[] = [];
+    if (nodes === undefined) return refs;
+    for (const node of nodes) {
+      const entry = byNode.get(node);
+      if (entry !== undefined) refs.push(refOf(entry));
+    }
+    return refs;
+  };
+
+  const snapshot = (entry: Entry): NodeInspection => {
+    entry.settle?.();
+    const hasValue =
+      entry.kind === 'signal' || (entry.kind === 'computed' && entry.lastChange !== undefined);
+    const value =
+      entry.kind === 'signal'
+        ? entry.peek?.()
+        : entry.kind === 'computed'
+          ? entry.lastChange?.value
+          : undefined;
+    return {
+      ...refOf(entry),
+      hasValue,
+      value,
+      sources: refsOf(entry.node.sources),
+      dependents: refsOf(entry.node.observers),
+      lastChange: entry.lastChange,
+      changeCount: entry.changeCount,
+    };
+  };
+
+  const register = (kind: NodeKind, handle: object | undefined, node: GraphNode): Entry => {
+    const entry: Entry = {
+      id: nextId++,
+      kind,
+      node,
+      peek: undefined,
+      lastChange: undefined,
+      changeCount: 0,
+      settle: undefined,
+    };
+    byNode.set(node, entry);
+    if (handle !== undefined) byHandle.set(handle, entry);
+    if (node.name !== undefined) namedEntries.add(new WeakRef(entry));
+    return entry;
+  };
+
+  return {
+    trackSignal(handle, node) {
+      const entry = register('signal', handle, node);
+      entry.peek = () => handle.peek();
+      const original = handle.set as (next: unknown) => void;
+      handle.set = (next: never): void => {
+        const before = node.version;
+        try {
+          original(next);
+        } finally {
+          // `version` moves only when the write was committed (not skipped as unchanged).
+          if (node.version !== before) {
+            entry.lastChange = { value: next, at: Date.now() };
+            entry.changeCount++;
+            notify();
+          }
+        }
+      };
+    },
+
+    computedProbe<T>(fn: () => T): ComputedProbe<T> {
+      let entry: Entry | undefined;
+      let pending: NodeChange | undefined;
+      let versionSeen = 0;
+      const settle = (): void => {
+        if (entry === undefined || pending === undefined) return;
+        // The evaluation changed the value iff it bumped the node's version after `fn` returned.
+        const version = entry.node.version ?? 0;
+        if (version !== versionSeen) {
+          versionSeen = version;
+          entry.lastChange = pending;
+          entry.changeCount++;
+        }
+        pending = undefined;
+      };
+      return {
+        compute: () => {
+          settle();
+          const value = fn();
+          pending = { value, at: Date.now() };
+          notify();
+          return value;
+        },
+        bind(handle, node) {
+          entry = register('computed', handle, node);
+          entry.settle = settle;
+        },
+      };
+    },
+
+    trackEffect(handle, node) {
+      register('effect', handle, node);
+    },
+
+    alias(view, target) {
+      const entry = byHandle.get(target);
+      if (entry !== undefined) byHandle.set(view, entry);
+    },
+
+    inspect(handle) {
+      const entry = byHandle.get(handle);
+      return entry === undefined ? undefined : snapshot(entry);
+    },
+
+    named() {
+      const live: Entry[] = [];
+      for (const weak of namedEntries) {
+        const entry = weak.deref();
+        if (entry === undefined) namedEntries.delete(weak);
+        else if (entry.node.disposed !== true) live.push(entry);
+      }
+      return live.sort((a, b) => a.id - b.id).map(refOf);
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

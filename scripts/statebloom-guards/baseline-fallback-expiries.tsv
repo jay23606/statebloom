@@ -1,0 +1,31 @@
+# StateBloom's Baseline `newly` fallback expiries. Authority: adrs/0011-baseline-support-floor.md
+# Checked by scripts/statebloom-guards/baseline-expiries.mjs (pnpm run check:baseline-expiries).
+#
+# StateBloom targets Baseline `widely` (ADR-0011 §1). A Baseline `newly` feature may be adopted only
+# behind an `@supports` rule or a runtime capability check, with the earlier behaviour as the
+# fallback. Each such fallback gets a row here, so it is deleted when it stops being needed instead
+# of accreting:
+#
+#   1. A row past its expiry fails the check. On that date the feature is Baseline `widely`, so the
+#      fallback is deleted (ADR-0011 §3), and the row with it, in the same change.
+#   2. The expiry must equal baseline-low-date + 30 months; the check recomputes it. Baseline defines
+#      `widely` as exactly that, so the date is arithmetic, not a judgment call.
+#   3. Every fallback file must exist. A row whose code moved or was deleted fails, so the ledger
+#      cannot point at scaffolding that is no longer there. A feature whose fallback lives in more
+#      than one file lists all of them in the one row, separated by `|`.
+#   4. A malformed row is a hard error, never a skipped line, and a feature has at most one row.
+#   5. Active rows print on every run: a green check still states what scaffolding is outstanding.
+#
+# A row is NOT a way to adopt a Baseline `limited` feature; those are not adopted (ADR-0011 §6).
+#
+# Both dates come from the WebDX Baseline dataset when the row is written, never from memory:
+#
+#   curl -s https://api.webstatus.dev/v1/features/<feature-id> | jq .baseline
+#
+# FORMAT (tab-separated, 5 fields). Lines starting with # and blank lines are ignored.
+#
+#   <feature-id>	<baseline-low-date YYYY-MM-DD>	<expiry YYYY-MM-DD>	<fallback file(s), repo-relative, `|`-separated>	<what ships behind the check, and exactly what gets deleted at expiry>
+#
+# An empty ledger is the goal state, not evidence the check is unused.
+invoker-commands	2025-12-12	2028-06-12	packages/view/src/overlays/popover-element.ts	The imperative `trigger.addEventListener('click', this.toggle)` fallback (and the `supportsInvokerCommands()` branch that selects it): the declarative `popovertarget` attribute and the native `toggle`-event listener become the only path once every supported engine has `command`/`commandfor`.
+popover	2025-01-27	2027-07-27	packages/view/src/overlays/popover-visibility.ts|packages/view/src/overlays/toaster-element.ts	Two capability checks, both deleted at expiry. (1) `isShowable()` in `popover-visibility.ts`, which makes `togglePlatformPopover()` (and so `setPopoverVisible()`) skip the platform `showPopover`/`hidePopover` call when the element lacks them and leaves visibility to the `hidden` attribute: the platform call becomes unconditional. (2) The `typeof stack.showPopover !== 'function'` early return in `ToasterElement.syncTopLayer()` (`packages/view/src/overlays/toaster-element.ts`), which leaves a toast stack hosted in a modal dialog as a plain fixed element inside the dialog: the hosted stack is always shown as a `popover="manual"` in the top layer once every supported engine has the Popover API.

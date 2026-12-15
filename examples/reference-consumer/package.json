@@ -1,0 +1,22 @@
+{
+  "name": "reference-consumer",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Reference consumer proving @statebloom/local-first genericity end-to-end for a non-task entity.",
+  "main": "./dist/bookmark-app.js",
+  "types": "./dist/bookmark-app.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*",
+    "@statebloom/local-first": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

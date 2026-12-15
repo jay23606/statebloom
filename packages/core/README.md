@@ -1,0 +1,72 @@
+# @statebloom/core
+
+`@statebloom/core` is the shared foundation of `Result`, branded identifiers, and parse helpers that every StateBloom package builds on.
+
+The generic, app-agnostic domain-primitives foundation of StateBloom: the `Result` type, a closed
+domain-error taxonomy, the branding primitive and the few branded identifiers StateBloom itself uses,
+`Result`-returning parse helpers (including a Zod-backed `Parser` implementation), and `AsyncState`.
+It holds only foundational, app-agnostic utilities. The host app's own domain code lives in the host app's own
+core package, not here: the Lexical rich-text helpers, the entity brands (`TaskId`, `UserId`,
+`CrewId`, …), the coordination-signal policy (`evaluate*`, `COORDINATION_POLICY`) and the
+workspace-time helpers.
+
+## One entry point
+
+| Entry point        | For                                                                                                                                                                                                                                                                                       | Stability                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `@statebloom/core` | Every generic domain primitive: `Result`/`Ok`/`Err`, `DomainError` and its constructors, `Brand`, `UUID`/`isUuid`, the `EntityId`/`IntentId`/`WorkspaceId`/`ProjectId` brands and their `as*` constructors, `ParseResult`/`Parser`/`ZodParser`/`safeParse`/`parseRows`, and `AsyncState`. | Stable, curated public API. |
+
+There is no `/internal` seam here — unlike `@statebloom/local-first`, this package has no composition root
+to hide; everything `src/index.ts` re-exports (from `async.ts`, `errors.ts`, `ids.ts`, `parse.ts`,
+`result.ts`) is meant to be read and used directly by an external consumer.
+
+## Role in the five-unit publish closure
+
+The v0.1 StateBloom publish closure is five
+npm-resolvable units: `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`,
+`@statebloom/core` and `@statebloom/observe`. `@statebloom/local-first` imports branded-id
+constructors (`asEntityId`, `asIntentId`) and `conflictError` from this package at runtime, and
+`@statebloom/boundaries`'s published `.d.ts` type-imports `EntityId`/`IntentId` from it. So
+`@statebloom/core` is an independently installable package, not inlined into either dependent;
+otherwise the closure does not resolve outside the workspace (`pnpm pack`'s `workspace:*` rewrite
+would point at a package npm cannot find). Both dependents declare `@statebloom/core` as a real
+dependency rather than duplicating its branded-id, error and result primitives.
+
+## The 1-dependency external contract
+
+- **Zod** — schema-backed parsing machinery: `ZodParser`/`zodParser` (a `Parser<unknown, T>`
+  implementation backed by a Zod schema) and `envParser` (`parse.ts`). This package ships no schemas
+  of its own — see "What this package does _not_ do" below.
+
+No sync engine, query builder, template library, date library, or transport of any kind is imported
+here, directly or transitively — this package is the dependency-free foundation everything else in
+the closure builds on.
+
+## What this package does _not_ do
+
+- **No concrete Zod schemas.** `parse.ts` supplies parsing _machinery_ (`Parser`, `safeParse`,
+  `ZodParser`/`zodParser`, `envParser`, `parseRows`, `unwrapOrThrow`) — the schemas themselves are
+  consumer-supplied (the host app's own live in the host app).
+- **No I/O, network, or persistence.** Every export is pure, synchronous domain logic — `async.ts`'s
+  `AsyncState` models the _state_ of an async operation (`idle`/`loading`/`success`/`failure`), it
+  does not perform one.
+- **No dependency on any sibling StateBloom package.** `@statebloom/local-first`, `@statebloom/boundaries`,
+  `@statebloom/view`, and `@statebloom/observe` all depend on (or type-depend on) this package —
+  dependencies flow one direction only; this package imports none of them.
+
+## Maturity
+
+Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Every export is exercised by per-module unit tests (`src/errors.test.ts`, `src/ids.test.ts`,
+`src/parse.test.ts`), but there is no external adopter yet and the shape has not been through a
+public breaking-change cycle. Treat every export as subject to change without a deprecation window
+until the package is actually published under `@statebloom/*`.
+
+## Development
+
+```bash
+pnpm exec vitest run packages/core/src/ids.test.ts   # one module's tests (any file under src/)
+pnpm --filter @statebloom/core build              # tsc, also the typecheck
+cd site && npm ci && npm run gen:api              # regenerates the gitignored API.md
+pnpm pack:check                                   # packs the closure and installs it outside the workspace
+```

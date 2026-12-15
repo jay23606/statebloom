@@ -1,0 +1,94 @@
+# @statebloom/devtools
+
+`@statebloom/devtools` is the dev-only inspector, render HUD, time-travel panel and signal graph for
+StateBloom apps.
+
+Dev-only overlays for StateBloom: the inspector (⌥⇧I), the render HUD (⌥⇧P), the time-travel panel
+(⌥⇧T) and the signal graph (⌥⇧G).
+
+## Setup (one call)
+
+```ts
+if (import.meta.env.DEV) {
+  const { installStatebloomDevtools } = await import('@statebloom/devtools');
+  installStatebloomDevtools();
+}
+```
+
+`installStatebloomDevtools()` mounts the panels **and** turns on the runtime profilers
+(`installRuntimeProfiler()` from `@statebloom/view`) that feed the render HUD and the inspector's
+Components tab. No other call is needed.
+
+## Render HUD (⌥⇧P)
+
+A page can hold 60 fps while every keypress waits behind a long task or a wide signal graph, so
+`<sb-render-hud>` leads with what a user feels and keeps the per-host render table below it:
+
+- **Input to paint:** the last, average and maximum time from a `keydown` or `pointerdown` to just
+  after the paint that follows it, and how many were sampled. The start is the event's own timestamp, so
+  time the event spent queued behind other work counts. Events are counted from when the HUD opens.
+  Set `hud.inputLatencyOptions` before `open()` for a `budgetMs` (the HUD then also shows how many
+  samples went over it), other event types or an injected clock.
+- **Signals, last turn and worst turn:** the computeds recomputed, the effects run and the milliseconds
+  spent inside the signal runtime. A turn is the synchronous run between the first signal activity and
+  the next microtask checkpoint, so one event handler or one `batch` is one turn. Time covers the
+  effect flush (effect bodies, including their renders, run inside it) and computeds evaluated
+  outside it, with a nested computed counted once. A graph with many bindings can spend most of a
+  turn here while every frame still lands.
+- **Per host:** render count and last/average/max flush time, as before.
+
+The input listeners and the signal subscription run only while the HUD is open. The signal numbers
+come from `getPropagationStats` and `subscribePropagationStats` in `@statebloom/view`, which measure
+only in development builds; a production build reports `undefined`, the HUD says so, and the meter
+costs one `!== undefined` check per computed creation and per flush
+(`signal-propagation-meter.prod-bundle.test.ts` in `@statebloom/view` checks the absence). The
+input measure is `observeInputLatency` from `@statebloom/view/latency-budget`, which
+any page can use without the HUD.
+
+## Signal graph (⌥⇧G)
+
+`<sb-signal-graph-panel>` answers "what does this signal read, what reads it, and when did it last
+change" for one selected signal, computed or effect:
+
+- **Reads (sources):** the nodes it read on its latest run.
+- **Read by (dependents):** the computeds and effects that currently read it.
+- **Last change:** the value it took and the time (`HH:MM:SS.mmm`, local), plus how many changes were
+  recorded. A computed counts only evaluations that produced a different value, and inspecting it never
+  recomputes it.
+
+Pick a node from the **Node** list, which holds every live node created with a `name` option
+(`signal(0, { name: 'count' })`), or activate a source or dependent to follow it; unnamed nodes appear
+in those lists as `(unnamed computed #12)`. A panel opened on a node refreshes after each write or
+recompute, and **Refresh** re-reads it (for example after an effect was created). In code,
+`panel.select(handle)` shows a node given its signal, computed or `effect()` dispose function.
+
+The panel is enabled by default and closed until ⌥⇧G; `tools: { signalGraph: false }` leaves it out.
+Values are shown as the signal holds them, unredacted, because the panel reads page-local signals in
+your own browser. Name the nodes you want to find.
+
+The data comes from `inspectNode`, `getNamedNodes` and `subscribeNodeChanges` in `@statebloom/view`,
+which exist only in development builds: a production build never creates the registry behind them, so
+the nodes cost one `!== undefined` check at creation and nothing on a read or a write
+(`signal-graph-inspect.prod-bundle.test.ts` in `@statebloom/view` checks this).
+
+## Ordering
+
+`defineView` reads the profiler hooks when an element is **constructed**. Views constructed before
+`installStatebloomDevtools()` runs are never instrumented, so they will not appear in the HUD or the
+Components tab. Call it before `createApp()` / before your views are created. With the lazy
+`import()` pattern above, views that were already constructed stay invisible; reload them (or install
+eagerly) if you need them listed.
+
+If the HUD keeps showing "No renders recorded yet.", the call ran too late or not at all.
+
+## Content Security Policy
+
+The overlays inject one `<style>` per tool into `document.head`. Under a `style-src` that omits
+`'unsafe-inline'` the `<style>` needs the page's nonce, so the package copies it from the page,
+first match wins: `<meta property="csp-nonce" nonce="…">` (what Vite's `html.cspNonce`
+writes), `<meta name="csp-nonce" content="…">`, or the nonce of any `<script>`/`<style>` already in
+the document. A page with none gets a `<style>` without a nonce. Publish the nonce before
+the first overlay connects (i.e. before `installStatebloomDevtools()`).
+
+That `<style>` is the only thing that needs the nonce. No overlay writes a `style` attribute: the
+time-travel scrubber's thumb is placed through the CSSOM, which `style-src` does not restrict.

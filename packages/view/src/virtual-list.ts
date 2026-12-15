@@ -1,0 +1,246 @@
+// Owned keyed + virtualized list renderer (ADR-001): a recycled pool of row elements, one
+// fine-grained effect per row (only changed rows re-render), positioned by transform over a
+// spacer for virtualization. lit-html provides the keyed row template; the signal core schedules.
+//
+// It consumes only ProjectionDelta<Row>, so swapping the renderer touches nothing below the
+// projection boundary. Keyboard-first + pointer selection + ARIA grid semantics included.
+//
+// Module layout. This file is the entry point (`index.ts` re-exports all of it): the public
+// types (declared in `vlist-types.ts`), `createVirtualList`, and the delta-apply step. The rest of the
+// renderer lives in the `vlist-*` modules, each taking the per-instance `VListState` (vlist-state.ts):
+// the DOM scaffold (vlist-scaffold.ts), the row pool (vlist-rows.ts), the cursor and selection
+// (vlist-selection.ts), inline editing (vlist-editing.ts), keyboard/pointer input (vlist-input.ts),
+// plus the pure layout (vlist-layout.ts) and identity-remap (vlist-identity.ts) cores.
+
+import type { ProjectionDelta } from '@statebloom/boundaries';
+import { VLIST_RANK_IDENTITY } from './diagnostic-registry.js';
+import { emitDiagnostic } from './diagnostics.js';
+import { prefersReducedMotion } from './environment.js';
+import { signal } from './signals.js';
+import { applyDeltaToWindow } from './window-state.js';
+import { beginEdit, cancelEdit, remapEditingByIdentity } from './vlist-editing.js';
+import { createPointerInput, handleKeydown } from './vlist-input.js';
+import { EMPTY_SELECTION } from './vlist-identity.js';
+import {
+  finishReorderAnimations,
+  followViewport,
+  renderWindow,
+  slideReorderedRows,
+} from './vlist-rows.js';
+import { mountVirtualListScaffold } from './vlist-scaffold.js';
+import {
+  clearSelection,
+  emitSelection,
+  extendSelection,
+  remapCursorByIdentity,
+  selectAll,
+  selectedRanks,
+  selectIndex,
+  selectRange,
+  toggleSelection,
+  trackSelectionByIdentity,
+} from './vlist-selection.js';
+import type { EditingCell, VListState } from './vlist-state.js';
+import type { VirtualList, VirtualListOptions } from './vlist-types.js';
+
+export type {
+  CellEditor,
+  Column,
+  EditCommit,
+  VirtualList,
+  VirtualListOptions,
+} from './vlist-types.js';
+
+/**
+ * True iff `next` holds exactly the same row identities as `prev` (same positions count, same
+ * id multiset) but in a different order: a genuine re-rank, as opposed to an add/remove (the id
+ * set differs) or a plain field edit (no id moved). Patch-only: `pos` never changes window bounds.
+ */
+function isReorderPatch<Row>(
+  prev: ReadonlyArray<Row | null>,
+  next: ReadonlyArray<Row | null>,
+  rowId: (row: Row) => string
+): boolean {
+  if (prev.length !== next.length || prev.length === 0) return false;
+  const prevIds = prev.map((r) => (r ? rowId(r) : null));
+  const nextIds = next.map((r) => (r ? rowId(r) : null));
+  if (prevIds.every((id, i) => id === nextIds[i])) return false;
+  const sortedPrev = prevIds.filter((id): id is string => id !== null).sort();
+  const sortedNext = nextIds.filter((id): id is string => id !== null).sort();
+  if (sortedPrev.length !== sortedNext.length) return false;
+  return sortedPrev.every((id, i) => id === sortedNext[i]);
+}
+
+/**
+ * Per-instance sequence for row DOM ids, the same module-counter idiom this package uses for other
+ * generated ids (`comboboxSeq`, `commandSeq`, `menuSeq`, …).
+ */
+let vlistSeq = 0;
+
+/** Builds the recycled, keyed, virtualized row pool described in {@link VirtualListOptions} and
+ * returns the {@link VirtualList} handle a host drives it through. */
+export function createVirtualList<Row>(options: VirtualListOptions<Row>): VirtualList<Row> {
+  const { container, rowHeight, columns } = options;
+
+  // Row ids are namespaced per instance, not only per position within this list. With a bare
+  // `row-${pos}` (`pos` is the rank within this list), two lists on one page would both emit
+  // `row-0`, `row-1`, …, and every id-based resolution (`getElementById`, and the
+  // `aria-activedescendant` written by `announce`) would land on whichever came first in document
+  // order, i.e. possibly the other grid. A screen reader follows the id, not the DOM subtree, so a
+  // user moving the cursor in the second grid would be told about a row in the first. Within one
+  // list, at most one element carries a given row id (see the pool-host shedding block in
+  // vlist-rows.ts). axe's `duplicate-id` rule is deprecated and `duplicate-id-aria` does not catch
+  // this, so do not rely on an axe pass to detect a regression.
+  //
+  // `aria-activedescendant` is derived from the same helper as `host.id` so the two cannot drift
+  // apart.
+  const rowIdPrefix = `sb-vlist-${(vlistSeq += 1)}`;
+  // Without `rowId`, selection and an open editor are keyed by rank, so a live reorder can
+  // move a selection or commit an edit against a different row. Tell the adopter once per list (dev
+  // builds only; the bare NODE_ENV branch drops this from production bundles). A host with no
+  // `process` (no-build import map) or a `process` shim without `env` has no dev signal and gets no
+  // diagnostic; any other error is rethrown.
+  try {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      options.rowId === undefined &&
+      (options.onSelectionChange !== undefined || options.onEditCommit !== undefined)
+    ) {
+      emitDiagnostic({
+        code: VLIST_RANK_IDENTITY.code,
+        message:
+          'createVirtualList: onSelectionChange/onEditCommit given without rowId — selection and edits are rank-based and can land on a different row after a reorder. ' +
+          `Fix: pass rowId: (row) => row.id. See: ${VLIST_RANK_IDENTITY.url}.`,
+        severity: 'warn',
+      });
+    }
+  } catch (error) {
+    const noProcess =
+      typeof process === 'undefined' && (error as Error | null)?.name === 'ReferenceError';
+    const noEnv = typeof process !== 'undefined' && process.env == null;
+    if (!noProcess && !noEnv) throw error;
+  }
+  const scaffold = mountVirtualListScaffold(container, columns, rowHeight);
+  const s: VListState<Row> = {
+    options,
+    container,
+    columns,
+    rowHeight,
+    headerHeight: scaffold.headerHeight,
+    overscan: options.overscan ?? 8,
+    layer: scaffold.layer,
+    spacer: scaffold.spacer,
+    live: scaffold.live,
+    rowDomId: (pos) => `${rowIdPrefix}-row-${pos}`,
+    windowStart: 0,
+    rows: [],
+    count: 0,
+    selected: signal(0),
+    cursorSelects: signal(true),
+    selection: signal(EMPTY_SELECTION),
+    anchor: 0,
+    editing: signal<EditingCell | null>(null),
+    editDraft: null,
+    pool: [],
+    reorderAnimations: [],
+    disposers: [],
+    lastWindow: null,
+  };
+
+  const onScroll = (): void => followViewport(s);
+  const onKeydown = (e: KeyboardEvent): void => handleKeydown(s, e);
+  const pointer = createPointerInput(s, container);
+  container.addEventListener('scroll', onScroll, { passive: true });
+  container.addEventListener('keydown', onKeydown);
+  container.addEventListener('pointerdown', pointer.handlePointerDown);
+  // A measured viewport follows the container's height: a grown or shrunk container re-slices the
+  // rows and re-requests its window, as a scroll does. Only a height change does so: the callback
+  // the browser delivers right after `observe()` sees the height the list mounted at, so it never
+  // emits the initial window, which the host owns. An explicit `viewportHeight` is fixed. Without
+  // `ResizeObserver` the list re-slices on the next scroll.
+  let observedHeight = container.clientHeight;
+  const resizeObserver =
+    options.viewportHeight === undefined && typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          const height = container.clientHeight;
+          if (height === observedHeight) return;
+          observedHeight = height;
+          followViewport(s);
+        })
+      : null;
+  resizeObserver?.observe(container);
+
+  return {
+    apply(delta) {
+      applyDelta(s, delta);
+    },
+    moveSelection(delta) {
+      selectIndex(s, s.selected.peek() + delta);
+    },
+    beginEdit: () => beginEdit(s),
+    cancelEdit: () => cancelEdit(s),
+    clearSelection: () => clearSelection(s),
+    extendSelection: (delta) => extendSelection(s, delta),
+    selectAll: () => selectAll(s),
+    selectRange: (rank) => selectRange(s, rank),
+    selectIndex: (rank) => selectIndex(s, rank),
+    toggleSelection: (rank) => toggleSelection(s, rank),
+    get editing() {
+      return s.editing.peek();
+    },
+    get selectedRank() {
+      return s.selected.peek();
+    },
+    get selectedRanks() {
+      return selectedRanks(s);
+    },
+    destroy() {
+      finishReorderAnimations(s);
+      for (const dispose of s.disposers) dispose();
+      container.removeEventListener('scroll', onScroll);
+      container.removeEventListener('keydown', onKeydown);
+      container.removeEventListener('pointerdown', pointer.handlePointerDown);
+      pointer.cancel();
+      resizeObserver?.disconnect();
+      scaffold.unmount();
+    },
+  };
+}
+
+/** Fold one projection delta into the window and re-render it (`VirtualList.apply`). */
+function applyDelta<Row>(s: VListState<Row>, delta: ProjectionDelta<Row>): void {
+  // The window as it was before this delta, whenever `rowId` opts into identity tracking: the
+  // re-rank slide, the cursor/editor remap and the selection tracking read it.
+  // `applyDeltaToWindow` always returns a fresh `rows` array and never mutates the one it is given,
+  // so holding the reference is a snapshot. Non-opted-in callers pay nothing.
+  const prevRows = s.options.rowId ? s.rows : null;
+  const prevStart = s.windowStart;
+  const prevCount = s.count;
+  // Shared window arithmetic: the same reducer `coalesce.ts` uses to fold a burst of deltas after a
+  // reset, so the two cannot drift apart. Do not inline a second copy of this logic here.
+  const next = applyDeltaToWindow({ count: s.count, rows: s.rows, start: s.windowStart }, delta);
+  s.windowStart = next.start;
+  s.rows = next.rows as (Row | null)[];
+  s.count = next.count;
+  const rowId = s.options.rowId;
+  const reranked =
+    prevRows !== null &&
+    rowId !== undefined &&
+    delta.type === 'patch' &&
+    isReorderPatch(prevRows, s.rows, rowId);
+  // A slide is keyed to its host's layout slot: a newer re-rank replaces it, and once the window
+  // moves that slot shows another rank. Any other delta leaves running slides alone.
+  if (reranked || s.windowStart !== prevStart) finishReorderAnimations(s);
+  // Re-key cursor/anchor/editor and carry the selection before rendering, so the row effects paint
+  // the remapped `aria-selected`/cursor state, then fire the `onSelectionChange` seam once if the
+  // selection or what it reports changed.
+  if (prevRows && (delta.type === 'patch' || delta.type === 'reset')) {
+    remapCursorByIdentity(s, prevRows, prevStart);
+    remapEditingByIdentity(s, prevRows, prevStart);
+  }
+  if (prevRows && trackSelectionByIdentity(s, prevRows, prevStart, prevCount)) emitSelection(s);
+  // Also closes the editor if its row is no longer rendered (see vlist-rows.ts `renderRows`).
+  renderWindow(s);
+  // The re-rank is already committed; the slide only animates it, so input is never held back.
+  if (reranked && !prefersReducedMotion()) slideReorderedRows(s, prevRows, rowId);
+}

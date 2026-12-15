@@ -1,0 +1,65 @@
+id: mount-host-compose
+valid:
+  # Composes MountHost directly.
+  - |
+    import { MountHost } from '@statebloom/view';
+
+    export function mountExampleView(container: HTMLElement) {
+      function render(): void {
+        container.textContent = 'example';
+      }
+
+      const host = new MountHost(render);
+      host.connect();
+
+      return () => {
+        host.disconnect();
+        container.replaceChildren();
+      };
+    }
+  # Not a mount* export at all — out of scope for this rule.
+  - |
+    export function renderExample(container: HTMLElement): void {
+      container.textContent = 'example';
+    }
+  # Creates the element, configures and appends it: the element's class owns its MountHost.
+  - |
+    export function mountExampleElement(container: HTMLElement, config: Config): () => void {
+      const el = document.createElement('app-example') as ExampleElement;
+      el.configuration = config;
+      container.append(el);
+      return () => {
+        el.remove();
+      };
+    }
+invalid:
+  # The hand-wired pattern (manual push()/teardown, no MountHost anywhere).
+  - |
+    export function mountExampleLegacyView(container: HTMLElement) {
+      let disposed = false;
+
+      function push(): void {
+        if (disposed) return;
+        container.textContent = 'example';
+      }
+
+      push();
+
+      return () => {
+        disposed = true;
+        container.replaceChildren();
+      };
+    }
+  # Creates an element but also wires its own effect: a hand-rolled lifecycle.
+  - |
+    export function mountExampleEffectView(container: HTMLElement) {
+      const el = document.createElement('div');
+      container.append(el);
+      const stop = effect(() => {
+        el.textContent = 'example';
+      });
+      return () => {
+        stop();
+        el.remove();
+      };
+    }

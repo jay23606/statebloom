@@ -1,0 +1,164 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// "Where's context?": the first question a React developer asks StateBloom. The
+// React → StateBloom mapping lives here so it is discoverable in the nav, not buried in Getting Started.
+---
+<DocsLayout title="Where's context?">
+  <h1>Where's context?</h1>
+
+  <p>
+    It's the first question a React developer asks. In React you reach for
+    <code>createContext</code> / <code>&lt;Provider&gt;</code> / <code>useContext</code> the moment a
+    deep-tree concern — theme, density, an i18n namespace, a form scope — would otherwise be
+    prop-threaded through components that don't care about it.
+  </p>
+
+  <p>
+    StateBloom's <code>createApp()</code> composition root injects dependencies for <em>app authors</em>,
+    but it can't reach a mid-tree component. So StateBloom ships a context primitive built on the
+    <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/context.md">
+      Web Components Community Group Context Protocol</a>
+    — the same <code>context-request</code> event <code>@lit/context</code> implements. StateBloom
+    implements it <strong>from scratch, with zero dependency on <code>@lit/context</code></strong>:
+    because the wire protocol (event name + event shape) matches, a StateBloom provider can serve a Lit
+    consumer and a Lit provider can serve a StateBloom consumer — structural interop, no shared package.
+    It's the same bet
+    <a href="/api-reference/">ADR-0006</a> made for reactive controllers.
+  </p>
+
+  <h2>React → StateBloom, side by side</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>React</th><th>StateBloom</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>const Ctx = createContext&lt;T&gt;()</code></td>
+          <td><code>const ctx = createContext&lt;T&gt;(Symbol('theme'))</code></td>
+          <td>Brands a unique key with the value type. The key is any value with a stable identity.</td>
+        </tr>
+        <tr>
+          <td><code>&lt;Ctx.Provider value={'{'}v{'}'}&gt;</code></td>
+          <td><code>new ContextProvider(host, getEl, ctx, v)</code></td>
+          <td>A reactive controller on the host. <code>v</code> may be a plain value <em>or</em> a
+            <code>Signal&lt;T&gt;</code> — a signal propagates changes reactively.</td>
+        </tr>
+        <tr>
+          <td><code>const v = useContext(Ctx)</code></td>
+          <td><code>const v = consume(host, getEl, ctx)</code></td>
+          <td>Returns a <code>ReadonlySignal&lt;T | undefined&gt;</code>; read it in a template and the
+            view re-renders when the provided value changes.</td>
+        </tr>
+        <tr>
+          <td>(imperative read)</td>
+          <td><code>new ContextConsumer(host, getEl, ctx, cb, {'{'} subscribe {'}'})</code></td>
+          <td>The lower-level controller <code>consume()</code> is sugar over — use it when you want a
+            callback instead of a signal.</td>
+        </tr>
+        <tr>
+          <td>Nearest <code>Provider</code> wins</td>
+          <td>Nearest <code>ContextProvider</code> wins</td>
+          <td>The request event bubbles until a matching provider answers and calls
+            <code>stopPropagation()</code>.</td>
+        </tr>
+        <tr>
+          <td>One React tree per <code>ReactDOM.createRoot</code></td>
+          <td>One provider tree per <code>createApp()</code> root</td>
+          <td>No module-level state — the provider lives on the DOM tree, so two app instances on one
+            page never collide.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>The <code>getElement</code> argument</h2>
+
+  <p>
+    Both controllers take a <code>getElement</code> accessor as their second argument. That's because a
+    headless <code>MountHost</code> is not itself a DOM node — the element it renders into is separate —
+    whereas a <code>defineView</code> element <em>is</em> its own host. So the DOM node to
+    listen/dispatch on is injected explicitly rather than assumed to be the host:
+  </p>
+
+  <ul>
+    <li>
+      <strong>From a <code>defineView</code> component:</strong> its <code>state(props, host)</code>
+      factory receives the element as <code>host</code>, so <code>getElement</code> is just
+      <code>() =&gt; host</code>. The whole provider/consumer stays behind the single
+      <code>defineView({'{'}…{'}'})</code> call.
+    </li>
+    <li>
+      <strong>From a <code>mount*</code> controller:</strong> pass whatever container element the
+      controller already has in scope.
+    </li>
+  </ul>
+
+  <h2>A signal over context</h2>
+
+  <p>
+    The reactive story falls out for free: provide a <code>Signal&lt;T&gt;</code>, and every subscribed
+    consumer is re-notified whenever it changes — no subscription protocol of the consumer's own.
+    <code>consume()</code> turns that into a signal you read directly in a template.
+  </p>
+
+  <pre><code>{`// Provider — a defineView theme wrapper
+defineView({
+  tag: 'app-theme',
+  state: (_props, host) => {
+    const theme = signal<'light' | 'dark'>('light');
+    new ContextProvider(host, () => host, ThemeContext, theme);
+    return { theme };
+  },
+  template: (s) => html\`<button @click=\${() =>
+    s.theme.set(s.theme() === 'light' ? 'dark' : 'light')}>toggle</button>\`,
+});
+
+// Consumer — anywhere below in the tree
+defineView({
+  tag: 'themed-badge',
+  state: (_props, host) => ({ theme: consume(host, () => host, ThemeContext) }),
+  template: (s) => html\`<span data-theme=\${s.theme() ?? 'light'}>badge</span>\`,
+});`}</code></pre>
+
+  <p>
+    <code>createContext</code>, <code>ContextProvider</code>, <code>ContextConsumer</code>,
+    <code>consume</code>, and <code>ContextRequestEvent</code> are all exported from
+    <code>@statebloom/view</code>. See the runtime's README "Context" section and
+    <code>packages/view/src/context.ts</code> for the full contract.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+  </style>
+</DocsLayout>

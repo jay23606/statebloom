@@ -1,0 +1,135 @@
+// The per-instance state one `createVirtualList` call shares across its `vlist-*` modules. Every
+// module function takes this object first.
+import type { Dispose, Signal } from './signals.js';
+import { computeScrollAdjustment, computeVisibleRange, type VisibleRange } from './vlist-layout.js';
+import type { SelectionModel } from './vlist-identity.js';
+import type { Column, VirtualListOptions } from './vlist-types.js';
+
+/** One recycled row host and the signals its render effect reads. */
+export interface PoolEntry<Row> {
+  data: Signal<Row | null>;
+  host: HTMLElement;
+  pos: Signal<number>;
+}
+
+/** The cell under inline edit. */
+export interface EditingCell {
+  columnKey: string;
+  rank: number;
+}
+
+export interface VListState<Row> {
+  /** Range pivot for shift-extend / selectRange. */
+  anchor: number;
+  readonly columns: ReadonlyArray<Column<Row>>;
+  readonly container: HTMLElement;
+  count: number;
+  /**
+   * Whether an empty explicit selection lets `aria-selected` fall back to the roving cursor (the
+   * single-select parity rule in vlist-rows.ts). False only after a delta removed every member of a
+   * non-empty explicit selection (the cursor then sits on a neighbour the user never picked), until
+   * the next selection gesture.
+   */
+  readonly cursorSelects: Signal<boolean>;
+  readonly disposers: Dispose[];
+  /**
+   * The open editor's uncommitted value carried across an identity remap: moving the edit to
+   * its row's new rank re-creates the `<select>` on another host, which would otherwise re-seed it
+   * from the row and lose the user's choice. Null when nothing is carried; cleared with the edit.
+   */
+  editDraft: string | null;
+  /** The cell under inline edit, or null. A signal so the owning row's effect re-renders the
+   * read view into a <select> editor (and back) without disturbing any other row. */
+  readonly editing: Signal<EditingCell | null>;
+  /** A single row's worth of vertical space reserved for the sticky header. */
+  readonly headerHeight: number;
+  /** The last range `onWindowChange` was told, null before the first (see `emitWindow`). */
+  lastWindow: VisibleRange | null;
+  /** The recycled data-row pool's parent. */
+  readonly layer: HTMLElement;
+  /** The visually-hidden `aria-live` announcer (a sibling of the grid). */
+  readonly live: HTMLElement;
+  readonly options: VirtualListOptions<Row>;
+  readonly overscan: number;
+  readonly pool: PoolEntry<Row>[];
+  /**
+   * The row slides the last re-rank started. Each is keyed to its host's layout slot,
+   * so it is finished early when a newer re-rank replaces it, when the window moves, and on destroy.
+   */
+  reorderAnimations: Animation[];
+  /** The per-instance row DOM id, also what `aria-activedescendant` names. */
+  readonly rowDomId: (pos: number) => string;
+  readonly rowHeight: number;
+  rows: (Row | null)[];
+  /** Roving cursor (focus): `aria-activedescendant`. */
+  readonly selected: Signal<number>;
+  /**
+   * Explicit multi-selection: `aria-selected` (see {@link SelectionModel}). With `rowId` it is keyed
+   * by row id, so a live re-rank/insert/delete never retargets it, in or out of the window;
+   * an id leaves it only when a delta shows its row left the result. Without `rowId` it is keyed by
+   * rank, and the ranks move only under explicit user gestures.
+   */
+  readonly selection: Signal<SelectionModel>;
+  /** Sized to `count * rowHeight` so the container scrolls the whole result set. */
+  readonly spacer: HTMLElement;
+  windowStart: number;
+}
+
+/** Default `announce` formatter; overridable so the library never forces English on a host. */
+const defaultAnnounce = (rank: number, count: number): string => `Row ${rank + 1} of ${count}`;
+
+/** The row data backing a rank, if it is in the current window (else null). */
+export function rowAt<Row>(s: VListState<Row>, rank: number): Row | null {
+  return s.rows[rank - s.windowStart] ?? null;
+}
+
+/**
+ * Whether `rank` has a shown row host. The list renders only the viewport's slice of a large data
+ * window, so a rank can be in the window (`rowAt` non-null) without being rendered.
+ */
+export function isRendered<Row>(s: VListState<Row>, rank: number): boolean {
+  const entry = s.pool[rank % s.pool.length];
+  return entry !== undefined && entry.pos.peek() === rank && entry.data.peek() !== null;
+}
+
+export function viewportHeight<Row>(s: VListState<Row>): number {
+  return s.options.viewportHeight ?? s.container.clientHeight;
+}
+
+/**
+ * Tell the host the window the viewport now needs. Skipped when that range equals the last one
+ * told: the request is a standing one, so repeating it only re-posts an identical `setWindow`
+ * (several per frame from a trackpad scroll inside one row).
+ */
+export function emitWindow<Row>(s: VListState<Row>): void {
+  if (!s.options.onWindowChange) return;
+  // Header-offset arithmetic lives in vlist-layout.ts's computeVisibleRange.
+  const range = computeVisibleRange(
+    s.container.scrollTop,
+    viewportHeight(s),
+    s.headerHeight,
+    s.rowHeight,
+    s.overscan
+  );
+  const last = s.lastWindow;
+  if (last !== null && last.start === range.start && last.end === range.end) return;
+  s.lastWindow = range;
+  s.options.onWindowChange(range.start, range.end);
+}
+
+export function announce<Row>(s: VListState<Row>, rank: number): void {
+  s.container.setAttribute('aria-activedescendant', s.rowDomId(rank));
+  s.live.textContent = (s.options.announce ?? defaultAnnounce)(rank, s.count);
+}
+
+export function scrollIntoView<Row>(s: VListState<Row>, rank: number): void {
+  // Header-offset arithmetic lives in vlist-layout.ts's computeScrollAdjustment.
+  const adjustment = computeScrollAdjustment(
+    rank,
+    s.container.scrollTop,
+    viewportHeight(s),
+    s.headerHeight,
+    s.rowHeight
+  );
+  if (adjustment !== null) s.container.scrollTop = adjustment;
+}

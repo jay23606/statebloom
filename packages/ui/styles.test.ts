@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { badgeClass, type BadgeTone } from './src/badge.js';
+import { buttonClass, type ButtonSize, type ButtonTone, type ButtonVariant } from './src/button.js';
+import { cardClass, type CardSize, type CardTone } from './src/card.js';
+import { emptyStateClass } from './src/emptyState.js';
+import { errorStateClass } from './src/errorState.js';
+import { skeletonClass } from './src/skeleton.js';
+import { spinnerClass } from './src/spinner.js';
+
+const stylesPath = fileURLToPath(new URL('./styles.css', import.meta.url));
+
+describe('styles.css (no-build island stylesheet)', () => {
+  it('does NOT ship Tailwind preflight (the global CSS reset)', () => {
+    // preflight.css's own first real rule, verbatim. If this string appears, the stylesheet was
+    // built from the full `@import 'tailwindcss'` entry instead of the reset-free one
+    // (tailwindcss/theme.css + tailwindcss/utilities.css), which would zero out the host page's
+    // own styling.
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).not.toContain('*, ::after, ::before, ::backdrop');
+  });
+
+  it("contains a real, resolved rule for sb-input's base surface color", () => {
+    // inputBase (packages/ui/src/input.ts) unconditionally carries `bg-surface`, which resolves
+    // against tokens.css's `--color-surface`. A resolved rule here proves the @source scan
+    // reached input.ts and tokens.css supplied the color.
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).toMatch(/\.bg-surface\s*\{[^}]*background-color/);
+  });
+
+  it('contains no unresolved @import (fully inlined, single self-contained file)', () => {
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).not.toMatch(/@import/);
+  });
+
+  it('sets box-sizing: border-box globally', () => {
+    // Without preflight, the browser's own UA default for a real <input> is content-box in
+    // Chrome/WebKit, so inputBase's `w-full border ... px-3 py-2` (packages/ui/src/input.ts)
+    // computes its padding/border on top of the full-width calculation, visibly overflowing the
+    // element's container. styles.entry.css adds this one preflight rule back, and only this one;
+    // see that file's comment for why it is safe alongside "reset-free by design".
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).toMatch(/\*,\s*::before,\s*::after\s*\{[^}]*box-sizing:\s*border-box/);
+  });
+
+  it('carries the generated-file banner (scripts/gen-ui-styles.mjs prepends it)', () => {
+    // `tailwindcss -i styles.entry.css -o styles.css` alone produces no banner; only
+    // scripts/gen-ui-styles.mjs (invoked via `pnpm run gen:styles`) adds one. This suite is what
+    // fails a bannerless regeneration: `pnpm run check:ui-styles-drift` strips the leading comment block
+    // before comparing, so it cannot see a missing banner.
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).toMatch(
+      /^\/\*\n \* @statebloom\/ui — no-build island stylesheet\. GENERATED FILE — DO NOT EDIT\./
+    );
+  });
+
+  it('defines.text-2xs,.duration-fast and.ease-standard', () => {
+    const css = readFileSync(stylesPath, 'utf8');
+    expect(css).toMatch(/\.text-2xs\s*\{[^}]*font-size/);
+    expect(css).toMatch(/\.duration-fast\s*\{[^}]*transition-duration/);
+    expect(css).toMatch(/\.ease-standard\s*\{[^}]*--tw-ease/);
+  });
+
+  it('has a rule for every class a slice factory can emit', () => {
+    const css = readFileSync(stylesPath, 'utf8');
+    const tones = ['neutral', 'info', 'success', 'warning', 'destructive'] as const;
+    const sizes = ['sm', 'md', 'lg'] as const;
+    const emitted = new Set<string>();
+    const add = (cls: string): void =>
+      cls
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((c) => emitted.add(c));
+    for (const tone of tones satisfies readonly BadgeTone[]) add(badgeClass({ tone }));
+    for (const variant of [
+      'primary',
+      'outline',
+      'ghost',
+      'subtle',
+    ] as const satisfies readonly ButtonVariant[]) {
+      for (const size of sizes satisfies readonly ButtonSize[]) {
+        for (const tone of tones satisfies readonly ButtonTone[])
+          add(buttonClass({ variant, size, tone }));
+      }
+    }
+    for (const tone of tones satisfies readonly CardTone[]) {
+      for (const size of sizes satisfies readonly CardSize[]) add(cardClass({ tone, size }));
+    }
+    for (const variant of ['text', 'block', 'circle'] as const) add(skeletonClass({ variant }));
+    for (const size of sizes) add(spinnerClass({ size }));
+    for (const size of ['lg', 'sm'] as const) add(emptyStateClass({ title: 'x', size }));
+    for (const variant of ['banner', 'page'] as const) add(errorStateClass({ variant }));
+
+    // Tailwind escapes every character outside [A-Za-z0-9_-] with a backslash in a class selector.
+    const selector = (c: string): string =>
+      `.${c.replaceAll(/[^A-Za-z0-9_-]/g, (ch) => `\\${ch}`)}`;
+    // Classes that are variant hooks / markers rather than generated utilities.
+    const markers = new Set(['group', 'peer', 'container']);
+    const missing = [...emitted].filter((c) => !markers.has(c) && !css.includes(selector(c)));
+    expect(missing).toEqual([]);
+  });
+});

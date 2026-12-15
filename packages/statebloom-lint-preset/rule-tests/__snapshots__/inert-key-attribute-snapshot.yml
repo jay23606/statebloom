@@ -1,0 +1,74 @@
+id: inert-key-attribute
+snapshots:
+  "html`<li .key=${id}>x</li>`;\n":
+    labels:
+      - source: <li .key=
+        style: primary
+        start: 5
+        end: 14
+      - source: html
+        style: secondary
+        start: 0
+        end: 4
+      - source: html`<li .key=${id}>x</li>`
+        style: secondary
+        start: 0
+        end: 27
+      - source: '`<li .key=${id}>x</li>`'
+        style: secondary
+        start: 4
+        end: 27
+  "html`<li class=${cls} key=${id}>x</li>`;\n":
+    labels:
+      - source: ' key='
+        style: primary
+        start: 21
+        end: 26
+      - source: html
+        style: secondary
+        start: 0
+        end: 4
+      - source: html`<li class=${cls} key=${id}>x</li>`
+        style: secondary
+        start: 0
+        end: 39
+      - source: '`<li class=${cls} key=${id}>x</li>`'
+        style: secondary
+        start: 4
+        end: 39
+  "html`<ul>${todos().map((t) => html`<li key=${t.id}>${t.title}</li>`)}</ul>`;\n":
+    labels:
+      - source: <li key=
+        style: primary
+        start: 35
+        end: 43
+      - source: html
+        style: secondary
+        start: 30
+        end: 34
+      - source: html`<li key=${t.id}>${t.title}</li>`
+        style: secondary
+        start: 30
+        end: 67
+      - source: '`<li key=${t.id}>${t.title}</li>`'
+        style: secondary
+        start: 34
+        end: 67
+  "raw`<li ?key=${flag}>x</li>`;\n":
+    labels:
+      - source: <li ?key=
+        style: primary
+        start: 4
+        end: 13
+      - source: raw
+        style: secondary
+        start: 0
+        end: 3
+      - source: raw`<li ?key=${flag}>x</li>`
+        style: secondary
+        start: 0
+        end: 28
+      - source: '`<li ?key=${flag}>x</li>`'
+        style: secondary
+        start: 3
+        end: 28

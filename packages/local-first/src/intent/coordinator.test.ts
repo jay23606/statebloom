@@ -1,0 +1,2578 @@
+// Tests for the write-path coordinator: the full loop of command, intent, server, sync-back and
+// GC, driven through fake ports so the wiring logic is verified headless.
+
+import { describe, expect, it, vi } from 'vitest';
+import { scaledTimeout } from '../test/timeout-scale.js';
+import { asEntityId, asIntentId, asWorkspaceId, type IntentId } from '@statebloom/core';
+import type { Intent } from '@statebloom/boundaries';
+import { createLog, type ServerResult } from './machine.js';
+import type { IntentPersistence } from './store.js';
+import {
+  createWritePathCoordinator,
+  isSemanticAuditLabel,
+  type IntentSubmitPort,
+  type WritePathCoordinator,
+} from './coordinator.js';
+import {
+  createHttpIntentSubmitPort,
+  createSyncBackSink,
+  type EntityMutationAdapter,
+  type MutationSender,
+} from './bindings.js';
+
+interface Task {
+  status: string;
+}
+const A = asEntityId('A');
+// A coordinator serves exactly one workspace. Every construction below shares this one;
+// only the eviction suite, which is about workspace matching, uses distinct ids.
+const TEST_WS = asWorkspaceId('11111111-1111-1111-1111-111111111111');
+const base = () => createLog<Task>({ A: { value: { status: 'todo' }, revision: 1 } });
+
+// Records every durable write as a compact string so the persisted lifecycle is assertable.
+function fakePersistence(): { ops: string[]; persistence: IntentPersistence<Task> } {
+  const ops: string[] = [];
+  return {
+    ops,
+    persistence: {
+      async insert(i) {
+        ops.push(`insert:${i.id}:${i.status}`);
+      },
+      async update(id, status, serverRevision) {
+        ops.push(`update:${id}:${status}:${serverRevision ?? '-'}`);
+      },
+      async remove(ids) {
+        ops.push(`remove:${[...ids].join(',')}`);
+      },
+      async removeByWorkspace(workspaceId) {
+        ops.push(`removeByWorkspace:${workspaceId}`);
+      },
+    },
+  };
+}
+
+const portReturning = (result: ServerResult<Task>): IntentSubmitPort<Task> => ({
+  submit: vi.fn(async () => result),
+});
+
+/**
+ * A submit port that records every call into the same `ops` array as {@link fakePersistence}, so
+ * the durable writes and the server calls read as one ordered sequence, which is what makes an
+ * interleaving assertion possible at all (a duplicate submit is invisible in a persistence-only
+ * recorder). `respond` decides each call's verdict and may return a pending promise to park the
+ * flush mid-await. Shared by the overlapping-flush and emit-while-pending suites.
+ */
+function recordingPort(
+  ops: string[],
+  respond: (intent: Intent<Partial<Task>>) => Promise<ServerResult<Task>> | ServerResult<Task>
+): IntentSubmitPort<Task> {
+  return {
+    submit: vi.fn(async (intent: Intent<Partial<Task>>) => {
+      ops.push(`submit:${intent.id}`);
+      return respond(intent);
+    }),
+  };
+}
+
+/** A promise whose settlement the test controls — used to hold a flush inside `submitPort.submit`. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let settle: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((res) => {
+    settle = res;
+  });
+  return { promise, resolve: (value: T) => settle?.(value) };
+}
+
+const statusOf = (c: WritePathCoordinator<Task>, id: IntentId) =>
+  c.snapshot().intents.find((it) => it.id === id)?.status;
+
+const emitSpec = (auditLabel = 'task.status.update') => ({
+  id: asIntentId('i1'),
+  entityId: A,
+  change: { status: 'blocked' },
+  expectedRevision: 1,
+  auditLabel,
+  ts: 1,
+});
+
+describe('audit labels', () => {
+  it('accepts dotted semantic labels and rejects everything else', () => {
+    expect(isSemanticAuditLabel('task.status.update')).toBe(true);
+    expect(isSemanticAuditLabel('task.archived')).toBe(true);
+    expect(isSemanticAuditLabel('task')).toBe(false);
+    expect(isSemanticAuditLabel('Task.Status')).toBe(false);
+    expect(isSemanticAuditLabel('')).toBe(false);
+  });
+
+  it('emit refuses an intent without a semantic audit label', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+    });
+    await expect(c.emit(emitSpec('nope'))).rejects.toThrow(/auditLabel/);
+  });
+});
+
+describe('write-path coordinator loop', () => {
+  it('runs command → intent → ack → sync-back → GC, persisting each transition', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = portReturning({ type: 'ack', serverRevision: 2 });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+
+    await c.flush();
+    expect(submit.submit).toHaveBeenCalledTimes(1);
+    // confirmed but base still at rev 1 → still overlays (no flicker)
+    expect(c.snapshot().intents[0]?.status).toBe('confirmed');
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+
+    await c.applySync(A, { status: 'blocked' }, 2);
+    expect(c.snapshot().intents).toHaveLength(0); // GC'd on handoff
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: false });
+
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'update:i1:pending:-',
+      'update:i1:confirmed:2',
+      'remove:i1',
+    ]);
+  });
+
+  // The durable `pending` write must land before the intent reaches the submit port, and the order
+  // is a crash-durability choice rather than an incidental one. `loadIntents` (store.ts) rehydrates
+  // whatever status was last persisted, and `flush()` only picks up intents that are `queued`, so
+  // persisting first means a crash anywhere around the network call leaves the intent durably
+  // `pending`, and a later boot does not replay a write the server may already have applied.
+  // Submitting first would leave it durably `queued` across that same window and replay it,
+  // duplicating the write. A possibly-applied write that is not retried beats a possibly-applied
+  // write that is sent twice.
+  //
+  // Four other tests in this file also fail if the two lines are transposed, but each does so as a
+  // side effect of a long error/interleaving path (offline requeue, load-shed requeue, overlapping
+  // flush) and one of them only through microtask timing. This one states the invariant directly, on
+  // the plainest possible flush, so a failure names the rule that broke.
+  it('persists the pending transition BEFORE handing the intent to the submit port', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = recordingPort(ops, () => ({ type: 'ack', serverRevision: 2 }));
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'update:i1:pending:-', // durable before the wire, never after
+      'submit:i1',
+      'update:i1:confirmed:2',
+    ]);
+  });
+
+  it('requeues a pending intent when the transport fails, then replays it on the next flush', async () => {
+    const { ops, persistence } = fakePersistence();
+    let online = false;
+    const submit: IntentSubmitPort<Task> = {
+      submit: vi.fn(async () => {
+        if (!online) throw new Error('offline');
+        return { type: 'ack', serverRevision: 2 } satisfies ServerResult<Task>;
+      }),
+    };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    // Offline flush: submit throws → the intent is reverted to queued (not rejected), still overlays.
+    await c.flush();
+    expect(c.snapshot().intents[0]?.status).toBe('queued');
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+
+    // Reconnect: the same queued intent replays and acks.
+    online = true;
+    await c.flush();
+    expect(submit.submit).toHaveBeenCalledTimes(2);
+    expect(c.snapshot().intents[0]?.status).toBe('confirmed');
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'update:i1:pending:-',
+      'update:i1:queued:-', // requeued on transport failure (durable)
+      'update:i1:pending:-',
+      'update:i1:confirmed:2',
+    ]);
+  });
+
+  it('requeues on a retry verdict (load shed), preserving the optimistic overlay, and auto-replays after the scheduled delay', async () => {
+    const { ops, persistence } = fakePersistence();
+    let calls = 0;
+    const submit: IntentSubmitPort<Task> = {
+      submit: vi.fn(async () => {
+        calls += 1;
+        return calls === 1
+          ? ({ type: 'retry', retryAfterMs: 1234 } satisfies ServerResult<Task>)
+          : ({ type: 'ack', serverRevision: 2 } satisfies ServerResult<Task>);
+      }),
+    };
+    const scheduled: Array<{ delayMs: number; fn: () => void }> = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+      scheduleRetry: (fn, delayMs) => scheduled.push({ fn, delayMs }),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    // Requeued, not rejected: the optimistic overlay is untouched.
+    expect(c.snapshot().intents[0]?.status).toBe('queued');
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+    expect(c.hasRetrying()).toBe(true);
+    expect(c.listRetrying()).toEqual([
+      {
+        intentId: 'i1',
+        entityId: A,
+        change: { status: 'blocked' },
+        auditLabel: 'task.status.update',
+        attempt: 1,
+        exhausted: false,
+      },
+    ]);
+    // Honors the server's Retry-After exactly, with no client-side override of the delay.
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]?.delayMs).toBe(1234);
+
+    // The scheduled timer fires: auto-replay, this time it acks.
+    scheduled[0]?.fn();
+    await vi.waitFor(() => expect(submit.submit).toHaveBeenCalledTimes(2), {
+      timeout: scaledTimeout(1000),
+    });
+    expect(c.snapshot().intents[0]?.status).toBe('confirmed');
+    expect(c.hasRetrying()).toBe(false); // cleared once the intent leaves the retry state
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'update:i1:pending:-',
+      'update:i1:queued:-', // reverted to queued by the retry verdict (durable, not a reject)
+      'update:i1:pending:-',
+      'update:i1:confirmed:2',
+    ]);
+  });
+
+  it('stops auto-scheduling once the retry attempt cap is reached, but keeps the intent queued (not rejected)', async () => {
+    const { persistence } = fakePersistence();
+    const submit = portReturning({ type: 'retry', retryAfterMs: 500 });
+    const scheduled: Array<() => void> = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+      retryAttemptCap: 2,
+      scheduleRetry: (fn) => scheduled.push(fn),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush(); // attempt 1: not exhausted, schedules
+    expect(scheduled).toHaveLength(1);
+    expect(c.listRetrying()[0]).toMatchObject({ attempt: 1, exhausted: false });
+
+    scheduled[0]?.();
+    await vi.waitFor(() => expect(submit.submit).toHaveBeenCalledTimes(2), {
+      timeout: scaledTimeout(1000),
+    }); // attempt 2: exhausted
+    expect(scheduled).toHaveLength(1); // no further auto-schedule past the cap
+    expect(c.listRetrying()[0]).toMatchObject({ attempt: 2, exhausted: true });
+    // Still preserved and queued: never rejected, never reverted to base.
+    expect(c.snapshot().intents[0]?.status).toBe('queued');
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+    expect(c.snapshot().rejects).toHaveLength(0);
+    expect(c.snapshot().conflicts).toHaveLength(0);
+
+    // The next natural flush trigger (not the exhausted auto-schedule) still replays it.
+    await c.flush();
+    expect(submit.submit).toHaveBeenCalledTimes(3);
+  });
+
+  it('surfaces a conflict from the API and rolls the projection back to base', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = portReturning({
+      type: 'conflict',
+      currentRevision: 5,
+      currentValue: { status: 'active' },
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    expect(c.snapshot().intents[0]?.status).toBe('rejected');
+    expect(c.snapshot().conflicts).toHaveLength(1);
+    expect(c.project(A)).toMatchObject({ value: { status: 'todo' }, optimistic: false });
+    expect(ops).toEqual(['insert:i1:queued', 'update:i1:pending:-', 'update:i1:rejected:-']);
+  });
+
+  it('exposes surfaced conflicts and resolves them, GC-persisting the dead intent', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = portReturning({
+      type: 'conflict',
+      currentRevision: 5,
+      currentValue: { status: 'active' },
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    expect(c.hasConflict()).toBe(true);
+    expect(c.listConflicts()).toHaveLength(1);
+    expect(c.listConflicts()[0]).toMatchObject({
+      entityId: A,
+      intentId: asIntentId('i1'),
+      change: { status: 'blocked' },
+      serverRevision: 5,
+      serverValue: { status: 'active' },
+    });
+
+    await c.resolveConflict(asIntentId('i1'));
+
+    expect(c.hasConflict()).toBe(false);
+    expect(c.listConflicts()).toHaveLength(0);
+    expect(c.snapshot().intents).toHaveLength(0); // the dead rejected intent is GC'd
+    expect(ops.at(-1)).toBe('remove:i1');
+
+    // Idempotent: a redundant resolve issues no further DELETE.
+    const opsLen = ops.length;
+    await c.resolveConflict(asIntentId('i1'));
+    expect(ops).toHaveLength(opsLen);
+  });
+
+  it('surfaces a plain reject on hasReject/listRejects and clears it on acknowledgeReject', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = portReturning({ type: 'reject' });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    // The rejected write is observable rather than silently reverting to base.
+    expect(c.hasReject()).toBe(true);
+    expect(c.listRejects()).toHaveLength(1);
+    expect(c.listRejects()[0]).toMatchObject({
+      entityId: A,
+      intentId: asIntentId('i1'),
+      change: { status: 'blocked' },
+      auditLabel: 'task.status.update',
+    });
+    expect(c.project(A)).toMatchObject({ value: { status: 'todo' }, optimistic: false });
+
+    await c.acknowledgeReject(asIntentId('i1'));
+
+    expect(c.hasReject()).toBe(false);
+    expect(c.listRejects()).toHaveLength(0);
+    expect(c.snapshot().intents).toHaveLength(0); // the dead rejected intent is GC'd
+    expect(ops.at(-1)).toBe('remove:i1'); // durable row deleted so it does not rehydrate
+
+    // Idempotent: a redundant ack issues no further DELETE.
+    const opsLen = ops.length;
+    await c.acknowledgeReject(asIntentId('i1'));
+    expect(ops).toHaveLength(opsLen);
+  });
+
+  it('a conflict does NOT surface as a reject', async () => {
+    const { persistence } = fakePersistence();
+    const submit = portReturning({
+      type: 'conflict',
+      currentRevision: 5,
+      currentValue: { status: 'active' },
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(emitSpec());
+    await c.flush();
+
+    expect(c.hasConflict()).toBe(true);
+    expect(c.hasReject()).toBe(false);
+    expect(c.listRejects()).toHaveLength(0);
+  });
+
+  it('persists supersession when a second intent replaces an unsubmitted one', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+
+    await c.emit({
+      id: asIntentId('i1'),
+      entityId: A,
+      change: { status: 'blocked' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    await c.emit({
+      id: asIntentId('i2'),
+      entityId: A,
+      change: { status: 'in_progress' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 2,
+    });
+
+    expect(c.project(A)).toMatchObject({ value: { status: 'in_progress' } }); // last writer wins
+    expect(ops).toEqual(['insert:i1:queued', 'update:i1:superseded:-', 'insert:i2:queued']);
+  });
+});
+
+// Two `flush()` calls can overlap: `flush()` is public API, several app call sites do not await
+// it, and the retry auto-replay fires a `void flush()` from a timer that knows nothing about a
+// flush already in flight. Each flush snapshots the queued set once, up front, so the later half of
+// a stale snapshot could be submitted a second time by the flush that is still walking it, unless
+// the coordinator re-reads each intent and skips one that is no longer queued.
+describe('overlapping flush', () => {
+  const B = asEntityId('B');
+  const I1 = asIntentId('i1');
+  const I2 = asIntentId('i2');
+  const spec = (id: IntentId, entityId: typeof A) => ({
+    id,
+    entityId,
+    change: { status: 'blocked' },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts: 1,
+  });
+
+  it('submits each intent exactly once when the retry auto-replay overlaps an in-flight flush', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    const scheduled: Array<{ delayMs: number; fn: () => void }> = [];
+    let i1Calls = 0;
+    const submit = recordingPort(ops, (intent) => {
+      if (intent.id !== I1) return { type: 'ack', serverRevision: 2 };
+      i1Calls += 1;
+      // 1st call: load shed, which arms the auto-replay timer. 2nd call: parked, so a concurrent
+      // flush runs while this one sits inside the awaited submit.
+      return i1Calls === 1 ? { type: 'retry', retryAfterMs: 5 } : held.promise;
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+      scheduleRetry: (fn, delayMs) => scheduled.push({ fn, delayMs }),
+    });
+
+    await c.emit(spec(I1, A));
+    await c.emit(spec(I2, B));
+
+    // 1. A first flush load-sheds i1 and arms the auto-replay. i2 is never reached (the retry
+    //    branch stops the batch), so both intents are queued again.
+    await c.flush();
+    expect(scheduled).toHaveLength(1);
+    expect(statusOf(c, I1)).toBe('queued');
+    expect(statusOf(c, I2)).toBe('queued');
+
+    // 2. A flush starts and parks inside i1's submit, holding a snapshot of both intents.
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    // 3. The retry timer fires while that flush is parked. This auto-replay skips i1 (pending) and
+    //    submits i2 — the intent the parked flush still has queued in its stale snapshot.
+    scheduled[0]?.fn();
+    await vi.waitFor(() => expect(statusOf(c, I2)).toBe('confirmed'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    // 4. The parked flush resumes and walks on to its stale i2 entry.
+    held.resolve({ type: 'ack', serverRevision: 2 });
+    await inFlight;
+
+    // i2 must reach the server once: a second submit would be a duplicate write and a durable
+    // pending write for an already-confirmed intent.
+    expect(ops.filter((op) => op === 'submit:i2')).toHaveLength(1);
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'insert:i2:queued',
+      // flush 1 — i1 load-shed, reverted to queued, auto-replay armed
+      'update:i1:pending:-',
+      'submit:i1',
+      'update:i1:queued:-',
+      // flush 2 — claims i1 and parks
+      'update:i1:pending:-',
+      'submit:i1',
+      // flush 3 (auto-replay) — i1 is claimed, so it takes i2 and confirms it
+      'update:i2:pending:-',
+      'submit:i2',
+      'update:i2:confirmed:2',
+      // flush 2 resumes: i1 confirms, and its stale i2 entry is skipped rather than re-submitted
+      'update:i1:confirmed:2',
+    ]);
+    expect(statusOf(c, I1)).toBe('confirmed');
+    expect(statusOf(c, I2)).toBe('confirmed');
+    expect(c.hasRetrying()).toBe(false);
+  });
+});
+
+// A command emits a second write for an entity whose previous write is already on the wire
+// (`pending`). `supersededBy` (machine.ts) matches `queued` intents only, so the two coexist: the
+// pending intent is left alone and the new one is appended beside it, two live intents for one
+// entity. `machine.test.ts` covers the pure predicate; these tests cover the coordinator-level
+// consequence.
+//
+// Coexistence follows from the module's own invariants:
+//
+//   1. A pending intent cannot be un-sent. It has been handed to the submit port and the server may
+//      already have applied it. Marking it `superseded` client-side would be the client asserting a
+//      write is dead while the server still intends to apply it.
+//   2. It would also discard the server's answer. `applyServerResult` (machine.ts) transitions only
+//      a `pending` intent and returns the log unchanged otherwise, so a superseded-while-in-flight
+//      intent would silently swallow its ack's `serverRevision` (breaking the I5 handoff watermark
+//      `syncBaseBatch` uses to GC it) or, on a 409, its authoritative snapshot (breaking I4: the
+//      conflict would never surface). A write is never silently applied and never silently dropped;
+//      see IntentReject, which exists so a revert cannot be silent.
+//   3. Coexistence preserves last-writer-wins. `project` layers every overlaying intent in `ts`
+//      order, and both `queued` and `pending` overlay, so the newer intent wins the projection while
+//      the older one stays alive to receive its verdict.
+//   4. Invariant I2 ("no lost update") is about a superseded intent keeping a terminal status rather
+//      than vanishing. Nothing here vanishes: both intents remain in the log with real statuses.
+//
+// The coexisting queued intent carries the `expectedRevision` it was emitted with, which the server
+// moves past when it acks the intent ahead of it. The ack rebases the queued sibling onto that
+// revision, without changing the coexistence rule above (`supersededBy` still matches `queued`
+// only). The last two tests are a pair: one checks the user does not conflict against their own
+// preceding write, the other that a foreign write still conflicts.
+describe('emit while an intent is pending', () => {
+  const I1 = asIntentId('i1');
+  const I2 = asIntentId('i2');
+  const spec = (id: IntentId, status: string, ts: number) => ({
+    id,
+    entityId: A,
+    change: { status },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+
+  it('does NOT supersede the in-flight intent — the two coexist, newest wins the projection', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    const submit = recordingPort(ops, () => held.promise);
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(spec(I1, 'blocked', 1));
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    // The second write arrives while the first is still on the wire.
+    await c.emit(spec(I2, 'in_progress', 2));
+
+    expect(statusOf(c, I1)).toBe('pending'); // untouched — not superseded, not abandoned
+    expect(statusOf(c, I2)).toBe('queued');
+    expect(c.snapshot().intents).toHaveLength(2); // two live intents for ONE entity
+    // Last-writer-wins still holds: both statuses overlay, and the layering applies them in ts order.
+    expect(c.project(A)).toMatchObject({ value: { status: 'in_progress' }, optimistic: true });
+
+    // The in-flight intent still receives its verdict, which is why it must not be superseded (see
+    // point 2 above: `applyServerResult` would be a no-op on it).
+    held.resolve({ type: 'ack', serverRevision: 2 });
+    await inFlight;
+
+    expect(statusOf(c, I1)).toBe('confirmed'); // the ack landed, serverRevision recorded
+    expect(statusOf(c, I2)).toBe('queued'); // still waiting for its own flush
+    expect(c.project(A)).toMatchObject({ value: { status: 'in_progress' }, optimistic: true });
+
+    // Note the absence of any `update:i1:superseded:-` — the durable log agrees with memory.
+    expect(ops).toEqual([
+      'insert:i1:queued',
+      'update:i1:pending:-',
+      'submit:i1',
+      'insert:i2:queued', // appended beside the pending intent; nothing else is written
+      'update:i1:confirmed:2',
+    ]);
+  });
+
+  // `expectedRevision` is snapshotted at emit time from the base revision (`project` returns
+  // `base.revision`, machine.ts; the optimistic overlay does not advance it), and sync has not
+  // brought the first write back yet. So the second intent is emitted expecting revision 1 while the
+  // intent ahead of it moves the server to revision 2; without a rebase it would 409 against a
+  // change the same client made moments earlier, a conflict prompt for editing a field twice.
+  //
+  // `applyServerResult` rebases it: an ack at revision R advances any queued sibling for that entity
+  // that is still below R. See machine.ts for why an ack is proof no foreign write preceded it; the
+  // test after this one covers the half that must not change.
+  it('rebases the coexisting queued intent onto its predecessor ack, so it does not 409 against itself', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    // A submit port that enforces optimistic concurrency the way the API does, so the verdict below
+    // is derived from the server's rule and not hand-written to match whatever the coordinator does.
+    let serverRevision = 1;
+    let serverValue: Task = { status: 'todo' };
+    const submit = recordingPort(ops, (intent) => {
+      if (intent.id === I1) return held.promise; // parked, so I2 is emitted mid-flight
+      if (intent.expectedRevision !== serverRevision) {
+        return { type: 'conflict', currentRevision: serverRevision, currentValue: serverValue };
+      }
+      serverRevision += 1;
+      return { type: 'ack', serverRevision };
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(), // A at revision 1
+    });
+
+    await c.emit(spec(I1, 'blocked', 1));
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+    await c.emit(spec(I2, 'in_progress', 2));
+    expect(c.snapshot().intents[1]?.expectedRevision).toBe(1); // captured from base, not from I1
+
+    // I1 lands: the server applies it and advances to revision 2.
+    serverRevision = 2;
+    serverValue = { status: 'blocked' };
+    held.resolve({ type: 'ack', serverRevision: 2 });
+    await inFlight;
+    expect(statusOf(c, I1)).toBe('confirmed');
+    // The ack carried I2 forward with it — still queued, now expecting what the server actually has.
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(2);
+
+    await c.flush();
+
+    expect(statusOf(c, I2)).toBe('confirmed');
+    expect(c.hasConflict()).toBe(false);
+    expect(c.listConflicts()).toEqual([]);
+    expect(c.project(A)).toMatchObject({ value: { status: 'in_progress' }, optimistic: true });
+  });
+
+  // The half the rebase must not break. Optimistic concurrency exists to catch a foreign write, and
+  // the rebase would be harmful if it silently overwrote one. An ack proves nothing about writes
+  // that land after it, so a foreign write between the ack and I2's flush still has to 409.
+  it('still conflicts when a foreign write lands between the ack and the queued intent flush', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    let serverRevision = 1;
+    let serverValue: Task = { status: 'todo' };
+    const submit = recordingPort(ops, (intent) => {
+      if (intent.id === I1) return held.promise;
+      if (intent.expectedRevision !== serverRevision) {
+        return { type: 'conflict', currentRevision: serverRevision, currentValue: serverValue };
+      }
+      serverRevision += 1;
+      return { type: 'ack', serverRevision };
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(spec(I1, 'blocked', 1));
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+    await c.emit(spec(I2, 'in_progress', 2));
+
+    serverRevision = 2;
+    serverValue = { status: 'blocked' };
+    held.resolve({ type: 'ack', serverRevision: 2 });
+    await inFlight;
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(2);
+
+    // Somebody else edits the same task. The server moves to 3 without this client's involvement.
+    serverRevision = 3;
+    serverValue = { status: 'done' };
+
+    await c.flush();
+
+    expect(statusOf(c, I2)).toBe('rejected');
+    expect(c.hasConflict()).toBe(true);
+    expect(c.listConflicts()[0]).toMatchObject({
+      intentId: I2,
+      entityId: A,
+      change: { status: 'in_progress' },
+      expectedRevision: 2, // the rebased value: it conflicted on the foreign write, not its own
+      serverRevision: 3,
+      serverValue: { status: 'done' },
+    });
+    // The projection falls back to the surviving confirmed intent (still above base rev 1), NOT to
+    // base — the first write is not collateral damage of the second one's conflict.
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+  });
+
+  // The client half of a keepalive replay, without a browser. U1 landed at revision 2 (a keepalive
+  // send whose answer the tab never saw), then a foreign write moved the row to 3, then U1 is
+  // replayed: the server answers a current revision of 3 with an applied revision of 2. Acking at 3
+  // would rebase the queued U2 past the foreign write and overwrite it silently; acking at the
+  // applied 2 sends U2 expecting 2, and the server's 409 surfaces the foreign write.
+  it('U1 acked at applied revision 2 while data.revision is 3 → U2 submits expected_revision 2 and surfaces the conflict', async () => {
+    const { persistence } = fakePersistence();
+    const field = (value: unknown, key: string): unknown =>
+      typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+    const dataRevision = (body: unknown): number | undefined => {
+      const revision = field(field(body, 'data'), 'revision');
+      return typeof revision === 'number' ? revision : undefined;
+    };
+    // The shape of the host app's task adapter, kept local: test helpers do not cross packages.
+    const mutation: EntityMutationAdapter = {
+      createAuditLabel: 'task.create',
+      createPath: () => '/tasks',
+      updatePath: (_ws, entityId) => `/tasks/${entityId}`,
+      readRevision: dataRevision,
+      readAck: (body) => {
+        const applied = field(field(body, 'meta'), 'applied_revision');
+        if (typeof applied === 'number') return { rebaseSiblings: true, serverRevision: applied };
+        const revision = dataRevision(body);
+        return revision === undefined
+          ? undefined
+          : { rebaseSiblings: false, serverRevision: revision };
+      },
+      readConflict: (body) => {
+        const error = field(body, 'error');
+        const current = field(error, 'current_revision');
+        const snapshot = field(error, 'server_snapshot');
+        return typeof current === 'number' && snapshot !== undefined
+          ? { currentRevision: current, currentValue: snapshot }
+          : undefined;
+      },
+    };
+    // The server, past both writes: the row is at 3 ({ status: 'done' }, the foreign write).
+    const sent: Array<{ expectedRevision: unknown; intentId: unknown }> = [];
+    const u1Replay = deferred<void>();
+    const send: MutationSender = async ({ body }) => {
+      sent.push({ expectedRevision: body['expected_revision'], intentId: body['intent_id'] });
+      if (body['intent_id'] === I1) {
+        await u1Replay.promise; // parked, so U2 is emitted while U1 is on the wire
+        return {
+          status: 200,
+          body: { data: { revision: 3, status: 'done' }, meta: { applied_revision: 2 } },
+        };
+      }
+      return body['expected_revision'] === 3
+        ? {
+            status: 200,
+            body: { data: { revision: 4, status: 'in_progress' }, meta: { applied_revision: 4 } },
+          }
+        : {
+            status: 409,
+            body: {
+              error: {
+                code: 'conflict.revision_mismatch',
+                current_revision: 3,
+                server_snapshot: { status: 'done' },
+              },
+            },
+          };
+    };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: createHttpIntentSubmitPort<Task>({ mutation, send, workspaceId: TEST_WS }),
+      initial: base(),
+    });
+
+    await c.emit(spec(I1, 'blocked', 1));
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+    await c.emit(spec(I2, 'in_progress', 2));
+    u1Replay.resolve();
+    await inFlight;
+
+    expect(statusOf(c, I1)).toBe('confirmed');
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(2);
+
+    await c.flush();
+
+    expect(sent).toEqual([
+      { expectedRevision: 1, intentId: I1 },
+      { expectedRevision: 2, intentId: I2 },
+    ]);
+    expect(statusOf(c, I2)).toBe('rejected');
+    expect(c.listConflicts()[0]).toMatchObject({
+      intentId: I2,
+      expectedRevision: 2,
+      serverRevision: 3,
+      serverValue: { status: 'done' },
+    });
+  });
+});
+
+// `rebaseOnAck` only advances a sibling that is queued when the ack lands. An edit emitted after its
+// entity's own acked write captures `expectedRevision` from the base revision (the optimistic
+// overlay does not advance it), and while the changelog stream lags or reconnects, base is still
+// the pre-write revision, so without a rebase that edit would send the old revision and 409
+// against the user's own save. `createIntent` rebases it onto the confirmed write that still
+// overlays. The same argument as `rebaseOnAck` bounds it: an ack the adapter can prove produced its
+// revision is a revision this client authored, and a foreign write landing after it still 409s.
+describe('emit after the entity own acked write while the stream lags', () => {
+  const I1 = asIntentId('i1');
+  const I2 = asIntentId('i2');
+  const B = asEntityId('B');
+  const spec = (id: IntentId, entityId: typeof A, status: string, ts: number) => ({
+    id,
+    entityId,
+    change: { status },
+    expectedRevision: 1, // what the UI reads: the synced base, which the lagging stream has not advanced
+    auditLabel: 'task.status.update',
+    ts,
+  });
+  // A server that enforces optimistic concurrency per entity.
+  function serverPort(ops: string[], revisions: Record<string, number>): IntentSubmitPort<Task> {
+    return recordingPort(ops, (intent) => {
+      const current = revisions[intent.entityId] ?? 0;
+      if (intent.expectedRevision !== current) {
+        return { type: 'conflict', currentRevision: current, currentValue: { status: 'foreign' } };
+      }
+      revisions[intent.entityId] = current + 1;
+      return { type: 'ack', serverRevision: current + 1 };
+    });
+  }
+  const bothBases = () =>
+    createLog<Task>({
+      A: { value: { status: 'todo' }, revision: 1 },
+      B: { value: { status: 'todo' }, revision: 1 },
+    });
+
+  it('rebases an edit emitted after its own ack, while the confirmed write still overlays, and it does not 409', async () => {
+    const { ops, persistence } = fakePersistence();
+    const revisions = { A: 1, B: 1 };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: serverPort(ops, revisions),
+      initial: bothBases(),
+    });
+
+    await c.emit(spec(I1, A, 'blocked', 1));
+    await c.flush();
+    expect(statusOf(c, I1)).toBe('confirmed');
+    // The stream has not delivered revision 2: base is still 1, the confirmed write still overlays.
+    expect(c.snapshot().base.get(A)?.revision).toBe(1);
+
+    await c.emit(spec(I2, A, 'in_progress', 2)); // the UI still says expectedRevision 1
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(2);
+    // The durable row carries the rebased value too, so a reload replays the right revision.
+    expect(ops).toContain('insert:i2:queued');
+
+    await c.flush();
+
+    expect(statusOf(c, I2)).toBe('confirmed');
+    expect(c.hasConflict()).toBe(false);
+    expect(revisions.A).toBe(3);
+  });
+
+  it('still conflicts when a foreign write lands after the own ack and before the edit is flushed', async () => {
+    const { ops, persistence } = fakePersistence();
+    const revisions = { A: 1, B: 1 };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: serverPort(ops, revisions),
+      initial: bothBases(),
+    });
+
+    await c.emit(spec(I1, A, 'blocked', 1));
+    await c.flush();
+    await c.emit(spec(I2, A, 'in_progress', 2));
+    revisions.A = 3; // somebody else edits A: unseen by this client
+
+    await c.flush();
+
+    expect(statusOf(c, I2)).toBe('rejected');
+    expect(c.listConflicts()[0]).toMatchObject({
+      intentId: I2,
+      expectedRevision: 2,
+      serverRevision: 3,
+    });
+  });
+
+  it('does not rebase an edit of a different entity onto this entity own ack', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: serverPort(ops, { A: 1, B: 1 }),
+      initial: bothBases(),
+    });
+
+    await c.emit(spec(I1, A, 'blocked', 1));
+    await c.flush();
+    await c.emit(spec(I2, B, 'blocked', 2));
+
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(1);
+  });
+
+  it('does not rebase once the confirmed write stopped overlaying (the stream delivered it)', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: serverPort(ops, { A: 1, B: 1 }),
+      initial: bothBases(),
+    });
+
+    await c.emit(spec(I1, A, 'blocked', 1));
+    await c.flush();
+    await c.applySync(A, { status: 'blocked' }, 2); // the handoff: the confirmed intent is dropped
+    expect(c.snapshot().intents).toHaveLength(0);
+
+    await c.emit(spec(I2, A, 'in_progress', 2)); // a caller holding a stale revision keeps it
+
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(1);
+  });
+
+  it('does not rebase onto an ack that cannot prove it produced its revision', async () => {
+    const { ops, persistence } = fakePersistence();
+    const submit = recordingPort(ops, () => ({
+      type: 'ack',
+      serverRevision: 3, // a replay: the row is at 3, which may include a foreign write
+      rebaseSiblings: false,
+    }));
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: bothBases(),
+    });
+
+    await c.emit(spec(I1, A, 'blocked', 1));
+    await c.flush();
+    await c.emit(spec(I2, A, 'in_progress', 2));
+
+    expect(c.snapshot().intents.find((it) => it.id === I2)?.expectedRevision).toBe(1);
+  });
+});
+
+// evictWorkspace() invalidates a revoked workspace: it discards every intent, every surfaced
+// conflict/reject, and every in-memory base row from the log, plus every durable `intents` row via
+// a workspace-column DELETE. So a create-intent can no longer re-materialize a "deleted" row via
+// the overlay, a queued intent is never re-submitted, and last-synced field values do not linger in
+// memory.
+describe('coordinator.evictWorkspace', () => {
+  // A change type carrying the scope column the overlay's create-insert branch reads. Eviction does
+  // not match on it; it matches on the coordinator's own workspace.
+  interface Scoped {
+    status: string;
+    workspace_id: string;
+  }
+  const WS_A = asWorkspaceId('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+  const WS_B = asWorkspaceId('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+  const E1 = asEntityId('e1');
+  const E2 = asEntityId('e2');
+
+  const rejectPort = (): IntentSubmitPort<Scoped> => ({
+    submit: vi.fn(async () => ({ type: 'reject' }) satisfies ServerResult<Scoped>),
+  });
+
+  const createSpec = (id: string, entityId: typeof E1, workspace_id: string) => ({
+    id: asIntentId(id),
+    entityId,
+    change: { status: 'todo', workspace_id },
+    expectedRevision: 0,
+    auditLabel: 'task.create',
+    ts: 1,
+  });
+
+  const updateSpec = (id: string, entityId: typeof E1) => ({
+    id: asIntentId(id),
+    entityId,
+    // A raw field diff, exactly as `buildTaskUpdateIntent` produces: NO workspace_id anywhere in it.
+    change: { status: 'in_progress' } as Partial<Scoped>,
+    expectedRevision: 0,
+    auditLabel: 'task.status.update',
+    ts: 2,
+  });
+
+  it('discards every intent in the log and deletes them durably by workspace column', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Scoped>({
+      persistence,
+      submit: rejectPort(),
+      workspaceId: WS_A,
+    });
+
+    await c.emit(createSpec('i1', E1, WS_A));
+    await c.emit(createSpec('i2', E2, WS_A));
+    expect(c.snapshot().intents).toHaveLength(2);
+
+    await c.evictWorkspace(WS_A);
+
+    expect(c.snapshot().intents).toHaveLength(0);
+    // By column, not by an id set gathered from the log — see IntentPersistence.removeByWorkspace.
+    expect(ops).toContain(`removeByWorkspace:${WS_A}`);
+    expect(ops.filter((op) => op.startsWith('remove:'))).toHaveLength(0);
+  });
+
+  it('is a no-op when the revoked workspace is not the one this coordinator serves', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Scoped>({
+      persistence,
+      submit: rejectPort(),
+      workspaceId: WS_A,
+    });
+    await c.emit(createSpec('i1', E1, WS_A));
+    const opsBefore = ops.length;
+
+    // A store holds exactly one workspace, so nothing here can belong to WS_B. Evicting it must not
+    // collaterally discard WS_A's live intents — the wholesale clear is scoped by this guard alone.
+    await c.evictWorkspace(WS_B);
+
+    expect(c.snapshot().intents).toHaveLength(1);
+    expect(ops).toHaveLength(opsBefore); // no DELETE issued at all
+  });
+
+  it('also drops a surfaced conflict for an evicted intent', async () => {
+    const { persistence } = fakePersistence();
+    const submit: IntentSubmitPort<Scoped> = {
+      submit: vi.fn(
+        async () =>
+          ({
+            type: 'conflict',
+            currentRevision: 5,
+            currentValue: { status: 'active', workspace_id: WS_A },
+          }) satisfies ServerResult<Scoped>
+      ),
+    };
+    const c = createWritePathCoordinator<Scoped>({ persistence, submit, workspaceId: WS_A });
+
+    await c.emit(createSpec('i1', E1, WS_A));
+    await c.flush(); // rejected + a conflict surfaced for i1
+    expect(c.snapshot().conflicts).toHaveLength(1);
+
+    await c.evictWorkspace(WS_A);
+
+    expect(c.snapshot().intents).toHaveLength(0);
+    expect(c.snapshot().conflicts).toHaveLength(0); // the surfaced conflict is dropped too
+  });
+
+  // An intent that cannot be attributed to a workspace by inference: its payload is a bare field
+  // diff, its entity never synced (so no base row and no id snapshot to match against), and its
+  // create-intent is gone from the log entirely; the state reached by creating a task, editing it,
+  // and having the create rejected and acknowledged before the edit flushes. It carries the revoked
+  // workspace's field content. Eviction infers nothing, so it cannot survive.
+  it('evicts an update-intent whose target never synced and whose create-intent is gone', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Scoped>({
+      persistence,
+      submit: rejectPort(),
+      workspaceId: WS_A,
+    });
+
+    await c.emit(updateSpec('u1', E1));
+    // No base row for E1 (never synced) and no create-intent for it anywhere in the log.
+    expect(c.snapshot().base.get(E1)).toBeUndefined();
+    expect(c.snapshot().intents.filter((i) => i.auditLabel === 'task.create')).toHaveLength(0);
+    // Guard the premise: this intent cannot be attributed from its payload or a sibling create.
+    const orphan = c.snapshot().intents[0];
+    expect(orphan).toBeDefined();
+    expect(orphan?.id).toBe(asIntentId('u1'));
+    const payload = orphan?.change as { workspace_id?: unknown } | undefined;
+    expect(payload?.workspace_id).toBeUndefined();
+
+    await c.evictWorkspace(WS_A);
+
+    expect(c.snapshot().intents).toHaveLength(0);
+    expect(ops).toContain(`removeByWorkspace:${WS_A}`);
+  });
+
+  // `base` holds last-synced field values (title, description, every synced column) for every
+  // entity the session touched. Eviction must purge it rather than rely on a store teardown that
+  // may or may not follow, or the revoked workspace's content stays readable in memory.
+  it('purges the in-memory base map so no synced field values survive the revocation', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Scoped>({
+      persistence,
+      submit: rejectPort(),
+      workspaceId: WS_A,
+    });
+
+    await c.applySync(E1, { status: 'active', workspace_id: WS_A }, 3);
+    expect(c.snapshot().base.get(E1)?.value).toMatchObject({ status: 'active' });
+
+    await c.evictWorkspace(WS_A);
+
+    expect(c.snapshot().base.size).toBe(0);
+    expect(c.project(E1)).toBeUndefined(); // nothing left to project the entity from
+  });
+});
+
+// Eviction while a flush is parked. An intent parked inside `submitPort.submit` was claimed before
+// eviction, so the flush's re-read guard is already behind it: the flush resumes after
+// `evictWorkspace` has emptied the log and cleared both maps, and must not then write to them from
+// the captured intent object. `it.change` carries the same class of field content `base` is purged
+// to protect, and it is observable through the public `hasRetrying()`/`listRetrying()` read model.
+describe('eviction while a flush is parked mid-submit', () => {
+  const I1 = asIntentId('i1');
+  const spec = {
+    id: I1,
+    entityId: A,
+    change: { status: 'blocked' },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts: 1,
+  };
+
+  it('does not repopulate retrying from an intent claimed before the eviction', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    const scheduled: Array<{ delayMs: number; fn: () => void }> = [];
+    const submit = recordingPort(ops, () => held.promise);
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+      scheduleRetry: (fn, delayMs) => scheduled.push({ fn, delayMs }),
+    });
+
+    await c.emit(spec);
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    // Revocation lands while the write is on the wire.
+    await c.evictWorkspace(TEST_WS);
+    expect(c.snapshot().intents).toHaveLength(0);
+
+    // The server answers `retry` — the one verdict that writes to `retrying`/`retryAttempts` rather
+    // than routing through `applyServerResult` against the (now empty) log.
+    held.resolve({ type: 'retry', retryAfterMs: 5 });
+    await inFlight;
+
+    expect(c.hasRetrying()).toBe(false);
+    expect(c.listRetrying()).toEqual([]);
+    // AC4: nothing durable is resurrected after removeByWorkspace already deleted the row, and the
+    // auto-replay timer is not armed for a workspace that no longer exists.
+    const afterEvict = ops.slice(ops.indexOf(`removeByWorkspace:${TEST_WS}`) + 1);
+    expect(afterEvict).toEqual([]);
+    expect(scheduled).toHaveLength(0);
+  });
+
+  it('does not requeue a durable row when the transport fails after the eviction', async () => {
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    const submit: IntentSubmitPort<Task> = {
+      submit: vi.fn(async () => {
+        ops.push('submit:i1');
+        await held.promise;
+        throw new Error('offline');
+      }),
+    };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(spec);
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    await c.evictWorkspace(TEST_WS);
+    held.resolve({ type: 'reject' }); // value unused; unparks the throw
+    await inFlight;
+
+    // The catch path's `persistence.update(id, 'queued')` would write a durable row for a revoked
+    // workspace whose rows were just deleted by column — a row nothing in memory remembers, and so
+    // exactly the residue `removeByWorkspace` exists to prevent.
+    const afterEvict = ops.slice(ops.indexOf(`removeByWorkspace:${TEST_WS}`) + 1);
+    expect(afterEvict).toEqual([]);
+    expect(c.snapshot().intents).toHaveLength(0);
+  });
+});
+
+// gc() prunes superseded/abandoned/confirmed-below-base rows from both the in-memory log
+// (consistency with durable state) and the persisted `intents` table, and never touches an intent
+// still overlaying a projection.
+describe('coordinator.gc', () => {
+  it('prunes a superseded row from the in-memory log and persists the removal', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+
+    await c.emit({
+      id: asIntentId('i1'),
+      entityId: A,
+      change: { status: 'blocked' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    await c.emit({
+      id: asIntentId('i2'),
+      entityId: A,
+      change: { status: 'in_progress' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 2,
+    });
+    expect(c.snapshot().intents).toHaveLength(2); // i1 superseded, i2 queued
+
+    await c.gc();
+
+    expect(c.snapshot().intents).toHaveLength(1);
+    expect(c.snapshot().intents[0]?.id).toBe(asIntentId('i2')); // the active queued overlay survives
+    expect(ops.at(-1)).toBe('remove:i1');
+  });
+
+  it('is idempotent and issues no DELETE when nothing is collectable', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+    await c.emit({
+      id: asIntentId('i1'),
+      entityId: A,
+      change: { status: 'blocked' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    const opsBefore = ops.length;
+
+    await c.gc(); // i1 is queued: still overlaying, nothing to collect
+    expect(c.snapshot().intents).toHaveLength(1);
+    expect(ops).toHaveLength(opsBefore); // no redundant remove() call
+
+    await c.gc(); // calling again is a no-op
+    expect(ops).toHaveLength(opsBefore);
+  });
+
+  it('never drops an intent still overlaying a projection (handoff invariant)', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: base(), // A at revision 1
+    });
+    await c.emit(emitSpec());
+    await c.flush(); // confirmed, but base still at rev 1 → still overlays (no-flicker)
+
+    await c.gc();
+
+    expect(c.snapshot().intents).toHaveLength(1); // confirmed-above-base survives
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+  });
+});
+
+describe('applySyncBatch', () => {
+  it('reconciles every entry in one call and GCs a confirmed intent whose handoff lands in the batch', async () => {
+    const B = asEntityId('B');
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: base(), // A at revision 1
+    });
+    await c.emit(emitSpec());
+    await c.flush(); // confirmed, base still rev 1 (no flicker)
+    expect(c.snapshot().intents).toHaveLength(1);
+
+    await c.applySyncBatch([
+      { entityId: B, value: { status: 'active' }, revision: 1 },
+      { entityId: A, value: { status: 'blocked' }, revision: 2 },
+    ]);
+
+    expect(c.snapshot().intents).toHaveLength(0); // GC'd on handoff, same as applySync
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: false });
+    expect(c.project(B)).toMatchObject({ value: { status: 'active' }, optimistic: false });
+    expect(ops.at(-1)).toBe('remove:i1');
+  });
+
+  it('is a no-op (no persistence call) for an empty batch', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+    });
+    await c.applySyncBatch([]);
+    expect(ops).toEqual([]);
+  });
+
+  it('produces the same final state as calling applySync once per entry, sequentially', async () => {
+    const B = asEntityId('B');
+    const entries = [
+      { entityId: A, value: { status: 'blocked' }, revision: 2 },
+      { entityId: B, value: { status: 'active' }, revision: 1 },
+    ];
+
+    const seq = fakePersistence();
+    const cSeq = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: seq.persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+    for (const e of entries) await cSeq.applySync(e.entityId, e.value, e.revision);
+
+    const batch = fakePersistence();
+    const cBatch = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: batch.persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+    await cBatch.applySyncBatch(entries);
+
+    expect(cBatch.project(A)).toEqual(cSeq.project(A));
+    expect(cBatch.project(B)).toEqual(cSeq.project(B));
+  });
+});
+
+// A create the server has not acknowledged, followed by an update of the same entity. The
+// update must land after the create or be rejected visibly; it must never reach the server as a
+// write for an entity that does not exist there. The fake server below answers such a write the
+// way the real one does (a 404, which the port maps to `reject`) and records it, so every test
+// can assert that it never happened.
+describe('a queued create followed by an update of the same entity', () => {
+  const NEW = asEntityId('new-task');
+  const C = asIntentId('create');
+  const U = asIntentId('update');
+  const createSpec = {
+    id: C,
+    entityId: NEW,
+    change: { status: 'todo' },
+    expectedRevision: 0,
+    auditLabel: 'task.create',
+    ts: 1,
+  };
+  const updateSpec = {
+    id: U,
+    entityId: NEW,
+    change: { status: 'in_progress' },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts: 2,
+  };
+
+  /** Revision per entity the server holds; a write to an absent entity is recorded as `404:…`. */
+  function fakeServer(ops: string[]) {
+    const revisions = new Map<string, number>();
+    return (intent: Intent<Partial<Task>>): ServerResult<Task> => {
+      const current = revisions.get(intent.entityId);
+      if (intent.expectedRevision === 0) {
+        if (current !== undefined) {
+          return { type: 'conflict', currentRevision: current, currentValue: { status: '' } };
+        }
+        revisions.set(intent.entityId, 1);
+        return { type: 'ack', serverRevision: 1 };
+      }
+      if (current === undefined) {
+        ops.push(`404:${intent.id}`);
+        return { type: 'reject' };
+      }
+      if (current !== intent.expectedRevision) {
+        return { type: 'conflict', currentRevision: current, currentValue: { status: '' } };
+      }
+      revisions.set(intent.entityId, current + 1);
+      return { type: 'ack', serverRevision: current + 1 };
+    };
+  }
+
+  it('keeps a create whose send failed, and sends the update only after it', async () => {
+    const { ops, persistence } = fakePersistence();
+    const server = fakeServer(ops);
+    let offline = true;
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: recordingPort(ops, (intent) => {
+        if (offline) throw new Error('offline');
+        return server(intent);
+      }),
+    });
+
+    await c.emit(createSpec);
+    await c.flush(); // transport failure: the create is requeued, unacknowledged
+    await c.emit(updateSpec);
+
+    expect(statusOf(c, C)).toBe('queued'); // not superseded by the update
+    expect(statusOf(c, U)).toBe('queued');
+
+    offline = false;
+    await c.flush();
+
+    expect(statusOf(c, C)).toBe('confirmed');
+    expect(statusOf(c, U)).toBe('confirmed');
+    expect(ops).toEqual([
+      'insert:create:queued',
+      'update:create:pending:-',
+      'submit:create',
+      'update:create:queued:-',
+      'insert:update:queued',
+      'update:create:pending:-',
+      'submit:create',
+      'update:create:confirmed:1',
+      'update:update:pending:-',
+      'submit:update',
+      'update:update:confirmed:2',
+    ]);
+  });
+
+  it('holds an update emitted while the create is in flight until the create acks', async () => {
+    const { ops, persistence } = fakePersistence();
+    const server = fakeServer(ops);
+    const held = deferred<void>();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: recordingPort(ops, async (intent) => {
+        if (intent.id === C) await held.promise;
+        return server(intent);
+      }),
+    });
+
+    await c.emit(createSpec);
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, C)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+    await c.emit(updateSpec);
+
+    await c.flush(); // the create is still on the wire: the update is held, not sent
+    expect(ops).not.toContain('submit:update');
+    expect(statusOf(c, U)).toBe('queued');
+
+    held.resolve();
+    await inFlight;
+    await c.flush();
+
+    expect(statusOf(c, U)).toBe('confirmed');
+    expect(ops.filter((op) => op.startsWith('submit:'))).toEqual([
+      'submit:create',
+      'submit:update',
+    ]);
+    expect(ops.some((op) => op.startsWith('404:'))).toBe(false);
+  });
+
+  it('rejects the held update, recorded and persisted, when the create is rejected; the update is never sent', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: recordingPort(ops, () => ({ type: 'reject' })),
+    });
+
+    await c.emit(createSpec);
+    await c.emit(updateSpec);
+    await c.flush();
+
+    expect(statusOf(c, C)).toBe('rejected');
+    expect(statusOf(c, U)).toBe('rejected');
+    expect(c.listRejects().map((r) => r.intentId)).toEqual([C, U]);
+    // the write held behind the refused insert still gets its durable rejected status
+    expect(ops).toEqual([
+      'insert:create:queued',
+      'insert:update:queued',
+      'update:create:pending:-',
+      'submit:create',
+      'update:create:rejected:-',
+      'update:update:rejected:-',
+    ]);
+  });
+});
+
+// Two paths in `flush`/`emit` that must check the intent's current state.
+describe('retrying records and failed claims', () => {
+  const I1 = asIntentId('i1');
+  const I2 = asIntentId('i2');
+  const spec = (id: IntentId, status: string) => ({
+    id,
+    entityId: A,
+    change: { status },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts: 1,
+  });
+
+  it('a retry-queued intent superseded by a later write to the entity leaves no retrying record', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
+      initial: base(),
+      scheduleRetry: () => {},
+    });
+
+    await c.emit(spec(I1, 'blocked'));
+    await c.flush();
+    expect(c.hasRetrying()).toBe(true);
+
+    await c.emit(spec(I2, 'done')); // same entity: i1 (still queued) is superseded
+    expect(statusOf(c, I1)).toBe('superseded');
+
+    expect(c.hasRetrying()).toBe(false);
+    expect(c.listRetrying()).toEqual([]);
+  });
+
+  it('a garbage-collected intent leaves no retrying record', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
+      initial: base(),
+      scheduleRetry: () => {},
+    });
+
+    await c.emit(spec(I1, 'blocked'));
+    await c.flush();
+    await c.emit(spec(I2, 'done'));
+    await c.gc(); // collects the superseded i1
+
+    expect(c.snapshot().intents.some((it) => it.id === I1)).toBe(false);
+    expect(c.hasRetrying()).toBe(false);
+    expect(c.listRetrying()).toEqual([]);
+  });
+
+  it('a retry verdict whose queued write is parked while a later write supersedes the intent leaves no retrying record or timer', async () => {
+    const { persistence: inner } = fakePersistence();
+    const parked = deferred<void>();
+    const entered = deferred<void>();
+    let parkNextQueued = false;
+    const persistence: IntentPersistence<Task> = {
+      ...inner,
+      async update(id, status, serverRevision, conflict) {
+        if (status === 'queued' && parkNextQueued) {
+          parkNextQueued = false;
+          entered.resolve();
+          await parked.promise;
+        }
+        return inner.update(id, status, serverRevision, conflict);
+      },
+    };
+    const scheduled: number[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
+      initial: base(),
+      scheduleRetry: (_fn, delayMs) => {
+        scheduled.push(delayMs);
+      },
+    });
+
+    await c.emit(spec(I1, 'blocked'));
+    parkNextQueued = true;
+    const flushing = c.flush(); // parks in `persistence.update(i1, 'queued')`
+    await entered.promise;
+    await c.emit(spec(I2, 'done')); // supersedes i1 while its retry bookkeeping is not yet written
+    expect(statusOf(c, I1)).toBe('superseded');
+    parked.resolve();
+    await flushing;
+
+    expect(c.hasRetrying()).toBe(false); //
+    expect(c.listRetrying()).toEqual([]); //
+    expect(scheduled).toEqual([]); //
+  });
+
+  it('a failed durable claim is requeued in memory, so the next flush submits the intent once and later writes are not held', async () => {
+    const { ops, persistence } = fakePersistence();
+    let failNextPending = true;
+    const flaky: IntentPersistence<Task> = {
+      ...persistence,
+      async update(id, status, serverRevision, conflict) {
+        if (status === 'pending' && failNextPending) {
+          failNextPending = false;
+          throw new Error('pglite: transient');
+        }
+        return persistence.update(id, status, serverRevision, conflict);
+      },
+    };
+    const submit = recordingPort(ops, () => ({ type: 'ack', serverRevision: 2 }));
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: flaky,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(spec(I1, 'blocked'));
+    await expect(c.flush()).rejects.toThrow(/transient/);
+    expect(statusOf(c, I1)).toBe('queued'); // not wedged as an in-memory `pending`
+
+    await c.flush();
+    expect(submit.submit).toHaveBeenCalledTimes(1);
+    expect(statusOf(c, I1)).toBe('confirmed');
+
+    // The entity's later write is not held behind a phantom unacked insert.
+    await c.emit({ ...spec(I2, 'done'), expectedRevision: 2 });
+    await c.flush();
+    expect(submit.submit).toHaveBeenCalledTimes(2);
+  });
+});
+
+// A bulk edit emits one intent per field group at the same `expectedRevision`, and an offline edit
+// is requeued and followed by the next edit. Neither may supersede the older, different-field
+// intent: its edit would never be sent and no reject or conflict would record it.
+describe('queued intents that write different fields', () => {
+  interface BulkTask {
+    assignee_id: string | null;
+    checkpoint_date: string | null;
+    status: string;
+  }
+  const bulkBase = () =>
+    createLog<BulkTask>({
+      A: { value: { status: 'backlog', assignee_id: 'ann', checkpoint_date: null }, revision: 3 },
+    });
+  const spec = (id: string, label: string, change: Partial<BulkTask>, ts: number) => ({
+    id: asIntentId(id),
+    entityId: A,
+    change,
+    expectedRevision: 3,
+    auditLabel: label,
+    ts,
+  });
+  const bulk = [
+    spec('status', 'task.bulk.status', { status: 'todo' }, 1),
+    spec('assignee', 'task.bulk.assignee', { assignee_id: null }, 2),
+    spec('checkpoint', 'task.bulk.checkpoint', { checkpoint_date: '2026-12-01' }, 3),
+  ];
+
+  /** Records each submitted `{label, change, expectedRevision}` and acks with the next revision. */
+  function bulkHarness(options: { offline?: () => boolean } = {}) {
+    const ops: string[] = [];
+    const sent: Array<{ change: unknown; expectedRevision: number; label: string }> = [];
+    let revision = 3;
+    const persistence: IntentPersistence<BulkTask> = {
+      async insert(i) {
+        ops.push(`insert:${i.id}:${i.status}`);
+      },
+      async update(id, status) {
+        ops.push(`update:${id}:${status}`);
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    const submit: IntentSubmitPort<BulkTask> = {
+      async submit(intent) {
+        if (options.offline?.() === true) throw new Error('offline');
+        sent.push({
+          label: intent.auditLabel,
+          change: intent.change,
+          expectedRevision: intent.expectedRevision,
+        });
+        if (intent.expectedRevision !== revision) {
+          return {
+            type: 'conflict',
+            currentRevision: revision,
+            currentValue: bulkBase().base.get(A)!.value,
+          };
+        }
+        revision += 1;
+        return { type: 'ack', serverRevision: revision };
+      },
+    };
+    const c = createWritePathCoordinator<BulkTask>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: bulkBase(),
+    });
+    return { c, ops, sent };
+  }
+
+  it('sends every field group of a bulk edit and projects them all', async () => {
+    const { c, ops, sent } = bulkHarness();
+    for (const s of bulk) await c.emit(s);
+
+    expect(c.project(A)?.value).toEqual({
+      status: 'todo',
+      assignee_id: null,
+      checkpoint_date: '2026-12-01',
+    });
+
+    await c.flush();
+
+    expect(sent.map((s) => s.label)).toEqual([
+      'task.bulk.status',
+      'task.bulk.assignee',
+      'task.bulk.checkpoint',
+    ]);
+    // Each later group was rebased onto the revision its predecessor produced, so none
+    // conflicts against the user's own bulk edit.
+    expect(sent.map((s) => s.expectedRevision)).toEqual([3, 4, 5]);
+    expect(c.snapshot().intents.map((it) => it.status)).toEqual([
+      'confirmed',
+      'confirmed',
+      'confirmed',
+    ]);
+    expect(c.hasConflict()).toBe(false);
+    // Optimism holds until sync: all three confirmed fields still project.
+    expect(c.project(A)?.value).toEqual({
+      status: 'todo',
+      assignee_id: null,
+      checkpoint_date: '2026-12-01',
+    });
+    expect(ops.some((op) => op.includes('superseded'))).toBe(false);
+  });
+
+  it('an offline edit survives the next edit of a different field; same-field edits still supersede; durable rows match memory', async () => {
+    let offline = true;
+    const { c, ops, sent } = bulkHarness({ offline: () => offline });
+    await c.emit(bulk[0]!);
+    await c.flush(); // transport failure: requeued
+    expect(statusOf2(c, 'status')).toBe('queued');
+
+    await c.emit(bulk[1]!); // a different field: must not erase the offline status edit
+    await c.emit(spec('assignee2', 'task.bulk.assignee', { assignee_id: 'bob' }, 4)); // same field
+    expect(statusOf2(c, 'status')).toBe('queued');
+    expect(statusOf2(c, 'assignee')).toBe('superseded');
+    expect(statusOf2(c, 'assignee2')).toBe('queued');
+
+    offline = false;
+    await c.flush();
+    expect(sent.map((s) => s.change)).toEqual([{ status: 'todo' }, { assignee_id: 'bob' }]);
+    expect(ops).toContain('update:assignee:superseded');
+    expect(ops).not.toContain('update:status:superseded');
+    // The durable status of every intent equals the in-memory one.
+    const durable = new Map<string, string>();
+    for (const op of ops) {
+      const [kind, id, status] = op.split(':');
+      if (kind === 'insert' || kind === 'update') durable.set(id!, status!);
+    }
+    for (const it of c.snapshot().intents) expect(durable.get(it.id)).toBe(it.status);
+  });
+
+  function statusOf2(c: WritePathCoordinator<BulkTask>, id: string) {
+    return c.snapshot().intents.find((it) => it.id === asIntentId(id))?.status;
+  }
+});
+
+// `emit` appends to the in-memory log synchronously but persists across awaits, so a second `emit`
+// can append in the gap. Each call must insert the intent it appended: re-reading
+// `log.intents.at(-1)` after the superseded updates would make the first call insert the second
+// call's intent (a primary-key violation on the second insert) and lose its own.
+describe('overlapping emits', () => {
+  const B = asEntityId('B');
+  const twoEntities = () =>
+    createLog<Task>({
+      A: { value: { status: 'todo' }, revision: 1 },
+      B: { value: { status: 'todo' }, revision: 1 },
+    });
+  const emitFor = (id: string, entityId: typeof A, status: string, ts: number) => ({
+    id: asIntentId(id),
+    entityId,
+    change: { status },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+
+  /**
+   * The durable `intents` table as the coordinator's persistence sees it: a second insert of one id
+   * violates the primary key, and an UPDATE of a row that is not there yet is a silent no-op, as in
+   * Postgres. `gated` parks every update until `release()`, which is how a test opens the gap.
+   */
+  function durableTable() {
+    const rows = new Map<string, string>();
+    const ops: string[] = [];
+    const gate = deferred<void>();
+    let gated = false;
+    const persistence: IntentPersistence<Task> = {
+      async insert(intent) {
+        if (rows.has(intent.id)) {
+          throw new Error(`duplicate key value violates "intents_pkey": ${intent.id}`);
+        }
+        ops.push(`insert:${intent.id}`);
+        rows.set(intent.id, intent.status);
+      },
+      async update(id, status) {
+        if (gated) await gate.promise;
+        ops.push(`update:${id}:${status}`);
+        if (rows.has(id)) rows.set(id, status);
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    return {
+      ops,
+      persistence,
+      rows,
+      hold: () => {
+        gated = true;
+      },
+      release: () => {
+        gated = false;
+        gate.resolve();
+      },
+    };
+  }
+
+  const inMemory = (c: WritePathCoordinator<Task>) =>
+    new Map(c.snapshot().intents.map((it) => [it.id as string, it.status]));
+
+  it("persists each intent exactly once, in log order, when an emit appends during another emit's persistence", async () => {
+    const table = durableTable();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: table.persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: twoEntities(),
+    });
+    await c.emit(emitFor('a1', A, 'blocked', 1));
+
+    table.hold();
+    const a2 = c.emit(emitFor('a2', A, 'done', 2)); // supersedes a1: its update parks on the gate
+    const b1 = c.emit(emitFor('b1', B, 'blocked', 3)); // appends while a2 is parked
+    expect(c.snapshot().intents.map((it) => it.id)).toEqual(['a1', 'a2', 'b1']);
+    table.release();
+    await Promise.all([a2, b1]);
+
+    expect(table.ops.filter((op) => op.startsWith('insert:'))).toEqual([
+      'insert:a1',
+      'insert:a2',
+      'insert:b1',
+    ]);
+    expect(table.rows).toEqual(inMemory(c));
+  });
+
+  it('never updates a row before its insert: an emit that supersedes an intent still being persisted leaves the durable row superseded', async () => {
+    const table = durableTable();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: table.persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: twoEntities(),
+    });
+    await c.emit(emitFor('a1', A, 'blocked', 1));
+
+    table.hold();
+    const a2 = c.emit(emitFor('a2', A, 'in_progress', 2)); // supersedes a1
+    const a3 = c.emit(emitFor('a3', A, 'done', 3)); // supersedes a2, whose insert has not run yet
+    table.release();
+    await Promise.all([a2, a3]);
+
+    expect(inMemory(c)).toEqual(
+      new Map([
+        ['a1', 'superseded'],
+        ['a2', 'superseded'],
+        ['a3', 'queued'],
+      ])
+    );
+    expect(table.rows).toEqual(inMemory(c));
+  });
+
+  it('a persistence failure rejects only its own emit; the next emit still persists', async () => {
+    const table = durableTable();
+    let failNext = false;
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: {
+        ...table.persistence,
+        insert: async (intent) => {
+          if (failNext) {
+            failNext = false;
+            throw new Error('disk full');
+          }
+          await table.persistence.insert(intent);
+        },
+      },
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: twoEntities(),
+    });
+
+    failNext = true;
+    const failed = c.emit(emitFor('a1', A, 'blocked', 1));
+    const next = c.emit(emitFor('b1', B, 'blocked', 2));
+
+    await expect(failed).rejects.toThrow('disk full');
+    await next;
+    expect([...table.rows.keys()]).toEqual(['b1']);
+  });
+
+  it('a single emit still persists the superseded update before the insert', async () => {
+    const table = durableTable();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: table.persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2 }),
+      initial: twoEntities(),
+    });
+
+    await c.emit(emitFor('a1', A, 'blocked', 1));
+    await c.emit(emitFor('a2', A, 'done', 2));
+
+    expect(table.ops).toEqual(['insert:a1', 'update:a1:superseded', 'insert:a2']);
+    expect(table.rows).toEqual(inMemory(c));
+  });
+});
+
+describe('an emit whose persistence fails', () => {
+  const spec = (id: string, entityId: typeof A, change: Partial<Task>, revision: number) => ({
+    id: asIntentId(id),
+    entityId,
+    change,
+    expectedRevision: revision,
+    auditLabel: revision === 0 ? 'task.create' : 'task.status.update',
+    ts: Number(id.replaceAll(/\D/g, '')),
+  });
+
+  /** Durable rows by id; `insert` throws for the ids in `failInsertOf` (an IndexedDB quota error). */
+  function failingTable(...failInsertOf: string[]) {
+    const rows = new Map<string, string>();
+    const persistence: IntentPersistence<Task> = {
+      async insert(intent) {
+        if (failInsertOf.includes(intent.id)) {
+          throw new Error('QuotaExceededError: IndexedDB write failed');
+        }
+        rows.set(intent.id, intent.status);
+      },
+      async update(id, status) {
+        if (rows.has(id)) rows.set(id, status);
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    return { persistence, rows };
+  }
+
+  it('a rejected create is neither kept nor sent; the retried save is sent once', async () => {
+    const table = failingTable('i1');
+    const ops: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: table.persistence,
+      submit: recordingPort(ops, () => ({ type: 'ack', serverRevision: 1 })),
+    });
+
+    await expect(c.emit(spec('i1', A, { status: 'todo' }, 0))).rejects.toThrow(/QuotaExceeded/);
+    // the failed intent is gone from memory, so nothing projects it either.
+    expect(statusOf(c, asIntentId('i1'))).toBeUndefined();
+    expect(c.project(A)).toBeUndefined();
+
+    // The user, told the save failed, saves again: a new intent id.
+    await c.emit(spec('i2', asEntityId('A-retry'), { status: 'todo' }, 0));
+    await c.flush();
+    // only the retried create reaches the server.
+    expect(ops).toEqual(['submit:i2']);
+  });
+
+  it('requeues the writes the failed emit superseded, in memory and durably', async () => {
+    const table = failingTable('i2');
+    const ops: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: table.persistence,
+      submit: recordingPort(ops, () => ({ type: 'ack', serverRevision: 2 })),
+      initial: base(),
+    });
+
+    await c.emit(spec('i1', A, { status: 'blocked' }, 1));
+    await expect(c.emit(spec('i2', A, { status: 'done' }, 1))).rejects.toThrow(/QuotaExceeded/);
+
+    expect(statusOf(c, asIntentId('i2'))).toBeUndefined(); //
+    expect(statusOf(c, asIntentId('i1'))).toBe('queued'); //
+    expect(table.rows).toEqual(new Map([['i1', 'queued']])); // durable row agrees
+    expect(c.project(A)).toMatchObject({ value: { status: 'blocked' } });
+
+    await c.flush();
+    expect(ops).toEqual(['submit:i1']); //
+  });
+
+  it('a flush claim of a write a failed emit is requeueing waits for that durable requeue', async () => {
+    // The order under test: emit i2 (superseding i1) fails its insert and rolls i1 back to queued in
+    // memory, but its durable `update(i1, queued)` is still parked; a flush already in its loop
+    // claims i1. Unless the claim waits on the emit chain, it writes `pending`, submits, and writes
+    // `acked`, then the parked requeue lands and leaves the durable row `queued` for a write the
+    // server already acknowledged.
+    const B = asEntityId('B');
+    const rows = new Map<string, string>();
+    const requeueGate = deferred<void>();
+    let holdRequeue = false;
+    const persistence: IntentPersistence<Task> = {
+      async insert(intent) {
+        if (intent.id === 'i2') throw new Error('QuotaExceededError: IndexedDB write failed');
+        rows.set(intent.id, intent.status);
+      },
+      async update(id, status) {
+        if (holdRequeue && id === 'i1' && status === 'queued') await requeueGate.promise;
+        if (rows.has(id)) rows.set(id, status);
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    const z1Verdict = deferred<ServerResult<Task>>();
+    const ops: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: recordingPort(ops, (intent) =>
+        intent.id === 'z1' ? z1Verdict.promise : { type: 'ack', serverRevision: 2 }
+      ),
+      initial: createLog<Task>({
+        A: { value: { status: 'todo' }, revision: 1 },
+        B: { value: { status: 'todo' }, revision: 1 },
+      }),
+    });
+
+    await c.emit(spec('z1', B, { status: 'blocked' }, 1));
+    await c.emit(spec('i1', A, { status: 'blocked' }, 1));
+    const flushing = c.flush(); // claims z1 and parks on its submit, with i1 still ahead
+    await vi.waitFor(() => expect(ops).toEqual(['submit:z1']), { timeout: scaledTimeout(1000) });
+
+    holdRequeue = true;
+    const failed = c.emit(spec('i2', A, { status: 'done' }, 1));
+    // Rolled back to queued in memory; its durable requeue (and so the emit itself) is parked.
+    await vi.waitFor(() => expect(statusOf(c, asIntentId('i1'))).toBe('queued'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    z1Verdict.resolve({ type: 'ack', serverRevision: 2 }); // the flush moves on to i1
+    // The flush has claimed i1; every fake below is microtask-only, so by the time the poll sees the
+    // claim, an unchained flush has already written pending and acked.
+    await vi.waitFor(() => expect(statusOf(c, asIntentId('i1'))).not.toBe('queued'), {
+      timeout: scaledTimeout(1000),
+    });
+    holdRequeue = false;
+    requeueGate.resolve();
+    await expect(failed).rejects.toThrow(/QuotaExceeded/);
+    await flushing;
+
+    // durable and in-memory state agree once the sequence settles.
+    expect(statusOf(c, asIntentId('i1'))).toBe('confirmed');
+    expect(rows.get('i1')).toBe(statusOf(c, asIntentId('i1')));
+    expect(ops).toEqual(['submit:z1', 'submit:i1']);
+  });
+});
+
+describe('overlapping flushes and one entity', () => {
+  const B = asEntityId('B');
+  const spec = (id: string, entityId: typeof A, status: string, ts: number) => ({
+    id: asIntentId(id),
+    entityId,
+    change: { status },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+  const a1OnTheWire = (submitted: ReadonlyArray<string>) =>
+    vi.waitFor(() => expect(submitted).toContain('a1'), { timeout: scaledTimeout(1000) });
+
+  /**
+   * An independent server model: optimistic concurrency on one revision counter per entity, the
+   * first write (`a1`) parked until `release()`. `foreignAfterA1` lands someone else's write right
+   * after `a1` applies, before its ack reaches the client.
+   */
+  function server(options: { foreignAfterA1?: boolean } = {}) {
+    const submitted: string[] = [];
+    const parked = deferred<void>();
+    const revisions = new Map<string, number>([
+      ['A', 1],
+      ['B', 1],
+    ]);
+    const port: IntentSubmitPort<Task> = {
+      async submit(intent) {
+        submitted.push(intent.id);
+        if (intent.id === 'a1') await parked.promise;
+        const current = revisions.get(intent.entityId) ?? 0;
+        if (intent.expectedRevision !== current) {
+          return { type: 'conflict', currentRevision: current, currentValue: { status: 'theirs' } };
+        }
+        revisions.set(intent.entityId, current + 1);
+        if (intent.id === 'a1' && options.foreignAfterA1 === true) {
+          revisions.set(intent.entityId, current + 2);
+        }
+        return { type: 'ack', serverRevision: current + 1 };
+      },
+    };
+    return { port, submitted, release: () => parked.resolve() };
+  }
+
+  const coordinator = (port: IntentSubmitPort<Task>) =>
+    createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: port,
+      initial: createLog<Task>({
+        A: { value: { status: 'todo' }, revision: 1 },
+        B: { value: { status: 'todo' }, revision: 1 },
+      }),
+    });
+
+  it('holds a second write to an entity while its first is in flight, then sends it from the settling flush', async () => {
+    const s = server();
+    const c = coordinator(s.port);
+
+    await c.emit(spec('a1', A, 'doing', 1));
+    const first = c.flush(); // parks inside submit(a1)
+    await a1OnTheWire(s.submitted);
+    await c.emit(spec('a2', A, 'done', 2));
+    await c.flush(); // the un-awaited flush every emit triggers; it returns while a1 is parked
+    expect(s.submitted).toEqual(['a1']); // a2 is not on the wire beside a1
+
+    s.release();
+    await first;
+    // sent by the flush that settled a1, with no further flush() call.
+    expect(s.submitted).toEqual(['a1', 'a2']);
+    expect(statusOf(c, asIntentId('a2'))).toBe('confirmed');
+    expect(c.listConflicts()).toEqual([]); //
+  });
+
+  it('still sends a write to a different entity from the overlapping flush', async () => {
+    const s = server();
+    const c = coordinator(s.port);
+
+    await c.emit(spec('a1', A, 'doing', 1));
+    const first = c.flush();
+    await a1OnTheWire(s.submitted);
+    await c.emit(spec('a2', A, 'done', 2));
+    await c.emit(spec('b1', B, 'doing', 3));
+    await c.flush();
+    expect(s.submitted).toEqual(['a1', 'b1']); //
+
+    s.release();
+    await first;
+    expect(s.submitted).toEqual(['a1', 'b1', 'a2']);
+    expect(c.listConflicts()).toEqual([]);
+  });
+
+  it('a foreign write landing between the held write and its predecessor still conflicts', async () => {
+    const s = server({ foreignAfterA1: true });
+    const c = coordinator(s.port);
+
+    await c.emit(spec('a1', A, 'doing', 1));
+    const first = c.flush();
+    await a1OnTheWire(s.submitted);
+    await c.emit(spec('a2', A, 'done', 2));
+    await c.flush();
+    s.release();
+    await first;
+
+    expect(s.submitted).toEqual(['a1', 'a2']);
+    expect(c.listConflicts()).toMatchObject([
+      { intentId: 'a2', expectedRevision: 2, serverRevision: 3 }, //
+    ]);
+  });
+});
+
+describe('a submit that throws', () => {
+  const B = asEntityId('B');
+  const spec = (id: string, entityId: typeof A, ts: number) => ({
+    id: asIntentId(id),
+    entityId,
+    change: { status: 'done' },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+  const twoEntities = () =>
+    createLog<Task>({
+      A: { value: { status: 'todo' }, revision: 1 },
+      B: { value: { status: 'todo' }, revision: 1 },
+    });
+  /** An adapter whose `readRevision` dereferences `body.data`, as a real one does: a 204 throws. */
+  const mutation: EntityMutationAdapter = {
+    createAuditLabel: 'task.create',
+    createPath: () => '/tasks',
+    updatePath: (_ws, entityId) => `/tasks/${entityId}`,
+    readRevision: (body) => (body as { data: { revision: number } }).data.revision,
+    readConflict: () => undefined,
+  };
+
+  it('an adapter that throws on the response rejects that intent, recorded, and the flush goes on to other entities', async () => {
+    const sent: string[] = [];
+    const send: MutationSender = async ({ path }) => {
+      sent.push(path);
+      return path === '/tasks/A'
+        ? { status: 204, body: null }
+        : { status: 200, body: { data: { revision: 2 } } };
+    };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: createHttpIntentSubmitPort<Task>({ mutation, send, workspaceId: TEST_WS }),
+      initial: twoEntities(),
+    });
+    await c.emit(spec('poison', A, 1));
+    await c.emit(spec('healthy', B, 2));
+
+    await c.flush();
+
+    expect(sent).toEqual(['/tasks/A', '/tasks/B']); // B is sent in the same flush
+    expect(c.listRejects().map((r) => r.intentId)).toEqual(['poison']); //
+    expect(statusOf(c, asIntentId('healthy'))).toBe('confirmed');
+  });
+
+  it('a send() rejection still requeues and stops the batch, and is reported to onSubmitError', async () => {
+    const { ops, persistence } = fakePersistence();
+    const offline = new TypeError('Failed to fetch');
+    const reported: Array<[IntentId, unknown]> = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: createHttpIntentSubmitPort<Task>({
+        mutation,
+        send: async () => {
+          throw offline;
+        },
+        workspaceId: TEST_WS,
+      }),
+      initial: twoEntities(),
+      onSubmitError: (intentId, error) => reported.push([intentId, error]),
+    });
+    await c.emit(spec('a1', A, 1));
+    await c.emit(spec('b1', B, 2));
+
+    await c.flush();
+
+    expect(statusOf(c, asIntentId('a1'))).toBe('queued'); // offline: requeued
+    expect(statusOf(c, asIntentId('b1'))).toBe('queued');
+    expect(ops.filter((op) => op.startsWith('update:'))).toEqual([
+      'update:a1:pending:-',
+      'update:a1:queued:-',
+    ]);
+    expect(c.hasReject()).toBe(false);
+    expect(reported).toEqual([[asIntentId('a1'), offline]]); // reported to the hook
+  });
+});
+
+describe('an edit of an unsent create pinned at the projected revision', () => {
+  const NOTE = asEntityId('note');
+  const create = (id: string, ts: number) => ({
+    id: asIntentId(id),
+    entityId: NOTE,
+    change: { status: 'draft' },
+    expectedRevision: 0,
+    auditLabel: 'task.create',
+    ts,
+  });
+
+  it('keeps the create queued and sends its POST before the PATCH', async () => {
+    const ops: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: recordingPort(ops, (intent) => ({
+        type: 'ack',
+        serverRevision: intent.auditLabel === 'task.create' ? 1 : 2,
+      })),
+    });
+    await c.emit(create('create', 1));
+    // The natural adopter code: pin the edit at the revision the coordinator projects.
+    const revision = c.project(NOTE)?.revision;
+    await c.emit({
+      id: asIntentId('rename'),
+      entityId: NOTE,
+      change: { status: 'final' },
+      expectedRevision: revision ?? 0,
+      auditLabel: 'task.status.update',
+      ts: 2,
+    });
+
+    expect(statusOf(c, asIntentId('create'))).toBe('queued'); //
+    expect(revision).toBe(1); // the first stored revision, never the create sentinel 0
+    await c.flush();
+    expect(ops).toEqual(['submit:create', 'submit:rename']); // POST before PATCH
+    expect(statusOf(c, asIntentId('rename'))).toBe('confirmed');
+  });
+
+  it('a second genuine create still supersedes a queued create', async () => {
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 1 }),
+    });
+    await c.emit(create('first', 1));
+    await c.emit(create('second', 2));
+    expect(statusOf(c, asIntentId('first'))).toBe('superseded'); //
+    expect(statusOf(c, asIntentId('second'))).toBe('queued');
+  });
+});
+
+describe('the coordinator base map under sync', () => {
+  const B = 10_000;
+  const seeded = () =>
+    createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 1 }),
+      initial: createLog<Task>(
+        Object.fromEntries(
+          Array.from({ length: B }, (_, i) => [
+            `t${i}`,
+            { value: { status: `task ${i}` }, revision: 1 },
+          ])
+        )
+      ),
+    });
+  /** Map entries written while `run` runs: a whole-map copy writes every entry through `set`. */
+  async function mapWrites(run: () => Promise<void>): Promise<number> {
+    const set = vi.spyOn(Map.prototype, 'set');
+    try {
+      await run();
+      return set.mock.calls.length;
+    } finally {
+      set.mockRestore();
+    }
+  }
+
+  it('a 1-row applySync over a 10k base copies no entries when no snapshot is outstanding', async () => {
+    const c = seeded();
+    // The first write copies the caller-owned `initial` map once; it is never written in place.
+    await c.applySync(asEntityId('t0'), { status: 'warm' }, 2);
+
+    const writes = await mapWrites(() => c.applySync(asEntityId('t42'), { status: 'renamed' }, 2));
+
+    expect(writes).toBeLessThan(100); // not O(base): ~1 entry, not 10,000
+    expect(c.snapshot().base.get(asEntityId('t42'))).toEqual({
+      value: { status: 'renamed' },
+      revision: 2,
+    });
+    expect(c.snapshot().base.size).toBe(B);
+  });
+
+  it('a snapshot taken before a sync and the initial log keep the rows they held', async () => {
+    const initial = createLog<Task>({ A: { value: { status: 'todo' }, revision: 1 } });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 1 }),
+      initial,
+    });
+    await c.applySync(A, { status: 'doing' }, 2);
+    const before = c.snapshot();
+    await c.applySync(A, { status: 'done' }, 3);
+
+    expect(initial.base.get(A)?.value).toEqual({ status: 'todo' });
+    expect(before.base.get(A)?.value).toEqual({ status: 'doing' });
+    expect(c.snapshot().base.get(A)?.value).toEqual({ status: 'done' });
+  });
+
+  it('a hard delete of an overlay-table row removes the entity from the base', async () => {
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 1 }),
+      initial: createLog<Task>({
+        A: { value: { status: 'todo' }, revision: 1 },
+        B: { value: { status: 'todo' }, revision: 1 },
+      }),
+    });
+    const sink = createSyncBackSink<Task>({ applyChanges: async () => {} }, c, {
+      overlayTable: 'tasks',
+    });
+
+    await sink.applyChanges('tasks', [{ op: 'delete', key: { id: 'A' } }]);
+    await sink.applyChanges('comments', [{ op: 'delete', key: { id: 'B' } }]);
+
+    expect(c.snapshot().base.has(A)).toBe(false); //
+    expect(c.snapshot().base.has(asEntityId('B'))).toBe(true); // another table's delete
+  });
+
+  it('follows batch order: an upsert before the delete is dropped, one after it re-creates the row', async () => {
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: fakePersistence().persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 1 }),
+      initial: createLog<Task>({ D: { value: { status: 'old' }, revision: 3 } }),
+    });
+    const sink = createSyncBackSink<Task>({ applyChanges: async () => {} }, c, {
+      overlayTable: 'tasks',
+    });
+
+    await sink.applyChanges('tasks', [
+      { op: 'upsert', row: { id: 'C', status: 'gone', revision: 5 } },
+      { op: 'delete', key: { id: 'C' } },
+      { op: 'delete', key: { id: 'D' } },
+      { op: 'upsert', row: { id: 'D', status: 'recreated', revision: 1 } },
+    ]);
+
+    expect(c.snapshot().base.has(asEntityId('C'))).toBe(false);
+    expect(c.snapshot().base.get(asEntityId('D'))?.revision).toBe(1);
+  });
+});
+
+// A multi-tab follower replays an emit whose ack the replaced leader never sent, and the
+// leader that handled it may already have persisted it, so the next leader rehydrates it too.
+describe('an emit of an intent already in the log', () => {
+  it('is ignored: the original is kept, and nothing is persisted, superseded or sent twice', async () => {
+    const rows = new Map<string, string>();
+    const persistence: IntentPersistence<Task> = {
+      async insert(intent) {
+        // Keyed by intent id, as the durable table is: a second insert of an id fails.
+        if (rows.has(intent.id)) throw new Error('ConstraintError: Key already exists');
+        rows.set(intent.id, intent.status);
+      },
+      async update(id, status) {
+        if (rows.has(id)) rows.set(id, status);
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    const ops: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: recordingPort(ops, () => ({ type: 'ack', serverRevision: 2 })),
+      initial: base(),
+    });
+    const spec = {
+      id: asIntentId('i1'),
+      entityId: A,
+      change: { status: 'done' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    };
+
+    await c.emit(spec);
+    await expect(c.emit(spec)).resolves.toBeUndefined();
+
+    expect(c.snapshot().intents.map((it) => `${it.id}:${it.status}`)).toEqual(['i1:queued']);
+    expect(rows).toEqual(new Map([['i1', 'queued']]));
+    await c.flush();
+    expect(ops).toEqual(['submit:i1']);
+  });
+});
+
+describe('overlapping flushes settling different entities', () => {
+  const B = asEntityId('B');
+  const spec = (id: string, entityId: typeof A, ts: number) => ({
+    id: asIntentId(id),
+    entityId,
+    change: { status: 'doing' },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+
+  /** Two flushes in flight; a1's settle write is parked while b1 settles with `b1Result`. */
+  async function run(b1Result: ServerResult<Task>) {
+    const ops: string[] = [];
+    const a1Wire = deferred<void>();
+    const b1Wire = deferred<void>();
+    const a1Write = deferred<void>();
+    const persistence: IntentPersistence<Task> = {
+      async insert(i) {
+        ops.push(`insert:${i.id}:${i.status}`);
+      },
+      async update(id, status, serverRevision, conflict) {
+        ops.push(
+          `update:${id}:${status}:${serverRevision ?? '-'}${conflict === undefined ? '' : ':conflict'}`
+        );
+        if (id === 'a1' && status === 'confirmed') await a1Write.promise;
+      },
+      async remove() {},
+      async removeByWorkspace() {},
+    };
+    const port: IntentSubmitPort<Task> = {
+      async submit(intent) {
+        if (intent.id === 'a1') {
+          await a1Wire.promise;
+          return { type: 'ack', serverRevision: 2 };
+        }
+        await b1Wire.promise;
+        return b1Result;
+      },
+    };
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: port,
+      initial: createLog<Task>({
+        A: { value: { status: 'todo' }, revision: 1 },
+        B: { value: { status: 'todo' }, revision: 1 },
+      }),
+    });
+    await c.emit(spec('a1', A, 1));
+    await c.emit(spec('b1', B, 2));
+    const f1 = c.flush(); // claims a1
+    const f2 = c.flush(); // skips a1, claims b1
+    a1Wire.resolve();
+    await vi.waitFor(() => expect(ops).toContain('update:a1:confirmed:2'), {
+      timeout: scaledTimeout(1000),
+    });
+    b1Wire.resolve(); // f2 settles b1 while f1 is still writing a1
+    await f2;
+    a1Write.resolve();
+    await f1;
+    return ops;
+  }
+
+  it('a flush never rewrites a row another flush already settled', async () => {
+    const ops = await run({ type: 'ack', serverRevision: 2 });
+    expect(ops.filter((op) => op.startsWith('update:b1:') && !op.includes(':pending:'))).toEqual([
+      'update:b1:confirmed:2',
+    ]);
+  });
+
+  it('a conflict settled by the second flush keeps its conflict snapshot', async () => {
+    const ops = await run({
+      type: 'conflict',
+      currentRevision: 5,
+      currentValue: { status: 'theirs' },
+    });
+    expect(ops.filter((op) => op.startsWith('update:b1:') && !op.includes(':pending:'))).toEqual([
+      'update:b1:rejected:-:conflict',
+    ]);
+  });
+});

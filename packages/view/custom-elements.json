@@ -1,0 +1,1207 @@
+{
+  "schemaVersion": "2.1.0",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "src/accordion.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AccordionElement",
+          "tagName": "sb-accordion",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "type",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "collapsible",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+            },
+            {
+              "kind": "field",
+              "name": "values",
+              "type": {
+                "text": "readonly string[]"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
+            },
+            {
+              "kind": "field",
+              "name": "type",
+              "type": {
+                "text": "'multiple' | 'single'"
+              },
+              "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "collapsible",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Public accessor — the class's own `get collapsible` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<AccordionChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AccordionItemElement",
+          "tagName": "sb-accordion-item",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "disabled",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Public accessor — the class's own `get disabled` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "triggerId",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get triggerId` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "panelId",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get panelId` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AccordionPanelElement",
+          "tagName": "sb-accordion-panel",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "AccordionPartElement"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AccordionTriggerElement",
+          "tagName": "sb-accordion-trigger",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "AccordionPartElement"
+          },
+          "attributes": [
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-accordion",
+          "declaration": {
+            "name": "AccordionElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-accordion-item",
+          "declaration": {
+            "name": "AccordionItemElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-accordion-panel",
+          "declaration": {
+            "name": "AccordionPanelElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-accordion-trigger",
+          "declaration": {
+            "name": "AccordionTriggerElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/combobox.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ComboboxElement",
+          "tagName": "sb-combobox",
+          "description": "Default tag registered by `defineCombobox()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "ComboboxConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-combobox",
+          "declaration": {
+            "name": "ComboboxElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/command-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "CommandElement",
+          "tagName": "sb-command",
+          "description": "Default tag registered by `defineCommand()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "CommandConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-command",
+          "declaration": {
+            "name": "CommandElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/context-menu-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ContextMenuElement",
+          "tagName": "sb-context-menu",
+          "description": "Default tag registered by `defineContextMenu()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-context-menu",
+          "declaration": {
+            "name": "ContextMenuElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/menu-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "MenuElement",
+          "tagName": "sb-menu",
+          "description": "Default tag registered by `defineMenu()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-menu",
+          "declaration": {
+            "name": "MenuElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/menubar-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "MenubarElement",
+          "tagName": "sb-menubar",
+          "description": "Default tag registered by `defineMenubar()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-menubar",
+          "declaration": {
+            "name": "MenubarElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/overlay-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "OverlayElement",
+          "tagName": "sb-overlay",
+          "description": "Default tag registered by `defineOverlay()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "OverlayConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [
+            {
+              "name": "overlay-close",
+              "type": {
+                "text": "CustomEvent"
+              },
+              "description": "bubbles: true, cancelable: false, composed: true"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-overlay",
+          "declaration": {
+            "name": "OverlayElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/popover-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "PopoverElement",
+          "tagName": "sb-popover",
+          "description": "Default tag registered by `definePopover()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "align",
+              "type": {
+                "text": "'center' | 'end' | 'start'"
+              },
+              "default": "center"
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-popover",
+          "declaration": {
+            "name": "PopoverElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/select.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SelectElement",
+          "tagName": "sb-select",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "multiple",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+            },
+            {
+              "kind": "field",
+              "name": "values",
+              "type": {
+                "text": "readonly string[]"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
+            },
+            {
+              "kind": "field",
+              "name": "multiple",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set multiple`)."
+            },
+            {
+              "kind": "field",
+              "name": "formValue",
+              "type": {
+                "text": "FormData | string | null"
+              },
+              "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<SelectChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SelectContentElement",
+          "tagName": "sb-select-content",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "SelectPartElement"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SelectItemElement",
+          "tagName": "sb-select-item",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "SelectPartElement"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "selected"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SelectTriggerElement",
+          "tagName": "sb-select-trigger",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "SelectPartElement"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-select",
+          "declaration": {
+            "name": "SelectElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-select-content",
+          "declaration": {
+            "name": "SelectContentElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-select-item",
+          "declaration": {
+            "name": "SelectItemElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-select-trigger",
+          "declaration": {
+            "name": "SelectTriggerElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/toaster-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ToasterElement",
+          "tagName": "sb-toaster",
+          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-toaster",
+          "declaration": {
+            "name": "ToasterElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/overlays/tooltip-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "TooltipElement",
+          "tagName": "sb-tooltip",
+          "description": "Default tag registered by `defineTooltip()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "placement",
+              "type": {
+                "text": "Placement"
+              },
+              "default": "top"
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-tooltip",
+          "declaration": {
+            "name": "TooltipElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/radio-group.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "RadioElement",
+          "tagName": "sb-radio",
+          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "checked"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "RadioGroupElement",
+          "tagName": "sb-radio-group",
+          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+            },
+            {
+              "kind": "field",
+              "name": "formValue",
+              "type": {
+                "text": "string | null"
+              },
+              "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<RadioGroupChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-radio",
+          "declaration": {
+            "name": "RadioElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-radio-group",
+          "declaration": {
+            "name": "RadioGroupElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/resizable.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ResizableElement",
+          "tagName": "sb-resizable",
+          "description": "Default tag registered by `defineResizable()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "min",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "max",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "step",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "orientation",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "decrease-label",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "increase-label",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "number"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+            },
+            {
+              "kind": "field",
+              "name": "orientation",
+              "type": {
+                "text": "ResizableOrientation"
+              },
+              "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "min",
+              "type": {
+                "text": "number"
+              },
+              "description": "Public accessor — the class's own `get min` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "max",
+              "type": {
+                "text": "number"
+              },
+              "description": "Public accessor — the class's own `get max` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "step",
+              "type": {
+                "text": "number"
+              },
+              "description": "Public accessor — the class's own `get step` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<ResizableChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-resizable",
+          "declaration": {
+            "name": "ResizableElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toggle-group.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ToggleElement",
+          "tagName": "sb-toggle",
+          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "pressed",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "pressed",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set pressed`)."
+            },
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<ToggleChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "on"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ToggleGroupElement",
+          "tagName": "sb-toggle-group",
+          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "type",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+            },
+            {
+              "kind": "field",
+              "name": "values",
+              "type": {
+                "text": "readonly string[]"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
+            },
+            {
+              "kind": "field",
+              "name": "type",
+              "type": {
+                "text": "'multiple' | 'single'"
+              },
+              "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+              "readonly": true
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<ToggleGroupChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-toggle",
+          "declaration": {
+            "name": "ToggleElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-toggle-group",
+          "declaration": {
+            "name": "ToggleGroupElement"
+          }
+        }
+      ]
+    }
+  ]
+}

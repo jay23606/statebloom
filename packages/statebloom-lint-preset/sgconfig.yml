@@ -1,0 +1,10 @@
+# ast-grep project config for this package's own test run (`pnpm test` / `ast-grep test`).
+#
+# Consumers do not need this file: the host app's scripts/*.sh invoke individual rule files directly
+# (`ast-grep scan -r packages/statebloom-lint-preset/rules/<rule>.yml <target>`), the same way ast-grep
+# is invoked elsewhere in this repo (e.g. scripts/mount-host-compose/). This file exists so
+# `ast-grep test` run from inside this package finds its own rules/rule-tests/snapshots.
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests

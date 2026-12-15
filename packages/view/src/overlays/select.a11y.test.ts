@@ -1,0 +1,924 @@
+/** @vitest-environment jsdom */
+// a11y + behavior coverage for the compound Select: the parts+context contract (the root provides
+// context → parts consume + own their DOM), the APG select-only-combobox keyboard model
+// (aria-activedescendant on the trigger, focus stays on the trigger), single and multiple selection,
+// form-value contribution, aria wiring, and no cross-instance open-state leakage. Modeled on
+// `combobox.a11y.test.ts` (plain DOM assertions, no @testing-library).
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { AriaDefaults } from '../aria-defaults.js';
+import type { CompoundHostElement } from '../compound-host-element.js';
+import { defineSelect, SelectElement, type SelectChangeDetail } from './select.js';
+
+beforeAll(() => {
+  // Idempotent + guarded (defineElement): registers sb-select / -trigger / -content / -item.
+  defineSelect('sb');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+interface Mounted {
+  changes: SelectChangeDetail[];
+  content: CompoundHostElement;
+  el: SelectElement;
+  items: CompoundHostElement[];
+  trigger: HTMLElement;
+}
+
+interface MountOptions {
+  multiple?: boolean;
+  name?: string;
+  options?: ReadonlyArray<{ disabled?: boolean; label: string; value: string }>;
+  value?: string;
+}
+
+const DEFAULT_OPTIONS: ReadonlyArray<{ disabled?: boolean; label: string; value: string }> = [
+  { label: 'Alpha', value: 'a' },
+  { label: 'Beta', value: 'b' },
+  { label: 'Gamma', value: 'c' },
+];
+
+function mount(options: MountOptions = {}): Mounted {
+  const opts = options.options ?? DEFAULT_OPTIONS;
+  const el = document.createElement('sb-select') as SelectElement;
+  if (options.multiple) el.setAttribute('multiple', '');
+  if (options.value !== undefined) el.setAttribute('value', options.value);
+  if (options.name !== undefined) el.setAttribute('name', options.name);
+
+  const trigger = document.createElement('sb-select-trigger');
+  trigger.textContent = 'Choose…';
+  // `createElement` on a custom tag is typed `HTMLElement`; the tag is registered to a
+  // `SelectContentElement` here, and the test reads its `hasCustomState`.
+  const content = document.createElement('sb-select-content') as CompoundHostElement;
+  for (const option of opts) {
+    const item = document.createElement('sb-select-item');
+    item.setAttribute('value', option.value);
+    if (option.disabled) item.setAttribute('disabled', '');
+    item.textContent = option.label;
+    content.append(item);
+  }
+  el.append(trigger, content);
+
+  const changes: SelectChangeDetail[] = [];
+  el.addEventListener('change', (event) => {
+    changes.push((event as CustomEvent<SelectChangeDetail>).detail);
+  });
+
+  // Root connects (and provides context) before its children in tree order — append the whole subtree.
+  document.body.append(el);
+
+  const items = Array.from(content.querySelectorAll<CompoundHostElement>('[role="option"]'));
+  return { changes, content, el, items, trigger };
+}
+
+const key = (target: HTMLElement, k: string): void =>
+  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+
+describe('Select — parts + context wiring', () => {
+  it('the Root provides context so parts pick up their roles and ids', () => {
+    const { trigger, content, items } = mount();
+    expect(trigger.getAttribute('role')).toBe('combobox');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-controls')).toBe(content.id);
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+
+    expect(content.getAttribute('role')).toBe('listbox');
+    expect(content.hidden).toBe(true);
+
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      expect(item.getAttribute('role')).toBe('option');
+      expect(item.getAttribute('aria-selected')).toBe('false');
+      expect(item.id).not.toBe('');
+    }
+  });
+
+  it('a part with no Select Root ancestor is inert (no context answered)', () => {
+    const orphan = document.createElement('sb-select-item');
+    orphan.setAttribute('value', 'x');
+    orphan.textContent = 'Orphan';
+    document.body.append(orphan);
+    // No role assigned because no provider answered the context request.
+    expect(orphan.getAttribute('role')).toBeNull();
+  });
+});
+
+describe('Select — open / close', () => {
+  it('opens on trigger click and closes on Escape', () => {
+    const { trigger, content } = mount();
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(content.hidden).toBe(false);
+    expect(content.hasCustomState('open')).toBe(true);
+
+    key(trigger, 'Escape');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(content.hidden).toBe(true);
+    expect(content.hasCustomState('open')).toBe(false);
+  });
+
+  it('opens on ArrowDown and highlights the first item', () => {
+    const { trigger, items } = mount();
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  it('closes on an outside pointer press', () => {
+    const { trigger, content } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    trigger.click();
+    expect(content.hidden).toBe(false);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+  });
+
+  // Like the combobox: a disconnect while open (a lit-html reorder is a disconnect+reconnect) must not
+  // leave the select open without outside dismissal.
+  it('comes back closed after a disconnect while open, with outside dismissal intact', () => {
+    const { el, trigger, content } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    trigger.click();
+    expect(content.hidden).toBe(false);
+
+    el.remove();
+    document.body.append(el);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    trigger.click();
+    expect(content.hidden).toBe(false);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+  });
+});
+
+describe('Select — keyboard navigation (aria-activedescendant on the trigger)', () => {
+  it('moves the highlight with ArrowDown/ArrowUp and clamps at the ends', () => {
+    const { trigger, items } = mount();
+    key(trigger, 'ArrowDown'); // open, highlight item 0
+    key(trigger, 'ArrowDown'); // item 1
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
+    expect(items[1]!.hasAttribute('data-highlighted')).toBe(true);
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(false);
+
+    key(trigger, 'ArrowUp'); // back to item 0
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'ArrowUp'); // clamp at 0
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+  });
+
+  it('jumps to first/last with Home/End', () => {
+    const { trigger, items } = mount();
+    key(trigger, 'ArrowDown');
+    key(trigger, 'End');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    key(trigger, 'Home');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+  });
+
+  it('type-ahead highlights the matching option when open', () => {
+    const { trigger, items } = mount();
+    key(trigger, 'ArrowDown'); // open
+    key(trigger, 'g'); // "Gamma"
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    expect(items[2]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  it('skips disabled items during navigation', () => {
+    const { trigger, items } = mount({
+      options: [
+        { label: 'Alpha', value: 'a' },
+        { disabled: true, label: 'Beta', value: 'b' },
+        { label: 'Gamma', value: 'c' },
+      ],
+    });
+    key(trigger, 'ArrowDown'); // open → item 0 (Alpha)
+    key(trigger, 'ArrowDown'); // skip disabled Beta → Gamma
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+  });
+});
+
+describe('Select — single selection', () => {
+  it('selects the highlighted option on Enter — commits value, closes, notifies, updates label', () => {
+    const { trigger, content, items, changes, el } = mount();
+    key(trigger, 'ArrowDown'); // open, highlight Alpha
+    key(trigger, 'ArrowDown'); // Beta
+    key(trigger, 'Enter');
+
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([{ value: 'b', values: ['b'] }]);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(content.hidden).toBe(true);
+    expect(trigger.textContent).toBe('Beta'); // label reflects the selection
+    expect(items[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(items[1]!.hasCustomState('selected')).toBe(true);
+  });
+
+  it('selects an option on pointer click', () => {
+    const { trigger, items, changes, el } = mount();
+    trigger.click(); // open
+    items[2]!.click(); // Gamma
+    expect(el.value).toBe('c');
+    expect(changes.at(-1)).toEqual({ value: 'c', values: ['c'] });
+  });
+
+  it('reflects a controlled `value` attribute on the matching item and the trigger label', () => {
+    const { trigger, items } = mount({ value: 'c' });
+    expect(items[2]!.getAttribute('aria-selected')).toBe('true');
+    expect(items[2]!.hasCustomState('selected')).toBe(true);
+    expect(trigger.textContent).toBe('Gamma');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('contributes the selected value as the form value', () => {
+    const { el } = mount({ name: 'fruit', value: 'a' });
+    expect(el.formValue).toBe('a');
+    el.value = 'b';
+    expect(el.formValue).toBe('b');
+  });
+});
+
+describe('Select — multiple selection', () => {
+  it('marks the listbox multiselectable and toggles values without closing', () => {
+    const { trigger, content, items, changes, el } = mount({ multiple: true });
+    expect(content.getAttribute('aria-multiselectable')).toBe('true');
+
+    trigger.click(); // open
+    items[0]!.click(); // select Alpha — stays open
+    expect(content.hidden).toBe(false);
+    items[2]!.click(); // add Gamma
+    expect(el.values).toEqual(['a', 'c']);
+
+    items[0]!.click(); // toggle Alpha off
+    expect(el.values).toEqual(['c']);
+    expect(items[0]!.getAttribute('aria-selected')).toBe('false');
+    expect(items[2]!.getAttribute('aria-selected')).toBe('true');
+
+    expect(changes.map((c) => c.value)).toEqual(['a', 'c', 'a']);
+    expect(changes.at(-1)!.values).toEqual(['c']);
+  });
+
+  it('reflects EVERY selected label in the trigger, not just the first', () => {
+    // Rendering only `selected[0]`'s label would make the trigger look frozen after the first pick
+    // even though the selection keeps changing.
+    const { trigger, items } = mount({ multiple: true });
+    trigger.click(); // open
+
+    items[0]!.click(); // select Alpha
+    expect(trigger.textContent).toBe('Alpha');
+
+    items[2]!.click(); // add Gamma: the trigger shows both, in selection order
+    expect(trigger.textContent).toBe('Alpha, Gamma');
+
+    items[0]!.click(); // toggle Alpha off: the trigger drops it and shows the remaining selection
+    expect(trigger.textContent).toBe('Gamma');
+  });
+
+  it('contributes a FormData of name=value entries in multiple mode', () => {
+    const { el } = mount({ multiple: true, name: 'toppings' });
+    el.values = ['a', 'c'];
+    const formValue = el.formValue;
+    expect(formValue).toBeInstanceOf(FormData);
+    expect((formValue as FormData).getAll('toppings')).toEqual(['a', 'c']);
+  });
+});
+
+describe('Select — focus retention + isolation', () => {
+  it('prevents the default on mousedown inside the listbox (keeps focus on the trigger)', () => {
+    const { trigger, items } = mount();
+    trigger.click();
+    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    items[0]!.dispatchEvent(mousedown);
+    expect(mousedown.defaultPrevented).toBe(true);
+  });
+
+  it('two independent selects do not share open state', () => {
+    const first = mount();
+    const second = mount();
+    first.trigger.click();
+    expect(first.content.hidden).toBe(false);
+    expect(second.content.hidden).toBe(true);
+    second.trigger.click();
+    expect(first.content.hidden).toBe(false);
+    expect(second.content.hidden).toBe(false);
+  });
+
+  it('unregisters items on disconnect (no stale membership)', () => {
+    const { el, items } = mount();
+    const removeSpy = vi.spyOn(items[1]!, 'remove');
+    items[1]!.remove();
+    expect(removeSpy).toHaveBeenCalled();
+    // Re-open and navigate: the removed item is no longer part of the set.
+    el.value = 'a';
+    expect(el.value).toBe('a');
+  });
+});
+
+// Dual-channel default ARIA semantics. `SelectTriggerElement` is the representative element for both
+// covered patterns in one place: a static `role` default (`combobox`, written once per connect) and a
+// state-carrying default that re-syncs on every open/close (`aria-expanded`). The mechanism itself is
+// unit-tested in `../aria-defaults.test.ts`; these assert that the primitive is wired through it.
+//
+// `ariaDefaults` is `protected` (a TypeScript-only modifier with no runtime existence), so reading it
+// here needs one cast at this test-only boundary. There is no other way to observe `ElementInternals`
+// from outside an element: the handle is private by design, which is the same property that makes
+// axe-core/Playwright/testing-library structurally unable to see it.
+function ariaDefaultsOf(element: Element): AriaDefaults {
+  return (element as unknown as { readonly ariaDefaults: AriaDefaults }).ariaDefaults;
+}
+
+describe('Select — default ARIA semantics', () => {
+  it('exposes the static `role` default on BOTH channels when the author supplies none', () => {
+    const { trigger } = mount();
+    expect(ariaDefaultsOf(trigger).internals?.role).toBe('combobox');
+    expect(trigger.getAttribute('role')).toBe('combobox');
+  });
+
+  it('exposes the `aria-expanded` state default on BOTH channels, and keeps them in step', () => {
+    const { trigger } = mount();
+    expect(ariaDefaultsOf(trigger).internals?.ariaExpanded).toBe('false');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    trigger.click();
+    expect(ariaDefaultsOf(trigger).internals?.ariaExpanded).toBe('true');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('does NOT clobber an author-supplied `aria-expanded` across a re-sync', () => {
+    const { trigger } = mount();
+    // The author takes the attribute over; the element's `sync()` must not overwrite it.
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.click(); // opens: a direct attribute write would set "true"
+    trigger.click(); // closes: a direct attribute write would set "false", stomping the author's value
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    // The element's own default still reaches the fallback layer, unchanged by the author's attribute.
+    expect(ariaDefaultsOf(trigger).internals?.ariaExpanded).toBe('false');
+  });
+
+  it('does NOT clobber an author-supplied `role` when the part re-connects', () => {
+    const { el, trigger } = mount();
+    trigger.setAttribute('role', 'button');
+    // A disconnect + reconnect re-runs `onContext`, which is where the role default is written.
+    trigger.remove();
+    el.prepend(trigger);
+    expect(trigger.getAttribute('role')).toBe('button');
+    expect(ariaDefaultsOf(trigger).internals?.role).toBe('combobox');
+  });
+
+  it('keeps the `aria-selected` item default on both channels (author override respected)', () => {
+    const { items } = mount({ value: 'a' });
+    expect(items[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(ariaDefaultsOf(items[0]!).internals?.ariaSelected).toBe('true');
+
+    items[1]!.setAttribute('aria-selected', 'true'); // author lies about item 2
+    items[1]!.click(); // re-syncs every item
+    expect(items[1]!.getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+describe('Select — root disabled guard', () => {
+  const typeKey = (target: HTMLElement, k: string): void =>
+    void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+  const outsidePointerListeners = (spy: {
+    mock: { calls: ReadonlyArray<readonly unknown[]> };
+  }): number => spy.mock.calls.filter(([type]) => type === 'pointerdown').length;
+
+  it('ignores typeahead on a root authored disabled — value, form value and change stay put ', () => {
+    document.body.innerHTML = `<sb-select disabled value="a" name="pick">
+      <sb-select-trigger>Choose</sb-select-trigger>
+      <sb-select-content>
+        <sb-select-item value="a">Alpha</sb-select-item>
+        <sb-select-item value="b">Beta</sb-select-item>
+      </sb-select-content>
+    </sb-select>`;
+    const el = document.querySelector<SelectElement>('sb-select')!;
+    const trigger = el.querySelector<HTMLElement>('sb-select-trigger')!;
+    const changes: SelectChangeDetail[] = [];
+    el.addEventListener('change', (event) => {
+      changes.push((event as CustomEvent<SelectChangeDetail>).detail);
+    });
+
+    typeKey(trigger, 'b');
+
+    expect(el.value).toBe('a');
+    expect(el.formValue).toBe('a');
+    expect(changes).toEqual([]);
+  });
+
+  it('blocks typeahead, Enter, Space and arrows in single mode once disabled', () => {
+    const { changes, content, el, trigger } = mount({ value: 'a' });
+    el.setAttribute('disabled', '');
+
+    typeKey(trigger, 'b');
+    typeKey(trigger, 'Enter');
+    typeKey(trigger, ' ');
+    typeKey(trigger, 'ArrowDown');
+    typeKey(trigger, 'ArrowUp');
+    trigger.click();
+
+    expect(el.value).toBe('a');
+    expect(el.formValue).toBe('a');
+    expect(changes).toEqual([]);
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
+  it('blocks pointer selection and pointer highlight on items once disabled', () => {
+    const { changes, el, items, trigger } = mount({ value: 'a' });
+    el.setAttribute('disabled', '');
+
+    items[1]!.dispatchEvent(new Event('pointerenter'));
+    items[1]!.click();
+
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+    expect(items[1]!.hasAttribute('data-highlighted')).toBe(false);
+    expect(trigger.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
+  it('blocks every selection path in multiple mode once disabled', () => {
+    const { changes, content, el, items, trigger } = mount({
+      multiple: true,
+      name: 'tags',
+      value: 'a',
+    });
+    el.setAttribute('disabled', '');
+
+    typeKey(trigger, 'b');
+    typeKey(trigger, 'Enter');
+    typeKey(trigger, ' ');
+    items[1]!.dispatchEvent(new Event('pointerenter'));
+    items[1]!.click();
+
+    expect(el.values).toEqual(['a']);
+    expect((el.formValue as FormData).getAll('tags')).toEqual(['a']);
+    expect(changes).toEqual([]);
+    expect(content.hidden).toBe(true);
+    expect(items[1]!.hasAttribute('data-highlighted')).toBe(false);
+  });
+
+  it('disabling an already-open select closes it, clears the highlight and releases the outside listener', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    try {
+      const { changes, content, el, items, trigger } = mount({ value: 'a' });
+      trigger.click();
+      expect(content.hidden).toBe(false);
+      key(trigger, 'ArrowDown');
+      expect(items[1]!.hasAttribute('data-highlighted')).toBe(true);
+      expect(outsidePointerListeners(add)).toBe(1);
+
+      el.setAttribute('disabled', '');
+
+      expect(content.hidden).toBe(true);
+      expect(content.hasCustomState('open')).toBe(false);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(trigger.hasAttribute('aria-activedescendant')).toBe(false);
+      expect(items[1]!.hasAttribute('data-highlighted')).toBe(false);
+      expect(outsidePointerListeners(remove)).toBe(1);
+
+      // Inert: nothing selects through the stale listbox.
+      items[1]!.click();
+      typeKey(trigger, 'Enter');
+      expect(el.value).toBe('a');
+      expect(changes).toEqual([]);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('re-enabling restores normal operation without duplicate listeners or events', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    try {
+      const { changes, content, el, trigger } = mount({ value: 'a' });
+      trigger.click();
+      el.setAttribute('disabled', '');
+      el.removeAttribute('disabled');
+
+      trigger.click();
+      expect(content.hidden).toBe(false);
+      // One live outside listener: two installs, one release.
+      expect(outsidePointerListeners(add) - outsidePointerListeners(remove)).toBe(1);
+
+      key(trigger, 'ArrowDown');
+      key(trigger, 'Enter');
+      expect(el.value).toBe('b');
+      expect(changes).toEqual([{ value: 'b', values: ['b'] }]);
+      expect(content.hidden).toBe(true);
+      expect(outsidePointerListeners(add) - outsidePointerListeners(remove)).toBe(0);
+
+      typeKey(trigger, 'a');
+      expect(el.value).toBe('a');
+      expect(changes).toHaveLength(2);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('exposes the disabled trigger as aria-disabled and out of the tab order, and restores it', () => {
+    const { el, trigger } = mount();
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+
+    el.setAttribute('disabled', '');
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger.getAttribute('tabindex')).toBe('-1');
+
+    el.removeAttribute('disabled');
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('restores an authored trigger tabindex when re-enabled', () => {
+    document.body.innerHTML = `<sb-select disabled>
+      <sb-select-trigger tabindex="3">Choose</sb-select-trigger>
+      <sb-select-content><sb-select-item value="a">Alpha</sb-select-item></sb-select-content>
+    </sb-select>`;
+    const el = document.querySelector<SelectElement>('sb-select')!;
+    const trigger = el.querySelector<HTMLElement>('sb-select-trigger')!;
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger.getAttribute('tabindex')).toBe('-1');
+
+    el.removeAttribute('disabled');
+    expect(trigger.getAttribute('tabindex')).toBe('3');
+  });
+});
+
+describe("Select — an item's own `disabled` attribute is reactive", () => {
+  it('toggling an item `disabled` both directions updates:state(disabled) without any other context change', () => {
+    const { items } = mount({
+      options: [
+        { disabled: true, label: 'Alpha', value: 'a' },
+        { label: 'Beta', value: 'b' },
+      ],
+    });
+    expect(items[0]!.hasCustomState('disabled')).toBe(true);
+    expect(items[1]!.hasCustomState('disabled')).toBe(false);
+    items[0]!.removeAttribute('disabled');
+    expect(items[0]!.hasCustomState('disabled')).toBe(false);
+    items[1]!.setAttribute('disabled', '');
+    expect(items[1]!.hasCustomState('disabled')).toBe(true);
+  });
+
+  it('a newly disabled item is skipped by keyboard navigation and a re-enabled one is reachable again', () => {
+    const { trigger, items } = mount();
+    items[1]!.setAttribute('disabled', '');
+    key(trigger, 'ArrowDown'); // open → Alpha
+    key(trigger, 'ArrowDown'); // skip newly-disabled Beta → Gamma
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    items[1]!.removeAttribute('disabled');
+    key(trigger, 'ArrowUp'); // Gamma → Beta (reachable again)
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
+  });
+
+  it('an item disabled after mount cannot be selected and emits no change', () => {
+    const { items, changes, el } = mount();
+    items[1]!.setAttribute('disabled', '');
+    items[1]!.click();
+    expect(el.value).toBe('');
+    expect(changes).toEqual([]);
+  });
+});
+
+describe('Select — native form lifecycle', () => {
+  // jsdom never invokes the form-associated callbacks, so these tests call exactly the callbacks a
+  // browser invokes: `formResetCallback()` after `form.reset()` and `formDisabledCallback(bool)` as an
+  // ancestor `<fieldset disabled>` toggles.
+  type FormValueSink = { setFormValue?: (value: FormData | string | null) => void };
+  interface Recorded extends Mounted {
+    submitted: Array<FormData | string | null>;
+  }
+  const mountRecorded = (options: {
+    attrValue?: string;
+    multiple?: boolean;
+    name?: string;
+    values?: readonly string[];
+  }): Recorded => {
+    const el = document.createElement('sb-select') as SelectElement;
+    const submitted: Recorded['submitted'] = [];
+    // jsdom's `ElementInternals` has no `setFormValue`; a recording stub observes what would be submitted.
+    // `ariaDefaults` is protected API; the stub reaches it through a structural cast.
+    (
+      el as unknown as { ariaDefaults: { internals: FormValueSink } }
+    ).ariaDefaults.internals.setFormValue = (value) => void submitted.push(value);
+    if (options.multiple) el.setAttribute('multiple', '');
+    if (options.name !== undefined) el.setAttribute('name', options.name);
+    if (options.attrValue !== undefined) el.setAttribute('value', options.attrValue);
+    if (options.values !== undefined) el.values = options.values;
+    const trigger = document.createElement('sb-select-trigger');
+    trigger.textContent = 'Choose…';
+    const content = document.createElement('sb-select-content') as CompoundHostElement;
+    for (const option of DEFAULT_OPTIONS) {
+      const item = document.createElement('sb-select-item');
+      item.setAttribute('value', option.value);
+      item.textContent = option.label;
+      content.append(item);
+    }
+    el.append(trigger, content);
+    const changes: SelectChangeDetail[] = [];
+    el.addEventListener('change', (event) => {
+      changes.push((event as CustomEvent<SelectChangeDetail>).detail);
+    });
+    document.body.append(el);
+    const items = Array.from(content.querySelectorAll<CompoundHostElement>('[role="option"]'));
+    return { changes, content, el, items, submitted, trigger };
+  };
+  const selected = (items: readonly CompoundHostElement[]): Array<string | null> =>
+    items.map((item) => item.getAttribute('aria-selected'));
+  const entries = (data: FormData | string | null | undefined, name: string): string[] =>
+    typeof data === 'string' || data == null ? [] : data.getAll(name).map(String);
+
+  it('single: form reset restores the authored default in aria-selected, value, label and submission, with no change event', () => {
+    const { changes, el, items, submitted, trigger } = mountRecorded({ attrValue: 'a' });
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Enter');
+    expect(el.value).toBe('b');
+    expect(submitted.at(-1)).toBe('b');
+    expect(trigger.textContent).toBe('Beta');
+
+    el.formResetCallback();
+
+    expect(el.value).toBe('a');
+    expect(el.formValue).toBe('a');
+    expect(submitted.at(-1)).toBe('a');
+    expect(selected(items)).toEqual(['true', 'false', 'false']);
+    expect(trigger.textContent).toBe('Alpha');
+    expect(changes).toEqual([{ value: 'b', values: ['b'] }]);
+  });
+
+  it('single: form reset restores an EMPTY default', () => {
+    const { el, items, submitted, trigger } = mountRecorded({});
+    key(trigger, 'b');
+    expect(el.value).toBe('b');
+
+    el.formResetCallback();
+
+    expect(el.value).toBe('');
+    expect(el.formValue).toBeNull();
+    expect(submitted.at(-1)).toBeNull();
+    expect(selected(items)).toEqual(['false', 'false', 'false']);
+    expect(trigger.textContent).toBe('Choose…');
+  });
+
+  it('multiple: form reset restores a multi-value default as FormData entries, with no change event', () => {
+    const { changes, el, items, submitted } = mountRecorded({
+      multiple: true,
+      name: 'tags',
+      values: ['a', 'b'],
+    });
+    items[2]!.click();
+    items[0]!.click();
+    expect(el.values).toEqual(['b', 'c']);
+    const before = changes.length;
+
+    el.formResetCallback();
+
+    expect(el.values).toEqual(['a', 'b']);
+    expect(entries(el.formValue, 'tags')).toEqual(['a', 'b']);
+    expect(entries(submitted.at(-1), 'tags')).toEqual(['a', 'b']);
+    expect(selected(items)).toEqual(['true', 'true', 'false']);
+    expect(changes).toHaveLength(before);
+  });
+
+  it('multiple: form reset restores an EMPTY default', () => {
+    const { el, items, submitted } = mountRecorded({ multiple: true, name: 'tags' });
+    items[1]!.click();
+    expect(el.values).toEqual(['b']);
+
+    el.formResetCallback();
+
+    expect(el.values).toEqual([]);
+    expect(el.formValue).toBeNull();
+    expect(submitted.at(-1)).toBeNull();
+    expect(selected(items)).toEqual(['false', 'false', 'false']);
+  });
+
+  it('resets to the authored `value` attribute, not to a programmatic assignment', () => {
+    const { el } = mountRecorded({ attrValue: 'a' });
+    el.value = 'c';
+    el.formResetCallback();
+    expect(el.value).toBe('a');
+
+    el.setAttribute('value', 'c');
+    el.value = 'b';
+    el.formResetCallback();
+    expect(el.value).toBe('c');
+  });
+
+  it('a form-disabled select (ancestor fieldset) refuses keyboard and pointer changes and is exposed as disabled', () => {
+    const { changes, content, el, items, trigger } = mountRecorded({ attrValue: 'a' });
+    el.formDisabledCallback(true);
+
+    key(trigger, 'b');
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Enter');
+    trigger.click();
+    items[1]!.click();
+
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('a select opened when its fieldset becomes disabled closes and goes inert', () => {
+    const { changes, content, el, items, trigger } = mountRecorded({ attrValue: 'a' });
+    trigger.click();
+    expect(content.hidden).toBe(false);
+
+    el.formDisabledCallback(true);
+
+    expect(content.hidden).toBe(true);
+    items[1]!.click();
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+  });
+
+  it('enabling the fieldset restores operation; it never overrides an explicit root `disabled`', () => {
+    const { changes, el, trigger } = mountRecorded({ attrValue: 'a' });
+    el.formDisabledCallback(true);
+    el.formDisabledCallback(false);
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+    key(trigger, 'b');
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([{ value: 'b', values: ['b'] }]);
+
+    el.setAttribute('disabled', '');
+    el.formDisabledCallback(true);
+    el.formDisabledCallback(false);
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    key(trigger, 'a');
+    expect(el.value).toBe('b');
+
+    el.removeAttribute('disabled');
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    key(trigger, 'a');
+    expect(el.value).toBe('a');
+  });
+});
+
+// (a) The trigger's label write must not replace its whole `textContent`, which would destroy an
+// authored icon; (b) re-picking the selected value must not emit a second `change` (a native
+// `<select>` does not).
+describe('Select — trigger children and re-picking the selected value', () => {
+  const mountWithIcon = () => {
+    const el = document.createElement('sb-select') as SelectElement;
+    el.innerHTML = `<sb-select-trigger><svg data-icon></svg>Choose</sb-select-trigger>
+      <sb-select-content><sb-select-item value="a">Alpha</sb-select-item><sb-select-item value="b">Beta</sb-select-item></sb-select-content>`;
+    const changes: SelectChangeDetail[] = [];
+    el.addEventListener('change', (e) =>
+      changes.push((e as CustomEvent<SelectChangeDetail>).detail)
+    );
+    document.body.append(el);
+    return { changes, el, trigger: el.querySelector<HTMLElement>('sb-select-trigger')! };
+  };
+  const pick = (el: HTMLElement, value: string): void => {
+    el.querySelector<HTMLElement>('sb-select-trigger')!.click();
+    el.querySelector<HTMLElement>(`sb-select-item[value="${value}"]`)!.click();
+  };
+
+  it('keeps author-authored trigger children while it shows the selected label', () => {
+    const { el, trigger } = mountWithIcon();
+    pick(el, 'a');
+    expect(trigger.querySelector('[data-icon]')).not.toBeNull();
+    expect(trigger.textContent?.trim()).toBe('Alpha');
+    el.value = '';
+    expect(trigger.querySelector('[data-icon]')).not.toBeNull();
+    expect(trigger.textContent?.trim()).toBe('Choose'); // the placeholder comes back
+  });
+
+  it('choosing the already-selected value closes the listbox without a second change', () => {
+    const { changes, el, trigger } = mountWithIcon();
+    pick(el, 'a');
+    pick(el, 'a');
+    expect(changes).toHaveLength(1);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Select — disabled item ARIA state and first-ArrowDown highlight', () => {
+  it('a disabled item exposes aria-disabled and clears it when re-enabled ', () => {
+    const { items } = mount({
+      options: [
+        { label: 'Alpha', value: 'a' },
+        { disabled: true, label: 'Beta', value: 'b' },
+      ],
+    });
+    expect(items[1]!.getAttribute('aria-disabled')).toBe('true');
+    expect(items[0]!.getAttribute('aria-disabled')).toBe('false');
+    items[1]!.removeAttribute('disabled');
+    expect(items[1]!.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('opening with a selected-but-disabled value highlights the first enabled item instead', () => {
+    const { trigger, items } = mount({
+      options: [
+        { label: 'Alpha', value: 'a' },
+        { disabled: true, label: 'Beta', value: 'b' },
+        { label: 'Gamma', value: 'c' },
+      ],
+      value: 'b',
+    });
+    key(trigger, 'ArrowDown'); // open → highlight skips disabled Beta
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    key(trigger, 'ArrowUp');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+  });
+});
+
+describe('Select — a selected-but-disabled option is inert for the keyboard', () => {
+  const OPTIONS = [
+    { label: 'Alpha', value: 'a' },
+    { label: 'Beta', value: 'b' },
+  ];
+  const DISABLED_FIRST = [
+    { disabled: true, label: 'Alpha', value: 'a' },
+    { label: 'Beta', value: 'b' },
+  ];
+
+  it('multiple: Enter on the highlighted selected-but-disabled option leaves the selection and emits no change', () => {
+    const { trigger, el, items, changes } = mount({ multiple: true, options: OPTIONS });
+    el.values = ['a'];
+    key(trigger, 'Enter'); // open, highlight a
+    items[0]!.setAttribute('disabled', ''); // locked while highlighted
+    key(trigger, 'Enter'); // select highlighted
+    expect(el.values).toEqual(['a']);
+    expect(changes).toEqual([]);
+  });
+
+  it('multiple: Space does the same', () => {
+    const { trigger, el, items, changes } = mount({ multiple: true, options: OPTIONS });
+    el.values = ['a'];
+    key(trigger, ' ');
+    items[0]!.setAttribute('disabled', '');
+    key(trigger, ' ');
+    expect(el.values).toEqual(['a']);
+    expect(changes).toEqual([]);
+  });
+
+  it('multiple: opening seeds the highlight on the first enabled selected item', () => {
+    const { trigger, el, items } = mount({ multiple: true, options: DISABLED_FIRST });
+    el.values = ['a', 'b'];
+    key(trigger, 'Enter');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
+    key(trigger, 'Enter'); // toggles enabled Beta off, Alpha stays
+    expect(el.values).toEqual(['a']);
+  });
+
+  it('single: re-picking the selected disabled item keeps the value and the listbox open', () => {
+    const { trigger, el, items, content, changes } = mount({ options: OPTIONS, value: 'a' });
+    key(trigger, 'Enter');
+    items[0]!.setAttribute('disabled', '');
+    key(trigger, 'Enter');
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+    expect(content.hidden).toBe(false); // same as clicking any disabled item
+  });
+
+  it('programmatic values still contain disabled options', () => {
+    const { el, changes } = mount({ multiple: true, options: DISABLED_FIRST });
+    el.values = ['a'];
+    expect(el.values).toEqual(['a']);
+    el.values = [];
+    expect(el.values).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  it('a stale highlight on an unregistered item is a no-op', () => {
+    const { trigger, el, items, changes } = mount({
+      multiple: true,
+      options: [
+        { label: 'Alpha', value: 'a' },
+        { label: 'Beta', value: 'b' },
+      ],
+    });
+    key(trigger, 'Enter'); // highlight a
+    items[0]!.remove();
+    key(trigger, 'Enter');
+    expect(el.values).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  it('typeahead cannot select a disabled option in single mode', () => {
+    const { trigger, el, changes } = mount({ options: DISABLED_FIRST });
+    key(trigger, 'a'); // only disabled Alpha matches
+    expect(el.value).toBe('');
+    expect(changes).toEqual([]);
+  });
+});

@@ -1,0 +1,706 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// The hello-world sample below is read straight from the actual source file at build time (a raw
+// text import, no copy/paste) so it cannot drift from the demonstration component the devtools-demo
+// example ships and tests: examples/devtools-demo/src/hello-counter.ts (see its module header; this
+// is the "hello world" component authored with `defineView`). If that file changes, this page's
+// code sample changes with it on the next build.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import helloViewSource from '../../../examples/devtools-demo/src/hello-counter.ts?raw';
+// Same raw-import pattern, same reason: the no-build CDN snippet below is read straight from the
+// real file `create-statebloom`'s scaffold ships at packages/create-statebloom/template/no-build.html,
+// so this page's copy cannot drift from it.
+// @ts-expect-error — same `?raw` suffix-import caveat as helloViewSource above.
+import noBuildSource from '../../../packages/create-statebloom/template/no-build.html?raw';
+// The starter prompt below: one source (site/scripts/lib/agent-prompt.mjs), rendered into the static
+// HTML so it reads without scripts; the inline script at the end of the section only adds copying.
+import { AGENT_PROMPT } from '../../scripts/lib/agent-prompt.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+---
+<DocsLayout title="Getting Started">
+  <h1>Getting Started</h1>
+
+  <p>
+    StateBloom is the owned reactive-signals + custom-element runtime behind the host app — no virtual
+    DOM, no framework, two idioms to learn: <code>defineView</code> for components and the
+    <code>ReactiveController</code> protocol for composable behavior.
+  </p>
+
+  <h2>Install</h2>
+
+  <aside class="notice">
+    <strong>Not yet published to any npm registry.</strong> <code>@statebloom/view</code>,
+    <code>@statebloom/local-first</code>, and <code>@statebloom/boundaries</code> are the real
+    package names. They are <code>private: true</code> packages consumed only via
+    <code>workspace:*</code>, and <strong>the host app is the only consumer</strong>: there is nothing on
+    a public registry to install from yet. See each package's "Maturity" section in the
+    <a href="/api-reference/">API Reference</a> for the current status. One detail worth knowing up
+    front: installing <code>@statebloom/local-first</code> also pulls <code>@statebloom/core</code> and
+    <code>@statebloom/observe</code> transitively, and npm resolves these for you.
+  </aside>
+
+  <p>
+    Starting a new project? This is the recommended path, subject to the same "not yet published"
+    caveat as above: <code>create-statebloom</code> is not on a registry either, so this only works
+    from inside a checkout of this monorepo, invoked directly rather than through a real
+    <code>npx</code> resolution.
+  </p>
+
+  <pre><code>{`npm create statebloom@latest my-app`}</code></pre>
+
+  <p>
+    In the new project, <code>npm run verify</code> checks it in one command and stops at the first
+    problem: the type check, template diagnostics, lint, a boot of <code>index.html</code> in a DOM
+    (any <a href="/diagnostics/">coded diagnostic</a> or error fails it), an accessibility scan and
+    your <code>*.a11y.test.ts</code> files. Each problem is printed with its fix, and the report
+    lists what it could not check. <code>npm run verify -- --browser</code> also loads the dev server
+    in Chromium through Playwright.
+  </p>
+
+  <p>
+    Adding StateBloom to an existing project instead? Install the runtime package directly (same
+    "not yet published" caveat applies):
+  </p>
+
+  <pre><code>{`npm install @statebloom/view`}</code></pre>
+
+  <p>
+    (Add <code>@statebloom/local-first</code> and <code>@statebloom/boundaries</code> only if you're
+    also building the data layer — this walkthrough only needs the runtime's view layer.)
+  </p>
+
+  <p>
+    Using a coding agent? Once <code>@statebloom/view</code> is installed (same "not yet
+    published" caveat applies), it carries an authoring guide matching the installed version at
+    <code>node_modules/@statebloom/view/AGENT_GUIDE.md</code>. Add this line to your own
+    <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
+    <code
+      >Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code
+    >
+    Projects created with <code>create-statebloom</code> already carry these rules in their root
+    <code>AGENTS.md</code>.
+  </p>
+
+  <h3 id="agent-prompt">A starter prompt for your agent</h3>
+
+  <p>
+    Paste this into a coding agent to point it at the StateBloom skill and at <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
+  </p>
+
+  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
+
+  <p hidden>
+    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
+      Copy starter prompt
+    </button>
+    <span id="agent-prompt-status" role="status"></span>
+  </p>
+
+  <script is:inline>
+    (() => {
+      const prompt = document.getElementById('agent-prompt-text');
+      const button = document.getElementById('agent-prompt-copy');
+      const status = document.getElementById('agent-prompt-status');
+      if (!prompt || !button || !status || !navigator.clipboard) return;
+      button.parentElement.hidden = false;
+      button.addEventListener('click', () => {
+        navigator.clipboard.writeText(prompt.textContent).then(
+          () => {
+            status.textContent = 'Starter prompt copied.';
+          },
+          () => {
+            status.textContent = 'Could not copy. Select the prompt above and copy it.';
+          }
+        );
+      });
+    })();
+  </script>
+
+  <h2>A minimal <code>defineView</code> component</h2>
+
+  <p>
+    This is <code>@statebloom/view</code>'s actual demonstration component, verbatim from
+    <code>examples/devtools-demo/src/hello-counter.ts</code> — a one-file click counter with no custom-element
+    class body, no <code>mount*</code> controller, no separate configuration-setter handshake:
+  </p>
+
+  <pre><code>{helloViewSource}</code></pre>
+
+  <p>Three concepts do all the work here:</p>
+
+  <ul>
+    <li>
+      <strong><code>signal(0)</code></strong> — a push-pull reactive cell. Reading it inside a
+      template subscribes that template to it; calling <code>.set(...)</code> (or
+      <code>count.set(count() + 1)</code> as above) schedules a re-render of anything that read it.
+      No virtual DOM diff — the signal graph tracks exactly what depends on what.
+    </li>
+    <li>
+      <strong><code>html`...`</code></strong> — the tagged-template templating primitive. It is
+      lit-html under the hood, but that's an implementation detail: <code>@statebloom/view</code>
+      re-exports <code>html</code>/<code>svg</code>/<code>render</code>/<code>nothing</code> so a
+      consumer never imports lit-html directly, and the dependency stays swappable behind this
+      package's boundary.
+    </li>
+    <li>
+      <strong><code>defineView({'{'} tag, state, template {'}'})</code></strong> — the component
+      factory. One call generates the custom-element class, its render effect, and its external
+      "props" input channel — collapsing what would otherwise be a three-piece split (element class
+      + controller + configuration setter) into one.
+    </li>
+  </ul>
+
+  <p>
+    Register it once — <code>defineHelloCounter()</code> — and then use
+    <code>&lt;sb-hello-counter&gt;&lt;/sb-hello-counter&gt;</code> like any other HTML
+    element.
+  </p>
+
+  <aside class="notice">
+    <strong>Forgot to register a component?</strong> Because registration is explicit, a missing
+    <code>defineX()</code> call (or a typo'd tag) does not throw — the <code>&lt;sb-…&gt;</code>
+    element simply renders as an empty box, the way any unknown element does. Coming from React or
+    Vue, where <code>import</code> + use "just works", this is an easy first-hour trap. The scaffold
+    installs a <strong>dev-only</strong> safety net for it — <code>installUnregisteredElementCheck()</code>
+    from <code>@statebloom/view</code>, called behind <code>import.meta.env.DEV</code> in
+    <code>src/app.ts</code> — that scans and observes the DOM and prints one console warning per
+    unregistered <code>sb-*</code> tag it finds:
+    <em
+      >"[SB101] &lt;sb-todo-view&gt; is in the DOM but no custom element is
+      registered for it — did you forget to call its defineX()/pass a tag?"</em
+    >. Being DEV-gated, it tree-shakes out of your production build entirely.
+  </aside>
+
+  <h2 id="inputs">Rich inputs: <code>properties</code> vs. <code>props</code></h2>
+
+  <p>
+    The example above only needed <code>props</code> — reflected HTML attributes, limited to
+    coercible primitives (<code>string | number | boolean</code>). Most real components also need
+    to accept objects, arrays, callbacks, or renderable content, none of which belong in an
+    attribute. <code>defineView</code> has a second, orthogonal input channel for exactly that:
+    <code>properties</code>, declared beside <code>props</code> in the same call.
+  </p>
+
+  <p>
+    <code>defineView</code> deliberately keeps these as two separate channels rather than React/Vue's
+    single <code>props</code> object or Lit's one <code>@property({'{'} attribute {'}'})</code> unifier — so
+    the reflection/coercion cost of a value is never hidden. That leaves one authoring decision per
+    input. This table is the single source of truth for making it:
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Your input's default value</th>
+          <th>Channel</th>
+          <th>How it's set</th>
+          <th>Observed attribute?</th>
+          <th>Coerced?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            A <code>string</code>, <code>number</code>, or <code>boolean</code> that HTML markup
+            should be able to set
+          </td>
+          <td><code>props</code></td>
+          <td>kebab-case attribute <em>or</em> JS property</td>
+          <td>Yes — kebab-cased (<code>maxCount</code> → <code>max-count</code>)</td>
+          <td>
+            Yes — to the primitive (attribute presence = <code>true</code> for a boolean,
+            <code>Number(...)</code> for a number)
+          </td>
+        </tr>
+        <tr>
+          <td>
+            An object, array, function/callback, <code>Node</code>, or <code>Renderable</code> handed
+            from JS
+          </td>
+          <td><code>properties</code></td>
+          <td>JS property only (<code>el.user = {'{'} name: 'Ada' {'}'}</code>)</td>
+          <td>No — never reflected</td>
+          <td>No — stored as-is; writes deduped by <code>Object.is</code></td>
+        </tr>
+        <tr>
+          <td>Child markup a consumer authors <em>between</em> your tags</td>
+          <td><code>inputs.content</code> (fixed, always present)</td>
+          <td>
+            light-DOM children, captured once at first connect —
+            <strong>not reactive to later changes</strong>, see "Declarative content" below
+          </td>
+          <td>n/a</td>
+          <td>n/a — see "Declarative content" below</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    Rule of thumb: <strong>a coercible primitive HTML should be able to set → <code>props</code>; a
+    rich value handed from JS → <code>properties</code>;</strong> markup a consumer writes between
+    your tags → <code>inputs.content</code>. When in doubt, ask whether the value could survive being
+    stringified into an attribute — if not, it is a <code>properties</code> input.
+  </p>
+
+  <pre><code>{`import { defineView, html } from '@statebloom/view';
+import type { Renderable } from '@statebloom/view';
+
+interface User {
+  name: string;
+}
+
+defineView({
+  tag: 'sb-user-card',
+  properties: {
+    user: { name: '' } as User,       // object
+    roles: [] as string[],            // array
+    onSelect: (_name: string) => {},  // callback
+    footer: null as Renderable,       // renderable content
+  },
+  state: () => ({}),
+  template: (_state, { user, roles, onSelect, footer }) => html\`
+    <article @click=\${() => onSelect()(user().name)}>
+      <h3>\${user().name}</h3>
+      <p>\${roles().join(', ')}</p>
+      \${footer()}
+    </article>
+  \`,
+});
+
+// document.createElement('sb-user-card').user = { name: 'Ada' };`}</code></pre>
+
+  <ul>
+    <li>
+      <strong>Property-only.</strong> A <code>properties</code> entry is never an observed
+      attribute — it can only be set as a JS property (<code>el.user = {'{'} name: 'Ada' {'}'}</code>),
+      never via markup, and its value is never coerced or stringified.
+    </li>
+    <li>
+      <strong><code>Object.is</code> identity updates.</strong> Writes dedupe by reference: setting
+      <code>el.roles</code> to the same array instance is a no-op, a new array (even with identical
+      contents) re-renders. Pass stable references for logically-unchanged inputs to avoid needless
+      re-renders.
+    </li>
+    <li>
+      <strong>Renderable content can be a property.</strong> A <code>properties</code> entry typed
+      <code>Renderable</code> (<code>footer</code> above) is one way to hand a component renderable
+      content <em>from JS</em>, interpolated directly into the template like any other value. It is
+      <strong>not</strong> the same thing as accepting a consumer's declaratively-authored markup
+      between your tags — see "Declarative content" below for that.
+    </li>
+  </ul>
+
+  <p>
+    <code>BulkActionToolbarElement</code>
+    (the host app) is a real,
+    shipped example: six <code>properties</code> entries — arrays/objects (<code>labels</code>,
+    <code>members</code>, <code>projects</code>, <code>selectedIds</code>) and callbacks
+    (<code>onBulkUpdate</code>, <code>onClearSelection</code>), in place of a single hand-written
+    <code>el.configuration = {'{'}...{'}'}</code> setter.
+  </p>
+
+  <aside class="notice">
+    <strong>Reserved input names fail fast — before you can hit the bug.</strong> An input name, in
+    <em>either</em> <code>props</code> or <code>properties</code>, must not shadow a built-in element
+    member. <code>defineView</code> rejects a colliding name at <strong>definition time</strong>,
+    throwing an <code>Error</code> before the element is ever registered. It does
+    <em>not</em> silently shadow the native member. The reserved set is computed dynamically, not
+    hand-maintained, so it can never rot: it is every own member of the <code>HTMLElement</code> /
+    <code>Element</code> / <code>Node</code> prototype chain, plus the generated class's own members
+    (<code>updateComplete</code>, <code>connectedCallback</code>, <code>requestUpdate</code>, …),
+    <code>defineView</code>'s internal fields, and the fixed <code>content</code> input.
+    Collision-prone names to steer clear of include <code>title</code>, <code>id</code>,
+    <code>hidden</code>, <code>slot</code>, <code>style</code>, <code>click</code>,
+    <code>className</code>, and <code>addEventListener</code>. <strong>Why throw instead of
+    shadow?</strong> A declared input installs a pre-upgrade property capture that reroutes
+    writes through the input's signal; on a name that is really an element member, that capture would
+    delete and hijack the real member — so it is rejected up front. The full canonical description of
+    this rule lives in <code>guides/one_spectrum_tutorial.md</code>'s "Authoring gotcha"
+    note (<code>define-view.ts</code>'s <code>RESERVED_VIEW_FIELDS</code> guard and its
+    <code>define-view.test.ts</code> coverage are the executable proof).
+  </aside>
+
+  <h2>Declarative content: <code>&lt;user-card&gt;...&lt;/user-card&gt;</code></h2>
+
+  <p>
+    Sometimes you don't want to hand a component renderable content as a JS value — you want an
+    ordinary consumer to author markup <em>between</em> your component's tags, the way native
+    elements and every JS framework alike accept children:
+    <code>&lt;user-card&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/user-card&gt;</code>.
+    <code>defineView</code> supports this with no property assignment: every generated element carries a fixed
+    <code>inputs.content</code> field holding whatever light-DOM children it had at first connect.
+  </p>
+
+  <aside class="notice">
+    <strong>Captured once at connect — not reactive.</strong> Unlike a live
+    <code>&lt;slot&gt;</code>, <code>inputs.content</code> is a plain, non-signal snapshot taken at
+    the element's <em>first</em> connect. Appending or replacing the host's children afterward is
+    <strong>not observed</strong> — the projected content will not update. If your content needs to
+    change after connect, use a <code>properties</code> entry typed <code>Renderable</code> instead
+    (reactive, see "Rich inputs" above) or re-render. Full slot-vs-<code>inputs.content</code>
+    mental model, the composition-mechanism map, and the "coming from Lit" answer live on
+    <a href="/content-projection/">Content & Slots</a>.
+  </aside>
+
+  <pre><code>{`import { defineView, html } from '@statebloom/view';
+
+defineView({
+  tag: 'sb-user-card',
+  state: () => ({}),
+  // inputs.content — the element's captured light-DOM children. Not a signal (it can't change after
+  // capture): read it directly, no () call.
+  template: (_state, { content }) => html\`
+    <article class="card">
+      <header>User</header>
+      \${content}
+    </article>
+  \`,
+});
+
+// document.body.innerHTML =
+//   '<sb-user-card><button>Edit</button></sb-user-card>';
+// -> renders the real <button>, listeners/ARIA/id intact — the node is MOVED into the template,
+//    never cloned.`}</code></pre>
+
+  <ul>
+    <li>
+      <strong>No <code>&lt;slot&gt;</code>.</strong> <code>defineView</code> is light DOM with no
+      shadow root, and a native <code>&lt;slot&gt;</code> only has projection behavior inside a
+      shadow tree — in light DOM it's inert markup. This is the same headless-light-DOM verdict
+      <code>adrs/0010-compound-parts.md</code> (ADR-0010) already made for the
+      project's compound-primitives convention ("Named slots additionally imply shadow DOM, which the
+      headless light-DOM verdict deliberately avoids"). <code>inputs.content</code> is a plain
+      captured <code>DocumentFragment</code>, not a slot.
+    </li>
+    <li>
+      <strong>Captured once, at first connect — not reactive.</strong> A later
+      <code>el.appendChild(...)</code> or <code>el.innerHTML = ...</code> on the host element is
+      <em>not</em> observed by <code>inputs.content</code>; it stays a one-time snapshot.
+      Reconnecting the whole element (moving it elsewhere in the DOM) keeps the already-rendered
+      content — it moves with the element like any other DOM, no re-capture.
+    </li>
+    <li>
+      <strong>Unreferenced content doesn't show.</strong> If a template never interpolates
+      <code>inputs.content</code>, the captured children are simply never re-inserted and are
+      garbage-collected — the same "you render <code>{'{'}children{'}'}</code> yourself, or it
+      doesn't appear" contract React, Vue, and Svelte all give you, not an accident.
+    </li>
+    <li>
+      <strong>Composes with everything else.</strong> Projected content can itself be a compound
+      primitive (the <a href="/components/">Component Gallery</a>'s
+      <code>&lt;sb-select&gt;</code>-style parts convention) — <code>defineView</code> doesn't
+      coordinate with it, it only relocates opaque markup. It also composes with rich
+      <code>properties</code> in the same template: use <code>properties</code> for a value handed
+      from JS, <code>inputs.content</code> for markup a consumer authors declaratively.
+    </li>
+    <li>
+      <strong>Honest limits.</strong> There is no named-zones concept (one <code>content</code>
+      field, not "header"/"footer" slots). A component that needs more than one projected region
+      composes <code>inputs.content</code> with one or more <code>properties</code> entries
+      instead.
+    </li>
+  </ul>
+
+  <h2 id="lists">Rendering lists: <code>.map()</code> vs. <code>keyedRepeat</code></h2>
+
+  <p>
+    Interpolate an array of templates and they render in order — a plain <code>.map()</code> is all a
+    <strong>static</strong> list needs, and <code>render()</code>'s own batching already covers it with
+    no directive at all:
+  </p>
+
+  <pre><code>{`import { html } from '@statebloom/view';
+
+// Static list — plain .map() is correct. Nothing to key.
+template: ({ tags }) => html\`
+  <ul>
+    \${tags().map((t) => html\`<li>\${t}</li>\`)}
+  </ul>
+\`;`}</code></pre>
+
+  <p>
+    The moment a list can be <strong>reordered, filtered, inserted into, or its rows edited in
+    place</strong>, positional rendering is no longer enough: reusing DOM nodes by position (rather
+    than by identity) is what loses a focused input, a half-typed value, an open menu, or an
+    in-flight CSS transition when the list shifts. Reach for <code>keyedRepeat</code> — the owned,
+    identity-keyed reconciler — and give it a stable key per item:
+  </p>
+
+  <pre><code>{`import { html, keyedRepeat } from '@statebloom/view';
+
+// Reorderable / filterable / editable list — key by identity so DOM (and its
+// focus, element state, and transitions) follows each row, not its position.
+template: ({ rows }) => html\`
+  <ul>
+    \${keyedRepeat(
+      rows(),                                  // the items
+      (row) => row.id,                         // stable identity key
+      (row) => html\`<li>
+        <input .value=\${row.title} @input=\${(e) => rename(row.id, e)} />
+      </li>\`
+    )}
+  </ul>
+\`;`}</code></pre>
+
+  <p>
+    The rule, stated plainly:
+  </p>
+
+  <ul>
+    <li>
+      <strong>Static list → plain <code>.map()</code>.</strong> Rendering positionally is exactly
+      right; adding a key would be ceremony with no benefit.
+    </li>
+    <li>
+      <strong>Reorderable / filterable / editable list → <code>keyedRepeat</code>, required.</strong>
+      It preserves focus, per-element state, and transitions across the change by reusing each row's
+      DOM by identity instead of by position.
+    </li>
+    <li>
+      <strong>Coming from React? <code>key=</code> is a trap here.</strong> A <code>key</code>
+      attribute in an <code>html``</code> template is <em>inert</em> — it sets a plain attribute and
+      does nothing to reconcile the list. Only <code>keyedRepeat</code>'s key function keys a list in
+      StateBloom. A static check (<code>inert-key-attr-check</code>) flags an inert <code>key=</code>
+      and points you here.
+    </li>
+  </ul>
+
+  <h2>No build step?</h2>
+
+  <p>
+    StateBloom's custom elements don't need a bundler to run. <code>no-build.html</code>, shipped
+    alongside the <code>create-statebloom</code> scaffold template, is a single hand-authored HTML
+    file with no TypeScript and no build step: an
+    <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">import
+    map</a> pointing <code>@statebloom/view</code> at its real CDN URL (once published), and an
+    inline <code>&lt;script type="module"&gt;</code> registering the same click-counter component
+    as above, verbatim in behavior:
+  </p>
+
+  <pre><code>{noBuildSource}</code></pre>
+
+  <p>
+    This has been verified against the real built <code>@statebloom/view</code> output — not a
+    hand-copied fixture — via a local static server, not the live CDN URL shown above (that hop is
+    blocked on an actual registry publish, a named and accepted gap, not a silently skipped one).
+    See <code>packages/create-statebloom/template/README.md</code>'s "No-build CDN snippet" section
+    for the full verification method.
+  </p>
+
+  <h2>Local view state: <code>fromObject</code> vs. the kernel</h2>
+
+  <p>
+    A <code>state()</code> factory sometimes wants several fields that each update independently — a
+    form-draft's UI flags, a filter/sort/page trio, a wizard step plus its per-step scratch value.
+    Hand-rolling one <code>signal(...)</code> per field works, but it's repetitive.
+    <strong><code>fromObject(obj)</code></strong> names that shape once: it turns a plain object into
+    a bag of per-key signals, built entirely on <code>signal()</code> — no new reactive primitive,
+    just the per-key bookkeeping.
+  </p>
+
+  <pre><code>{`import { defineView, fromObject, html } from '@statebloom/view';
+
+defineView({
+  tag: 'my-filter-panel',
+  state: () => fromObject({ query: '', sortAscending: true }),
+  template: ({ query, sortAscending }) => html\`
+    <input .value=\${query()} @input=\${(e) => query.set(e.target.value)} />
+    <button @click=\${() => sortAscending.set(!sortAscending())}>
+      Sort: \${sortAscending() ? 'A→Z' : 'Z→A'}
+    </button>
+  \`,
+});`}</code></pre>
+
+  <p>
+    Reading one key subscribes only to that key; writing one key notifies only that key's
+    subscribers and leaves the others untouched — both properties come for free from
+    <code>signal()</code> itself. It is deliberately <strong>shallow, one level only</strong>: a
+    nested object value becomes one whole signal, replaced wholesale on write, not deeply tracked
+    field-by-field. There is no <code>produce()</code>, no <code>reconcile()</code>, and no Proxy.
+  </p>
+
+  <aside class="notice">
+    <strong>Reach for <code>fromObject</code> vs. reach for the kernel.</strong>
+    <code>fromObject</code> is for <em>ephemeral, local, view-only</em> state — it never leaves the
+    component instance and is never persisted. The moment data needs to be synced, durable, or
+    shared across tabs/clients, it isn't a <code>fromObject</code> problem anymore: reach for
+    <code>@statebloom/local-first</code>'s projections, intent log, and optimism-as-join layer instead. This
+    is a deliberately narrow helper, not a general Solid-style <code>createStore</code>.
+  </aside>
+
+  <h2 id="classes">Dynamic classes: <code>cx</code></h2>
+
+  <p>
+    Building a <code>class</code> attribute from conditions is a plain-string job — no directive
+    needed. <strong><code>cx(...)</code></strong> is the owned, <code>clsx</code>-shaped composer:
+    strings and truthy numbers are kept, <code>false</code>/<code>null</code>/<code>undefined</code>/
+    <code>0</code>/<code>''</code> are dropped, an object emits each key whose value is truthy, and
+    nested arrays flatten. Bind the result with an ordinary <code>class=${'{'}cx(…){'}'}</code>
+    interpolation:
+  </p>
+
+  <pre><code>{`import { cx, html } from '@statebloom/view';
+
+template: ({ active, size }) => html\`
+  <button
+    class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' && 'btn--lg')}
+  >…</button>
+\`;`}</code></pre>
+
+  <p>
+    It is <strong>dependency-free</strong> — a small from-scratch reimplementation of
+    <code>clsx</code>'s shape, not the npm package — so it adds nothing to StateBloom's minimal external
+    contract. Because the output is a plain string, lit-html's own attribute dirty-check skips the DOM
+    write when the composed class is unchanged across renders; that is exactly why no
+    <code>classMap</code> directive is curated. If you're on Tailwind and need
+    <em>conflicting</em>-utility resolution (<code>px-2</code> vs <code>px-4</code> → last wins), that
+    is an app-side concern: compose <code>cx</code> with <code>tailwind-merge</code> in your own
+    <code>cn</code> helper rather than pushing that dependency into the runtime.
+  </p>
+
+  <h2>What about <code>mount*</code>?</h2>
+
+  <p>
+    You'll see a <code>mount*(container, …) =&gt; Dispose</code> pattern referenced in
+    <code>@statebloom/view</code>'s own docs and source. That is <strong>the host app's internal migration
+    adapter</strong>, not part of the public authoring surface — it exists so existing app call sites
+    keep working during an incremental, controller-by-controller migration. As a new adopter, reach
+    for <code>defineView</code> for components and a <code>ReactiveController</code> (see the
+    <a href="/api-reference/">API Reference</a>'s <code>@statebloom/view</code> page, "Public API
+    surface story") for behavior — full stop. Don't build on <code>mount*</code>.
+  </p>
+
+  <h2>Hot reloading: <code>@statebloom/vite-hmr</code></h2>
+
+  <p>
+    A <code>create-statebloom</code> scaffold gets state-preserving <code>defineView</code> HMR by
+    default: edit a component's template, event handlers, controllers, or state-derivation logic and
+    it updates <strong>in place</strong> in the dev server — no full page reload, no lost app state.
+    (A change to a component's declared <code>props</code>/<code>properties</code> keys still falls
+    back to a full reload — a live element's property accessors and observed attributes are fixed at
+    construction and can't change in place.)
+  </p>
+
+  <p>
+    Adding StateBloom to an <strong>existing</strong> Vite app instead of scaffolding one? The same
+    HMR is one dev dependency and one line in <code>vite.config.ts</code> — it's a real, versioned
+    Vite plugin (<code>@statebloom/vite-hmr</code>), not source you copy and maintain yourself:
+  </p>
+
+  <pre><code>{`npm install --save-dev @statebloom/vite-hmr`}</code></pre>
+
+  <pre><code>{`// vite.config.ts
+import { defineConfig } from 'vite';
+import { statebloomDefineViewHmr } from '@statebloom/vite-hmr';
+
+export default defineConfig({
+  plugins: [statebloomDefineViewHmr()],
+});`}</code></pre>
+
+  <p>
+    That's the whole integration — no other configuration, and nothing to keep in sync with
+    <code>@statebloom/view</code> by hand: the plugin checks the installed <code>@statebloom/view</code>
+    version against the HMR protocol it was built against at dev-server startup, and fails with a
+    named, actionable error rather than a confusing crash inside your own component code on the first
+    edit if the two drift apart. The plugin is dev-only (<code>apply: 'serve'</code>) — a production
+    <code>vite build</code> includes none of it. Full detail, including exactly what is and isn't
+    state-preserving across an edit, lives in the package's own
+    <a href={publicSourceUrl('packages/vite-hmr', { tree: true, suffix: '#readme' })}>README</a>.
+  </p>
+
+  <h2>Debugging: <code>@statebloom/devtools</code></h2>
+
+  <p>
+    StateBloom ships its dev-only debugging surface as one opt-in package,
+    <code>@statebloom/devtools</code>. A single call enables an inspector (intents, traces,
+    subscriptions, connected components — <kbd>⌥⇧I</kbd>), a render profiler HUD
+    (<kbd>⌥⇧P</kbd>, which shows input-to-paint latency and signal propagation cost per turn ahead
+    of renders per host), a signal graph showing what a signal reads, what reads it and when it last
+    changed (<kbd>⌥⇧G</kbd>; give a signal the <code>name</code> option to find it), and the
+    differentiator React DevTools has no equivalent for: a
+    <strong>time-travel scrubber</strong> over your append-only intent log.
+  </p>
+
+  <pre><code>{`if (import.meta.env.DEV) {
+  const { installStatebloomDevtools, localStoreIntentLogSource } = await import('@statebloom/devtools');
+  installStatebloomDevtools({ timeTravel: localStoreIntentLogSource(myLocalStore) });
+}`}</code></pre>
+
+  <p>
+    Keep the call behind your dev gate (<code>import.meta.env.DEV</code>) — the whole package
+    tree-shakes out of a production build, for zero shipped cost. Over a main-thread
+    <code>createLocalStore</code> the scrubber reconstructs each entity's <em>actual</em> value at
+    every step; over a worker-backed synced store it serves step-navigation and re-emit within the
+    redaction boundary (PII never crosses the worker). The <code>@statebloom/devtools</code> README
+    covers the rest.
+  </p>
+
+  <h2>Where to next</h2>
+
+  <ul>
+    <li>
+      <a href="/components/">Component Gallery</a> — every shipped primitive rendered live, with a
+      six-theme switcher.
+    </li>
+    <li>
+      <a href="/accessibility/">Accessible Components</a> — building your own components so they
+      work from the keyboard and with a screen reader, and testing that they do. The scaffold's
+      <code>src/rename-title.ts</code> and its <code>.a11y.test.ts</code> are the worked example.
+    </li>
+    <li>
+      <a href="/api-reference/">API Reference</a> — the full, generated export inventory for
+      <code>@statebloom/view</code>, <code>@statebloom/local-first</code>, and <code>@statebloom/boundaries</code>,
+      plus each package's maintained README (dependency contracts, size notes, maturity).
+    </li>
+    <li>
+      <a href="/tutorial/">Tutorial</a> — the longer <code>defineView</code> → controller → eject
+      walkthrough, porting a real feature end to end.
+    </li>
+  </ul>
+
+  <style>
+    .notice {
+      display: block;
+      margin: 1rem 0 1.5rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--docs-border);
+      border-left: 3px solid var(--docs-accent);
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

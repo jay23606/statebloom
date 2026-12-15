@@ -1,0 +1,240 @@
+# @statebloom/router
+
+A small, framework-neutral Navigation-API SPA router. It knows only URLs, route tables, and a
+signal primitive, with no coupling to any consumer's domain: no host app, no i18n, no store
+names, no host app type crosses this boundary.
+
+It is deliberately un-opinionated about composition: it gives you the matcher, the navigator
+implementations, and the active-match signal, and leaves _how you wire them_ (singleton navigator,
+environment detection, dependency-injection binder) entirely to the host.
+
+## Seven concerns, one flat public surface
+
+| Concern        | Exports                                                                                                                                                                     | For                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `location`     | `parsePath`, `createPath`, `joinPaths`, `stripBasename`, `resolveTo`, `Location`, `To`                                                                                      | Pure string functions that parse, build, join, and resolve the pieces of a URL. No DOM.                                                    |
+| `intercept`    | `shouldHandleLinkClick`, `shouldInterceptNavigateEvent`                                                                                                                     | The two predicates that decide whether a link click / a `navigate` event should be handled as an in-app (SPA) transition.                  |
+| `navigator`    | `createMemoryNavigator`, `createHistoryNavigator`, `createNavigationApiNavigator`, `RouterNavigator`                                                                        | Three interchangeable `RouterNavigator` implementations behind one interface — in-memory (tests), the History API, and the Navigation API. |
+| `match`        | `matchRoutes`, `matchPath`, `compilePath`, `listRoutePaths`, `RouteObject`, `RouteMatch`, `MountLayout`, `ParamsFromPath`, `RouteParamKeys`                                 | A `RouteObject[]` matcher: ranked-branch matching, type-level param-key extraction, and optional per-route Zod param validation.           |
+| `urlCodec`     | `urlCodec`, `bindUrlCodec`, `UrlCodec`, `UrlParam`, `UrlParamsFor`, `ParsedUrlState`, `BoundUrlState`, `UrlStateNavigator`                                                  | The inverse of `match`: a bidirectional codec between a query string and typed state, with a Zod schema per field.                         |
+| `currentMatch` | `currentMatch`, `setCurrentMatch`, `RouteMatchState`                                                                                                                        | A module-level signal holding the active route match — written by the host's router loop, read reactively by param accessors / views.      |
+| `transition`   | `createRouteTransition`, `RouteTransitionController`, `RouteTransitionMeta`, `RouteTransitionOptions`, `RouteTransitionOutcome`, `RouteFocusTarget`, `RouteTransitionSpeak` | The route-change accessibility contract: focus move, polite announcement, `document.title`. Host-invoked per navigation.                   |
+
+Beyond the `intercept` predicates, `createNavigationApiNavigator` (`navigator.ts`) leaves every
+`reload` navigation to the platform, so `location.reload()` loads a new document.
+
+`shouldInterceptNavigateEvent` leaves a navigation to the platform as a fragment navigation only
+when the event reports both `hashChange` and `destination.sameDocument`. The standard defines
+`hashChange` as true only for a same-document navigation, but WebKit reports it for any destination
+that differs from the current URL in the fragment alone, including one that drops the fragment
+(`/p#x` to `/p`), which is a document load. Intercepting that navigation keeps it in the app;
+trusting `hashChange` alone would let the load run and cancel the requests in flight.
+
+## Host-owned dependency keys
+
+`RouteObject` is generic over its dependency-key union and defaults it to `string`:
+
+```ts
+type RouteObject<TDepKey extends string = string> = {
+  deps?: readonly TDepKey[];
+  // …path, mount, layout, children, index, paramsSchema
+};
+```
+
+The package never names a store. A host binds `TDepKey` to _its own_ closed union and threads it
+through the matcher:
+
+```ts
+type AppRouteDepKey = 'authStore' | 'navigator' | 'projectStore' | 'workspaceStore';
+const table = [
+  { path: '/', mount, deps: ['authStore', 'navigator'] },
+] as const satisfies RouteObject<AppRouteDepKey>[];
+
+const matches = matchRoutes(table, location.pathname); // RouteMatch<AppRouteDepKey>[] | null
+```
+
+`deps` is inert metadata to this engine — the matcher carries it through untouched. A host's own
+binder reads it to wrap `mount`/`layout` with exactly those dependencies. That binder, and the closed
+set of valid keys, live with the host's route table, not here.
+
+## Route param validation: the host owns the posture
+
+A route may attach a `paramsSchema` (a `z.ZodType<Record<string, string>>`). During matching it is
+validated against the cumulative matched-params object at that route's level; a failure makes the
+branch a non-match, so `matchRoutes` falls through to the next-ranked branch (typically a `*`
+catch-all) — the same mechanism as any routing miss. The package holds no zod runtime import (the
+type is referenced type-only; `.safeParse` is called on the _host-constructed_ schema object), which
+is why `zod` is an optional peer dependency (`^4.6.6`; `paramsSchema` is optional, so an app that
+never uses it need not install zod at all), not a bundled one: the host authors the schemas with its
+own zod, and a second copy here would be dead weight and risk dual-instance brand mismatches. The
+fail-loud-in-dev / fail-soft-in-prod policy (the host project's rules) is the host's to apply around this
+seam; the engine's own contract is simply "a rejected schema means this branch does not match".
+
+## Route-transition accessibility contract
+
+A navigation is not only a URL change — it is an event a keyboard or screen-reader user has to be
+told about. `createRouteTransition` is the framework default for the three things every SPA has to do
+and most forget: move focus into the new view (SC 2.4.3), announce the change (SC 4.1.3), and update
+`document.title` (SC 2.4.2).
+
+It is host-invoked, not self-wiring: consistent with the rest of this package, nothing here
+subscribes to a navigator on your behalf:
+
+```ts
+const transition = createRouteTransition({
+  getContainer: () => document.getElementById('main-content'),
+});
+
+// in your router loop, once per navigation, after the next view has mounted:
+transition.apply(navigator.getLocation(), {
+  title: 'Projects · Acme',
+  announcement: 'Projects', // defaults to `title`
+});
+```
+
+**Timing.** `apply()` reads the DOM as it is when you call it. If your view mounting happens
+in a later navigator subscriber than your router loop, defer the call (a microtask suffices when the
+mount is synchronous) — otherwise the default focus target resolves against the _outgoing_ view's
+heading. A consuming application does this when wiring its router loop.
+
+**Focus target.** `'default'` is the container's `<h1>` (override with `headingSelector`), falling
+back to the container itself. The element is made programmatically focusable without joining the
+tab order: `tabindex="-1"` is injected only if it is not already focusable, and removed again on
+blur, so no permanent attribute is left on your markup. Focus is set with `preventScroll: true` so
+the focus move never fights scroll restoration.
+
+**Per-route override (no reimplementation needed).** `RouteTransitionMeta.focus` accepts:
+
+| Value                       | Effect                                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| `'default'`                 | The container's heading, else the container. (Default.)                                   |
+| `'container'`               | The container itself, never its heading.                                                  |
+| `'none'`                    | No focus move at all — the announcement then always fires, so the change is never silent. |
+| an `HTMLElement`            | Focus that element.                                                                       |
+| `() => HTMLElement \| null` | Resolved at apply time; returning `null` falls back to `'default'`.                       |
+
+**One spoken channel per navigation.** Focusing a heading makes the screen reader read it; writing
+the same text into a live region makes it read it _again_. `speak: 'auto'` (the default) therefore
+announces only when the focus move will not itself carry the route's identity — focus opted out, no
+target found, or a focused element whose text does not already contain the announcement. `'always'`
+and `'never'` are the explicit overrides. The announcement goes through `announce()` from
+`@statebloom/view`, the one shared polite live region, never a router-local one — so it inherits
+that primitive's cross-source de-duplication.
+
+**What counts as a navigation.** `apply()` dedupes on `pathname + search` only, so a hash-only
+change (an in-page jump the platform already handles) and a repeated identical URL (a router loop
+re-evaluating on some non-navigation trigger) are both complete no-ops — no focus move, no
+announcement, no title write. `outcome.skipped` reports which. Note it cannot dedupe on
+`Location.key`: `nextKey()` mints a fresh key for every emitted location, including an identical URL.
+The first `apply()` is not a navigation either — a page load should not steal focus or announce —
+so it establishes the baseline and writes only `document.title`.
+
+**Where the title comes from is the host's business.** There is no `title` field on `RouteObject` and
+no title table here: a title is a string in the consumer's language (often in the consumer's _data_),
+so the host resolves it and passes it in (e.g. via a route-title mapping function).
+
+## Resolving a navigation target
+
+`navigate(to)` accepts anything a browser address resolves, and all three navigators resolve it the
+same way, against the current entry, by the URL standard's relative-reference rules:
+
+| Target       | From `/projects/one?q=old#intro` | Rule                                                |
+| ------------ | -------------------------------- | --------------------------------------------------- |
+| `?q=new`     | `/projects/one?q=new`            | Query-only keeps the path, drops the fragment.      |
+| `#section`   | `/projects/one?q=old#section`    | Fragment-only keeps the path and the query.         |
+| `../sibling` | `/sibling`                       | `.`/`..` segments are normalized.                   |
+| `two`        | `/projects/two`                  | A relative path replaces the base's last segment.   |
+| `/abs/path`  | `/abs/path`                      | An absolute path replaces the path, query and hash. |
+
+A trailing-slash base (`/projects/one/`) keeps its last segment (`two` → `/projects/one/two`). The
+History and Navigation API navigators get this from the browser. `createMemoryNavigator` has no
+`window`, so it applies the same algorithm with `URL` over a fixed placeholder origin (the origin is
+discarded, and an initial entry resolves against the root); it never reads `window` or `document`.
+Pinned by `navigator.test.ts`, whose table is cross-checked against `new URL`. This is unrelated to
+the host-level `resolveTo()` helper, which is a path-joining utility and does not implement this
+contract.
+
+## Scroll restoration across the three navigators
+
+The three implementations deliberately differ, and the divergence is documented at the top of
+`navigator.ts`:
+
+| Navigator                      | Push / replace                                                                                                                                        | Traversal (back/forward)                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `createNavigationApiNavigator` | Platform default — `intercept()` is called with no `scroll` option, so `"after-transition"` applies.                                                  | Platform restores the saved position. Nothing may be added here.                                                    |
+| `createHistoryNavigator`       | Scrolls to the document start, matching the Navigation API's default — except a URL with a fragment, which scrolls to its target element (see below). | Untouched — the browser's `history.scrollRestoration` (default `'auto'`) restores the saved position on `popstate`. |
+| `createMemoryNavigator`        | No DOM, no viewport — scroll is not a concept it can have; it never touches `window`.                                                                 | Same.                                                                                                               |
+
+**Fragments through the History API.** `pushState`/`replaceState` change the URL but never run the
+platform's fragment navigation, so `createHistoryNavigator` performs the scroll itself for any
+target URL that carries a fragment (`#target`, a full same-path URL, or another path), push or
+replace: the element the fragment indicates is scrolled into view, found as the platform finds it
+(an element id, then an `<a name>`, each as written and then percent-decoded). The empty fragment
+and `#top` go to the document start; a fragment with no element is a no-op on the same document (as
+it is natively) and starts at the top on another path. The lookup runs in a microtask after
+subscribers are notified, so it resolves against the destination view the host just mounted. There
+is no retry or polling: a view that mounts later than that owns its own scroll. Pinned by
+`navigator.scroll.test.ts` and, against real Chromium geometry, `navigator.browser.test.ts`.
+
+## URL-state codecs and repeated query keys
+
+`urlCodec` (`urlCodec.ts`) pairs each query key's Zod schema with its `encode`, so `parse` and
+`unparse` are inverses, and `bindUrlCodec(...).canonicalize()` replaces a non-canonical URL with its
+canonical form. A field is single-valued by default: it reads the first occurrence of its key, and
+a URL that repeats the key (`?status=open&status=closed`) is left exactly as it is — `canonicalize()`
+never drops the extra values. Declare `multiple: true` on a field to model the repeated shape: its
+schema receives every raw value as a `string[]` (`[]` when absent) and `encode` returns the values to
+write back, in order. Foreign keys always pass through untouched.
+
+A field's schema should be total (end it with `.catch(...)`). One that is not still decodes to its
+declared type: a rejected raw value decodes as "absent", and a schema that rejects
+absent too (plain `z.string()` rejects `null`) decodes to the field's first `samples` entry.
+`urlCodec` throws at definition for a field whose schema rejects absent and that lists no samples.
+
+## Subscriber errors
+
+All three navigators notify every subscriber on each navigation even when one throws; the failure
+then surfaces from `navigate()` (or the underlying event) — the single error, or an `AggregateError`
+when several subscribers threw. Unsubscribing from inside a listener takes effect immediately.
+
+## Disposing a navigator
+
+`createHistoryNavigator` adds a `popstate` listener to `window`, and `createNavigationApiNavigator`
+adds `currententrychange` and `navigate` listeners to the `Navigation` object. `dispose()` removes
+them; a disposed navigator does not follow traversals. Call it when you replace a navigator (a
+test or a host remounting its app); otherwise every navigator created on one window keeps its
+listeners. The memory navigator adds none, so its `dispose()` does nothing.
+
+## Static route segments
+
+A static segment such as `/über` or `/a b` matches the pathname as authored or in its percent-encoded
+form (`/%C3%BCber`, `/a%20b`), which is what browsers and the navigators report.
+
+## Matcher caching
+
+`matchRoutes` flattens, ranks and compiles a route table once and caches it by the array's identity,
+so repeated navigations against the same table construct no `RegExp`. Treat a table as immutable once
+it has been matched against; build a new array to change routes.
+
+## No navigation blocking
+
+`RouterNavigator` is `navigate`/`go`/`subscribe`/`getLocation`/`createHref`/`dispose` only. There is no hook to
+veto a navigation (an "unsaved changes" guard), and the History navigator's `go()` cannot be cancelled:
+the URL has already changed when `popstate` fires. A host that needs a guard owns it above the router;
+the host app's is `unsavedWritesGuard.ts` in the web app.
+
+## Maturity
+
+Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+The package is exercised by full routing test suites (unit + typed-param + e2e). There is no
+external adopter yet and the shape has not been through a public
+breaking-change cycle: treat every export as subject to change without a deprecation window until the
+package is actually published under `@statebloom/*`.
+
+## Dependencies
+
+- **`@statebloom/view`** (dependency) — the `signal` primitive backing `currentMatch`, the `Dispose`
+  type, and `announce()` (the single shared live region the route-transition contract speaks through;
+  this package never creates a live region of its own). The only runtime dependency.
+- **`zod`** (optional peer, `^4.6.6`) — types only; used to describe `RouteObject.paramsSchema`. The host supplies the
+  runtime and the actual schema instances. See "Route param validation" above.

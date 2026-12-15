@@ -1,0 +1,96 @@
+# StateBloom authoring guide for coding agents (generated)
+
+This file ships inside the `@statebloom/view` package and matches the installed version. It is generated from the canonical StateBloom documentation.
+
+It covers authoring rules that TypeScript does not catch, verbatim, for quick reference while writing StateBloom code. For anything not covered here, see the canonical docs: https://statebloom-docs.pages.dev/
+
+Before guessing an export or a diagnostic, ask: `npx statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
+
+The package also ships a StateBloom skill for coding agents, with a reading order, a planning step, a map of what the framework already handles and a closing checklist: `skills/statebloom/SKILL.md` in the installed package.
+
+---
+
+### Bare signal read in a template interpolation
+
+A StateBloom `signal` is a **callable reactive cell**: `count()` reads its value (and, inside an
+effect/computed, subscribes), `count.set(v)` writes. Developers arriving from React/Vue/Svelte reach
+for `${count}` in an `html` template out of muscle memory — but that interpolates the signal
+**function object**, not its value. lit-html renders it as `[object Object]`/`() => …`, and there is
+**no TypeScript error**: a lit-html child interpolation accepts almost anything, so `${count}` (type
+`Signal<number>`) type-checks exactly like `${count()}` (type `number`). This is the read-side
+companion to the write-side "Coming from React" footguns. Watch for it: write `${count()}`, never
+`${count}`, in text position.
+
+In development builds a signal that is converted to a string throws a `SignalStringifiedError`
+that names the signal (when it has a debug name) and says to call it: this covers a text or
+attribute interpolation, `String(count)` and a string template literal. Production builds do not
+check, so the diagnostic costs a shipped application nothing.
+
+See: https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read.
+
+---
+
+### Inert `key=` attribute in an html`` template
+
+React/JSX authors reach for `key=` on a list item out of muscle memory — but in lit-html a `key`
+attribute is **inert**: it sets a plain `key` attribute (or, as `.key=`, a meaningless `.key` DOM
+property) on the element, and does **not** reconcile the list by identity. A reorder/filter/edit
+therefore still loses focus, element state, and CSS transitions. The owned answer is
+`keyedRepeat(items, keyFn, itemTemplate)` (`@statebloom/view`, shipped). Watch for it:
+a `key`/`.key`/`?key` attribute inside an `html` template does nothing — reach for `keyedRepeat`
+instead.
+
+See: https://statebloom-docs.pages.dev/diagnostics/#inert-key-attribute.
+
+---
+
+## Validated, configurable attribute-backed inputs
+
+A `props` entry is a per-key union: a bare default (`{ count: 0 }`, shorthand for
+`{ count: { default: 0 } }`) or a richer `ViewPropDeclaration` for an input that needs custom
+conversion, validation, a non-default attribute name, or opt-in property→attribute reflection. Mix
+both freely in one `props` object:
+
+```ts
+import { defineView, enumProp, html, type ViewPropDeclaration } from '@statebloom/view';
+
+defineView({
+  tag: 'volume-control',
+  props: {
+    label: 'Volume', // bare default — shorthand for `{ default: 'Volume' }`
+    // A validated number: the built-in numeric parse rejects a non-finite result (instead of
+    // producing NaN), and `validate` adds a domain-specific range check on top.
+    volume: {
+      default: 50,
+      validate: (v) => v >= 0 && v <= 100,
+    } satisfies ViewPropDeclaration<number>,
+    // A strictly-typed enum, inferred as a literal union (not `string`) — no `any`/`as` needed.
+    status: enumProp(['active', 'inactive'] as const, 'active'),
+    // A custom attribute name + opt-in reflection (a property write also updates the DOM attribute).
+    limit: {
+      default: 10,
+      attribute: 'max-limit',
+      reflect: true,
+    } satisfies ViewPropDeclaration<number>,
+  },
+  state: () => ({}),
+  template: (_state, { label, volume, status, limit }) =>
+    html`<span>${label()}: ${volume()} (${status()}, limit ${limit()})</span>`,
+});
+```
+
+**Malformed-attribute policy:** A `parse` throw or a `validate` rejection throws
+`DefineViewInvalidAttributeError` (naming the tag, attribute, prop key, and raw value) in dev/test
+(fail-loud), and falls back to the declared `default` with a `console.warn` in production (fail-soft),
+never `NaN` and never a crashed production render. Attribute removal always restores `default`
+directly, unvalidated. (A reflected boolean's own `false` property write is the one exception: the attribute
+removal it performs does not reset the prop, so `{ default: true, reflect: true }` can be set to `false`.) Every field beyond `default` (`attribute`, `parse`, `validate`, `reflect`,
+`stringify`) is optional: a declaration with none of them set behaves identically to the bare default
+it wraps.
+
+The `attribute` field a declared input surfaces (its resolved attribute name, whether it reflects, and
+whether it is governed by `parse`/`validate`/both) is described by the dev-only `InputDescriptor`
+metadata the instrumentation seam exposes via `describeInputs()` on the exported
+`DefineViewInstrumentationTarget`; its entries are the exported `InputDescriptor` type.
+
+See: https://github.com/statebloom/statebloom/blob/main/packages/view/README.md.

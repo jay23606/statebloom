@@ -1,0 +1,82 @@
+id: mount-host-compose
+snapshots:
+  "export function mountExampleEffectView(container: HTMLElement) {\n  const el = document.createElement('div');\n  container.append(el);\n  const stop = effect(() => {\n    el.textContent = 'example';\n  });\n  return () => {\n    stop();\n    el.remove();\n  };\n}\n":
+    labels:
+      - source: |-
+          function mountExampleEffectView(container: HTMLElement) {
+            const el = document.createElement('div');
+            container.append(el);
+            const stop = effect(() => {
+              el.textContent = 'example';
+            });
+            return () => {
+              stop();
+              el.remove();
+            };
+          }
+        style: primary
+        start: 7
+        end: 253
+      - source: |-
+          export function mountExampleEffectView(container: HTMLElement) {
+            const el = document.createElement('div');
+            container.append(el);
+            const stop = effect(() => {
+              el.textContent = 'example';
+            });
+            return () => {
+              stop();
+              el.remove();
+            };
+          }
+        style: secondary
+        start: 0
+        end: 253
+      - source: mountExampleEffectView
+        style: secondary
+        start: 16
+        end: 38
+  "export function mountExampleLegacyView(container: HTMLElement) {\n  let disposed = false;\n\n  function push(): void {\n    if (disposed) return;\n    container.textContent = 'example';\n  }\n\n  push();\n\n  return () => {\n    disposed = true;\n    container.replaceChildren();\n  };\n}\n":
+    labels:
+      - source: |-
+          function mountExampleLegacyView(container: HTMLElement) {
+            let disposed = false;
+
+            function push(): void {
+              if (disposed) return;
+              container.textContent = 'example';
+            }
+
+            push();
+
+            return () => {
+              disposed = true;
+              container.replaceChildren();
+            };
+          }
+        style: primary
+        start: 7
+        end: 274
+      - source: |-
+          export function mountExampleLegacyView(container: HTMLElement) {
+            let disposed = false;
+
+            function push(): void {
+              if (disposed) return;
+              container.textContent = 'example';
+            }
+
+            push();
+
+            return () => {
+              disposed = true;
+              container.replaceChildren();
+            };
+          }
+        style: secondary
+        start: 0
+        end: 274
+      - source: mountExampleLegacyView
+        style: secondary
+        start: 16
+        end: 38

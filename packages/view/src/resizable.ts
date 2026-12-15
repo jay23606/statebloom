@@ -1,0 +1,579 @@
+// The draggable split-pane (window splitter) primitive. Pattern: WAI-ARIA APG "Window Splitter".
+//
+// THE LIGHT-DOM CONTRACT. Two `[data-resizable-pane]`s with a handle between them. The first is
+// the primary pane: this element sizes it, `aria-valuenow` describes it, `aria-controls` names it.
+//
+//   <sb-resizable aria-label="Sidebar and content" value="30" min="15" max="85" step="5">
+//     <div data-resizable-pane>Sidebar</div>
+//     <div data-resizable-gutter>              <!-- optional styling wrapper -->
+//       <div data-resizable-handle></div>
+//       <button data-resizable-step="decrease">…</button>
+//       <button data-resizable-step="increase">…</button>
+//     </div>
+//     <div data-resizable-pane>Content</div>
+//   </sb-resizable>
+//
+// The handle is a direct child of the host or of one wrapper, never inside a nested `<sb-resizable>`.
+// Parts may arrive after connect: one `MutationObserver` waits, then disconnects. The `value`
+// attribute seeds the value on first connect only while the `value` property is untouched (a property
+// assigned before connect wins), so a move keeps the live value; a later attribute write still wins.
+//
+// VOCABULARY WARNING: `orientation` is the separator's, written verbatim into `aria-orientation`.
+// `vertical` (the default) means panes side by side, the opposite of shadcn's `direction`.
+//
+// Rules:
+//   - SC 2.5.7: step buttons are generated when the consumer authors none, so no instance is
+//     drag-only. They are siblings of the separator, never children ("Children Presentational").
+//   - The host takes `role="group"` unless a role is set, so `aria-label` on it is allowed.
+//   - Never `announce()`; the focused separator's value is the channel. Generated step labels
+//     default to English; hosts override them with `decrease-label`/`increase-label`.
+//   - The handle is a focusable `role="separator"` with `aria-orientation`, `aria-valuemin`/`-max`/
+//     `-now` (percent), `aria-valuetext` and `aria-controls`; its name falls back to the host's.
+//   - No classes: only structural inline style (pane sizing, flex, a ≥24×24 CSS-px handle target);
+//     colour, including forced-colors, belongs to the caller. Percent sizing, no media queries.
+//
+// Keyboard (vertical separator; a horizontal one uses ArrowUp / ArrowDown and never inverts):
+//   ArrowRight / ArrowLeft   grow / shrink the primary pane by `step` (swapped under `dir=rtl`)
+//   Home / End               jump to `min` / `max`
+//   Enter                    collapse to `min`; again to restore (forgotten after any other move)
+// Under RTL the pointer math measures from the host's right edge; direction is read per interaction
+// (`resolveTextDirection(this)`), never cached. Rationale: packages/view/DESIGN.md, `resizable.ts`.
+import { AriaDefaults } from './aria-defaults.js';
+import { defineElement, tag as resolveTag } from './define-element.js';
+import { HTMLElementBase } from './html-element-base.js';
+import { resolveTextDirection } from './text-direction.js';
+import { upgradeProperties } from './upgrade-properties.js';
+
+/** The separator's orientation, written verbatim into `aria-orientation`. `'vertical'` is a vertical
+ * bar between side-by-side panes; `'horizontal'` is a horizontal bar between stacked panes. Read the
+ * module header's vocabulary warning before mapping this onto shadcn's `direction`. */
+export type ResizableOrientation = 'horizontal' | 'vertical';
+
+/** Detail of the `change` `CustomEvent` emitted on every committed move of the separator. `value` is
+ * the primary pane's size as a percentage of the host's content box along the split axis. */
+export interface ResizableChangeDetail {
+  readonly value: number;
+}
+
+const DEFAULT_VALUE = 50;
+const DEFAULT_MIN = 10;
+const DEFAULT_MAX = 90;
+const DEFAULT_STEP = 5;
+/** The ≥24×24 CSS-px pointer-target floor. Applied as a `min-*` so a caller's own styling can only
+ * ever make it larger. */
+const MIN_TARGET_SIZE = '24px';
+const DEFAULT_DECREASE_LABEL = 'Decrease size';
+const DEFAULT_INCREASE_LABEL = 'Increase size';
+
+/** Monotonic suffix for generated primary-pane ids (`aria-controls` needs a target with an id).
+ * Same shape as `accordion.ts`'s own id sequence. */
+let paneIdSeq = 0;
+
+/** Parse a numeric attribute, falling back when absent, unparseable, or non-finite. */
+function numberAttribute(raw: string | null, fallback: number): number {
+  if (raw === null) return fallback;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * The split-pane host. Renders nothing of its own beyond the two step controls it generates when the
+ * consumer authors none; the panes and handle are the consumer's light DOM. See the module header
+ * for the DOM contract, the SC 2.5.7 rationale, and the RTL model.
+ */
+export class ResizableElement extends HTMLElementBase {
+  #primary: HTMLElement | null = null;
+  #secondary: HTMLElement | null = null;
+  #handle: HTMLElement | null = null;
+  #steps: HTMLElement[] = [];
+  #value = DEFAULT_VALUE;
+  /** The position to restore on the next `Enter`, or `null` when not collapsed. */
+  #collapsedFrom: number | null = null;
+  /** The captured pointer's id while a drag is in progress, else `null`. */
+  #dragPointerId: number | null = null;
+  /** Signed distance from the pointer to the handle's inline/block-start edge, fixed at grab time so
+   * the handle does not jump under the cursor on the first move. */
+  #grabDelta = 0;
+  #connected = false;
+  /** The authored `value` attribute has been read (first connect). */
+  #initialised = false;
+  /** `value` was assigned through the property before the first connect; it outranks the attribute. */
+  #assigned = false;
+  /** Present only while connected with panes/handle still missing. */
+  #lateParts: MutationObserver | null = null;
+  // This element extends `HTMLElementBase`, not `CompoundHostElement`, so it holds its own writer
+  // rather than inheriting the `ariaDefaults` accessor. `AriaDefaults` attaches its
+  // `ElementInternals` lazily, so constructing it here costs nothing until the first `set()`.
+  readonly #ariaDefaults = new AriaDefaults(this);
+
+  public static get observedAttributes(): readonly string[] {
+    return ['value', 'min', 'max', 'step', 'orientation', 'decrease-label', 'increase-label'];
+  }
+
+  /** The separator's orientation (see {@link ResizableOrientation}). Defaults to `'vertical'`. */
+  public get orientation(): ResizableOrientation {
+    return this.getAttribute('orientation') === 'horizontal' ? 'horizontal' : 'vertical';
+  }
+
+  /** Smallest primary-pane percentage the separator can reach. */
+  public get min(): number {
+    return numberAttribute(this.getAttribute('min'), DEFAULT_MIN);
+  }
+
+  /** Largest primary-pane percentage the separator can reach. */
+  public get max(): number {
+    return numberAttribute(this.getAttribute('max'), DEFAULT_MAX);
+  }
+
+  /** Percentage points moved per arrow key or per step-control click. */
+  public get step(): number {
+    return numberAttribute(this.getAttribute('step'), DEFAULT_STEP);
+  }
+
+  /** The primary pane's size, as a percentage of the host's content box along the split axis.
+   * Setting it clamps into `[min, max]` and emits `change` when the clamped value actually moves.
+   * Not reflected to the `value` attribute: the attribute is the initial/controlled input, the
+   * property is the live state (as `ToggleGroupElement.value`). */
+  public get value(): number {
+    return this.#value;
+  }
+
+  public set value(next: number) {
+    if (this.#connected) {
+      this.#setValue(next);
+      return;
+    }
+    // Not connected: no parts to render and no listener to tell, so land silently. Before the first
+    // connect this marks the property as the seed, so the `value` attribute no longer overrides it.
+    this.#assigned = true;
+    this.#value = this.#clamp(next);
+  }
+
+  public connectedCallback(): void {
+    // A `value` written before the tag was defined is re-applied while still disconnected, so it
+    // lands as a pre-connect assignment: silent, clamped below, and outranking the attribute.
+    if (!this.#initialised) upgradeProperties(this, ['value']);
+    this.#connected = true;
+    // `AriaDefaults` defers to an author-set `role` (ownership is tracked per attribute, on every
+    // write, so a role set after connect also wins) and falls back to `internals.role`.
+    this.#ariaDefaults.set('role', 'group');
+    // The authored `value` is the initial input, honoured on the first connect only. A later
+    // re-insertion (reorder, `cache()`, drag-and-drop) must keep the size the user set; an attribute
+    // written afterwards is applied by `attributeChangedCallback` instead.
+    if (!this.#initialised) {
+      this.#initialised = true;
+      // A property assigned earlier wins; either way bounds set meanwhile are applied, silently.
+      this.#value = this.#clamp(
+        this.#assigned ? this.#value : numberAttribute(this.getAttribute('value'), DEFAULT_VALUE)
+      );
+    } else {
+      // Bounds written while detached are not re-clamped by `attributeChangedCallback`; settle here,
+      // silently (no `change`).
+      this.#value = this.#clamp(this.#value);
+    }
+    // Parts that are not there yet are picked up by `#observeLateParts`.
+    if (!this.#wire()) this.#observeLateParts();
+    this.#sync();
+  }
+
+  public disconnectedCallback(): void {
+    this.#connected = false;
+    this.#lateParts?.disconnect();
+    this.#lateParts = null;
+    this.#endDrag();
+    this.#unwire();
+  }
+
+  public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    // Before the first connect the element has no light DOM to act on, so every pre-connect mutation
+    // is a no-op here (the first `connectedCallback` reads the attributes authoritatively). After it,
+    // a `value` written while detached still lands, silently, with no listener to tell.
+    if (!this.#connected) {
+      if (this.#initialised && name === 'value') {
+        this.#value = this.#clamp(numberAttribute(value, DEFAULT_VALUE));
+      }
+      return;
+    }
+    if (name === 'value') {
+      this.#setValue(numberAttribute(value, DEFAULT_VALUE));
+      return;
+    }
+    if (name === 'decrease-label' || name === 'increase-label') {
+      this.#labelGeneratedSteps();
+      return;
+    }
+    // min/max/step/orientation: re-clamp (a tightened bound may strand the current value) and
+    // re-render the whole layout, since orientation swaps the flex axis and the handle's cursor.
+    this.#value = this.#clamp(this.#value);
+    this.#sync();
+  }
+
+  // ── Wiring ────────────────────────────────────────────────────────────────────────────────────
+
+  /** Resolve the light-DOM parts, generate what is missing, and attach listeners. Returns `false`
+   * (and attaches nothing) when the panes/handle are not there yet. Idempotent across a
+   * disconnect/reconnect cycle: the parts (including previously-generated step controls) are found
+   * still in place and re-attached rather than duplicated. */
+  #wire(): boolean {
+    const panes = [...this.querySelectorAll<HTMLElement>(':scope > [data-resizable-pane]')];
+    this.#primary = panes[0] ?? null;
+    this.#secondary = panes[1] ?? null;
+    this.#handle = this.querySelector<HTMLElement>(
+      ':scope > [data-resizable-handle], :scope > * > [data-resizable-handle]'
+    );
+    const handle = this.#handle;
+    if (!handle || !this.#primary) return false; // malformed or not-yet-arrived light DOM: stay inert
+
+    if (this.#primary.id === '') {
+      paneIdSeq += 1;
+      this.#primary.id = `sb-resizable-pane-${paneIdSeq}`;
+    }
+    if (!handle.hasAttribute('aria-label') && !handle.hasAttribute('aria-labelledby')) {
+      const labelledby = this.getAttribute('aria-labelledby');
+      const label = this.getAttribute('aria-label');
+      if (labelledby !== null) handle.setAttribute('aria-labelledby', labelledby);
+      else if (label !== null) handle.setAttribute('aria-label', label);
+    }
+
+    this.#ensureStepControls(handle);
+    this.#labelGeneratedSteps();
+
+    handle.addEventListener('keydown', this.#onKeydown);
+    handle.addEventListener('pointerdown', this.#onPointerDown);
+    handle.addEventListener('pointermove', this.#onPointerMove);
+    handle.addEventListener('pointerup', this.#onPointerUp);
+    handle.addEventListener('pointercancel', this.#onPointerCancel);
+    handle.addEventListener('lostpointercapture', this.#onLostPointerCapture);
+    for (const control of this.#steps) control.addEventListener('click', this.#onStepClick);
+    return true;
+  }
+
+  #unwire(): void {
+    this.#handle?.removeEventListener('keydown', this.#onKeydown);
+    this.#handle?.removeEventListener('pointerdown', this.#onPointerDown);
+    this.#handle?.removeEventListener('pointermove', this.#onPointerMove);
+    this.#handle?.removeEventListener('pointerup', this.#onPointerUp);
+    this.#handle?.removeEventListener('pointercancel', this.#onPointerCancel);
+    this.#handle?.removeEventListener('lostpointercapture', this.#onLostPointerCapture);
+    for (const control of this.#steps) control.removeEventListener('click', this.#onStepClick);
+  }
+
+  /** The host connected before its panes/handle existed (the HTML parser runs `connectedCallback`
+   * at the start tag; Svelte/Solid insert the parent first). Watch the subtree until the parts
+   * arrive, wire once, and stop; the observer never outlives either event. */
+  #observeLateParts(): void {
+    this.#lateParts?.disconnect();
+    const observer = new MutationObserver(() => {
+      if (!this.#wire()) return;
+      observer.disconnect();
+      this.#lateParts = null;
+      this.#sync();
+    });
+    observer.observe(this, { childList: true, subtree: true });
+    this.#lateParts = observer;
+  }
+
+  /** SC 2.5.7's pointer alternative. Consumer-authored controls win; anything missing is generated
+   * as a plain native `<button>` (UA-styled, so it is visible and forced-colors-safe without this
+   * file shipping any CSS) placed after the handle in the handle's own parent, never inside it; see
+   * packages/view/DESIGN.md, `resizable.ts`. */
+  #ensureStepControls(handle: HTMLElement): void {
+    const parent = handle.parentElement ?? this;
+    for (const direction of ['decrease', 'increase'] as const) {
+      if (this.#ownStepControls().some((c) => c.dataset.resizableStep === direction)) continue;
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.dataset.resizableStep = direction;
+      control.dataset.resizableGenerated = '';
+      control.textContent = direction === 'decrease' ? '−' : '+';
+      parent.insertBefore(control, handle.nextSibling);
+    }
+    this.#steps = this.#ownStepControls();
+  }
+
+  /** Step controls whose nearest resizable ancestor is this element: a nested resizable's own
+   * buttons belong to it. Matched by class, not tag name (the tag prefix is configurable). */
+  #ownStepControls(): HTMLElement[] {
+    return [...this.querySelectorAll<HTMLElement>('[data-resizable-step]')].filter((control) => {
+      let node = control.parentElement;
+      // Private-field brand check: true only for a ResizableElement, whatever its tag.
+      while (node && !(#primary in node)) node = node.parentElement;
+      return node === this;
+    });
+  }
+
+  /** Name the generated step controls only. A consumer-authored button owns its own label (and its
+   * own translation of it), which this must never overwrite. */
+  #labelGeneratedSteps(): void {
+    const controls = this.#steps.filter((c) => c.dataset.resizableGenerated !== undefined);
+    for (const control of controls) {
+      const decrease = control.dataset.resizableStep === 'decrease';
+      const attribute = decrease ? 'decrease-label' : 'increase-label';
+      const fallback = decrease ? DEFAULT_DECREASE_LABEL : DEFAULT_INCREASE_LABEL;
+      control.setAttribute('aria-label', this.getAttribute(attribute) ?? fallback);
+    }
+  }
+
+  // ── State ─────────────────────────────────────────────────────────────────────────────────────
+
+  #clamp(value: number): number {
+    const min = this.min;
+    const max = this.max;
+    if (!Number.isFinite(value)) return min;
+    return Math.min(Math.max(value, min), Math.max(min, max));
+  }
+
+  /**
+   * Commit a new primary-pane percentage. `collapse` is the single caller (`Enter`) allowed to move
+   * the separator without discarding the collapse memory; every other path drops it, so a restore
+   * can never resurrect a position the user has since moved away from.
+   */
+  #setValue(next: number, options: { collapse?: boolean } = {}): void {
+    const clamped = this.#clamp(next);
+    // A write that does not move the value (a host echoing `change` into the `value` attribute,
+    // possibly asynchronously) must not discard the collapse memory.
+    if (clamped === this.#value) return;
+    if (options.collapse !== true) this.#forgetCollapse();
+    this.#value = clamped;
+    this.#sync();
+    this.dispatchEvent(
+      new CustomEvent<ResizableChangeDetail>('change', {
+        bubbles: true,
+        detail: { value: clamped },
+      })
+    );
+  }
+
+  #forgetCollapse(): void {
+    if (this.#collapsedFrom === null) return;
+    this.#collapsedFrom = null;
+    this.removeAttribute('data-collapsed');
+  }
+
+  /** APG: `Enter` collapses the primary pane, and restores the previous position when collapsed. */
+  #toggleCollapse(): void {
+    if (this.#collapsedFrom !== null) {
+      const restore = this.#collapsedFrom;
+      this.#forgetCollapse();
+      this.#setValue(restore);
+      return;
+    }
+    const min = this.min;
+    if (this.#value <= min) return; // already at the collapsed end, and nothing to restore
+    const previous = this.#value;
+    this.#setValue(min, { collapse: true });
+    this.#collapsedFrom = previous;
+    this.setAttribute('data-collapsed', '');
+  }
+
+  // ── Rendering (structural inline style only; see the module header) ───────────────────────────
+
+  #sync(): void {
+    const vertical = this.orientation === 'vertical';
+    this.setAttribute('data-orientation', this.orientation);
+    this.style.display = 'flex';
+    this.style.flexDirection = vertical ? 'row' : 'column';
+    this.style.alignItems = 'stretch';
+
+    if (this.#primary) {
+      this.#primary.style.flexGrow = '0';
+      this.#primary.style.flexShrink = '0';
+      this.#primary.style.flexBasis = `${this.#value}%`;
+    }
+    if (this.#secondary) {
+      this.#secondary.style.flexGrow = '1';
+      this.#secondary.style.flexShrink = '1';
+      this.#secondary.style.flexBasis = '0%';
+    }
+
+    const handle = this.#handle;
+    if (handle) {
+      handle.setAttribute('role', 'separator');
+      handle.setAttribute('tabindex', '0');
+      handle.setAttribute('aria-orientation', this.orientation);
+      handle.setAttribute('aria-valuemin', String(this.min));
+      handle.setAttribute('aria-valuemax', String(this.max));
+      handle.setAttribute('aria-valuenow', String(this.#value));
+      handle.setAttribute('aria-valuetext', `${this.#value}%`);
+      if (this.#primary) handle.setAttribute('aria-controls', this.#primary.id);
+      handle.style.flexGrow = '0';
+      handle.style.flexShrink = '0';
+      handle.style.cursor = vertical ? 'col-resize' : 'row-resize';
+      // Without this a touch drag scrolls the page instead of moving the separator.
+      handle.style.touchAction = 'none';
+      this.#applyTargetFloor(handle);
+    }
+    for (const control of this.#steps) {
+      if (this.#primary) control.setAttribute('aria-controls', this.#primary.id);
+      this.#applyTargetFloor(control);
+    }
+  }
+
+  /** The ≥24×24 CSS-px floor, on both axes so it holds whichever way the gutter is laid out. */
+  #applyTargetFloor(element: HTMLElement): void {
+    element.style.setProperty('min-inline-size', MIN_TARGET_SIZE);
+    element.style.setProperty('min-block-size', MIN_TARGET_SIZE);
+  }
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    const vertical = this.orientation === 'vertical';
+    const step = this.step;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        if (!vertical) return; // block-axis splitter: leave the inline pair to the page
+        event.preventDefault();
+        // §5j rule 4: resolved per keystroke, never cached (see the module header's RTL note).
+        const inline = resolveTextDirection(this) === 'rtl' ? -1 : 1;
+        const towardMax = event.key === 'ArrowRight' ? inline : -inline;
+        this.#setValue(this.#value + step * towardMax);
+        return;
+      }
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        if (vertical) return; // inline-axis splitter: leave the block pair to the page
+        event.preventDefault();
+        this.#setValue(this.#value + (event.key === 'ArrowDown' ? step : -step));
+        return;
+      }
+      case 'Home':
+        event.preventDefault();
+        this.#setValue(this.min);
+        return;
+      case 'End':
+        event.preventDefault();
+        this.#setValue(this.max);
+        return;
+      case 'Enter':
+        event.preventDefault();
+        this.#toggleCollapse();
+        return;
+      default:
+        return;
+    }
+  };
+
+  readonly #onStepClick = (event: Event): void => {
+    const control = event.currentTarget as HTMLElement;
+    const delta = control.dataset.resizableStep === 'decrease' ? -this.step : this.step;
+    this.#setValue(this.#value + delta);
+  };
+
+  // ── Pointer ───────────────────────────────────────────────────────────────────────────────────
+
+  /** The pointer coordinate on the split axis. */
+  #axisPosition(event: PointerEvent): number {
+    return this.orientation === 'vertical' ? event.clientX : event.clientY;
+  }
+
+  /** The edge a growing primary pane advances away from, in physical viewport coordinates: the
+   * host's left edge (ltr) or right edge (rtl) for a vertical separator, its top edge otherwise. */
+  #originOf(rect: DOMRect): number {
+    if (this.orientation !== 'vertical') return rect.top;
+    return resolveTextDirection(this) === 'rtl' ? rect.right : rect.left;
+  }
+
+  readonly #onPointerDown = (event: PointerEvent): void => {
+    const handle = this.#handle;
+    if (!handle || event.button > 0) return;
+    this.#grabDelta = this.#axisPosition(event) - this.#originOf(handle.getBoundingClientRect());
+    this.#dragPointerId = event.pointerId;
+    handle.setAttribute('data-dragging', '');
+    // Suppress the text selection a drag across the panes would otherwise paint.
+    this.style.userSelect = 'none';
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // No capture support (an older UA, or a test DOM). The drag still tracks for as long as the
+      // pointer stays over the handle: degraded, never broken.
+    }
+    // `preventDefault()` suppresses the text selection a drag across the panes would paint, but it
+    // also suppresses the default focus that a mousedown would have given the handle, so focus is
+    // moved explicitly. Without this, grabbing the divider with a pointer and then reaching for the
+    // arrow keys would do nothing. Same pointerdown shape as `ui/slider.ts`'s thumb.
+    event.preventDefault();
+    handle.focus({ preventScroll: true });
+  };
+
+  readonly #onPointerMove = (event: PointerEvent): void => {
+    if (this.#dragPointerId === null || event.pointerId !== this.#dragPointerId) return;
+    this.#trackPointer(event);
+    event.preventDefault();
+  };
+
+  readonly #onPointerUp = (event: PointerEvent): void => {
+    if (this.#dragPointerId === null || event.pointerId !== this.#dragPointerId) return;
+    this.#trackPointer(event);
+    this.#endDrag(event);
+  };
+
+  // A cancelled pointer (the UA took it over, e.g. a scroll gesture won) does not commit a final
+  // position: the last `pointermove` already committed everything the user asked for, and treating
+  // the cancel coordinate as intent would move the separator on a gesture the user did not complete.
+  readonly #onPointerCancel = (event: PointerEvent): void => {
+    if (this.#dragPointerId === null || event.pointerId !== this.#dragPointerId) return;
+    this.#endDrag(event);
+  };
+
+  // Capture can be lost with no pointerup/pointercancel (the handle re-parented, another
+  // element took capture); a drag left running would keep resizing on a later hover move.
+  readonly #onLostPointerCapture = (): void => {
+    this.#endDrag();
+  };
+
+  #trackPointer(event: PointerEvent): void {
+    // `value` is a percentage of the content box, so border and padding are excluded from
+    // both the origin and the size.
+    const rect = this.getBoundingClientRect();
+    const style = getComputedStyle(this);
+    const vertical = this.orientation === 'vertical';
+    const px = (name: string): number => Number.parseFloat(style.getPropertyValue(name)) || 0;
+    const [startSide, endSide] = vertical ? ['left', 'right'] : ['top', 'bottom'];
+    const startInset = px(`border-${startSide}-width`) + px(`padding-${startSide}`);
+    const endInset = px(`border-${endSide}-width`) + px(`padding-${endSide}`);
+    const size = (vertical ? rect.width : rect.height) - startInset - endInset;
+    if (size <= 0) return; // unlaid-out host: no meaningful percentage exists yet
+    const rtl = vertical && resolveTextDirection(this) === 'rtl';
+    const sign = rtl ? -1 : 1;
+    const origin = this.#originOf(rect) + (rtl ? -endInset : startInset);
+    const pixels = (this.#axisPosition(event) - this.#grabDelta - origin) * sign;
+    // Resolve to 0.01 %: whole percents would step 25.6 px on a 2560 px host.
+    this.#setValue(Math.round((pixels / size) * 10_000) / 100);
+  }
+
+  #endDrag(event?: PointerEvent): void {
+    if (this.#dragPointerId === null) return;
+    const handle = this.#handle;
+    if (handle) {
+      handle.removeAttribute('data-dragging');
+      try {
+        handle.releasePointerCapture(event?.pointerId ?? this.#dragPointerId);
+      } catch {
+        // Capture was never taken (see `#onPointerDown`); nothing to release.
+      }
+    }
+    this.style.userSelect = '';
+    this.#dragPointerId = null;
+  }
+}
+
+/** StateBloom's default tag for the splitter (the `sb-*` prefix, ADR-0006 G4). */
+export const RESIZABLE_DEFAULT_TAG = 'sb-resizable';
+
+/**
+ * Register {@link ResizableElement} under `tag` (default {@link RESIZABLE_DEFAULT_TAG}).
+ * Caller-invoked and tree-shake-safe (never a module-load side-effect), guarded and idempotent via
+ * `defineElement`, matching `defineMenubar`/`defineAccordion`.
+ */
+export function defineResizable(tag: `${string}-${string}` = resolveTag('resizable')): void {
+  defineElement(tag, ResizableElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-resizable': ResizableElement;
+  }
+}

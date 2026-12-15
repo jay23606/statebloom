@@ -1,0 +1,197 @@
+// @statebloom/local-first: the generic, app-agnostic public API surface of the desktop-native core.
+// This barrel is the intentional export boundary a consumer builds on without reaching into kernel
+// internals or importing app-specific projections. Composition roots that assemble their own store
+// worker use the deeper `@statebloom/local-first/internal` seam instead. It re-exports only
+// entity-agnostic kernel primitives:
+//
+//   - the projection contracts (ProjectionSource/ProjectionDelta, Intent, Command, re-exported
+//     from @statebloom/boundaries) and the projection registry/source factories;
+//   - the intent machine, write-path coordinator, IntentSubmitPort, and EntityMutationAdapter;
+//   - optimisticEntity + EntityOverlayDescriptor (the parameterized optimism-as-join seam);
+//   - the schema loader; the store handle; the sync source/sink contracts.
+//
+// It excludes every concrete projection definition (task-window, blocked, comments, attention,
+// my-work, plan-timeline, risk-signals, project-dashboard, team-loads, triage, conflicts, canonical,
+// commitment), the risk-signal infrastructure, and the task/comment mutation adapters: those are
+// the host app's app surface and live in the host app. The two other entry points of the generic core are
+// whole packages:
+//   - `@statebloom/view`: signals + the owned renderer (fully generic);
+//   - `@statebloom/boundaries`: the boundary contracts, types only (re-exported below for
+//     convenience).
+//
+// The no-app-leak invariant is guarded by `index.guard.test.ts`.
+
+// ── Projection contracts (Boundaries 1–4) — re-exported from @statebloom/boundaries ───
+export type {
+  CommandContext,
+  CommandDefinition,
+  Intent,
+  IntentStatus,
+  ProjectionContext,
+  ProjectionDelta,
+  ProjectionRequest,
+  ProjectionResult,
+  ProjectionSource,
+  RowPatch,
+  Unsubscribe,
+} from '@statebloom/boundaries';
+
+// ── Store handle (main-thread, engine-agnostic) ─────────────────────────────
+// StoreHandle is composed from role interfaces (interface segregation): a read-only consumer
+// depends on ProjectionReader alone, a write-path consumer on WritePath, etc. StoreHandle satisfies
+// all of them.
+export {
+  createStore,
+  type ProjectionReader,
+  type StoreAdmin,
+  type StoreDiagnostics,
+  type StoreHandle,
+  type StoreOptions,
+  type StoreTraceOptions,
+  type WatchdogOptions,
+  type WorkerLike,
+  type WritePath,
+} from './client.js';
+export type { EvictReason, WireNewIntent } from './protocol.js';
+
+// ── Projection registry + source factories ──────────────────────────────────
+export {
+  createProjectionRegistry,
+  type CoordinatorProjectionDefinition,
+  type ProjectionDefinition,
+  type ProjectionRegistry,
+  type RegisteredProjection,
+} from './projection/registry.js';
+export { createEngineSource, type ProjectionQuery } from './projection/source.js';
+export { findEquivalenceMismatches, type EquivalenceMismatch } from './projection/equivalence.js';
+
+// ── Optimism-as-join seam (entity-parameterized) ─────────────────────────────
+export {
+  OVERLAY_STATUSES,
+  optimisticEntity,
+  type CastColumn,
+  type EntityOverlayDescriptor,
+  type OverlayIntentsTable,
+  type PgCastType,
+} from './projection/entity-overlay.js';
+
+// ── Boot budget ─────────────────────────────────────────────────────────────
+export { BOOT_BUDGET_MS, withinBudget, type BootTiming } from './boot.js';
+
+// ── Sync source/sink contracts + sync replication ──────────────────────
+export type { RowChange, SyncSink, SyncSource } from './sync/sync-source.js';
+
+// ── Intent machine ──────────────────────────────────────────────────────────
+export {
+  acknowledgeReject,
+  applyServerResult,
+  cancel,
+  collectGarbage,
+  createIntent,
+  createLog,
+  findIntent,
+  project,
+  submit,
+  syncBase,
+  type BaseRow,
+  type IntentConflict,
+  type IntentLog,
+  type IntentReject,
+  type NewIntent,
+  type ProjectedEntity,
+  type ServerResult,
+} from './intent/machine.js';
+export {
+  hasConflict,
+  listConflicts,
+  resolveConflict,
+  type ConflictResolution,
+  type FieldConflict,
+} from './intent/conflict.js';
+export {
+  createPgliteIntentPersistence,
+  loadConflicts,
+  loadIntents,
+  loadRejects,
+  type ConflictServerRow,
+  type IntentPersistence,
+} from './intent/store.js';
+
+// ── Write-path coordinator + submit port ─────────────────────────────────────
+export {
+  createWritePathCoordinator,
+  isSemanticAuditLabel,
+  DEFAULT_RETRY_ATTEMPT_CAP,
+  type CoordinatorOptions,
+  type IntentRetrying,
+  type IntentSubmitPort,
+  type WritePathCoordinator,
+} from './intent/coordinator.js';
+
+// ── Write-path bindings (entity-agnostic; the task/comment adapters are excluded) ──
+export {
+  bootCoordinator,
+  createDispatchingSubmitPort,
+  createHttpIntentSubmitPort,
+  createSyncBackSink,
+  createSyncBackSinks,
+  type BootCoordinatorOptions,
+  type EntityMutationAdapter,
+  type HttpSubmitPortOptions,
+  type MutationResponse,
+  type MutationSender,
+  type SyncBackSinkEntry,
+  type SyncBackSinkOptions,
+} from './intent/bindings.js';
+
+// ── Schema loader ────────────────────────────────────────────────────────────
+export {
+  BOOT_CRITICAL_TABLES,
+  buildTableBlocks,
+  discardStaleSchema,
+  guardDdl,
+  loadDeferredIndexes,
+  loadSchema,
+  loadSchemaBoot,
+  parseTableName,
+  partitionSchemaDdl,
+  readSchemaVersion,
+  splitSchemaBlocks,
+  stampSchema,
+  type ClientSchema,
+  type StaleSchemaCheck,
+} from './schema-loader.js';
+
+// ── Dev inspection surface + trace types ─────────────────────────────────────
+export type {
+  InspectedConflict,
+  InspectedIntent,
+  InspectedSubscription,
+  InspectionSnapshot,
+} from './inspect.js';
+/** The trace events a sink receives: `TraceOk` for an op that completed, `TraceErr` for one that threw, and `TraceEvent` for either, discriminated on `ok`. Declared in `@statebloom/observe`. */
+export type { TraceErr, TraceEvent, TraceOk } from '@statebloom/observe';
+export {
+  traceNetwork,
+  type NetworkRequest,
+  type NetworkTrace,
+  type TraceSettings,
+} from './trace.js';
+
+// ── Time-travel over the intent log ──────────────────────────────────────────
+// `project` is pure over `(log, entityId)`; these are the stepping/indexing utilities a devtools
+// panel needs around it, with no reconciliation logic of their own; see time-travel.ts.
+export { logAtStep, projectionAtStep, stepCount } from './time-travel.js';
+
+// ── Kernel-lite tier: the in-memory intent-log store ─────────────────────────
+// Packages createLog/createIntent/submit/project + the time-travel utilities into a thin stateful
+// store with no Postgres/worker (and no @statebloom/view) dependency: the middle rung of the
+// data-layer gradient. Entity-agnostic, with no reconciliation logic of its own; see local-store.ts.
+export {
+  createLocalStore,
+  type LocalStore,
+  type LocalStoreOptions,
+  type LocalStoreUpdateMeta,
+  type SignalFactory,
+  type WritableSignal,
+} from './local-store.js';

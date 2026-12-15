@@ -1,0 +1,38 @@
+# Changesets
+
+Every change to a published package carries a changeset: a Markdown file in this directory naming
+each package it changes, the bump level, and the changelog entry. Create one with `pnpm changeset`
+and commit it with the change. `pnpm changeset version` turns the pending changesets into version
+bumps and `CHANGELOG.md` sections; `pnpm changeset publish` publishes the bumped packages. The
+convention is ADR-0040.
+
+## Bump level
+
+- `patch`: a fix or an internal change that breaks nothing.
+- `minor`: a new export, element, attribute, event, `:state()` hook or token name, and, while the
+  package is below 1.0, any breaking change.
+- `major`: a breaking change in a package at 1.0 or later. Below 1.0, `major` would publish `1.0.0`;
+  do not use it there.
+
+A change is breaking when code or a stylesheet written against the previous version can stop
+working: a removed or renamed export, element tag, attribute, property, event, `:state()` hook or
+design-token name; a parameter or field that became required; a changed default behaviour; a new
+case in a union that consumers switch on.
+
+## Writing the entry
+
+Write for the person upgrading. Say what changed in terms of public names, not how it was built.
+
+- A breaking change starts with `**Breaking:**`, names every affected identifier in backticks, and
+  ends with a `Migration:` sentence saying what to change at the call site.
+- A deprecation starts with `**Deprecated:**` and names the replacement.
+- Cite the issue or pull request when there is one.
+
+```md
+---
+'@statebloom/observe': minor
+---
+
+**Breaking:** `TraceEventBase` requires `traceId` and `spanId`. Migration: an event built by hand
+passes the `traceId` and `spanId` of the `TraceContext` it belongs to.
+```

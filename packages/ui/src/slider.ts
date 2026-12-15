@@ -1,0 +1,806 @@
+// Slider primitive: a custom element for a single-thumb or two-thumb (range) slider with keyboard
+// support and optional marks. It commits a `number`, or `[number, number]` in range mode
+// (`Array.isArray(config.value)` selects the mode). Design reasoning: packages/ui/DESIGN.md,
+// "slider.ts". Form participation: packages/ui/README.md, "`date-picker` and `slider`: native form
+// participation".
+//
+// Pattern: WAI-ARIA APG "Slider" (https://www.w3.org/WAI/ARIA/apg/patterns/slider/) and its
+// multi-thumb example. Each thumb is a focusable `role="slider"` with `aria-valuemin`/
+// `aria-valuemax`/`aria-valuenow`; in range mode a thumb's bounds are the other thumb's value, so
+// thumbs never cross. `aria-label`/`aria-labelledby` pass through; `label` is optional.
+//
+// Keyboard (stated for LTR). The same interaction shape as the MIT-licensed Base UI Slider
+// (https://base-ui.com/react/components/slider) and the Zag.js / Ark UI slider state machines, with
+// no source taken from them:
+//   ArrowRight / ArrowUp      increment by `step` (ArrowRight inverts under RTL)
+//   ArrowLeft / ArrowDown     decrement by `step` (ArrowLeft inverts under RTL)
+//   Shift+Arrow, Page Up      increment by `largeStep` (default `step * 10`)
+//   Shift+Arrow, Page Down    decrement by `largeStep`
+//   Home / End                the thumb's own min / max
+//
+// RTL note. Direction comes from `resolveTextDirection(this)` per interaction; there is no `dir`.
+//   1. Positions use `inset-inline-start: N%`, so the markup is identical in both directions.
+//   2. Pointer math measures from `rect.right` under RTL.
+//   3. Only the horizontal arrow pair inverts.
+//   4. Centring pairs `-translate-x-1/2` with `[&:dir(rtl)]:translate-x-1/2`. Key it on
+//      `:dir(rtl)`, never Tailwind's `rtl:`, which is wrong inside a `dir="ltr"` island.
+//
+// Rules:
+//   - Pressing the track jumps to that value and captures the pointer; in range mode the nearest
+//     thumb moves.
+//   - `data-*` state: `data-dragging` and `data-disabled` only; `data-thumb-index` is a test seam.
+//   - `marks`: decorative, `aria-hidden="true"` and `pointer-events-none`.
+//   - No `AnchorController`: this is an inline control, not an overlay.
+import {
+  cx,
+  defineElement,
+  html,
+  ifDefined,
+  nothing,
+  render,
+  resolveTextDirection,
+  styleProperties,
+  type TemplateResult,
+  tag as resolveTag,
+  visuallyHiddenClass,
+} from '@statebloom/view/view';
+import { HostFormName } from './host-form-name.js';
+import { HTMLElementBase } from './html-element-base.js';
+
+/** A single tick mark rendered along the track at `value` (as a percentage of `min..max`), with an
+ * optional visual `label` beneath it. Purely decorative; see the file header's `marks` note. */
+export interface SliderMark {
+  readonly label?: string;
+  readonly value: number;
+}
+
+/** Fields shared by both single-thumb and range configurations. */
+interface SliderSharedConfiguration {
+  /** Passthrough accessible name, for a caller supplying a plain string label. */
+  readonly ariaLabel?: string;
+  /** Passthrough accessible name, for a caller wiring its own external `<label>` by id (preferred
+   * when a visible label already exists). */
+  readonly ariaLabelledby?: string;
+  /** Escape-hatch extra classes on the track, appended after the primitive's own. */
+  readonly class?: string;
+  readonly disabled?: boolean;
+  /** Visually hides the self-owned `label` (`sr-only`); see `combobox`'s `hideLabel`. Only
+   * meaningful together with `label`. */
+  readonly hideLabel?: boolean;
+  /** Element id applied to the focusable thumb (`role="slider"`). Lets an external `<label for>` (or
+   * a test's `getByLabelText`) target the thumb even though this primitive does not own that label. In
+   * range mode, suffixed `-lower`/`-upper` for the two thumbs. */
+  readonly id?: string;
+  /** Optional self-owned label (rendered like `input`/`combobox`'s own `label`). Omit when the caller
+   * supplies its own external label and wires `ariaLabelledby` instead. */
+  readonly label?: string;
+  /** Large-step size for Shift+Arrow / Page Up / Page Down. Defaults to `step * 10`. */
+  readonly largeStep?: number;
+  /** Optional decorative tick marks + labels along the track; see the file header's `marks` note. */
+  readonly marks?: ReadonlyArray<SliderMark>;
+  readonly max?: number;
+  readonly min?: number;
+  /** Form field name. The slider is form-associated: a named single slider contributes its
+   * value as `name`; a named range slider contributes `{name}-lower` and `{name}-upper`. Unnamed
+   * sliders contribute nothing. A non-empty `name` attribute on the host takes precedence; this one
+   * is then not submitted. The name actually submitted
+   * (the host's, when it has one) is mirrored onto each thumb as `data-name`. */
+  readonly name?: string;
+  readonly step?: number;
+  readonly testId?: string;
+  /** Optional `aria-valuetext` override for when the plain numeric value is not a useful announcement. */
+  readonly valueText?: string;
+}
+
+/** Single-thumb configuration: `value`/`onChange` carry a number. A config whose `value` is not an
+ * array is single-thumb mode. */
+export interface SingleSliderConfiguration extends SliderSharedConfiguration {
+  /** Called with the new value on every committed change (keyboard step, click-to-position, or drag). */
+  readonly onChange?: (value: number) => void;
+  /** The current value (controlled). */
+  readonly value: number;
+}
+
+/** Two-thumb range configuration. `value`/`onChange` carry a `[lower, upper]` tuple instead of a bare
+ * number; the element picks this mode at runtime via `Array.isArray(config.value)`. */
+export interface RangeSliderConfiguration extends SliderSharedConfiguration {
+  /** Called with the new `[lower, upper]` tuple on every committed change, always sorted ascending,
+   * never a crossed pair (no-crossover is enforced before `onChange` fires). */
+  readonly onChange?: (value: [number, number]) => void;
+  /** The current `[lower, upper]` value (controlled). */
+  readonly value: readonly [number, number];
+}
+
+/** Configuration for `<sb-slider>`, single or range mode. */
+export type SliderConfiguration = SingleSliderConfiguration | RangeSliderConfiguration;
+
+function isRangeConfig(config: SliderConfiguration): config is RangeSliderConfiguration {
+  return Array.isArray(config.value);
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+const decimalPlaces = (n: number): number => {
+  const [mantissa = '', exponent = '0'] = String(n).split('e');
+  const fraction = mantissa.split('.')[1]?.length ?? 0;
+  return Math.max(0, fraction - Number(exponent));
+};
+
+/** Snap to the step grid anchored at `min` (the grid keyboard stepping walks), clamp to the
+ * bounds, then round away binary noise to the precision `min`/`step` configure (0.1 steps give
+ * `0.3`, not `0.30000000000000004`). */
+const quantize = (raw: number, min: number, max: number, step: number): number => {
+  if (!(step > 0)) return clamp(raw, min, max);
+  const snapped = min + Math.round((raw - min) / step) * step;
+  const places = Math.min(100, Math.max(decimalPlaces(step), decimalPlaces(min)));
+  return clamp(Number(snapped.toFixed(places)), min, max);
+};
+
+/** Keyboard stepping adds `step`/`largeStep` to the current value, so round the sum to the
+ * finest precision any operand carries (0.2 + 0.1 → `0.3`, not `0.30000000000000004`). Unlike
+ * `quantize` this does not re-snap to the grid, so off-grid values keep their offset. */
+const denoise = (raw: number, ...operands: readonly number[]): number => {
+  const places = Math.min(100, Math.max(...operands.map(decimalPlaces)));
+  return Number(raw.toFixed(places));
+};
+
+const percentOf = (value: number, min: number, max: number): number =>
+  max === min ? 0 : ((value - min) / (max - min)) * 100;
+
+const trackBase =
+  'relative flex h-2 w-full cursor-pointer items-center rounded-full bg-[color:var(--surface-muted)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]';
+// `forced-colors:data-[dragging]:…`: `data-dragging`'s other visual signal is `cursor-grabbing`, a
+// real channel (cursor shape is never color-adjusted), but a mid-drag pointer is often occluded by
+// the pointer itself, and it conveys nothing to a user who checks the thumb after releasing focus, or
+// via a screenshot. `outline` + an explicit `Highlight` (a SystemColor keyword; the UA is required to
+// leave an author-specified SystemColor alone, unlike `--focus-ring`'s themed value) gives a second,
+// glanceable signal that survives forced colors without depending on the shadow-based
+// `focus-visible:ring-*` above, which forced colors suppresses entirely (`box-shadow` is one of the
+// color-adjusted properties). See index.css's global `:focus-visible` rule for the general case; this
+// is the drag-specific (non-focus) case that rule does not cover.
+// `-translate-x-1/2 [&:dir(rtl)]:translate-x-1/2`: centres the box on its `inset-inline-start`, in
+// both directions. `translate` has no logical counterpart in CSS, so the sign flip is explicit.
+// `[&:dir(rtl)]:` compiles to `.cls:dir(rtl)`, one class plus one pseudo-class, so it outranks the
+// unvarianted base outright instead of relying on stylesheet order. Nothing else sets `translate-x`
+// on these three boxes, unlike `switch.ts`'s thumb, which does not use this idiom because its
+// `group-data-[state=on]:translate-x-*` would be a rival. See the header for why this is
+// `:dir(rtl)` and not Tailwind's `rtl:`.
+const thumbBase =
+  'absolute h-4 w-4 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]';
+// `-translate-y-1/2` stays physical and unpaired: the BLOCK axis is not mirrored by `direction`.
+const markBase =
+  'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';
+const markLabelBase =
+  'absolute top-3 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
+
+let sliderSeq = 0;
+
+// No `@customElement` JSDoc tag here: this class is framework-neutral (the host supplies the tag
+// string at runtime via `defineSlider(tag)`, and a consumer can register it under any tag). A host
+// that wants lit-analyzer recognition annotates its own registration (as the host app's app-side
+// `ui/slider.ts` shim does; see code_quality/frontend.md's "Owned-element import recognition").
+export class SliderElement extends HTMLElementBase {
+  /** Participates in native forms; see {@link SliderElement.formResetCallback}. */
+  public static readonly formAssociated = true;
+
+  readonly #baseId = `sb-slider-${(sliderSeq += 1)}`;
+  #config: SliderConfiguration | null = null;
+  #value = 0;
+  #rangeValue: [number, number] | null = null;
+  #dragging = false;
+  #rangeDraggingIndex: 0 | 1 | null = null;
+  /** Value of a collapsed pair that a gesture began exactly on; the thumb to drag is chosen by
+   * the first movement's value-space direction. `null` when no such gesture is in flight. */
+  #rangePendingAt: number | null = null;
+  /** Lazily attached form internals, the form-level disabled flag, the name the host submits under,
+   * and the value reset restores (first configuration, per mode). */
+  #internals: ElementInternals | null = null;
+  #formDisabled = false;
+  readonly #hostName = new HostFormName(this);
+  /** The name the host submits under, resolved at the start of each render; also on each thumb. */
+  #submitName = '';
+  #initialValue = 0;
+  #initialRange: [number, number] | null = null;
+
+  public set configuration(config: SliderConfiguration) {
+    const previous = this.#config;
+    this.#config = config;
+    if (isRangeConfig(config)) {
+      this.#rangeValue = [config.value[0], config.value[1]];
+    } else {
+      this.#value = config.value;
+    }
+    // The value reset restores: what the slider was first configured with (per mode).
+    if (previous === null || isRangeConfig(previous) !== isRangeConfig(config)) {
+      this.#initialValue = this.#value;
+      this.#initialRange = this.#rangeValue ? [this.#rangeValue[0], this.#rangeValue[1]] : null;
+    }
+    if (this.#isDisabled()) this.#endDrag();
+    this.#renderView();
+  }
+
+  #isDisabled(): boolean {
+    return this.#config?.disabled === true || this.#formDisabled;
+  }
+
+  /** Drop any in-flight gesture. Disabling a slider mid-drag must stop its pointer handlers from
+   * committing: they are gated on this state, and the disabled check otherwise only runs at gesture
+   * start. Pointer capture is released by the browser on the pointer's own `pointerup`. */
+  #endDrag(): void {
+    this.#dragging = false;
+    this.#rangeDraggingIndex = null;
+    this.#rangePendingAt = null;
+  }
+
+  public get configuration(): SliderConfiguration | null {
+    return this.#config;
+  }
+
+  /** Observed so a host `name` added, changed or removed later renames the submitted entries. */
+  public static readonly observedAttributes: readonly string[] = ['name'];
+
+  public attributeChangedCallback(): void {
+    if (this.#hostName.attributeChanged() && this.#config) this.#renderView();
+  }
+
+  public connectedCallback(): void {
+    // Light-DOM custom elements are inline by default; a block host makes the track size to its
+    // container (same imperative-style idiom as `combobox`/`input`, no shared stylesheet edit).
+    this.style.display = 'block';
+    if (this.#config) this.#renderView();
+  }
+
+  #thumb(): HTMLElement | null {
+    return this.querySelector<HTMLElement>('[data-slider-thumb]');
+  }
+
+  #thumbAt(index: 0 | 1): HTMLElement | null {
+    return this.querySelectorAll<HTMLElement>('[data-slider-thumb]')[index] ?? null;
+  }
+
+  #track(): HTMLElement | null {
+    return this.querySelector<HTMLElement>('[data-slider-track]');
+  }
+
+  #bounds(): { largeStep: number; max: number; min: number; step: number } {
+    const config = this.#config;
+    const min = config?.min ?? 0;
+    const max = config?.max ?? 100;
+    const step = config?.step ?? 1;
+    const largeStep = config?.largeStep ?? step * 10;
+    return { largeStep, max, min, step };
+  }
+
+  #commit(next: number): void {
+    const config = this.#config;
+    if (!config || isRangeConfig(config)) return;
+    const { largeStep, max, min, step } = this.#bounds();
+    const clamped = clamp(denoise(next, this.#value, step, largeStep, min), min, max);
+    if (clamped === this.#value) return;
+    this.#value = clamped;
+    this.#renderView();
+    config.onChange?.(clamped);
+  }
+
+  #commitRange(index: 0 | 1, next: number): void {
+    const config = this.#config;
+    if (!config || !isRangeConfig(config)) return;
+    const current = this.#rangeValue;
+    if (!current) return;
+    const { largeStep, max, min, step } = this.#bounds();
+    const [lower, upper] = current;
+    const effectiveMin = index === 0 ? min : lower;
+    const effectiveMax = index === 0 ? upper : max;
+    const clamped = clamp(
+      denoise(next, index === 0 ? lower : upper, step, largeStep, min),
+      effectiveMin,
+      effectiveMax
+    );
+    const nextPair: [number, number] = index === 0 ? [clamped, upper] : [lower, clamped];
+    if (nextPair[0] === lower && nextPair[1] === upper) return;
+    this.#rangeValue = nextPair;
+    this.#renderView();
+    config.onChange?.(nextPair);
+  }
+
+  /** `'rtl'` when this slider is rendered in a right-to-left context. Read per interaction (never
+   * cached, never a config flag) so a runtime direction flip takes effect on the next keystroke or
+   * pointer event, as in `tabs.ts`. */
+  #direction(): 'ltr' | 'rtl' {
+    return resolveTextDirection(this);
+  }
+
+  /**
+   * `clientX` is a physical viewport coordinate, so this is the one part of the slider's geometry
+   * that CSS logical properties cannot mirror. `getBoundingClientRect()`, not `offsetWidth`,
+   * because the returned box is the actually-rendered one (transforms, zoom, and
+   * sub-pixel widths included), and it is the same coordinate space `clientX` lives in; `rect.right`
+   * is `rect.left + rect.width` in that same space, so the RTL branch is the exact mirror of the LTR
+   * one with no second measurement. There is no vertical-orientation path to consider: this
+   * primitive renders a single, hardcoded `aria-orientation="horizontal"` slider.
+   */
+  #valueFromClientX(clientX: number): number {
+    const { max, min, step } = this.#bounds();
+    const rect = this.#track()?.getBoundingClientRect();
+    const width = rect?.width ?? 0;
+    // Distance from the inline-start edge: the left edge under LTR, the right edge under RTL.
+    const fromInlineStart =
+      this.#direction() === 'rtl' ? (rect?.right ?? 0) - clientX : clientX - (rect?.left ?? 0);
+    const ratio = width === 0 ? 0 : clamp(fromInlineStart / width, 0, 1);
+    const raw = min + ratio * (max - min);
+    return quantize(raw, min, max, step);
+  }
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    if (this.#isDisabled()) return;
+    const { largeStep, max, min, step } = this.#bounds();
+    const delta = event.shiftKey ? largeStep : step;
+    // The horizontal pair follows the visual axis, so it inverts under RTL. `ArrowUp`/
+    // `ArrowDown` (block axis) and `Home`/`End` (first/last in reading order) never do.
+    const inlineDelta = this.#direction() === 'rtl' ? -delta : delta;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = this.#value + inlineDelta;
+        break;
+      case 'ArrowLeft':
+        next = this.#value - inlineDelta;
+        break;
+      case 'ArrowUp':
+        next = this.#value + delta;
+        break;
+      case 'ArrowDown':
+        next = this.#value - delta;
+        break;
+      case 'PageUp':
+        next = this.#value + largeStep;
+        break;
+      case 'PageDown':
+        next = this.#value - largeStep;
+        break;
+      case 'Home':
+        next = min;
+        break;
+      case 'End':
+        next = max;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.#commit(next);
+  };
+
+  #handleRangeKeydown(event: KeyboardEvent, index: 0 | 1): void {
+    if (this.#isDisabled()) return;
+    const current = this.#rangeValue;
+    if (!current) return;
+    const { largeStep, max, min, step } = this.#bounds();
+    const [lower, upper] = current;
+    const value = index === 0 ? lower : upper;
+    const effectiveMin = index === 0 ? min : lower;
+    const effectiveMax = index === 0 ? upper : max;
+    const delta = event.shiftKey ? largeStep : step;
+    // Same inline-axis inversion as `#onKeydown` for both thumbs, so a range slider mirrors fully.
+    const inlineDelta = this.#direction() === 'rtl' ? -delta : delta;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = value + inlineDelta;
+        break;
+      case 'ArrowLeft':
+        next = value - inlineDelta;
+        break;
+      case 'ArrowUp':
+        next = value + delta;
+        break;
+      case 'ArrowDown':
+        next = value - delta;
+        break;
+      case 'PageUp':
+        next = value + largeStep;
+        break;
+      case 'PageDown':
+        next = value - largeStep;
+        break;
+      case 'Home':
+        next = effectiveMin;
+        break;
+      case 'End':
+        next = effectiveMax;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.#commitRange(index, next);
+  }
+
+  readonly #onRangeLowerKeydown = (event: KeyboardEvent): void =>
+    this.#handleRangeKeydown(event, 0);
+
+  readonly #onRangeUpperKeydown = (event: KeyboardEvent): void =>
+    this.#handleRangeKeydown(event, 1);
+
+  readonly #onPointerDown = (event: PointerEvent): void => {
+    if (this.#isDisabled() || event.button !== 0) return;
+    event.preventDefault();
+    const track = event.currentTarget as HTMLElement;
+    try {
+      track.setPointerCapture(event.pointerId);
+    } catch {
+      // jsdom and some older browsers lack pointer capture; drag-continue then degrades to nothing
+      // once the pointer leaves the track's box, but the click-to-position jump below (the
+      // native-`<input type="range">` parity behaviour) still works either way.
+    }
+    this.#dragging = true;
+    this.#commit(this.#valueFromClientX(event.clientX));
+    // Ensure `data-dragging` is visible even when the click landed exactly on the current value
+    // (`#commit` is a no-op re-render in that case).
+    this.#renderView();
+    this.#thumb()?.focus({ preventScroll: true });
+  };
+
+  readonly #onPointerMove = (event: PointerEvent): void => {
+    if (!this.#dragging) return;
+    this.#commit(this.#valueFromClientX(event.clientX));
+  };
+
+  readonly #onPointerUp = (event: PointerEvent): void => {
+    if (!this.#dragging) return;
+    this.#dragging = false;
+    const track = event.currentTarget as HTMLElement;
+    try {
+      track.releasePointerCapture(event.pointerId);
+    } catch {
+      // See `#onPointerDown`.
+    }
+    this.#renderView();
+  };
+
+  readonly #onRangePointerDown = (event: PointerEvent): void => {
+    if (this.#isDisabled() || event.button !== 0) return;
+    const current = this.#rangeValue;
+    if (!current) return;
+    event.preventDefault();
+    const track = event.currentTarget as HTMLElement;
+    const raw = this.#valueFromClientX(event.clientX);
+    const [lower, upper] = current;
+    // Nearest thumb by value-space distance, per the APG multi-thumb example; ties favor the lower
+    // thumb (a tie only happens at the pair's midpoint). A coincident pair ties at every position, so
+    // there the value-space direction of the pointer from the pair decides (physical left/right
+    // would break RTL); a gesture starting exactly on the pair waits for its first move.
+    const collapsed = lower === upper;
+    const pending = collapsed && raw === lower;
+    const index: 0 | 1 = collapsed
+      ? raw < lower
+        ? 0
+        : 1
+      : Math.abs(raw - lower) <= Math.abs(raw - upper)
+        ? 0
+        : 1;
+    try {
+      track.setPointerCapture(event.pointerId);
+    } catch {
+      // See `#onPointerDown`.
+    }
+    if (pending) {
+      this.#rangePendingAt = raw;
+      this.#thumbAt(1)?.focus({ preventScroll: true });
+      return;
+    }
+    this.#rangeDraggingIndex = index;
+    this.#commitRange(index, raw);
+    // Ensure `data-dragging` is visible even when the click landed exactly on the current value
+    // (`#commitRange` is a no-op re-render in that case); see `#onPointerDown`.
+    this.#renderView();
+    this.#thumbAt(index)?.focus({ preventScroll: true });
+  };
+
+  readonly #onRangePointerMove = (event: PointerEvent): void => {
+    // A hover move with no gesture must not force a layout read.
+    if (this.#rangeDraggingIndex === null && this.#rangePendingAt === null) return;
+    const raw = this.#valueFromClientX(event.clientX);
+    const pendingAt = this.#rangePendingAt;
+    if (pendingAt !== null) {
+      if (raw === pendingAt) return;
+      const index: 0 | 1 = raw < pendingAt ? 0 : 1;
+      this.#rangePendingAt = null;
+      this.#rangeDraggingIndex = index;
+      this.#commitRange(index, raw);
+      this.#renderView();
+      this.#thumbAt(index)?.focus({ preventScroll: true });
+      return;
+    }
+    if (this.#rangeDraggingIndex === null) return;
+    this.#commitRange(this.#rangeDraggingIndex, raw);
+  };
+
+  readonly #onRangePointerUp = (event: PointerEvent): void => {
+    if (this.#rangeDraggingIndex === null && this.#rangePendingAt === null) return;
+    this.#rangeDraggingIndex = null;
+    this.#rangePendingAt = null;
+    const track = event.currentTarget as HTMLElement;
+    try {
+      track.releasePointerCapture(event.pointerId);
+    } catch {
+      // See `#onPointerDown`.
+    }
+    this.#renderView();
+  };
+
+  // No `for` attribute. The thumb is a `div[role="slider"]`, which is not a labelable form control,
+  // so `<label for>` pointing at it would be invalid HTML (`valid-for`) and inert: browsers apply
+  // `for` only to labelable elements. The accessible name comes from `aria-labelledby` on the thumb,
+  // pointing back at this label's `id`.
+  #labelTemplate(
+    config: SliderSharedConfiguration,
+    labelId: string | undefined // parse-once-exempt: DOM element id for aria wiring, not a branded domain entity id
+  ): TemplateResult {
+    if (!config.label) return html`${nothing}`;
+    return html`<label
+      class=${cx(
+        config.hideLabel ? visuallyHiddenClass() : 'mb-2 block text-sm font-semibold text-app-fg'
+      )}
+      id=${ifDefined(labelId)}
+    >
+      ${config.label}
+    </label>`;
+  }
+
+  #marksTemplate(config: SliderSharedConfiguration, min: number, max: number): TemplateResult {
+    const marks = config.marks;
+    if (!marks || marks.length === 0) return html`${nothing}`;
+    return html`
+      <div aria-hidden="true" class="pointer-events-none absolute inset-0" data-slider-marks>
+        ${marks.map((mark) => {
+          const percent = percentOf(mark.value, min, max);
+          return html`
+            <div
+              class=${markBase}
+              data-slider-mark
+              data-value=${mark.value}
+              ${styleProperties({ 'inset-inline-start': `${percent}%` })}
+            >
+              ${
+                mark.label
+                  ? html`<span class=${markLabelBase} data-slider-mark-label>${mark.label}</span>`
+                  : nothing
+              }
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  #singleTemplate(config: SingleSliderConfiguration): TemplateResult {
+    const { max, min } = this.#bounds();
+    const disabled = this.#isDisabled();
+    const value = this.#value;
+    const percent = percentOf(value, min, max);
+    const thumbId = config.id ?? `${this.#baseId}-thumb`;
+    // A `<label for>` pointing at a non-native `role="slider"` element does not contribute to
+    // accessible-name computation (HTML's `label.control` association is defined only for
+    // "labelable" elements, and a `div` is not one; axe-core's `aria-label`/`aria-labelledby` rule
+    // confirms it). So the self-owned label gets an id and is wired via `aria-labelledby`, its only
+    // channel (see `#labelTemplate`).
+    const labelId = config.label ? `${thumbId}-label` : undefined;
+    const ariaLabelledby = config.ariaLabelledby ?? labelId;
+
+    return html`
+      ${this.#labelTemplate(config, labelId)}
+      <div
+        class=${cx(trackBase, config.class)}
+        data-slider-track
+        ?data-disabled=${disabled}
+        @pointercancel=${this.#onPointerUp}
+        @pointerdown=${this.#onPointerDown}
+        @pointermove=${this.#onPointerMove}
+        @pointerup=${this.#onPointerUp}
+      >
+        <div class=${rangeBase} ${styleProperties({ width: `${percent}%` })}></div>
+        <div
+          aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
+          aria-label=${config.ariaLabel ?? nothing}
+          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-orientation="horizontal"
+          aria-valuemax=${max}
+          aria-valuemin=${min}
+          aria-valuenow=${value}
+          aria-valuetext=${config.valueText ?? nothing}
+          class=${thumbBase}
+          data-slider-thumb
+          data-testid=${config.testId ?? nothing}
+          ?data-disabled=${disabled}
+          ?data-dragging=${this.#dragging}
+          id=${thumbId}
+          data-name=${ifDefined(this.#submitName || undefined)}
+          role="slider"
+          ${styleProperties({ 'inset-inline-start': `${percent}%` })}
+          tabindex=${disabled ? '-1' : '0'}
+          @keydown=${this.#onKeydown}
+        ></div>
+        ${this.#marksTemplate(config, min, max)}
+      </div>
+    `;
+  }
+
+  #rangeTemplate(config: RangeSliderConfiguration): TemplateResult {
+    const { max, min } = this.#bounds();
+    const disabled = this.#isDisabled();
+    const [lower, upper] = this.#rangeValue ?? config.value;
+    const thumbId = config.id ?? `${this.#baseId}-thumb`;
+    const lowerId = `${thumbId}-lower`;
+    const upperId = `${thumbId}-upper`;
+    const labelId = config.label ? `${thumbId}-label` : undefined;
+    const ariaLabelledby = config.ariaLabelledby ?? labelId;
+    const lowerPercent = percentOf(lower, min, max);
+    const upperPercent = percentOf(upper, min, max);
+    const lowerTestId = config.testId ? `${config.testId}-lower` : undefined;
+    const upperTestId = config.testId ? `${config.testId}-upper` : undefined;
+
+    return html`
+      ${this.#labelTemplate(config, labelId)}
+      <div
+        class=${cx(trackBase, config.class)}
+        data-slider-track
+        ?data-disabled=${disabled}
+        @pointercancel=${this.#onRangePointerUp}
+        @pointerdown=${this.#onRangePointerDown}
+        @pointermove=${this.#onRangePointerMove}
+        @pointerup=${this.#onRangePointerUp}
+      >
+        <div
+          class=${rangeBase}
+          ${styleProperties({
+            'inset-inline-start': `${lowerPercent}%`,
+            width: `${upperPercent - lowerPercent}%`,
+          })}
+        ></div>
+        <div
+          aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
+          aria-label=${config.ariaLabel ?? nothing}
+          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-orientation="horizontal"
+          aria-valuemax=${upper}
+          aria-valuemin=${min}
+          aria-valuenow=${lower}
+          aria-valuetext=${config.valueText ?? nothing}
+          class=${thumbBase}
+          data-slider-thumb
+          data-testid=${lowerTestId ?? nothing}
+          data-thumb-index="0"
+          ?data-disabled=${disabled}
+          ?data-dragging=${this.#rangeDraggingIndex === 0}
+          id=${lowerId}
+          data-name=${ifDefined(this.#submitName || undefined)}
+          role="slider"
+          ${styleProperties({ 'inset-inline-start': `${lowerPercent}%` })}
+          tabindex=${disabled ? '-1' : '0'}
+          @keydown=${this.#onRangeLowerKeydown}
+        ></div>
+        <div
+          aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
+          aria-label=${config.ariaLabel ?? nothing}
+          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-orientation="horizontal"
+          aria-valuemax=${max}
+          aria-valuemin=${lower}
+          aria-valuenow=${upper}
+          aria-valuetext=${config.valueText ?? nothing}
+          class=${thumbBase}
+          data-slider-thumb
+          data-testid=${upperTestId ?? nothing}
+          data-thumb-index="1"
+          ?data-disabled=${disabled}
+          ?data-dragging=${this.#rangeDraggingIndex === 1}
+          id=${upperId}
+          data-name=${ifDefined(this.#submitName || undefined)}
+          role="slider"
+          ${styleProperties({ 'inset-inline-start': `${upperPercent}%` })}
+          tabindex=${disabled ? '-1' : '0'}
+          @keydown=${this.#onRangeUpperKeydown}
+        ></div>
+        ${this.#marksTemplate(config, min, max)}
+      </div>
+    `;
+  }
+
+  #template(): TemplateResult {
+    const config = this.#config;
+    if (!config) return html`${nothing}`;
+    return isRangeConfig(config) ? this.#rangeTemplate(config) : this.#singleTemplate(config);
+  }
+
+  #renderView(): void {
+    this.#submitName = this.#hostName.resolve(this.#config?.name);
+    render(this.#template(), this);
+    this.#syncFormState();
+  }
+
+  /** Lazily attached: `attachInternals()` may be called only once per element. */
+  #formInternals(): ElementInternals {
+    this.#internals ??= this.attachInternals();
+    return this.#internals;
+  }
+
+  /**
+   * Hand the form the slider's current value: a single thumb is the `name` entry (its number
+   * as a string); a range is the two entries `{name}-lower` / `{name}-upper`. The name is the
+   * host's own non-empty `name`, else `configuration.name`, reflected onto the host (see
+   * `host-form-name.ts`); an unnamed slider contributes nothing. jsdom implements
+   * `attachInternals()` without `setFormValue`, hence the feature detection (the same guard
+   * `FormAssociatedElement` uses).
+   */
+  #syncFormState(): void {
+    const config = this.#config;
+    const name = this.#submitName;
+    const internals = this.#formInternals();
+    if (typeof internals.setFormValue !== 'function') return;
+    let value: FormData | string | null = null;
+    if (config && name !== '' && !this.#isDisabled()) {
+      if (isRangeConfig(config)) {
+        const [lower, upper] = this.#rangeValue ?? config.value;
+        value = new FormData();
+        value.set(`${name}-lower`, String(lower));
+        value.set(`${name}-upper`, String(upper));
+      } else {
+        value = String(this.#value);
+      }
+    }
+    internals.setFormValue(value);
+  }
+
+  /** Form reset restores the value the slider was first configured with, and tells `onChange` when
+   * that differs from the current value so a controlled consumer stays in step. */
+  public formResetCallback(): void {
+    const config = this.#config;
+    if (!config) return;
+    this.#endDrag();
+    if (isRangeConfig(config)) {
+      const initial = this.#initialRange;
+      const current = this.#rangeValue;
+      if (!initial) return;
+      this.#rangeValue = [initial[0], initial[1]];
+      this.#renderView();
+      if (!current || current[0] !== initial[0] || current[1] !== initial[1]) {
+        config.onChange?.([initial[0], initial[1]]);
+      }
+      return;
+    }
+    const changed = this.#value !== this.#initialValue;
+    this.#value = this.#initialValue;
+    this.#renderView();
+    if (changed) config.onChange?.(this.#initialValue);
+  }
+
+  /** Form-level disabling (`<fieldset disabled>`): the same effect as `configuration.disabled`. */
+  public formDisabledCallback(disabled: boolean): void {
+    this.#formDisabled = disabled;
+    if (disabled) this.#endDrag();
+    this.#renderView();
+  }
+}
+
+/** StateBloom's default tag for the slider (the `sb-*` prefix, ADR-0006 §2). Pass an explicit tag to
+ * {@link defineSlider} to register under another. */
+export const SLIDER_DEFAULT_TAG = 'sb-slider';
+
+/**
+ * Register {@link SliderElement} under `tag` (default {@link SLIDER_DEFAULT_TAG}). Registration is
+ * caller-invoked rather than a module-load side effect, so the module stays tree-shakeable; mirrors
+ * @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via `defineElement`.
+ */
+export function defineSlider(tag: `${string}-${string}` = resolveTag('slider')): void {
+  defineElement(tag, SliderElement);
+}
+
+// The default-prefix tag (see `avatar.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-slider': SliderElement;
+  }
+}

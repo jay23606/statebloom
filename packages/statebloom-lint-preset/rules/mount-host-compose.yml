@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# Generic rule (the generic half of the host app's `mount-host-compose` check):
+#
+# Any exported top-level `mount<Name>(...)` composition function is the "imperative façade" ADR-0006
+# names — the stable entry point a caller uses to wire up a stateful view. The ADR's whole point is
+# that the façade must not hand-roll its own subscribe/render/teardown lifecycle; it must compose
+# `MountHost` (directly, or via a primitive that already does), so every consumer gets the same
+# correctness guarantees (coalesced re-render, symmetric connect/disconnect) instead of a bespoke
+# copy of the pattern.
+#
+# This single rule matches the violation directly: an exported `mount*` function whose body never
+# references `MountHost` anywhere. `kind: function_declaration` + a `name` regex (not a literal
+# `pattern`) so it matches regardless of generics, parameter shape, or return-type annotation; `not:
+# has: pattern: MountHost, stopBy: end` walks the *entire* function subtree (not just its immediate
+# children) looking for any reference to the identifier, so `new MountHost(render)` anywhere inside
+# the function satisfies it.
+#
+# A `mount*` function that only creates a custom element, configures it and appends it is exempt: the
+# element's class owns the lifecycle (its own `MountHost`), and the function just places it. That shape is
+# `document.createElement(...)` plus `append(...)`/`appendChild(...)` with no `effect(...)` of its own. A
+# function that also runs an `effect(...)` is wiring a lifecycle by hand and is still reported.
+#
+# A consuming app may layer its own additional "already composes MountHost" primitives on top (e.g.
+# The host app's `mountRoutedListController`/`mountRoutedGridController`, which internally own a
+# `MountHost` but don't reference the identifier by name at every call site) — that allowlist is
+# app-specific domain knowledge this generic rule cannot know about, so it is intentionally not baked
+# in here. See this package's README for how a consumer composes that extension.
+id: mount-host-compose
+language: TypeScript
+severity: error
+message: >-
+  [SB106] Exported `mount*` function neither composes a MountHost nor places an element that owns
+  one. Create the element your class defines and append it (`document.createElement(tag)`,
+  `container.append(el)`, return a disposer that removes it), or build a real `new MountHost(render)`
+  whose render callback does the painting and call `host.connect()` / `host.disconnect()`. An empty
+  `new MountHost(() => {})` satisfies nothing. See:
+  https://statebloom-docs.pages.dev/diagnostics/#mount-host-compose
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    regex: ^mount[A-Z]
+  inside:
+    kind: export_statement
+  not:
+    any:
+      - has:
+          pattern: MountHost
+          stopBy: end
+      - all:
+          - has:
+              pattern: document.createElement($$$)
+              stopBy: end
+          - any:
+              - has:
+                  pattern: $PARENT.append($$$)
+                  stopBy: end
+              - has:
+                  pattern: $PARENT.appendChild($$$)
+                  stopBy: end
+          - not:
+              has:
+                pattern: effect($$$)
+                stopBy: end

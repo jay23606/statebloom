@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>StateBloom native-upgrade conformance fixture</title>
+  </head>
+  <body>
+    <!-- Parser-created markup for the element under test: semantic/interactive children present
+         before its defining module has been requested (required scenario 1). `sb-inner-badge`
+         is an already-upgraded nested custom element by the time this fires (required scenario 4):
+         it is defined synchronously below, before `sb-upgrade-fixture`'s module import is deferred. -->
+    <sb-upgrade-fixture id="fixture">
+      <button id="action-btn" aria-describedby="hint">Action</button>
+      <span id="hint">Do the thing</span>
+      <sb-inner-badge id="inner-badge"></sb-inner-badge>
+    </sb-upgrade-fixture>
+
+    <!-- Scenario 10: a compound Root and its parts, both parser-created. The page defines the
+         part's tag first, so each part upgrades and requests its Root's context while the Root is
+         still an undefined element; it must join once the Root's tag is defined. -->
+    <sb-late-radio-group id="late-group" value="b">
+      <sb-late-radio value="a">A</sb-late-radio>
+      <sb-late-radio value="b">B</sb-late-radio>
+    </sb-late-radio-group>
+
+    <script type="module">
+      // A `type="module"` script is deferred until the document is parsed, so the whole fixture
+      // subtree above already exists, as a real HTML parser produced it, when this runs.
+      window.__conformance = { results: {}, done: false };
+      const record = (name, pass, detail) => {
+        window.__conformance.results[name] = { pass: Boolean(pass), detail: detail ?? null };
+      };
+
+      // --- Required scenario 4 groundwork: an already-upgraded nested custom element -------------
+      let innerConnectedCount = 0;
+      customElements.define(
+        'sb-inner-badge',
+        class extends HTMLElement {
+          connectedCallback() {
+            innerConnectedCount += 1;
+            this.textContent = 'inner-badge';
+          }
+        }
+      );
+      const innerBadge = document.getElementById('inner-badge');
+
+      // --- Required scenario 1: the parser created an unknown element with children --------------
+      const fixture = document.getElementById('fixture');
+      record(
+        'scenario1-parser-created-unknown-element',
+        fixture instanceof HTMLElement &&
+          customElements.get('sb-upgrade-fixture') === undefined &&
+          fixture.querySelector('#action-btn') !== null &&
+          fixture.querySelector('#hint') !== null,
+        { tagResolvedTooEarly: customElements.get('sb-upgrade-fixture') !== undefined }
+      );
+
+      // --- Groundwork for required scenarios 4 and 9: identity, a real listener, real focus -------
+      const actionBtn = document.getElementById('action-btn');
+      const hint = document.getElementById('hint');
+      let originalListenerFireCount = 0;
+      actionBtn.addEventListener('click', () => {
+        originalListenerFireCount += 1;
+      });
+      // A getter, not a copied value: the harness reads this after a real (Playwright-driven, OS
+      // input level) Enter keypress post-upgrade, to prove keyboard operability. A snapshot taken
+      // now would never reflect that later increment.
+      window.__conformance.getOriginalListenerFireCount = () => originalListenerFireCount;
+      actionBtn.focus();
+      const focusedBeforeUpgrade = document.activeElement === actionBtn;
+
+      // --- Required scenario 2 groundwork: assign both channels on the still-unresolved element ---
+      // No accessor exists yet, so these land as ordinary own-data properties: the real "lazy
+      // upgrade" shape, not a simulated one.
+      fixture.label = 'pre-upgrade-label';
+      let onSaveCalls = 0;
+      fixture.onSave = () => {
+        onSaveCalls += 1;
+      };
+
+      // --- Required scenario 8 groundwork: catch every uncaught error/rejection for the whole run -
+      const uncaught = [];
+      window.addEventListener('error', (event) => {
+        uncaught.push(String(event.error ?? event.message));
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        uncaught.push(String(event.reason));
+      });
+
+      const settle = () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+      // The scenario battery. A throw anywhere in it (an unresolvable import included) is recorded
+      // as `window.__conformance.fatal`, which the harness reports instead of timing out.
+      async function runBattery() {
+        const {
+          defineLateRoot,
+          defineLateRootPart,
+          defineUpgradeFixture,
+          FIXTURE_TAG,
+          LATE_PART_TAG,
+          LATE_ROOT_TAG,
+        } = await import('./component.mjs');
+        defineUpgradeFixture();
+        await customElements.whenDefined(FIXTURE_TAG); // required scenario 8
+        await settle();
+
+        // --- Required scenario 3: upgrade reuses the same element, not a new one -----------------
+        const afterUpgrade = document.getElementById('fixture');
+        record('scenario3-upgrade-preserves-identity', afterUpgrade === fixture, {
+          sameReference: afterUpgrade === fixture,
+        });
+
+        // --- Required scenario 2: pre-upgrade values were replayed through the real accessors ----
+        record('scenario2-primitive-prop-replay', afterUpgrade.label === 'pre-upgrade-label', {
+          label: afterUpgrade.label,
+        });
+        const saveBtn = afterUpgrade.querySelector('.save-btn');
+        saveBtn?.click();
+        record('scenario2-rich-property-replay-invokes-preupgrade-callback', onSaveCalls === 1, {
+          onSaveCalls,
+        });
+
+        // --- Required scenario 4: child identity, listener, ARIA, nested upgraded element --------
+        const projectedBtn = afterUpgrade.querySelector('#action-btn');
+        const projectedHint = afterUpgrade.querySelector('#hint');
+        const projectedInner = afterUpgrade.querySelector('#inner-badge');
+        // `innerConnectedCount === 2`, not 1, is the correct real-browser count (happy-dom cannot
+        // produce it; see ADR-0017's coverage-mapping section). Capture moves the still-connected
+        // `sb-inner-badge` into a `DocumentFragment`, which is not part of any document, so the
+        // platform disconnects it (no `connectedCallback` for that edge; only connected removal
+        // fires `disconnectedCallback`) and then reconnects it when the template commits the
+        // fragment's content back into `this`. Identity, listeners, and ARIA all survive that round
+        // trip (asserted below); the nested element's own lifecycle callbacks fire an extra time,
+        // as they would for any DOM move of a connected custom element. Content projection is
+        // documented as identity-preserving, not lifecycle-transparent for a nested element, so
+        // this is expected behaviour.
+        record(
+          'scenario4-child-identity-and-relationships-survive',
+          projectedBtn === actionBtn &&
+            projectedHint === hint &&
+            projectedBtn?.getAttribute('aria-describedby') === 'hint' &&
+            projectedInner === innerBadge &&
+            innerConnectedCount === 2,
+          {
+            sameButton: projectedBtn === actionBtn,
+            sameHint: projectedHint === hint,
+            sameInner: projectedInner === innerBadge,
+            innerConnectedCount,
+          }
+        );
+        projectedBtn?.click();
+        record('scenario4-original-listener-still-fires', originalListenerFireCount === 1, {
+          originalListenerFireCount,
+        });
+
+        // --- Required scenario 5: no duplicate projected content from the first render -----------
+        record(
+          'scenario5-no-duplicate-projected-content',
+          afterUpgrade.querySelectorAll('#action-btn').length === 1 &&
+            afterUpgrade.querySelectorAll('.projected').length === 1,
+          { actionBtnCount: afterUpgrade.querySelectorAll('#action-btn').length }
+        );
+
+        // --- Required scenario 6: a post-connect append is a non-reactive snapshot ---------------
+        const late = document.createElement('div');
+        late.className = 'late-child';
+        afterUpgrade.append(late);
+        record(
+          'scenario6-post-connect-append-is-not-projected',
+          afterUpgrade.querySelector('.projected .late-child') === null &&
+            afterUpgrade.querySelector('.late-child') === late,
+          {}
+        );
+        late.remove();
+
+        // --- Required scenario 9: focus was not unexpectedly lost solely from late definition ----
+        record(
+          'scenario9-focus-preserved-across-late-definition',
+          focusedBeforeUpgrade && document.activeElement === projectedBtn,
+          {
+            focusedBeforeUpgrade,
+            activeElementIsProjectedButton: document.activeElement === projectedBtn,
+          }
+        );
+
+        // Pause here for the harness's real (OS input level, Playwright-driven) keyboard-operability
+        // check. It needs the button still focused, and scenario 7's disconnect/reconnect below
+        // would blur it again. That is a different disconnect from the capture-time one; blur on a
+        // general element disconnect/reconnect is expected browser behaviour and not checked here.
+        window.__conformance.readyForKeyboardCheck = true;
+        while (!window.__conformance.keyboardCheckDone) {
+          await settle();
+        }
+
+        // --- Required scenario 7: disconnect/reconnect + cleanup exactly once --------------------
+        afterUpgrade.remove();
+        await settle();
+        record('scenario7-disconnect-runs-cleanup-once', window.__conformance.disposeCount === 1, {
+          disposeCount: window.__conformance.disposeCount,
+        });
+        document.body.append(afterUpgrade);
+        await settle();
+        const reconnectedBtn = afterUpgrade.querySelector('#action-btn');
+        record(
+          'scenario7-reconnect-preserves-content-without-recapture',
+          reconnectedBtn === actionBtn &&
+            afterUpgrade.querySelectorAll('#action-btn').length === 1 &&
+            window.__conformance.disposeCount === 1,
+          { disposeCount: window.__conformance.disposeCount }
+        );
+
+        // --- Scenario 10: a part defined before its Root joins the Root once it is defined -------
+        const lateGroup = document.getElementById('late-group');
+        const lateRadios = [...lateGroup.querySelectorAll(LATE_PART_TAG)];
+        defineLateRootPart();
+        // A task boundary between the two definitions, as two separately loaded modules have.
+        await settle();
+        const partUpgradedAlone =
+          lateRadios.every((radio) => radio.matches(':defined')) &&
+          !lateGroup.matches(':defined') &&
+          lateRadios.every((radio) => radio.getAttribute('role') === null);
+        defineLateRoot();
+        await customElements.whenDefined(LATE_ROOT_TAG);
+        await settle();
+        const lateRoles = lateRadios.map((radio) => radio.getAttribute('role'));
+        const lateChecked = lateRadios.map((radio) => radio.getAttribute('aria-checked'));
+        lateRadios[0].click();
+        const lateValueAfterClick = lateGroup.value;
+        record(
+          'scenario10-part-defined-before-root-joins-root',
+          partUpgradedAlone &&
+            lateRoles.join() === 'radio,radio' &&
+            lateChecked.join() === 'false,true' &&
+            lateValueAfterClick === 'a',
+          { partUpgradedAlone, lateRoles, lateChecked, lateValueAfterClick }
+        );
+
+        // --- Required scenario 8: no uncaught error/rejection anywhere in the run ----------------
+        record('scenario8-no-uncaught-errors', uncaught.length === 0, { uncaught });
+
+        window.__conformance.done = true;
+      }
+
+      // Delay the defining module's import: this is the late-upgrade gap the suite exists to prove.
+      // The browser's own upgrade reaction (constructor + connectedCallback) only fires once this
+      // import resolves and `defineUpgradeFixture()` calls `customElements.define`.
+      setTimeout(() => {
+        runBattery().catch((error) => {
+          // Firefox's `stack` omits the message line that Chromium's includes.
+          const message = String(error);
+          const stack = String(error?.stack ?? '');
+          window.__conformance.fatal = stack.includes(message)
+            ? stack
+            : `${message}\n${stack}`.trim();
+        });
+      }, 50);
+    </script>
+  </body>
+</html>

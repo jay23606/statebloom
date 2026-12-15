@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# SB403: an overlay built by hand where StateBloom ships one. A modal, menu, popover or tooltip owes
+# its users focus trapping and return, Escape and outside-click dismissal, scroll locking, stacking
+# and the matching ARIA; a hand-built one usually gets some of that wrong. `@statebloom/ui` provides
+# `dialog()`, `alertDialog()` and `drawer()`; `@statebloom/view` provides `<sb-popover>`, `<sb-menu>`,
+# `<sb-context-menu>`, `<sb-menubar>`, `<sb-tooltip>`, `<sb-select>`, `<sb-combobox>` and
+# `<sb-command>`.
+#
+# The rule fires on:
+#   - template text (a `string_fragment` of an `html`/`raw` template, matched by regex because
+#     ast-grep does not parse the markup) that opens a `<dialog>`, declares `role="dialog"`,
+#     `alertdialog`, `menu`, `menubar` or `tooltip`, sets `aria-modal`, or uses the native
+#     `popover` attribute;
+#   - `$EL.showModal()` and `document.createElement('dialog')`.
+#
+# `role="listbox"` is not in the list: a listbox is as often an always-visible list as a popup, and the
+# primitives' advice does not apply to the inline one. A hand-built popup listbox still shows up through
+# `popover`, `aria-modal` or the dialog/menu roles it needs.
+#
+# Advisory (warning): a design the primitives cannot express is a legitimate reason to build one, and
+# StateBloom's own primitives are built this way. Put `// ast-grep-ignore` on the line above it.
+id: hand-built-overlay
+language: TypeScript
+severity: warning
+message: >-
+  [SB403] Hand-built overlay. Use dialog(), alertDialog() or drawer() from @statebloom/ui, or
+  <sb-popover>, <sb-menu>, <sb-tooltip>, <sb-select> or <sb-combobox> from @statebloom/view: they
+  handle focus, dismissal, stacking and ARIA. See:
+  https://statebloom-docs.pages.dev/diagnostics/#hand-built-overlay
+rule:
+  any:
+    - kind: string_fragment
+      regex: '<dialog[\s>/]|\srole\s*=\s*["'']?(?:dialog|alertdialog|menu|menubar|tooltip)\b|\saria-modal\b|\spopover(?:[\s=/>]|$)'
+      inside:
+        kind: template_string
+        inside:
+          kind: call_expression
+          has: { field: function, regex: ^(html|raw)$ }
+    - pattern: $EL.showModal()
+    - pattern: document.createElement('dialog')

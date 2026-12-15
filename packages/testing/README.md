@@ -1,0 +1,247 @@
+# @statebloom/testing
+
+`@statebloom/testing` is the component testing kit for StateBloom custom elements.
+
+Adopter-facing component testing kit: registry-safe fresh tags, fixture mount/cleanup,
+connect/disconnect/reconnect lifecycle helpers, and an opt-in DOM-shims entry
+(`@statebloom/testing/setup`) for jsdom/happy-dom environment gaps.
+
+Every owned-element adopter independently rediscovers the same handful of testing primitives,
+because the `CustomElementRegistry` is **non-resettable** (once `customElements.define` claims a
+tag, nothing can reclaim it) and a component's render scheduler is pluggable. This package packages
+that knowledge up so you don't have to re-derive it: registry-safe unique tags, fixture mount/
+cleanup, connect/disconnect lifecycle simulation, and a small set of DOM polyfills for environment
+gaps that have nothing to do with any specific component library.
+
+**Dependency-free.** No `@statebloom/*` runtime dependency, and no bundled assertion/DOM-shim
+libraries (Testing Library, axe, etc. — see "Interop recipes" below). It works against any custom
+element, under any test runner that exposes a global `afterEach` (or lets you wire `cleanup()` into
+your own teardown hook).
+
+## Install
+
+```bash
+pnpm add -D @statebloom/testing
+```
+
+## Recommended Vitest config
+
+```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'happy-dom',
+    setupFiles: ['@statebloom/testing/setup'],
+  },
+});
+```
+
+`environment: 'happy-dom'` gives you a DOM without jsdom's particular set of gaps (see
+"Environment limitations" below). `setupFiles: ['@statebloom/testing/setup']` bare-imports the shims
+entry — its own module-load side effect installs every shim once, no explicit call needed.
+
+## The API
+
+```ts
+import {
+  freshTag,
+  mount,
+  mountElement,
+  cleanup,
+  registerAutoCleanup,
+  connect,
+  disconnect,
+  reconnect,
+  settle,
+  renderSnapshot,
+} from '@statebloom/testing';
+```
+
+- **`freshTag(prefix = 'sb-test')`** — a registry-safe unique tag: `sb-test-1`,
+  `sb-test-2`, … A module-level counter that skips tags already in `customElements`, so repeated calls never collide, even across `vi.resetModules()` and across
+  many test cases in the same file.
+- **`mount(tag, opts?)`** — creates an element for `tag`, connects it to the DOM, and tracks it for
+  `cleanup()`. Returns a `MountHandle` (`{ el, unmount() }`).
+- **`mountElement(el, opts?)`** — same, for an element you already constructed (e.g. via
+  `document.createElement` plus some property assignments before connecting it).
+- **`cleanup()`** — removes every fixture mounted since the last cleanup, disconnecting each.
+  Failure-safe: if one fixture's removal throws, the rest are still cleaned up. Safe to call twice.
+- **`registerAutoCleanup()`** — registers `cleanup()` against a global `afterEach` (Vitest's
+  `globals: true`, Jest's default globals, …), mirroring Testing Library's auto-cleanup. If your
+  runner doesn't expose a global `afterEach`, call `afterEach(cleanup)` (or the equivalent teardown
+  hook) directly instead — `registerAutoCleanup()` throws a descriptive error rather than silently
+  doing nothing.
+- **`connect(el, parent = document.body)` / `disconnect(el)` / `reconnect(el, parent?)`** —
+  intent-revealing DOM lifecycle operations. `reconnect` is `disconnect` then `connect`: it exercises
+  a controller's re-attach path.
+- **`settle()`** — `await Promise.resolve()`. A no-op microtask drain for the default synchronous
+  render schedule; drains a pending commit for an injected microtask-coalescing scheduler. An
+  rAF-based scheduler needs your own fake timers (`vi.useFakeTimers()` +
+  `vi.advanceTimersToNextFrame()`) — not something a dependency-free helper can do generically.
+- **`renderSnapshot(root, { stableIds? })`** — captures a normalised text serialisation of a subtree
+  and returns `{ text(), diff({ context? }) }`; `diff()` returns `''` when nothing changed since the
+  last capture and advances the baseline, so `expect(view.diff()).toBe('')` proves "nothing else
+  changed". Normalisations: attributes sorted by name; `class` tokens sorted; `style` excluded;
+  whitespace collapsed; comment nodes dropped; shadow roots not traversed; generated ids (and IDREF
+  attributes) rewritten to stable `«idN»` tokens (`stableIds: false` keeps literals); live form state
+  (`checked`, `selected`, `open`, `value`) is read from the property and shown as a pseudo-attribute.
+
+## Worked example (`defineView`)
+
+```ts
+import { afterEach, describe, expect, it } from 'vitest';
+import { defineView, html, signal } from '@statebloom/view';
+import { cleanup, freshTag, mount, settle } from '@statebloom/testing';
+
+afterEach(cleanup);
+
+describe('counter', () => {
+  it('renders and increments on click', async () => {
+    const tag = freshTag();
+    const count = signal(0);
+    defineView({
+      tag,
+      state: () => ({ count }),
+      template: ({ count }) => html`<button>count is ${count()}</button>`,
+    });
+
+    const { el } = mount(tag);
+    expect(el.querySelector('button')?.textContent).toBe('count is 0');
+
+    count.set(1);
+    await settle(); // no-op here — the default schedule commits synchronously
+    expect(el.querySelector('button')?.textContent).toBe('count is 1');
+  });
+});
+```
+
+## Interop recipes — add these yourself; the kit does not depend on them
+
+`@statebloom/testing` only owns element lifecycle + DOM fixture hygiene. Querying/interacting with
+rendered markup and asserting accessibility are better served by dedicated libraries — install them
+in your own project if you want them:
+
+### `@testing-library/dom` + `user-event`
+
+```bash
+pnpm add -D @testing-library/dom @testing-library/user-event
+```
+
+```ts
+import { within } from '@testing-library/dom';
+import userEvent from '@testing-library/user-event';
+import { freshTag, mount } from '@statebloom/testing';
+
+it('increments via a real click', async () => {
+  const tag = freshTag();
+  defineCounter(tag); // your component
+  const { el } = mount(tag);
+  const user = userEvent.setup();
+
+  const button = within(el).getByRole('button');
+  await user.click(button);
+  expect(button).toHaveTextContent('1');
+});
+```
+
+### `axe-core`
+
+```bash
+pnpm add -D axe-core
+```
+
+```ts
+import { run } from 'axe-core';
+import { freshTag, mount } from '@statebloom/testing';
+
+it('has no obvious accessibility violations', async () => {
+  const tag = freshTag();
+  defineWidget(tag);
+  const { el } = mount(tag);
+
+  const results = await run(el);
+  expect(results.violations).toEqual([]);
+});
+```
+
+## Opt-in DOM shims — `@statebloom/testing/setup`
+
+```ts
+import { installDomShims } from '@statebloom/testing/setup';
+installDomShims();
+```
+
+or bare-import it (e.g. in Vitest's `setupFiles`) and it installs itself:
+
+```ts
+import '@statebloom/testing/setup';
+```
+
+Both forms are safe together — `installDomShims()` is idempotent. It installs three genuinely
+app-agnostic polyfills, each independently guarded so an environment that already implements one of
+these (a real browser; happy-dom, for two of the three) is left untouched:
+
+- **`ResizeObserver`** — a no-op stub. Enough for a component under test that instantiates/
+  observes/disconnects one without asserting on actual resize callbacks (that needs a real layout
+  engine, which neither jsdom nor happy-dom have).
+- **`HTMLElement.prototype.isContentEditable`** — derived from the `contenteditable` attribute
+  (`"true"`, `"plaintext-only"` or bare presence → `true`, case-insensitively). Real browsers compute this from the attribute; some DOM test
+  environments don't.
+- **`HTMLDialogElement.prototype.showModal`/`close`** — toggle the `open` attribute (and `close`
+  dispatches a `close` event only if the dialog was open). Enough to test open/close state transitions.
+
+### Environment limitations
+
+None of these reproduce real browser behavior beyond attribute/state bookkeeping:
+
+- The `ResizeObserver` stub never actually fires a resize callback — there is no layout engine
+  behind it to trigger one.
+- The `<dialog>` shim does not implement focus-trapping, the top-layer, or the `::backdrop`
+  pseudo-element — it only tracks the `open` attribute.
+- `isContentEditable`'s shim does not walk ancestors the way a real browser's inherited
+  `contenteditable="inherit"` resolution does; it only reads the element's own attribute.
+
+If your test needs real layout, focus management, or inherited `contenteditable` resolution, that's
+a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test.
+
+## Checking an app in one command: `statebloom-verify`
+
+```bash
+npx statebloom-verify            # from the app's root; --root <dir> to point elsewhere
+npx statebloom-verify --browser  # also loads the dev server in Chromium
+```
+
+The package's `bin` runs one ladder over an app and stops at the first rung that finds a problem:
+
+| Rung        | Runs                                                                                                     | Fails on                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `typecheck` | `tsc --noEmit`                                                                                           | any type error                                                                             |
+| `template`  | `lit-analyzer src`                                                                                       | an unknown tag, attribute, property or event, or an incompatible binding in a template     |
+| `lint`      | `oxlint .`, then `ast-grep scan src` when an `sgconfig.yml` points at `statebloom-lint-preset`'s rules   | an error-severity finding (warnings are printed as notes)                                  |
+| `boot`      | `index.html`'s module scripts loaded into happy-dom (or jsdom) under Vitest with the app's Vite config   | a thrown error, `console.error`, a coded diagnostic (`[SB203] …`), an unregistered element |
+| `a11y`      | axe-core over the booted page, then the app's `*.a11y.test.*` files                                      | an axe violation or a failing test                                                         |
+| `browser`   | with `--browser`: the Vite dev server loaded in Chromium through Playwright, with console checks and axe | the same console problems, a page error, an axe violation including colour contrast        |
+
+Every tool is the app's own installed copy, so this package still depends on nothing. Tools are
+found only in the `node_modules` directories from the app's directory up to the filesystem root
+(symlinks followed, so pnpm layouts and hoisted workspace dependencies work); `NODE_PATH` and global
+folders are never searched, so the result does not depend on the machine. A rung whose
+tool is missing is skipped and listed under "Not exercised" with the install that enables it. Each
+problem is printed with its fix; for a coded diagnostic that is the rewrite `statebloom-help <code>`
+prints (the `bin` of `@statebloom/view`). Exit status: 0 when every rung that ran passed, 1 when one
+failed, 2 for a usage error. The boot harness is written to `node_modules/.cache/statebloom-verify/`
+on every run.
+
+## Testing this package
+
+```bash
+cd packages/testing
+pnpm run build   # tsc — also type-checks the test files (this package's own build is plain tsc, not tsc -b)
+pnpm run test    # vitest
+```
+
+`pnpm pack:check:testing` additionally packs this package with `pnpm pack` and installs it
+into a scaffolded temp project exactly as an external consumer would — the proof that the kit works
+outside the monorepo.

@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+// a11y coverage for the grid's ARIA semantics:
+//  1. `aria-multiselectable` advertises the real multi-selection mode.
+//  2. `aria-colcount`/`aria-colindex` give cells real column identity.
+//  3. A labeled `role="columnheader"` row.
+//  4. The live-region announcer is injectable (`announce`), not hardcoded English.
+// Left/Right do not move between cells: the widget keeps row-level roving focus as a recognized
+// reduced `role="grid"` pattern — see the rationale comment on the DOM-scaffold block in
+// `virtual-list.ts`. That behavior is asserted below.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ProjectionDelta } from '@statebloom/boundaries';
+import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
+
+interface Row {
+  id: string;
+  title: string;
+}
+
+const columns: Column<Row>[] = [
+  { key: 'id', cell: (r) => r.id },
+  { key: 'title', cell: (r) => r.title },
+  { key: 'status', cell: () => 'todo' },
+];
+
+const ROW_H = 20;
+let container: HTMLElement;
+// Undisposed instances leave their per-row effects and container listeners live for the rest of
+// the file; disposing in afterEach keeps each test's VirtualList fully torn down.
+let currentList: VirtualList<Row> | undefined;
+
+function mount(opts: Partial<Parameters<typeof createVirtualList<Row>>[0]> = {}) {
+  container = document.createElement('div');
+  document.body.append(container);
+  currentList = createVirtualList<Row>({
+    container,
+    rowHeight: ROW_H,
+    columns,
+    viewportHeight: 100,
+    overscan: 2,
+    ...opts,
+  });
+  return currentList;
+}
+
+function mkRows(start: number, n: number): Row[] {
+  return Array.from({ length: n }, (_, i) => ({ id: `t${start + i}`, title: `Task ${start + i}` }));
+}
+
+const reset = (start: number, rows: Row[], count: number): ProjectionDelta<Row> => ({
+  type: 'reset',
+  result: { rows, start, count },
+});
+
+/**
+ * The DOM id of the row host at `rank`. Row ids are namespaced per list instance
+ * (`sb-vlist-<n>-row-<pos>`), and `virtual-list.ts` documents that scheme as internal with
+ * `data-rowindex` as the stable selector — so assertions resolve the id through the DOM instead of
+ * pinning a literal.
+ */
+const rowIdAt = (rank: number): string => {
+  const el = container.querySelector<HTMLElement>(`[data-rowindex="${rank}"]`);
+  if (!el) throw new Error(`no row host at rank ${rank}`);
+  return el.id;
+};
+
+afterEach(() => {
+  currentList?.destroy();
+  currentList = undefined;
+  container?.remove();
+  for (const el of document.querySelectorAll('[aria-live="polite"]')) el.remove();
+});
+
+describe('VirtualList — ARIA grid multiselect + column identity', () => {
+  it('advertises aria-multiselectable so screen readers announce the mode', () => {
+    const list = mount();
+    expect(container.getAttribute('aria-multiselectable')).toBe('true');
+    list.apply(reset(0, mkRows(0, 3), 3));
+    expect(container.getAttribute('aria-multiselectable')).toBe('true');
+  });
+
+  it('sets aria-colcount from the column definitions', () => {
+    mount();
+    expect(container.getAttribute('aria-colcount')).toBe(String(columns.length));
+  });
+
+  it('sets 1-based aria-colindex on every gridcell, matching column order', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 2), 2));
+    const row = container.querySelector('[data-rowindex="0"]') as HTMLElement;
+    const cells = [...row.querySelectorAll('[role="gridcell"]')];
+    expect(cells).toHaveLength(3);
+    expect(cells.map((c) => c.getAttribute('aria-colindex'))).toEqual(['1', '2', '3']);
+  });
+
+  it('keeps aria-colindex correct on the inline-edit branch (editing cell replaces the read cell)', () => {
+    const editableColumns: Column<Row>[] = [
+      { key: 'id', cell: (r) => r.id },
+      {
+        key: 'status',
+        cell: () => 'todo',
+        edit: { value: () => 'todo', options: [{ value: 'todo', label: 'Todo' }] },
+      },
+    ];
+    const list = mount({ columns: editableColumns });
+    list.apply(reset(0, mkRows(0, 1), 1));
+    list.beginEdit();
+    const row = container.querySelector('[data-rowindex="0"]') as HTMLElement;
+    const editingCell = row.querySelector('.cell.status.editing');
+    expect(editingCell?.getAttribute('aria-colindex')).toBe('2');
+  });
+});
+
+describe('VirtualList — row-level roving focus is an intentional reduced grid pattern', () => {
+  it('ignores Left/Right — no cell-level navigation, cursor/activedescendant/selection unchanged', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 3), 3));
+    list.selectIndex(1);
+    expect(list.selectedRank).toBe(1);
+    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1));
+
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+
+    expect(list.selectedRank).toBe(1); // unmoved — Left/Right carry no row-cursor meaning
+    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1)); // still names a row
+    expect(list.selectedRanks).toEqual([]); // no accidental selection side-effect either
+  });
+
+  it('names activedescendant by row, not by cell — the reduced-pattern id scheme', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 3), 3));
+    list.selectIndex(2);
+    // One id per row — never a per-cell `…-col-${colIndex}` — is the contract; cells carry column
+    // identity only via `aria-colindex`, never their own focus target. What is pinned is that
+    // activedescendant names the row host, not the id's spelling.
+    const cursorRow = container.querySelector('[data-rowindex="2"]') as HTMLElement;
+    expect(container.getAttribute('aria-activedescendant')).toBe(cursorRow.id);
+    expect(cursorRow.id).not.toBe('');
+    expect(cursorRow.querySelector('[id]')).toBeNull(); // no nested id — no per-cell focus target
+    for (const cell of cursorRow.querySelectorAll('[role="gridcell"]')) {
+      expect(cell.hasAttribute('tabindex')).toBe(false); // cells are never independently focusable
+    }
+  });
+});
+
+describe('VirtualList — labeled columnheader row', () => {
+  it('renders a role="row" header of role="columnheader" cells above the data rows, aria-rowindex 1', () => {
+    const labeled: Column<Row>[] = [
+      { key: 'id', header: 'ID', cell: (r) => r.id },
+      { key: 'title', header: 'Title', cell: (r) => r.title },
+      { key: 'status', cell: () => 'todo' }, // no header label — structural cell still renders
+    ];
+    const list = mount({ columns: labeled });
+    list.apply(reset(0, mkRows(0, 2), 2));
+
+    const rows = [...container.querySelectorAll('[role="row"]')];
+    const header = rows[0] as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(header.getAttribute('aria-rowindex')).toBe('1');
+    // Not a pooled data-row host — the click/selection seam must never target it.
+    expect(header.hasAttribute('data-rowindex')).toBe(false);
+
+    const headerCells = [...header.querySelectorAll('[role="columnheader"]')];
+    expect(headerCells).toHaveLength(3);
+    expect(headerCells.map((c) => c.getAttribute('aria-colindex'))).toEqual(['1', '2', '3']);
+    expect(headerCells.map((c) => c.textContent)).toEqual(['ID', 'Title', '']);
+
+    // The header doesn't displace data rows: first data row is still translateY(0) and its own
+    // aria-rowindex picks up right after the header's.
+    const firstData = container.querySelector('[data-rowindex="0"]') as HTMLElement;
+    expect(firstData.style.transform).toBe('translateY(0px)');
+    expect(firstData.getAttribute('aria-rowindex')).toBe('2');
+  });
+
+  it('the header row structure is unconditional — present even with no header labels configured', () => {
+    const list = mount(); // `columns` here carry no `header` field at all
+    list.apply(reset(0, mkRows(0, 1), 1));
+    const header = container.querySelectorAll('[role="row"]')[0] as HTMLElement;
+    expect([...header.querySelectorAll('[role="columnheader"]')]).toHaveLength(columns.length);
+  });
+});
+
+describe('VirtualList — injectable announcer', () => {
+  it('defaults to the English "Row N of M" string when no announce formatter is supplied', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 5), 5));
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe('Row 2 of 5');
+  });
+
+  it('uses a host-supplied announce formatter instead of the hardcoded English string', () => {
+    const calls: Array<[number, number]> = [];
+    const list = mount({
+      announce: (rank, count) => {
+        calls.push([rank, count]);
+        return `Fila ${rank + 1} de ${count}`;
+      },
+    });
+    list.apply(reset(0, mkRows(0, 5), 5));
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe('Fila 2 de 5');
+    expect(calls).toContainEqual([1, 5]);
+  });
+});
+
+describe('VirtualList — pool hosts shed identity when hidden by a window shrink', () => {
+  it('never leaves two elements sharing the same row-N id after the window shrinks', () => {
+    const list = mount();
+    // Fill 8 pool hosts (positions 0-7) so the pool has room to leave stale hosts behind.
+    list.apply(reset(0, mkRows(0, 8), 8));
+    // Put the roving cursor on rank 5 while it's still part of the wide window.
+    list.selectIndex(5);
+    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(5));
+
+    // Window shrinks to 3 rows starting at the same rank the cursor already sits on. Pool hosts
+    // 0-2 are reused for the new visible positions 5-7; pool hosts 3-7, which carried the ids for
+    // ranks 3-7 while visible, are hidden. A hidden host must shed its `id`/`data-rowindex`, or
+    // hosts 5-7 would keep the ids for ranks 5-7 and duplicate the ids just assigned to hosts 0-2.
+    list.apply({ type: 'window', start: 5, rows: mkRows(5, 3) });
+
+    // Selects on `data-rowindex`, not on an id prefix: the id scheme is internal, and a prefix
+    // selector that matched nothing would pass vacuously.
+    const rowIds = [...container.querySelectorAll<HTMLElement>('[data-rowindex]')].map(
+      (el) => el.id
+    );
+    expect(rowIds.length).toBeGreaterThan(0);
+    expect(new Set(rowIds).size).toBe(rowIds.length); // no id shared by two hosts
+
+    // aria-activedescendant must resolve to the visible cursor host, never a stale hidden one.
+    const activedescendant = container.getAttribute('aria-activedescendant');
+    expect(activedescendant).toBe(rowIdAt(5));
+    const target = container.querySelector(`#${activedescendant}`) as HTMLElement | null;
+    expect(target).toBeTruthy();
+    expect(target?.style.display).not.toBe('none');
+  });
+});
+
+describe('VirtualList — aria-rowcount counts the header row', () => {
+  it('aria-rowcount covers the header: the largest aria-rowindex does not exceed it', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 3), 3));
+    const indexes = [...container.querySelectorAll('[role="row"]')].map((r) =>
+      Number(r.getAttribute('aria-rowindex'))
+    );
+    const rowcount = Number(container.getAttribute('aria-rowcount'));
+    //
+    expect(rowcount).toBe(4);
+    //
+    expect(Math.max(...indexes)).toBeLessThanOrEqual(rowcount);
+    expect(Math.max(...indexes)).toBe(rowcount);
+
+    list.apply({ type: 'count', count: 7 });
+    //
+    expect(container.getAttribute('aria-rowcount')).toBe('8');
+  });
+
+  it('an empty result reports aria-rowcount 1 (the header row)', () => {
+    const list = mount();
+    list.apply(reset(0, [], 0));
+    expect(container.getAttribute('aria-rowcount')).toBe('1');
+  });
+});

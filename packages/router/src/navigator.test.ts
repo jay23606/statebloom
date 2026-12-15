@@ -1,0 +1,151 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createMemoryNavigator } from './navigator.js';
+
+describe('createMemoryNavigator', () => {
+  it('starts at the initial entry', () => {
+    const nav = createMemoryNavigator(['/workspaces/w1?x=1']);
+    expect(nav.getLocation().pathname).toBe('/workspaces/w1');
+    expect(nav.getLocation().search).toBe('?x=1');
+  });
+
+  it('push grows the stack; replace does not (back-button hygiene)', () => {
+    const nav = createMemoryNavigator(['/a']);
+    nav.navigate('/b');
+    expect(nav._entries().length).toBe(2);
+    nav.navigate('/c', { replace: true });
+    expect(nav._entries().length).toBe(2);
+    expect(nav.getLocation().pathname).toBe('/c');
+  });
+
+  it('go(-1) restores the prior location and go(+1) returns', () => {
+    const nav = createMemoryNavigator(['/a']);
+    nav.navigate('/b');
+    nav.go(-1);
+    expect(nav.getLocation().pathname).toBe('/a');
+    nav.go(1);
+    expect(nav.getLocation().pathname).toBe('/b');
+  });
+
+  it('notifies subscribers on navigate and go', () => {
+    const nav = createMemoryNavigator(['/a']);
+    const listener = vi.fn();
+    const unsub = nav.subscribe(listener);
+    nav.navigate('/b');
+    nav.go(-1);
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsub();
+    nav.navigate('/c');
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Destinations resolve against the current entry exactly as the URL standard (and so the
+// History/Navigation API navigators, which hand the target to the browser) resolves them. The
+// expectations below are literal values from that standard; the table is also cross-checked against
+// `new URL` so a typo in a row cannot pin the wrong answer.
+// The same contract is documented in the README's "Resolving a navigation target".
+describe('createMemoryNavigator — URL resolution against the current entry', () => {
+  const initial = '/projects/one?q=old#intro';
+  const table: ReadonlyArray<{
+    readonly expected: { hash: string; pathname: string; search: string };
+    readonly initial?: string;
+    readonly target: string;
+  }> = [
+    { target: '?q=new', expected: { pathname: '/projects/one', search: '?q=new', hash: '' } },
+    {
+      target: '#section',
+      expected: { pathname: '/projects/one', search: '?q=old', hash: '#section' },
+    },
+    { target: '../sibling', expected: { pathname: '/sibling', search: '', hash: '' } },
+    { target: 'two', expected: { pathname: '/projects/two', search: '', hash: '' } },
+    { target: './two?x=1#h', expected: { pathname: '/projects/two', search: '?x=1', hash: '#h' } },
+    { target: '../../../up', expected: { pathname: '/up', search: '', hash: '' } },
+    { target: '/abs/./a/../b', expected: { pathname: '/abs/b', search: '', hash: '' } },
+    { target: '', expected: { pathname: '/projects/one', search: '?q=old', hash: '' } },
+    { target: '#', expected: { pathname: '/projects/one', search: '?q=old', hash: '' } },
+    { target: '?', expected: { pathname: '/projects/one', search: '', hash: '' } },
+    // A trailing-slash base keeps its last segment: a directory, not a file.
+    {
+      initial: '/projects/one/',
+      target: 'two',
+      expected: { pathname: '/projects/one/two', search: '', hash: '' },
+    },
+    {
+      initial: '/projects/one/',
+      target: '../two',
+      expected: { pathname: '/projects/two', search: '', hash: '' },
+    },
+    {
+      initial: '/projects/one/?q=old',
+      target: '?q=new',
+      expected: { pathname: '/projects/one/', search: '?q=new', hash: '' },
+    },
+  ];
+
+  for (const row of table) {
+    const from = row.initial ?? initial;
+    for (const replace of [false, true]) {
+      it(`${replace ? 'replace' : 'push'} ${JSON.stringify(row.target)} from ${from}`, () => {
+        const nav = createMemoryNavigator([from]);
+        nav.navigate(row.target, { replace });
+        const { pathname, search, hash } = nav.getLocation();
+        expect({ pathname, search, hash }).toEqual(row.expected);
+        const control = new URL(row.target, `https://example.test${from}`);
+        expect(row.expected).toEqual({
+          pathname: control.pathname,
+          search: control.search,
+          hash: control.hash,
+        });
+      });
+    }
+  }
+
+  it('resolves against the current entry after back, not the newest one', () => {
+    const nav = createMemoryNavigator(['/a/b']);
+    nav.navigate('/c/d');
+    nav.go(-1);
+    nav.navigate('e');
+    expect(nav.getLocation().pathname).toBe('/a/e');
+    expect(nav._entries().map((e) => e.pathname)).toEqual(['/a/b', '/a/e']);
+  });
+
+  it('initial entries are resolved too, against the root', () => {
+    const nav = createMemoryNavigator(['/a/../b', 'c?x=1']);
+    expect(nav._entries().map((e) => e.pathname)).toEqual(['/b', '/c']);
+    expect(nav.getLocation().search).toBe('?x=1');
+  });
+
+  it('never reads window or document', () => {
+    expect(typeof window).toBe('undefined');
+    expect(typeof document).toBe('undefined');
+    const nav = createMemoryNavigator(['/a/b']);
+    expect(() => nav.navigate('../x?y#z')).not.toThrow();
+    expect(nav.getLocation()).toMatchObject({ pathname: '/x', search: '?y', hash: '#z' });
+  });
+
+  it('absolute paths keep their state, truncate forward entries and notify subscribers', () => {
+    const nav = createMemoryNavigator(['/a']);
+    const seen: string[] = [];
+    nav.subscribe(() => seen.push(nav.getLocation().pathname));
+    nav.navigate('/b', { state: { n: 1 } });
+    nav.navigate('/c');
+    expect(nav.getLocation().state).toBeNull();
+    nav.go(-2);
+    expect(nav.getLocation().pathname).toBe('/a');
+    nav.navigate('/d', { state: { n: 2 } });
+    expect(nav._entries().map((e) => e.pathname)).toEqual(['/a', '/d']);
+    expect(nav.getLocation().state).toEqual({ n: 2 });
+    nav.go(1);
+    expect(nav.getLocation().pathname).toBe('/d');
+    nav.navigate('/e', { replace: true });
+    expect(nav._entries().map((e) => e.pathname)).toEqual(['/a', '/e']);
+    expect(seen).toEqual(['/b', '/c', '/a', '/d', '/e']);
+  });
+
+  it('each navigation mints a fresh key', () => {
+    const nav = createMemoryNavigator(['/a']);
+    const first = nav.getLocation().key;
+    nav.navigate('?x=1', { replace: true });
+    expect(nav.getLocation().key).not.toBe(first);
+  });
+});

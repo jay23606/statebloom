@@ -1,0 +1,37 @@
+# positive (invalid) and negative (valid) cases for rules/signal-polling.yml.
+id: signal-polling
+valid:
+  # A clock that drives its own signal.
+  - |
+    const seconds = signal(0);
+    setInterval(() => seconds.set(seconds() + 1), 1000);
+  # Untracked peek in a timer that writes the signal.
+  - |
+    const seconds = signal(0);
+    setInterval(() => seconds.set(seconds.peek() + 1), 1000);
+  # A timer that reads no signal.
+  - |
+    const status = signal('idle');
+    setInterval(() => refreshFromServer(), 30000);
+  # The reactive form: an effect reads the signal.
+  - |
+    const count = signal(0);
+    effect(() => render(count()));
+  # A callback passed by name is not inspected.
+  - |
+    const count = signal(0);
+    setInterval(tick, 1000);
+invalid:
+  # Polling a signal and a computed.
+  - |
+    const count = signal(0);
+    const ready = computed(() => count() > 0);
+    setInterval(() => {
+      if (ready()) render(count());
+    }, 500);
+  # window.setInterval, with a non-signal call read first.
+  - |
+    const draft = signal('');
+    const id = window.setInterval(() => {
+      log(draft());
+    }, 100);

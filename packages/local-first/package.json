@@ -1,0 +1,69 @@
+{
+  "name": "@statebloom/local-first",
+  "version": "0.1.0",
+  "files": [
+    "dist",
+    "API.md",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "!dist/**/*.test.*",
+    "!dist/**/*.d.ts.map",
+    "!dist/.tsbuildinfo",
+    "!dist/__fixtures__",
+    "!dist/test",
+    "!dist/multitab/testing.*"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statebloom/statebloom.git",
+    "directory": "packages/local-first"
+  },
+  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./internal": "./dist/internal.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "clean-dist": "rm -rf dist",
+    "prepack": "pnpm run clean-dist && pnpm run build",
+    "prepublishOnly": "node ../../scripts/statebloom-package-lifecycle.mjs require-docs",
+    "dev": "tsc -w",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*",
+    "@statebloom/observe": "workspace:*",
+    "@statebloom/boundaries": "workspace:*",
+    "kysely": "^0.29.7",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.12",
+    "@statebloom/view": "workspace:*",
+    "@typescript/typescript6": "^6.0.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "^0.5.12"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,555 @@
+/** @vitest-environment jsdom */
+// Per-field validation messages on multi-field declarative forms (WCAG 2.2 SC 3.3.1 Error
+// Identification / SC 3.3.3 Error Suggestion).
+//
+// `FormAssociatedElement` computes a specific "<Label> is not valid." message for every invalid
+// field into `validationIssuesByField`, and `DeclarativeFormElement.fieldTemplate()` renders it in a
+// per-field slot. With 2+ invalid fields the form-level summary is the generic "Review the
+// highlighted fields.", so without per-field slots every invalid control's `aria-describedby` would
+// point at that one generic string, and a screen-reader user landing on a highlighted control would
+// learn only that something, somewhere, is wrong.
+//
+// With a single invalid field the summary carries the specific text, adjacent and correctly
+// associated, so no inline slot renders. These tests pin both halves.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  defineDeclarativeForm,
+  DeclarativeFormElement,
+  type DeclarativeFormConfiguration,
+} from './declarative-form-element.js';
+import { defineFormElement, type FormSchemaResult } from '@statebloom/view/forms';
+
+defineDeclarativeForm('sb-declarative-form-a11y-test');
+
+// Exposes the otherwise-`protected` `fieldErrorId` so its validity independence (the invariant
+// `fieldErrorId`'s own doc comment names) is directly assertable rather than only inferable from the
+// describedby behavior the rest of this file covers.
+class ExposedFieldErrorIdForm extends DeclarativeFormElement {
+  public exposeFieldErrorId(field: string): string {
+    return this.fieldErrorId(field);
+  }
+
+  public exposeSummaryId(): string {
+    return this.validationSummaryId;
+  }
+}
+defineFormElement('sb-declarative-form-field-error-id-test', ExposedFieldErrorIdForm);
+
+/** A form whose `parse` fails for every field left blank, so a test picks how many are invalid. */
+/** The per-field error id and the summary id this exact instance generates. */
+function errorId(element: DeclarativeFormElement, field: string): string {
+  return (element as ExposedFieldErrorIdForm).exposeFieldErrorId(field);
+}
+function summaryId(element: DeclarativeFormElement): string {
+  return (element as ExposedFieldErrorIdForm).exposeSummaryId();
+}
+function idSelector(id: string): string {
+  return `[id="${id}"]`;
+}
+
+function mountForm(initialValues: Record<string, string>): DeclarativeFormElement {
+  const configuration: DeclarativeFormConfiguration = {
+    cancelLabel: 'Cancel',
+    fields: [
+      { kind: 'input', label: 'Email', name: 'email' },
+      { kind: 'input', label: 'Full name', name: 'fullName' },
+      { kind: 'textarea', label: 'Reason', name: 'reason' },
+    ],
+    initialValues,
+    onCancel: vi.fn(),
+    onCommit: vi.fn(),
+    parse: (draft): FormSchemaResult<unknown> => {
+      const issues = Object.entries(draft)
+        .filter(([, value]) => value === '')
+        .map(([name]) => ({ message: 'required', path: [name] }));
+      return issues.length > 0
+        ? { error: { issues }, success: false }
+        : { data: draft, success: true };
+    },
+    submitLabel: 'Save',
+  };
+  const element = document.createElement(
+    'sb-declarative-form-field-error-id-test'
+  ) as ExposedFieldErrorIdForm;
+  document.body.append(element);
+  element.configuration = configuration;
+  return element;
+}
+
+function submit(element: DeclarativeFormElement): void {
+  element
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+function control(element: DeclarativeFormElement, name: string): HTMLElement {
+  return element.querySelector<HTMLElement>(`[name="${name}"]`)!;
+}
+
+/** The text of whatever element(s) `control`'s `aria-describedby` actually resolves to. */
+function describedByText(element: DeclarativeFormElement, name: string): string {
+  const ids = (control(element, name).getAttribute('aria-describedby') ?? '')
+    .split(/\s+/u)
+    .filter(Boolean);
+  return ids
+    .map((id) => element.querySelector(`#${id}`)?.textContent?.trim() ?? `<dangling:${id}>`)
+    .join(' | ');
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('DeclarativeFormElement — per-field validation messages', () => {
+  it('surfaces each invalid field its own message when 2+ fields are invalid', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+
+    submit(element);
+
+    expect(describedByText(element, 'email')).toBe('Email is not valid.');
+    expect(describedByText(element, 'fullName')).toBe('Full name is not valid.');
+  });
+
+  it('associates the per-field message with its own control, not the shared summary', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+
+    submit(element);
+
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
+    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'fullName')
+    );
+    // The generic summary is still rendered for the form as a whole.
+    expect(element.querySelector(idSelector(summaryId(element)))?.textContent?.trim()).toBe(
+      'Review the highlighted fields.'
+    );
+  });
+
+  it('renders the per-field slot for a non-input kind too (textarea)', () => {
+    const element = mountForm({ email: '', fullName: 'Ada', reason: '' });
+
+    submit(element);
+
+    expect(describedByText(element, 'reason')).toBe('Reason is not valid.');
+  });
+
+  it('keeps exactly one live region so a failure is announced once', () => {
+    const element = mountForm({ email: '', fullName: '', reason: '' });
+
+    submit(element);
+
+    expect(element.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(element.querySelectorAll('[aria-live]')).toHaveLength(0);
+  });
+
+  it('does not duplicate the message when a single invalid field already fills the summary', () => {
+    // The single-field case (login): the summary carries the specific text, is adjacent to the
+    // field, and is what `aria-describedby` points at. An inline slot here would print the same
+    // sentence twice.
+    const element = mountForm({ email: '', fullName: 'Ada', reason: 'ok' });
+
+    submit(element);
+
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
+    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(describedByText(element, 'email')).toBe('Email is not valid.');
+  });
+
+  it('drops the per-field slot and its describedby token once the field becomes valid', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    submit(element);
+    expect(element.querySelector(idSelector(errorId(element, 'email')))).not.toBeNull();
+
+    const email = control(element, 'email') as HTMLInputElement;
+    email.value = 'ada@example.com';
+    email.dispatchEvent(new Event('input', { bubbles: true }));
+    submit(element);
+
+    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(email.getAttribute('aria-describedby')).toBeNull();
+    expect(email.getAttribute('aria-invalid')).toBe('false');
+  });
+});
+
+describe('DeclarativeFormElement — aria-describedby merge policy', () => {
+  it('preserves a foreign describedby token and puts the error id first', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    control(element, 'email').setAttribute('aria-describedby', 'consumer-help');
+
+    submit(element);
+
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      `${errorId(element, 'email')} consumer-help`
+    );
+  });
+
+  it('removes only its own token when the field recovers, leaving the foreign one', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    control(element, 'email').setAttribute('aria-describedby', 'consumer-help');
+    submit(element);
+
+    const email = control(element, 'email') as HTMLInputElement;
+    email.value = 'ada@example.com';
+    email.dispatchEvent(new Event('input', { bubbles: true }));
+    submit(element);
+
+    expect(email.getAttribute('aria-describedby')).toBe('consumer-help');
+  });
+
+  it('does not leave a stale error token behind when the summary id takes over', () => {
+    // Two invalid fields (per-field ids), then one invalid field (summary id). The token that no
+    // longer applies must be gone, not merely joined by the new one.
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    submit(element);
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
+
+    const fullName = control(element, 'fullName') as HTMLInputElement;
+    fullName.value = 'Ada';
+    fullName.dispatchEvent(new Event('input', { bubbles: true }));
+    submit(element);
+
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
+  });
+});
+
+// `fieldErrorId` must stay validity-independent. The same id names a field's inline
+// slot whether that field is currently valid, currently invalid, or has never been evaluated at
+// all. If it read `isFieldInvalid`/validity, a field flipping from valid to invalid could get a
+// different id than the one `aria-describedby` already points at, and the reference would go stale
+// (the field header comment's own warning: "or aria-describedby goes stale").
+describe('DeclarativeFormElement — fieldErrorId stays validity-independent', () => {
+  it('returns the identical id for a field regardless of its current validity', () => {
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    document.body.append(element);
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [{ kind: 'input', label: 'Email', name: 'email' }],
+      initialValues: { email: 'valid-already' },
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: (draft): FormSchemaResult<unknown> => ({ data: draft, success: true }),
+      submitLabel: 'Save',
+    };
+
+    // Never evaluated (pristine) and provably valid (parse always succeeds here): fieldErrorId
+    // does not consult `isFieldInvalid` at all, so both give the same string.
+    const idWhilePristineAndValid = element.exposeFieldErrorId('email');
+    expect(idWhilePristineAndValid).toMatch(/^declarative-form-\d+-email-error$/);
+
+    // Flip the same instance's field to invalid and ask again: still identical.
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [{ kind: 'input', label: 'Email', name: 'email' }],
+      initialValues: { email: '' },
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: (): FormSchemaResult<unknown> => ({
+        error: { issues: [{ message: 'invalid', path: ['email'] }] },
+        success: false,
+      }),
+      submitLabel: 'Save',
+    };
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const idWhileInvalid = element.exposeFieldErrorId('email');
+    expect(idWhileInvalid).toBe(idWhilePristineAndValid);
+  });
+
+  it('pristine field with an invalid initial value shows no inline error; the field shows one after blur', () => {
+    // Two fields so the inline slot renders at all (`inlineFieldError`'s doc: a single invalid
+    // field renders its text in the shared summary only), as in this file's multi-field pattern
+    // above.
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    document.body.append(element);
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [
+        { inputMode: 'email', kind: 'input', label: 'Email', name: 'email' },
+        { kind: 'input', label: 'Full name', name: 'fullName' },
+      ],
+      initialValues: { email: 'not-an-email', fullName: '' },
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: (draft): FormSchemaResult<unknown> => {
+        const issues: { message: string; path: string[] }[] = [];
+        if (!String(draft.email).includes('@')) {
+          issues.push({ message: 'invalid', path: ['email'] });
+        }
+        if (draft.fullName === '') {
+          issues.push({ message: 'required', path: ['fullName'] });
+        }
+        return issues.length > 0
+          ? { error: { issues }, success: false }
+          : { data: draft, success: true };
+      },
+      submitLabel: 'Save',
+    };
+
+    const email = element.querySelector<HTMLInputElement>('input[name="email"]')!;
+
+    // Pristine: bad value present from the start, never touched, so no inline slot and no
+    // aria-invalid.
+    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(email.getAttribute('aria-invalid')).toBe('false');
+
+    // Force both fields into the "2+ invalid" shape (so email's slot is the inline one, not the
+    // summary) by submitting once, then blur email to exercise the live-validated path too.
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    email.dispatchEvent(new Event('focusout', { bubbles: true }));
+
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(element.querySelector(idSelector(errorId(element, 'email')))?.textContent?.trim()).toBe(
+      'Email is not valid.'
+    );
+  });
+});
+
+// The nesting case this composer's `updateDraft` override handles. Delegating `kind: 'input'`/
+// `'textarea'` to the `@statebloom/ui` primitives puts a second `FormAssociatedElement` around each
+// native control, and its own inherited `clearValidation()` sweep fires (on the primitive's
+// `#handleInput`) before this form's does. That sweep strips the `aria-invalid="true"` marker this
+// form's base keys its describedby walk-back off, so without the override, editing an
+// invalid-but-never-blurred field would remove its inline error slot while leaving
+// `aria-describedby` pointing at the id that slot had. A dangling idref is silent everywhere except
+// in a screen reader, which is the failure mode §5k Rule 3 warns is unobservable.
+describe('DeclarativeFormElement — no dangling describedby after editing an invalid field', () => {
+  it('drops the per-field token as soon as its slot stops rendering, without a blur or a re-submit', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    submit(element);
+
+    // Two invalid fields: each carries its own inline slot and its own token.
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
+
+    // Type into `email` only. It was never blurred and is not live-validated, so this must clear the
+    // whole form's submit-time validation: slot and token together.
+    const email = control(element, 'email') as HTMLInputElement;
+    email.value = 'ada@example.com';
+    email.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(email.getAttribute('aria-describedby')).toBeNull();
+    // And the same for the other field, whose slot also stops rendering.
+    expect(element.querySelector(idSelector(errorId(element, 'fullName')))).toBeNull();
+    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('preserves a foreign describedby token through the same edit', () => {
+    const element = mountForm({ email: '', fullName: '', reason: 'ok' });
+    control(element, 'email').setAttribute('aria-describedby', 'consumer-help');
+    submit(element);
+
+    const email = control(element, 'email') as HTMLInputElement;
+    email.value = 'ada@example.com';
+    email.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(email.getAttribute('aria-describedby')).toBe('consumer-help');
+  });
+});
+
+// Ids are per instance: two forms on one page that share field names must not share ids, or a
+// label[for] / aria-describedby resolves to the first form's element.
+describe('DeclarativeFormElement — instance-unique ids', () => {
+  function mountPair(fieldName = 'priority'): ExposedFieldErrorIdForm {
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    document.body.append(element);
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [
+        {
+          kind: 'select',
+          label: 'Priority',
+          name: fieldName,
+          options: [{ label: 'a', value: 'a' }],
+        },
+        { kind: 'number', label: 'Qty', name: 'qty' },
+        { kind: 'input', label: 'Title', name: 'title' },
+      ],
+      initialValues: { [fieldName]: 'a', qty: '1', title: '' },
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: (): FormSchemaResult<unknown> => ({
+        error: {
+          issues: [
+            { message: 'bad', path: ['qty'] },
+            { message: 'bad', path: ['title'] },
+          ],
+        },
+        success: false,
+      }),
+      submitLabel: 'Save',
+    };
+    return element;
+  }
+
+  it('two mounted forms with the same field names keep unique ids', () => {
+    const a = mountPair();
+    const b = mountPair();
+    submit(a);
+    submit(b);
+
+    const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(summaryId(a)).not.toBe(summaryId(b));
+    expect(errorId(a, 'qty')).not.toBe(errorId(b, 'qty'));
+  });
+
+  it("second form's select is labelled by its own label", () => {
+    const a = mountPair();
+    const b = mountPair();
+
+    const selectB = b.querySelector<HTMLSelectElement>('select')!;
+    expect(selectB.labels).toHaveLength(1);
+    expect(selectB.labels![0]!.closest('sb-declarative-form-field-error-id-test')).toBe(b);
+    expect(a.querySelector<HTMLSelectElement>('select')!.labels).toHaveLength(1);
+    const numberB = b.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect(numberB.labels).toHaveLength(1);
+    expect(numberB.labels![0]!.closest('sb-declarative-form-field-error-id-test')).toBe(b);
+  });
+
+  it("each form's controls describe only their own form's error", () => {
+    const a = mountPair();
+    const b = mountPair();
+    submit(a);
+    submit(b);
+
+    for (const form of [a, b]) {
+      expect(control(form, 'qty').getAttribute('aria-describedby')).toBe(errorId(form, 'qty'));
+      expect(form.querySelector(idSelector(errorId(form, 'qty')))).not.toBeNull();
+    }
+    expect(control(b, 'qty').getAttribute('aria-describedby')).not.toBe(errorId(a, 'qty'));
+  });
+
+  it('keeps every id stable across re-renders of one instance', () => {
+    const element = mountPair();
+    const before = { error: errorId(element, 'qty'), summary: summaryId(element) };
+    const selectId = element.querySelector('select')!.id;
+    submit(element);
+    (control(element, 'qty') as HTMLInputElement).value = '5';
+    control(element, 'qty').dispatchEvent(new Event('input', { bubbles: true }));
+    submit(element);
+
+    expect(errorId(element, 'qty')).toBe(before.error);
+    expect(summaryId(element)).toBe(before.summary);
+    expect(element.querySelector('select')!.id).toBe(selectId);
+  });
+
+  it('yields a single valid describedby token for a field name with spaces and specials', () => {
+    const element = mountPair('first name & "x"');
+    const id = errorId(element, 'first name & "x"');
+    expect(id).not.toMatch(/\s/);
+    // The select control id is a single token too, so label[for] resolves.
+    const select = element.querySelector<HTMLSelectElement>('select')!;
+    expect(select.id).not.toMatch(/\s/);
+    expect(select.labels).toHaveLength(1);
+  });
+
+  it('preserves a consumer describedby token alongside the instance-scoped error id', () => {
+    const a = mountPair();
+    const b = mountPair();
+    control(b, 'qty').setAttribute('aria-describedby', 'consumer-help');
+    submit(a);
+    submit(b);
+
+    expect(control(b, 'qty').getAttribute('aria-describedby')).toBe(
+      `${errorId(b, 'qty')} consumer-help`
+    );
+    // Another instance's token is foreign to this form and is kept, never treated as its own.
+    control(b, 'qty').setAttribute('aria-describedby', `${errorId(a, 'qty')} consumer-help`);
+    submit(b);
+    expect(control(b, 'qty').getAttribute('aria-describedby')).toBe(
+      `${errorId(b, 'qty')} ${errorId(a, 'qty')} consumer-help`
+    );
+  });
+});
+
+// A field's control id and its error-slot id are different roles in one id space. `x-error`'s control
+// must not take the id `x`'s error slot uses, or `aria-describedby` and `label[for]` resolve to the
+// wrong element. Each pair below collides under a plain suffix scheme (`x` / `x-error`), a plain
+// prefix scheme (`y` / `error-y`) or a naive escape (`a b` / `a%20b`). Both declaration orders run:
+// a duplicate id resolves to whichever element comes first, so one order alone can hide it.
+const collidingFields = [
+  { kind: 'number', label: 'X error', name: 'x-error' },
+  { kind: 'number', label: 'X', name: 'x' },
+  { kind: 'input', label: 'Y', name: 'y' },
+  { kind: 'number', label: 'Error Y', name: 'error-y' },
+  { kind: 'number', label: 'Spaced', name: 'a b' },
+  { kind: 'number', label: 'Escaped', name: 'a%20b' },
+] as const;
+
+describe.each([
+  ['declared in order', collidingFields],
+  ['declared in reverse', [...collidingFields].reverse()],
+])('DeclarativeFormElement — ids never collide across fields and roles, %s', (_order, fields) => {
+  function mountColliding(): ExposedFieldErrorIdForm {
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    document.body.append(element);
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [...fields],
+      initialValues: Object.fromEntries(fields.map((field) => [field.name, ''])),
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: (draft): FormSchemaResult<unknown> => {
+        const issues = Object.keys(draft).map((name) => ({ message: 'required', path: [name] }));
+        return { error: { issues }, success: false };
+      },
+      submitLabel: 'Save',
+    };
+    submit(element);
+    return element;
+  }
+
+  const controlOf = (element: DeclarativeFormElement, name: string): HTMLElement =>
+    [...element.querySelectorAll<HTMLElement>('[name]')].find(
+      (node) => node.getAttribute('name') === name
+    )!;
+
+  it('renders no duplicate id', () => {
+    const element = mountColliding();
+    const ids = [...element.querySelectorAll('[id]')].map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const field of fields) {
+      expect(errorId(element, field.name)).not.toMatch(/\s/u);
+    }
+  });
+
+  it("each control's aria-describedby resolves to its own field's error slot", () => {
+    const element = mountColliding();
+    for (const field of fields) {
+      const tokens = (controlOf(element, field.name).getAttribute('aria-describedby') ?? '')
+        .split(/\s+/u)
+        .filter(Boolean);
+      expect(tokens).toEqual([errorId(element, field.name)]);
+      const target = document.getElementById(tokens[0]!);
+      expect(target?.tagName).toBe('P');
+      expect(target?.textContent?.trim()).toBe(`${field.label} is not valid.`);
+    }
+  });
+
+  it("each label[for] resolves to its own field's control", () => {
+    const element = mountColliding();
+    for (const field of fields.filter((candidate) => candidate.kind === 'number')) {
+      // The filter above leaves `kind: 'number'` fields, which render a raw `<input>`.
+      const control = controlOf(element, field.name) as HTMLInputElement;
+      expect([...control.labels!].map((label) => label.textContent?.trim())).toEqual([field.label]);
+      expect(document.getElementById(control.id)).toBe(control);
+    }
+  });
+});

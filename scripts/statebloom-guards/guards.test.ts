@@ -1,0 +1,526 @@
+// Negative controls for the StateBloom guards in this directory: each guard runs as a real process
+// against a fixture tree (`--root`) and must fail on a planted violation and pass without it.
+// Runs in the exported StateBloom repository (`pnpm run test:guards`) and in the monorepo's scripts
+// suite.
+
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, '../..');
+const scratch = mkdtempSync(join(tmpdir(), 'statebloom-guards-'));
+let fixtureCount = 0;
+
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** A fresh fixture root holding `files` (root-relative path => content). */
+function fixture(files: Record<string, string>): string {
+  fixtureCount += 1;
+  const root = join(scratch, `f${fixtureCount}`);
+  for (const [rel, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), content);
+  }
+  mkdirSync(root, { recursive: true });
+  return root;
+}
+
+function guard(name: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+  const result = spawnSync(process.execPath, [join(HERE, `${name}.mjs`), ...args], {
+    encoding: 'utf8',
+    env,
+  });
+  return { status: result.status, out: `${result.stdout}${result.stderr}` };
+}
+
+describe('design-tokens', () => {
+  const ok = { 'packages/ui/src/a.ts': "export const c = 'bg-success-soft z-overlay ms-2';\n" };
+
+  it('passes semantic utilities, comments that name a banned one, and the icon registry', () => {
+    const root = fixture({
+      ...ok,
+      'packages/view/src/b.ts': '// bg-red-500 and z-50 named in prose\nexport const d = 1;\n',
+      'packages/view/src/icon.ts': 'export const i = `<svg viewBox="0 0 24 24"></svg>`;\n',
+    });
+    expect(guard('design-tokens', ['--root', root]).status).toBe(0);
+  });
+
+  it.each([
+    ['design-token-palette-color', 'packages/view/src/x.ts', "export const c = 'bg-red-500';\n"],
+    ['design-token-class-const', 'packages/view/src/x.ts', "export const BTN_PRIMARY = 'px-2';\n"],
+    ['design-token-inline-svg', 'packages/ui/src/x.ts', 'export const s = `<svg>`;\n'],
+    ['design-token-z-index', 'packages/ui/src/x.ts', "export const c = 'z-[100]';\n"],
+    ['design-token-logical-properties', 'packages/ui/src/x.ts', "export const c = 'ml-2';\n"],
+  ])('fails on a planted %s violation', (id, rel, content) => {
+    const result = guard('design-tokens', ['--root', fixture({ ...ok, [rel]: content })]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`[${id}] ${rel}:1`);
+  });
+
+  it('refuses to report green on an empty tree', () => {
+    expect(guard('design-tokens', ['--root', fixture({})]).status).toBe(2);
+  });
+});
+
+describe('layout-animations', () => {
+  const ok = {
+    'packages/ui/variants.css':
+      '.a {\n  transition: opacity 150ms,\n    transform 150ms;\n  min-width: 0;\n}\n',
+    'packages/view/src/a.ts': "export const c = 'transition-[opacity] transition-[min-height]';\n",
+    // Generated from the sources: not scanned.
+    'packages/ui/styles.css': '.w { transition-property: width; }\n',
+  };
+
+  it('passes composited transitions, min/max sizes and the generated stylesheet', () => {
+    expect(guard('layout-animations', ['--root', fixture(ok)]).status).toBe(0);
+  });
+
+  it.each([
+    [
+      'a multi-line transition',
+      'packages/ui/x.css:2',
+      '.b {\n  transition: opacity 1s,\n    width 1s;\n}\n',
+    ],
+    [
+      'a one-line rule',
+      'packages/ui/x.css:1',
+      '.b { color: red; transition-property: opacity, height; }\n',
+    ],
+    [
+      'a keyframes block',
+      'packages/view/src/x.css:1',
+      '@keyframes grow {\n  0% { opacity: 0; }\n  100% { height: 10px; }\n}\n',
+    ],
+    [
+      'a Tailwind transition utility',
+      'packages/ui/src/x.ts:1',
+      "export const c = 'transition-[height]';\n",
+    ],
+  ])('fails on %s animating a layout property', (_label, at, content) => {
+    const result = guard('layout-animations', [
+      '--root',
+      fixture({ ...ok, [at.split(':')[0]!]: content }),
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(at);
+  });
+});
+
+describe('aria-invalid-styling', () => {
+  const ok = {
+    'packages/ui/src/a.ts':
+      "// never aria-[invalid=true]: as a style\nexport const c = 'data-[invalid]:border-destructive';\nexport const a = 'aria-invalid=\"true\"';\n",
+    'packages/ui/src/a.test.ts': "expect(cls).not.toContain('aria-[invalid');\n",
+  };
+
+  it('passes data-invalid styling, the aria-invalid attribute, comments and tests', () => {
+    const result = guard('aria-invalid-styling', ['--root', fixture(ok)]);
+    expect(result.status).toBe(0);
+    expect(result.out).toContain('found 1 data-invalid styling seam');
+  });
+
+  it.each([
+    ['packages/view/src/x.ts', "export const c = 'aria-[invalid=true]:border-destructive';\n"],
+    ['packages/ui/src/x.css', '.f[aria-invalid="true"] { outline: 1px dashed; }\n'],
+  ])('fails on aria-invalid used as a style in %s', (rel, content) => {
+    const result = guard('aria-invalid-styling', ['--root', fixture({ ...ok, [rel]: content })]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`${rel}:1`);
+  });
+});
+
+describe('inline-style-attributes', () => {
+  const ok = {
+    'packages/view/src/a.ts': [
+      '// never style="color: red" in markup',
+      "export const t = html`<div ${styleProperties({ width: '40%' })} data-style=${x}></div>`;",
+      'export function f(el: HTMLElement): void {',
+      '  const style = el.style;',
+      "  style.setProperty('width', '40%');",
+      "  el.style.left = '0';",
+      '}',
+      '',
+    ].join('\n'),
+    'packages/ui/src/a.test.ts':
+      "expect(el.getAttribute('style')).toBe('');\nhtml`<i style=\"x\"></i>`;\n",
+  };
+
+  it('passes CSSOM writes, a variable named style, comments and tests', () => {
+    const result = guard('inline-style-attributes', ['--root', fixture(ok)]);
+    expect(result.status).toBe(0);
+    expect(result.out).toContain('OK inline-style-attributes');
+  });
+
+  it.each([
+    [
+      'a static style attribute',
+      'packages/view/src/x.ts:1',
+      'export const t = html`<ul style="position: fixed"></ul>`;\n',
+    ],
+    [
+      'a bound style attribute',
+      'packages/ui/src/x.ts:2',
+      'export const t = html`<div\n  style=${`width: ${w}%`}\n></div>`;\n',
+    ],
+    [
+      'a .style property binding',
+      'packages/devtools/src/x.ts:1',
+      "export const t = html`<div .style=${'left: 0'}></div>`;\n",
+    ],
+    ['setAttribute style', 'packages/ui/src/x.ts:1', "el.setAttribute('style', 'width: 1px');\n"],
+  ])('fails on %s', (_label, at, content) => {
+    const result = guard('inline-style-attributes', [
+      '--root',
+      fixture({ ...ok, [at.split(':')[0]!]: content }),
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`FAIL ${at}:`);
+  });
+
+  it('refuses to report green on an empty tree', () => {
+    expect(guard('inline-style-attributes', ['--root', fixture({})]).status).toBe(2);
+  });
+});
+
+describe('parse-once', () => {
+  const pkg = (name: string) => JSON.stringify({ name });
+  const ok = {
+    'packages/view/package.json': pkg('@statebloom/view'),
+    'packages/view/src/a.ts':
+      'export interface A { projectId: ProjectId; workspaceId: string; // parse-once-exempt: wire boundary\n}\n',
+    'packages/view/src/a.test.ts': 'const row: { workspaceId: string } = { workspaceId: "w" };\n',
+    // Not a StateBloom package: out of scope.
+    'packages/other/package.json': pkg('other'),
+    'packages/other/src/a.ts': 'export interface B { projectId: string }\n',
+  };
+
+  it('passes branded ids, exempted wire boundaries, tests and other packages', () => {
+    expect(guard('parse-once', ['--root', fixture(ok)]).status).toBe(0);
+  });
+
+  it('fails on a planted raw string id', () => {
+    const rel = 'packages/view/src/b.ts';
+    const result = guard('parse-once', [
+      '--root',
+      fixture({ ...ok, [rel]: 'export type T = { taskId: string };\n' }),
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`${rel}:1`);
+  });
+});
+
+describe('baseline-expiries', () => {
+  const header = '# ledger\n';
+  const row = (fields: string[]) => `${fields.join('\t')}\n`;
+  const good = [
+    'invoker-commands',
+    '2025-12-12',
+    '2028-06-12',
+    'packages/view/src/p.ts',
+    'The click fallback.',
+  ];
+  const run = (ledger: string, today = '2026-12-13') => {
+    const root = fixture({ 'packages/view/src/p.ts': 'export {};\n', 'ledger.tsv': ledger });
+    return guard('baseline-expiries', [
+      '--root',
+      root,
+      '--ledger',
+      join(root, 'ledger.tsv'),
+      '--today',
+      today,
+    ]);
+  };
+
+  it('passes an unexpired, correctly dated row and an empty ledger', () => {
+    expect(run(header + row(good)).status).toBe(0);
+    expect(run(header).status).toBe(0);
+  });
+
+  it.each([
+    ['an expired row', row(good), '2028-06-13'],
+    [
+      'a mis-computed expiry',
+      row([...good.slice(0, 2), '2028-07-12', ...good.slice(3)]),
+      '2026-12-13',
+    ],
+    [
+      'a missing fallback file',
+      row([...good.slice(0, 3), 'packages/view/src/gone.ts', good[4]!]),
+      '2026-12-13',
+    ],
+    ['a malformed row', row(good.slice(0, 4)), '2026-12-13'],
+    ['a calendar-invalid date', row([good[0]!, '2025-02-30', ...good.slice(2)]), '2026-12-13'],
+    ['a duplicate feature', row(good) + row(good), '2026-12-13'],
+  ])('fails on %s', (_label, rows, today) => {
+    expect(run(header + rows, today).status).toBe(1);
+  });
+
+  describe('a row naming several fallback files', () => {
+    const runFiles = (files: string) => {
+      const root = fixture({
+        'packages/view/src/p.ts': 'export {};\n',
+        'packages/view/src/q.ts': 'export {};\n',
+        'ledger.tsv': header + row([...good.slice(0, 3), files, good[4]!]),
+      });
+      return guard('baseline-expiries', [
+        '--root',
+        root,
+        '--ledger',
+        join(root, 'ledger.tsv'),
+        '--today',
+        '2026-12-13',
+      ]);
+    };
+
+    it('passes when every listed file exists', () => {
+      const result = runFiles('packages/view/src/p.ts|packages/view/src/q.ts');
+      expect(result.status).toBe(0);
+    });
+
+    it.each([
+      ['the second', 'packages/view/src/p.ts|packages/view/src/gone.ts'],
+      ['the first', 'packages/view/src/gone.ts|packages/view/src/q.ts'],
+    ])('fails naming the missing file when %s does not exist', (_label, files) => {
+      const result = runFiles(files);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain("fallback file 'packages/view/src/gone.ts' does not exist");
+      expect(result.out).not.toContain("'packages/view/src/q.ts' does not exist");
+      expect(result.out).not.toContain("'packages/view/src/p.ts' does not exist");
+    });
+  });
+
+  it('fails when the ledger is missing', () => {
+    const root = fixture({ 'x.txt': '' });
+    expect(
+      guard('baseline-expiries', ['--root', root, '--ledger', join(root, 'none.tsv')]).status
+    ).toBe(1);
+  });
+});
+
+describe('element-registration', () => {
+  const ok = {
+    'packages/view/src/a.ts': "defineElement('sb-alpha', Alpha);\n",
+    'packages/ui/src/b.ts': "customElements.define('sb-beta', Beta);\ndefineElement(name, Ctor);\n",
+    'packages/ui/src/b.test.ts': "customElements.define('sb-beta', Beta);\n",
+  };
+
+  it('passes unique literal tags, a forwarded variable tag and test re-registrations', () => {
+    const result = guard('element-registration', ['--root', fixture(ok)]);
+    expect(result.out).toContain('2 registration site(s)');
+    expect(result.status).toBe(0);
+  });
+
+  it.each([
+    ['packages/view/src/c.ts', "defineFormElement('sb-alpha', AlphaForm);\n"],
+    ['examples/demo/src/c.tsx', "customElements.define('sb-alpha', AlphaAgain);\n"],
+  ])('fails on a tag registered twice (%s)', (rel, content) => {
+    const result = guard('element-registration', ['--root', fixture({ ...ok, [rel]: content })]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('tag sb-alpha registered in');
+    expect(result.out).toContain(rel);
+  });
+});
+
+describe('docs-site-build-output', () => {
+  const MIRRORS = [
+    'tutorial',
+    'tokens',
+    'override-contract',
+    'api/local-first',
+    'api/boundaries',
+    'api/view',
+  ];
+  const built = () =>
+    Object.fromEntries(
+      [
+        'llms.txt',
+        'llms-full.txt',
+        '_headers',
+        'sitemap-index.xml',
+        ...[
+          ...MIRRORS,
+          'api/view/forms',
+          'api/view/latency-budget',
+          'api/view/overlays',
+          'api/view/signals',
+        ].map((s) => `${s}.md`),
+      ].map((f) => [`site/dist/${f}`, 'content\n'])
+    );
+
+  it('passes a complete build', () => {
+    expect(guard('docs-site-build-output', ['--root', fixture(built())]).status).toBe(0);
+  });
+
+  it('fails on a missing or empty agent-readiness file', () => {
+    const missing = built();
+    delete missing['site/dist/llms.txt'];
+    expect(guard('docs-site-build-output', ['--root', fixture(missing)]).status).toBe(1);
+    expect(
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/api/view.md': '' }),
+      ]).status
+    ).toBe(1);
+  });
+
+  it.each(['tokens', 'override-contract'])(
+    'fails when the generated %s page is not in the build',
+    (slug) => {
+      const files = built();
+      delete files[`site/dist/${slug}.md`];
+      const result = guard('docs-site-build-output', ['--root', fixture(files)]);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(`dist/${slug}.md`);
+      const empty = guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), [`site/dist/${slug}.md`]: '' }),
+      ]);
+      expect(empty.status).toBe(1);
+    }
+  );
+
+  it('expects the Component Reference mirror only where its generator exists', () => {
+    const root = fixture({ ...built(), 'site/scripts/gen-component-reference.mjs': '' });
+    const result = guard('docs-site-build-output', ['--root', root]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('dist/reference.md');
+  });
+
+  it('cannot run without a build', () => {
+    expect(guard('docs-site-build-output', ['--root', fixture({})]).status).toBe(2);
+  });
+});
+
+describe('site scripts', () => {
+  const listScripts = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? listScripts(join(dir, entry.name))
+        : entry.name.endsWith('.mjs')
+          ? [join(dir, entry.name)]
+          : []
+    );
+
+  it('parse: every site/scripts .mjs file passes node --check', () => {
+    const files = listScripts(join(REPO_ROOT, 'site/scripts'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+      expect({ file, status: result.status, err: result.stderr }).toEqual({
+        file,
+        status: 0,
+        err: '',
+      });
+    }
+  });
+});
+
+describe('ui-styles-drift', () => {
+  it('passes the committed stylesheet and fails on planted drift', () => {
+    expect(guard('ui-styles-drift', []).status).toBe(0);
+    const drifted = join(scratch, 'styles.css');
+    copyFileSync(join(REPO_ROOT, 'packages/ui/styles.css'), drifted);
+    writeFileSync(drifted, `${readFileSync(drifted, 'utf8')}.planted-drift {\n  color: red;\n}\n`);
+    const result = guard('ui-styles-drift', ['--styles', drifted]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('.planted-drift');
+  });
+});
+
+/** PATH with every workspace package's node_modules/.bin that holds lit-analyzer prepended. */
+function pathWithLitAnalyzer(): string {
+  const bins: string[] = [];
+  const visit = (dir: string, depth: number) => {
+    if (existsSync(join(dir, 'node_modules/.bin/lit-analyzer')))
+      bins.push(join(dir, 'node_modules/.bin'));
+    if (depth === 0) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+        visit(join(dir, entry.name), depth - 1);
+      }
+    }
+  };
+  visit(REPO_ROOT, 3);
+  return [...bins, process.env.PATH ?? ''].join(delimiter);
+}
+
+describe('lit-analyzer', () => {
+  const env = { ...process.env, PATH: pathWithLitAnalyzer() };
+  const tag = 'declare const html: (s: TemplateStringsArray, ...v: unknown[]) => unknown;\n';
+
+  it('passes a correct template and fails on a planted type error', () => {
+    const ok = {
+      // `one-time-code`, `enterkeyhint` and `@cancel` are valid; the analyzer learns them from its config.
+      'packages/ui/src/a.ts': `${tag}export const t = html\`<input autocomplete="one-time-code" enterkeyhint="go" @cancel=\${() => {}}>\`;\n`,
+    };
+    expect(guard('lit-analyzer', ['--root', fixture(ok)], env).status).toBe(0);
+    const bad = {
+      ...ok,
+      'packages/view/src/b.ts': `${tag}export const t = html\`<input .valueAsNumber=\${'text'}>\`;\n`,
+    };
+    const result = guard('lit-analyzer', ['--root', fixture(bad)], env);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('no-incompatible-type-binding');
+  });
+});
+
+describe('size-budget', async () => {
+  const { evaluateBudget, parseBudget, suggestedBudget } = await import('./size-budget.mjs');
+
+  it('passes under the budget, inside the slack', () => {
+    expect(evaluateBudget(15_067, 15_850).ok).toBe(true);
+  });
+
+  it('passes exactly at the budget', () => {
+    expect(evaluateBudget(15_850, 15_850).ok).toBe(true);
+  });
+
+  it('fails over the budget, naming the size, the budget and the difference', () => {
+    const { ok, message } = evaluateBudget(15_851, 15_850);
+    expect(ok).toBe(false);
+    expect(message).toContain('15,851');
+    expect(message).toContain('15,850');
+    expect(message).toContain('1 over');
+  });
+
+  it('passes at the edge of the slack and fails one byte past it', () => {
+    expect(evaluateBudget(10_000, 11_000).ok).toBe(true);
+    const far = evaluateBudget(10_000, 11_001);
+    expect(far.ok).toBe(false);
+    expect(far.message).toContain(String(suggestedBudget(10_000).toLocaleString('en-US')));
+  });
+
+  it('suggests the size plus 5%, rounded up to 50 bytes, and that value passes', () => {
+    expect(suggestedBudget(15_067)).toBe(15_850);
+    expect(evaluateBudget(15_067, suggestedBudget(15_067)).ok).toBe(true);
+  });
+
+  it('reads a valid budget file', () => {
+    expect(parseBudget('{"entryGzipBytes": 15850}')).toBe(15_850);
+  });
+
+  it.each([
+    ['invalid JSON', '{'],
+    ['a missing key', '{}'],
+    ['a string', '{"entryGzipBytes": "15850"}'],
+    ['a fraction', '{"entryGzipBytes": 1.5}'],
+    ['zero', '{"entryGzipBytes": 0}'],
+    ['a negative number', '{"entryGzipBytes": -1}'],
+    ['null', 'null'],
+  ])('rejects a malformed budget file: %s', (_name, text) => {
+    expect(() => parseBudget(text)).toThrow(/size-budget\.json/);
+  });
+});

@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# Generic rule (the generic half of `pnpm run check:element-registration`):
+#
+# `customElements.define(tagName, ctor)` writes to the one global, page-wide custom-element
+# registry. This is a platform-level fact, not an app convention: any custom-element-based app (or
+# library, or two versions of the same library on one host page) can accidentally register the same
+# tag name twice, which throws a `DOMException` ("already defined") at `customElements.define()`
+# call time — not at build/type-check time, so nothing catches it until the second registration
+# actually executes.
+#
+# This rule is the structural half of the guardrail: it identifies every literal-tag registration
+# call site (`customElements.define($TAG, $CLASS)` with a string-literal `$TAG`) so a companion
+# aggregator can compare `$TAG` values across every matched call site (including across files/
+# packages) and flag any tag registered more than once. That cross-site comparison is inherently
+# not expressible as a single ast-grep rule (ast-grep matches within one syntax tree at a time; it
+# has no "does this same literal appear in another file's match" primitive) — see
+# `bin/find-duplicate-tags.jq` and the README's "Testing this rule" section for how the two halves
+# compose and how each half is tested.
+#
+# A wrapped-helper shape (e.g. a project's own `defineFormElement(tag, ctor)` that itself calls
+# `customElements.define(name, ctor)` with a non-literal name) is common but app-specific — this
+# generic rule intentionally only matches the direct, literal-tag call shape; a consumer with its
+# own wrapper adds a second, local pattern for that shape and merges its matches into the same
+# aggregator (see README).
+#
+# Scope: only the bare 'customElements.define(...)' receiver is matched; 'window.'/'globalThis.'-qualified
+# receiver forms are intentionally out of scope (not an authored form in this codebase).
+id: custom-element-registration
+language: TypeScript
+severity: info
+message: >-
+  This registers `$TAG` as a global custom element. A tag can be registered once per page, so a second
+  registration of `$TAG` (another file, or a second copy of a package) throws a DOMException when
+  customElements.define() runs. Nothing to fix here unless `$TAG` is defined twice.
+rule:
+  any:
+    - pattern: customElements.define($TAG, $CLASS)
+    - pattern: customElements.define($TAG, $CLASS, $OPTIONS)

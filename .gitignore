@@ -1,62 +1,70 @@
-node_modules/
-dist/
-build/
-coverage/
-.turbo/
-*.tsbuildinfo
-
-.DS_Store
-*.log
+# Node
+node_modules
 npm-debug.log*
-.npmrc
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-debug.log*
 
+# Build
+dist
+# The framework-interop conformance fixture's real-browser bundle, built on demand by
+# scripts/check-framework-interop-conformance.mjs. Not `dist`, so the rule above misses it.
+examples/framework-interop-conformance/dist-browser
+packages/create-statebloom/bin/
+.tsbuildinfo
+stats.html
+
+# OS
+.DS_Store
+.!*!.DS_Store
+Thumbs.db
+
+# Environment
 .env
-.env.*
-!.env.example
+.env.local
+.env.*.local
 
-.idea/
+# IDE
 .vscode/*
-!.vscode/extensions.json
+!.vscode/settings.json
+.idea
+*.sublime-project
+*.sublime-workspace
 
-# Agent harness (RAVEN and per-tool adapters).
-#
-# Deliberately NOT vendored into this repository. These trees are installed and
-# upgraded per-developer by `raven install` / `raven upgrade`, so committing them
-# would put every upgrade in this project's public history, and would ship
-# executable agent hooks to contributors who never asked for them. Contributors
-# are free to install their own harness; none is required to build or test.
-#
-# See AGENTS.md, which stays committed and documents the conventions themselves.
-.agents/
-.claude/
-.codex/
-.raven/
+# Testing
+coverage
+.nyc_output
+playwright-report/
+test-results/
 
-# MCP server manifest. Same reasoning, with one addition: a committed .mcp.json
-# is config that causes command execution on clone — an agent session opening
-# this repo would offer to launch semgrep/semble/gitnexus/language-server
-# binaries a contributor may not have and did not ask for. AGENTS.md already
-# treats these as locally configured capabilities rather than dependencies.
-.mcp.json
+# Logs
+*.log
 
-# Machine-local agent settings. Listed separately on purpose: it must stay
-# ignored even if `.claude/` above is ever un-ignored to share project config.
-.claude/settings.local.json
+# Tooling and caches
+.turbo/
+**/.turbo/
+.cache/
+.temp/
+.tmp/
+out/
 
-# Raven guided-merge scratch artifacts
-.raven/merge/
-
-# GitNexus code-intelligence index. Derived output of `gitnexus analyze` and
-# deleted by `gitnexus clean` — a binary graph DB plus parse caches and runtime
-# lock state, ~8 MB. Same reasoning as .mcp.json above: a locally configured
-# capability, not a project dependency. Also keeps its cache JSON out of
-# `prettier --check .`, which reads this file.
-.gitnexus/
-
-# Machine-local session memory (Remember plugin). Already self-ignored by a
-# nested .remember/.gitignore, but Prettier only reads the root .gitignore, so
-# without an entry here `just fmt-check` fails on scratch files.
-.remember/
+# Generated per-package API reference and export index (`pnpm run gen:docs`).
+packages/*/API.md
+packages/view/help-exports.json
 
 # Machine-local just recipes, pulled in by `import? 'private.just'`
 private.just
+
+# Local agent tooling. Installed per developer and never part of this repository; nothing here is
+# needed to build, lint or test. Root-anchored, so the `.agents/` skill shipped inside
+# `packages/create-statebloom/template/` stays tracked.
+/.agents/
+/.claude/
+/.codex/
+/.raven/
+/.remember/
+/.mcp.json
+/.ignore
+/CLAUDE.md
+__pycache__/

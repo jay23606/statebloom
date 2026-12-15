@@ -1,0 +1,125 @@
+// Progress primitive. A stateless lit-html **template function** (decision D2,
+// guides/design_system_authoring.md §3): `progress(opts) => TemplateResult`, like
+// `spinner.ts`/`button.ts`. A progress bar's entire appearance is a pure function of its options (a
+// determinate fill width, or an indeterminate CSS animation); it has no interactive UI state of its
+// own, so it does not earn a custom element (contrast the stateful
+// `input`/`slider`/`switch`/`checkbox`).
+//
+// WAI-ARIA APG "progressbar" pattern (https://www.w3.org/WAI/ARIA/apg/patterns/meter/; the
+// progressbar role shares the meter pattern's value semantics): `role="progressbar"` always,
+// `aria-valuenow`/`aria-valuemin="0"`/`aria-valuemax` in determinate mode. In indeterminate mode
+// `aria-valuenow` (and its min/max siblings) are omitted entirely: a progressbar with no
+// `aria-valuenow` is itself the ARIA-correct signal that progress cannot be quantified, not a state
+// to layer an extra attribute on top of. Getting a truly absent attribute (not an empty string)
+// out of a single lit-html template requires each binding's type to stay a definite string in every
+// branch (lit-analyzer, run in the commit gate, rejects `nothing`/`undefined` on attributes it
+// expects typed), so the determinate and indeterminate cases are two separate `html` branches
+// below rather than one template threading `ifDefined`/`nothing` through the aria-value* trio.
+//
+// State (ADR-0008): `data-state="determinate"|"indeterminate"` on the track, a two-value state (not
+// a single flag), the same `data-state="on"|"off"` idiom `switch.ts`/`tabs.ts` use.
+//
+// Label: like `spinner.ts`'s `label` and `switch.ts`'s `label`, a progressbar has no content of its
+// own to fall back to for accessible-name computation, and unlike spinner's generic "Loading"
+// fallback there is no sensible generic default for "what is progressing", so `label` is required
+// here (following `switch.ts`'s reasoning, not spinner's).
+//
+// Motion: the indeterminate fill uses the built-in `animate-pulse` utility (an opacity keyframe, not
+// a layout-triggering width/position keyframe), so it passes the `pnpm run check:layout-animations`
+// guardrail (which targets width/height/top/left/right/bottom/margin/padding
+// transitions/keyframes), and pairs it with `motion-reduce:animate-none` so
+// `prefers-reduced-motion: reduce` users get a static bar instead (design_system.md's motion-tokens
+// convention). Both utilities are Tailwind built-ins, so no `@keyframes` are defined for this.
+import { html, nothing, styleProperties, type TemplateResult } from '@statebloom/view/view';
+import { cn } from './cn.js';
+
+/** One size scale everywhere (§1): track height only; the fill always fills the track. */
+export type ProgressSize = 'sm' | 'md' | 'lg';
+
+/** Options for `progress()`. */
+export interface ProgressOptions {
+  /**
+   * Escape-hatch extra classes on the track: **the override contract** (§2/§9). Merged last through
+   * `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically
+   * beats the primitive's own default.
+   */
+  readonly class?: string;
+  /** Indeterminate mode: ignores `value`, omits `aria-value*` entirely, animates the fill. */
+  readonly indeterminate?: boolean;
+  /** Required accessible name via `aria-label`; see the file header for why there is no default. */
+  readonly label: string;
+  readonly max?: number;
+  readonly size?: ProgressSize;
+  /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
+  readonly testId?: string;
+  /** Determinate value; clamped to `[0, max]`. */
+  readonly value?: number;
+}
+
+const trackBase = 'relative w-full overflow-hidden rounded-full bg-[color:var(--surface-muted)]';
+
+const trackSizes: Record<ProgressSize, string> = {
+  sm: 'h-1',
+  md: 'h-2',
+  lg: 'h-3',
+};
+
+const determinateFill = 'h-full rounded-full bg-[color:var(--accent-strong)]';
+const indeterminateFill =
+  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none';
+
+const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
+
+/** Compose the resolved class string for the progress track (exported for callers and tests). Takes
+ * only the axes that affect the track's class string (`label`/`value`/`max`/`indeterminate`/
+ * `testId` do not), so callers can omit the otherwise-required `label`. */
+export function progressClass(
+  options: Partial<Pick<ProgressOptions, 'class' | 'size'>> = {}
+): string {
+  const { size = 'md', class: extra } = options;
+  return cn(trackBase, trackSizes[size], extra);
+}
+
+/**
+ * The generic Progress primitive:
+ *
+ * ```ts
+ * progress({ label: 'Uploading', value: 30 });          // determinate, 30/100
+ * progress({ label: 'Syncing', indeterminate: true });   // indeterminate
+ * ```
+ */
+export function progress(options: ProgressOptions): TemplateResult {
+  const { label, testId, indeterminate = false } = options;
+  // Non-finite / non-positive `max` falls back to 100 and a non-finite `value` to 0, so an empty
+  // batch's `done / total` (NaN) never renders `aria-valuenow="NaN"` or a full-width fill.
+  const max = Number.isFinite(options.max) && options.max! > 0 ? options.max! : 100;
+  const rawValue = Number.isFinite(options.value) ? options.value! : 0;
+  const trackClass = progressClass(options);
+
+  if (indeterminate) {
+    return html`<div
+      aria-label=${label}
+      class=${trackClass}
+      data-state="indeterminate"
+      data-testid=${testId ?? nothing}
+      role="progressbar"
+    >
+      <div class=${indeterminateFill}></div>
+    </div>`;
+  }
+
+  const clamped = clamp(rawValue, max);
+  const pct = (clamped / max) * 100;
+  return html`<div
+    aria-label=${label}
+    aria-valuemax=${max}
+    aria-valuemin="0"
+    aria-valuenow=${clamped}
+    class=${trackClass}
+    data-state="determinate"
+    data-testid=${testId ?? nothing}
+    role="progressbar"
+  >
+    <div class=${determinateFill} ${styleProperties({ width: `${pct}%` })}></div>
+  </div>`;
+}

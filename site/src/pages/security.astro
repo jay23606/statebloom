@@ -1,0 +1,102 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Each statement on this page is pinned by packages/view/src/render.security.test.ts.
+
+const textAndAttr = `const name = signal('<img src=x onerror=alert(1)>');
+
+html\`<p title=\${name()}>\${name()}</p>\`;
+// The text node and the title attribute both hold the string literally.`;
+
+const urlAttr = `// Wrong: the value is written verbatim, so this link runs script when clicked.
+html\`<a href=\${userUrl}>profile</a>\`;
+
+// Right: allow-list the scheme before binding.
+const safe = /^https?:\\/\\//.test(userUrl) ? userUrl : '#';
+html\`<a href=\${safe}>profile</a>\`;`;
+---
+<DocsLayout title="Security model">
+  <h1>Security model of <code>html</code> and <code>render</code></h1>
+
+  <p>
+    <code>html</code>, <code>svg</code> and <code>render</code> from <code>@statebloom/view</code>
+    are built on lit-html. <code>render</code> wraps lit-html's renderer to batch event handlers and
+    changes nothing about how values reach the DOM. StateBloom adds no sanitizer: the protection
+    comes from how lit-html separates the template from the values bound into it.
+  </p>
+
+  <h2 id="escaped">What is escaped</h2>
+  <p>
+    The static parts of a template are trusted markup, because the author wrote them. Values
+    bound into it are never parsed as markup.
+  </p>
+  <ul>
+    <li>
+      A string in a text position (<code>{'${value}'}</code> between tags) becomes a text node. Tags
+      and entities in it render as visible characters, and no <code>&lt;script&gt;</code> or
+      <code>&lt;img&gt;</code> element is created.
+    </li>
+    <li>
+      A string in an attribute position (<code>title={'${value}'}</code>) is set as that attribute's
+      value. Quotes in it cannot end the attribute, so it cannot add attributes such as
+      <code>onclick</code>.
+    </li>
+    <li>
+      A <code>Node</code> bound into a text position is inserted as that node. Nothing re-parses it.
+    </li>
+  </ul>
+  <pre><code>{textAndAttr}</code></pre>
+
+  <h2 id="not-escaped">What is not escaped</h2>
+  <ul>
+    <li>
+      <strong>URL attributes.</strong> Escaping keeps a value inside its attribute, but
+      <code>href</code> is still a URL. A
+      <code>javascript:</code> value is written verbatim. Validate the scheme of any URL that
+      comes from a user.
+    </li>
+    <li>
+      <strong>Property bindings.</strong> <code>.prop={'${value}'}</code> assigns the value to the
+      DOM property unchanged. What the property does with it, for example parsing it as markup, is
+      up to the property.
+    </li>
+    <li>
+      <strong>The template literal itself.</strong> Building the template text from user input, so
+      that it is not bound as a value, makes that input trusted markup. Pass user input only
+      through <code>{'${}'}</code> bindings.
+    </li>
+  </ul>
+  <pre><code>{urlAttr}</code></pre>
+
+  <h2 id="content">Projected content</h2>
+  <p>
+    <code>inputs.content</code> in <code>defineView</code> holds the element's existing light-DOM
+    child nodes, moved at the first connect (see <a href="/content-projection/">Content &amp; Slots</a>).
+    It is not a string, and nothing parses it. Whatever markup the page already parsed into those
+    children is what renders, so it is as trustworthy as the markup that authored the element's
+    children.
+  </p>
+
+  <h2 id="escape-hatches">Escape hatches</h2>
+  <p>
+    <code>@statebloom/view</code> does not re-export lit-html's <code>unsafeHTML</code> or
+    <code>unsafeSVG</code>. Rendering a string as markup requires importing lit-html directly or
+    assigning <code>innerHTML</code>. Both are deliberate, visible choices in your own code, so a
+    search for those names finds every place a string becomes markup.
+  </p>
+
+  <p>See also <a href="/diagnostics/">Diagnostics</a>.</p>
+
+  <style>
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+  </style>
+</DocsLayout>

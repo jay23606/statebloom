@@ -1,0 +1,39 @@
+{
+  "name": "create-statebloom",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statebloom/statebloom.git",
+    "directory": "packages/create-statebloom"
+  },
+  "description": "Scaffolds a new StateBloom app (npm create statebloom)",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "bin": {
+    "create-statebloom": "./bin/create-statebloom.mjs"
+  },
+  "files": [
+    "bin",
+    "template",
+    "LICENSE",
+    "NOTICE",
+    "!bin/**/*.test.*",
+    "!bin/**/*.d.ts.map",
+    "!bin/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepack": "rm -rf bin && tsc",
+    "clean-dist": "rm -rf bin",
+    "dev": "tsc -w",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "typescript": "^7.0.2"
+  }
+}

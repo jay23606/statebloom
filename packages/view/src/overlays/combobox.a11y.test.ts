@@ -1,0 +1,298 @@
+/** @vitest-environment jsdom */
+// a11y coverage for ComboboxElement, with plain DOM assertions: ARIA combobox wiring, type-to-filter,
+// aria-activedescendant / data-highlighted roving, selection, no-match row, Escape/outside close,
+// scroll-into-view, and blur reconciliation.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ComboboxElement, type ComboboxConfiguration } from './combobox.js';
+
+beforeAll(() => {
+  if (!customElements.get('sb-combobox')) {
+    customElements.define('sb-combobox', ComboboxElement);
+  }
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const OPTIONS = [
+  { label: 'Ada Lovelace', value: 'ada' },
+  { label: 'Alan Turing', value: 'alan' },
+  { label: 'Grace Hopper', value: 'grace' },
+];
+
+interface Mounted {
+  el: ComboboxElement;
+  input: HTMLInputElement;
+  onChange: ReturnType<typeof vi.fn>;
+}
+
+function mount(overrides: Partial<ComboboxConfiguration> = {}): Mounted {
+  const el = document.createElement('sb-combobox') as ComboboxElement;
+  document.body.append(el);
+  const onChange = vi.fn();
+  el.configuration = { label: 'Assignee', onChange, options: OPTIONS, ...overrides };
+  const input = el.querySelector<HTMLInputElement>('[data-combobox-input]');
+  if (!input) throw new Error('combobox input not rendered');
+  return { el, input, onChange };
+}
+
+const key = (input: HTMLElement, k: string): void =>
+  void input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+
+const listbox = (el: ComboboxElement): HTMLElement | null =>
+  el.querySelector('[data-combobox-listbox]');
+
+const options = (el: ComboboxElement): HTMLElement[] =>
+  Array.from(el.querySelectorAll<HTMLElement>('[role="option"]'));
+
+describe('ComboboxElement a11y', () => {
+  it('renders an ARIA combobox that owns focus and starts collapsed', () => {
+    const { el, input } = mount();
+    expect(input.getAttribute('role')).toBe('combobox');
+    expect(input.getAttribute('aria-autocomplete')).toBe('list');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(input.getAttribute('aria-controls')).toBe(`${input.id}-listbox`);
+    expect(listbox(el)).toBeNull();
+  });
+
+  it('filters options as the user types and opens the listbox', () => {
+    const { el, input } = mount();
+    input.value = 'gr';
+    input.dispatchEvent(new Event('input'));
+
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    const opts = options(el);
+    expect(opts).toHaveLength(1);
+    expect(opts[0]!.textContent).toContain('Grace Hopper');
+    expect(listbox(el)!.getAttribute('data-state')).toBe('open');
+  });
+
+  it('tracks the active option with aria-activedescendant / data-highlighted via arrow keys', () => {
+    const { el, input } = mount();
+    key(input, 'ArrowDown'); // opens, highlights index 0
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-0`);
+    expect(options(el)[0]!.hasAttribute('data-highlighted')).toBe(true);
+
+    key(input, 'ArrowDown'); // highlights index 1
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-1`);
+    expect(options(el)[1]!.hasAttribute('data-highlighted')).toBe(true);
+
+    key(input, 'ArrowUp');
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-0`);
+  });
+
+  it('selects the active option on Enter — commits value, closes, notifies onChange', () => {
+    const { el, input, onChange } = mount();
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown'); // Alan Turing
+    key(input, 'Enter');
+
+    expect(onChange).toHaveBeenCalledWith('alan');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(listbox(el)).toBeNull();
+    expect(input.value).toBe('Alan Turing');
+  });
+
+  it('selects an option on pointer click', () => {
+    const { el, input, onChange } = mount();
+    input.focus();
+    // Open the list first.
+    key(input, 'ArrowDown');
+    const grace = options(el).find((li) => li.textContent?.includes('Grace'));
+    grace?.click();
+    expect(onChange).toHaveBeenCalledWith('grace');
+  });
+
+  // Mouse-selecting an option right after typing depends on the listbox's `mousedown` handler. Option
+  // `<li>`s are non-focusable, so a real `mousedown` on one would blur the focused input with
+  // `relatedTarget: null`; `#onBlur` treats that as a genuine focus-out and synchronously closes the
+  // list + reconciles the query, tearing the `<ul>` (and the option's `@click` handler) out of the DOM
+  // before `mouseup`/`click` fires, so `#selectOption` would never run. jsdom has no real
+  // focus/mousedown-default-action model, so this test can't reproduce the blur itself; it asserts
+  // the mechanism that prevents it in a real browser: `event.preventDefault()` on the listbox's
+  // `mousedown`, which stops the browser from moving focus away from the input, so no blur fires.
+  // The full type-then-pointer-select flow, in a real browser with a real focus model, is covered
+  // end-to-end by `member_crew_picker.spec.ts`.
+  it('prevents the default action on mousedown inside the listbox (keeps focus in the input)', () => {
+    const { el, input } = mount();
+    input.value = 'gr';
+    input.dispatchEvent(new Event('input'));
+    const grace = options(el).find((li) => li.textContent?.includes('Grace'));
+    if (!grace) throw new Error('expected a Grace Hopper option');
+
+    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    grace.dispatchEvent(mousedown);
+
+    expect(mousedown.defaultPrevented).toBe(true);
+  });
+
+  // The mousedown `preventDefault()` must not weaken genuine focus-out handling: a real focus-out
+  // (relatedTarget outside the element, e.g. Tab-ing to another control or clicking an unrelated part
+  // of the page) must still close the list and reconcile the query via `#onBlur` / `#reconcileQuery`.
+  // This exercises that path after the list was opened by typing (the same setup as the test above),
+  // distinct from the unmatched-query-blur coverage below.
+  it('still closes and reconciles on a genuine focus-out after typing', () => {
+    const { el, input, onChange } = mount({ value: 'ada' });
+    input.value = 'gr';
+    input.dispatchEvent(new Event('input'));
+    expect(listbox(el)).not.toBeNull();
+
+    input.dispatchEvent(new FocusEvent('blur', { relatedTarget: document.body }));
+
+    expect(listbox(el)).toBeNull();
+    expect(input.value).toBe('Ada Lovelace');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('marks the controlled selection with aria-selected + data-selected', () => {
+    const { el, input } = mount({ value: 'ada' });
+    key(input, 'ArrowDown'); // open (query is "Ada Lovelace" so only Ada matches)
+    const selected = el.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+    expect(selected).not.toBeNull();
+    expect(selected!.hasAttribute('data-selected')).toBe(true);
+    expect(selected!.textContent).toContain('Ada Lovelace');
+  });
+
+  it('shows a no-match row when nothing matches', () => {
+    const { el, input } = mount({ noMatchLabel: 'Nobody here' });
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    expect(options(el)).toHaveLength(0);
+    expect(listbox(el)?.textContent).toContain('Nobody here');
+  });
+
+  it('closes on Escape', () => {
+    const { el, input } = mount();
+    key(input, 'ArrowDown');
+    expect(listbox(el)).not.toBeNull();
+    key(input, 'Escape');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(listbox(el)).toBeNull();
+  });
+
+  it('closes on an outside pointer press', () => {
+    const { el, input } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    key(input, 'ArrowDown');
+    expect(listbox(el)).not.toBeNull();
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(listbox(el)).toBeNull();
+  });
+
+  // A disconnect while open (a lit-html reorder is a disconnect+reconnect) must not leave the list
+  // open without outside dismissal. Like the menus, the combobox comes back closed, and a fresh open
+  // dismisses on an outside press again.
+  it('comes back closed after a disconnect while open, with outside dismissal intact', () => {
+    const { el, input } = mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    key(input, 'ArrowDown');
+    expect(listbox(el)).not.toBeNull();
+
+    el.remove();
+    document.body.append(el);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(listbox(el)).toBeNull();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    key(input, 'ArrowDown');
+    expect(listbox(el)).not.toBeNull();
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(listbox(el)).toBeNull();
+  });
+
+  // Keyboard nav scrolls the highlighted option into view (jsdom leaves scrollIntoView undefined, so
+  // we install a spy for the assertion).
+  it('scrolls the active option into view on keyboard navigation', () => {
+    const spy = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = spy;
+    try {
+      const { input } = mount();
+      key(input, 'ArrowDown'); // opens + highlights index 0
+      key(input, 'ArrowDown'); // moves to index 1
+      expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  // Blurring away with an unmatched query reconciles the input back to a valid state.
+  it('restores the selected label when blurred with an unmatched query', () => {
+    const { el, input, onChange } = mount({ value: 'ada' });
+    // Controlled value 'ada' seeds the query with "Ada Lovelace"; overwrite it with garbage.
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    expect(input.value).toBe('zzz');
+
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    input.dispatchEvent(new FocusEvent('blur', { relatedTarget: outside }));
+
+    expect(input.value).toBe('Ada Lovelace');
+    expect(listbox(el)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled(); // reconciliation is not a selection
+  });
+
+  it('clears an unmatched query on blur when nothing is selected', () => {
+    const { input } = mount();
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    input.dispatchEvent(new FocusEvent('blur', { relatedTarget: outside }));
+
+    expect(input.value).toBe('');
+  });
+
+  it('does not reconcile on a blur that keeps focus inside the element', () => {
+    const { el, input } = mount();
+    input.value = 'gr';
+    input.dispatchEvent(new Event('input'));
+    // relatedTarget inside the component (e.g. listbox interaction) is not a real focus-out.
+    input.dispatchEvent(new FocusEvent('blur', { relatedTarget: input }));
+    expect(input.value).toBe('gr');
+    expect(listbox(el)).not.toBeNull();
+  });
+
+  describe('controlled value reconciliation', () => {
+    const cfg = (el: ComboboxElement): ComboboxConfiguration => {
+      if (!el.configuration) throw new Error('no configuration');
+      return el.configuration;
+    };
+
+    it('externally clearing the selection clears the label without blur or onChange', () => {
+      const { el, input, onChange } = mount({ value: 'ada' });
+      expect(input.value).toBe('Ada Lovelace');
+      el.configuration = { ...cfg(el), value: '' };
+      expect(input.value).toBe('');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('changing the selection updates the label; a removed/unmatched selection keeps no stale label', () => {
+      const { el, input } = mount({ value: 'ada' });
+      el.configuration = { ...cfg(el), value: 'grace' };
+      expect(input.value).toBe('Grace Hopper');
+      el.configuration = { ...cfg(el), value: 'missing' };
+      expect(input.value).toBe('');
+      el.configuration = { ...cfg(el), value: 'alan' };
+      el.configuration = {
+        ...cfg(el),
+        value: 'alan',
+        options: OPTIONS.filter((o) => o.value !== 'alan'),
+      };
+      expect(input.value).toBe('');
+    });
+
+    it('an unrelated configuration update keeps the in-progress query', () => {
+      const { el, input } = mount({ value: 'ada' });
+      input.value = 'gr';
+      input.dispatchEvent(new Event('input'));
+      el.configuration = { ...cfg(el), label: 'Assignee 2', value: 'ada' };
+      expect(input.value).toBe('gr');
+    });
+  });
+});

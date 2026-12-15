@@ -1,0 +1,72 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Every claim names the code or test that proves it. Keep it in step with the
+// "Sync and conflict policy" section of packages/local-first/README.md.
+---
+<DocsLayout title="Sync and conflict policy">
+  <h1>Sync and conflict policy of <code>@statebloom/local-first</code></h1>
+
+  <p>
+    This page states what the package does and does not do when a write meets a server. Each claim
+    names the code or test that proves it; paths are relative to <code>packages/local-first/src/</code>.
+    The same statement is in the package README.
+  </p>
+  <h2 id="conflicts">Conflict policy: the server decides, the client never merges</h2>
+  <ul>
+    <li>A write is an intent that carries the <code>expectedRevision</code> of the row it was computed against (<code>intent/machine.ts</code>, <code>NewIntent</code>). The server compares it with the row's current revision.</li>
+    <li>A stale revision comes back as a <code>conflict</code> result with the server's current row. The intent is rejected, the optimistic overlay stops applying so the projection returns to the server value, and the conflict is recorded. The change is never applied silently. Proof: <code>intent/machine.test.ts</code> ("I4: a stale expectedRevision surfaces a conflict and never silently applies"), <code>intent/coordinator.test.ts</code> ("surfaces a conflict from the API and rolls the projection back to base").</li>
+    <li><code>resolveConflict</code> (<code>intent/conflict.ts</code>) lists the fields whose attempted value differs from the server's and the revision gap. What happens next is the application's choice: the coordinator keeps the conflict until <code>resolveConflict(intentId)</code> clears it, and an overwrite is a new intent emitted at the server's revision (<code>intent/coordinator.test.ts</code>, "exposes surfaced conflicts and resolves them").</li>
+    <li>A refusal that is not a conflict (a 4xx or 5xx other than the retryable statuses) reverts the overlay and is recorded as a reject until <code>acknowledgeReject</code> (<code>intent/coordinator.test.ts</code>, "surfaces a plain reject"). A retryable status (408, 429, 502, 503, 504) keeps the overlay and requeues the write; the coordinator re-flushes automatically up to <code>DEFAULT_RETRY_ATTEMPT_CAP</code> (3) times, after which the write stays queued until the next flush (<code>intent/bindings.test.ts</code>, <code></code>; <code>intent/coordinator.test.ts</code>, "stops auto-scheduling once the retry attempt cap is reached").</li>
+    <li>Between two queued local writes to one entity, a later write replaces an earlier one only when it writes every key the earlier one wrote. Otherwise both stay queued, in order, each with its own <code>expectedRevision</code> (<code>intent/machine.ts</code>, <code>supersededBy</code>; <code>intent/coordinator.test.ts</code>, <code></code>).</li>
+    <li>A write queued behind another write to the same entity is rebased onto the revision the earlier write produced, so a client does not conflict with itself. A foreign write in between still conflicts (<code>intent/coordinator.test.ts</code>, "rebases the coexisting queued intent onto its predecessor ack" and "still conflicts when a foreign write lands between the ack and the queued intent flush").</li>
+    <li>Synced rows are authoritative: an upsert from the sync feed replaces the base row, and an intent stops overlaying once the base reaches its revision (<code>intent/machine.test.ts</code>, "I1/I5").</li>
+  </ul>
+  <p>
+    There is no CRDT, no operational transform and no automatic field-level merge. Concurrent edits to
+  </p>
+  <p>
+    different fields of one row still conflict, because the revision is per row.
+  </p>
+  <h2 id="server">The server is bring-your-own</h2>
+  <p>
+    The package ships no server, no wire format and no transport. The application supplies:
+  </p>
+  <ul>
+    <li><code>IntentSubmitPort.submit(intent)</code> (<code>intent/coordinator.ts</code>), which sends one write and returns <code>ack</code>, <code>reject</code>, <code>conflict</code> or <code>retry</code>. <code>createHttpIntentSubmitPort</code> and <code>toServerResult</code> (<code>intent/bindings.ts</code>) map HTTP statuses onto those results for a REST-style server; the table is pinned by <code>intent/bindings.test.ts</code> (<code>toServerResult</code>).</li>
+    <li>A <code>SyncSource</code> (<code>sync/sync-source.ts</code>), which streams <code>upsert</code>, <code>delete</code> and <code>reset</code> row changes into the store. Any feed that satisfies the interface works.</li>
+    <li>A server that keeps a per-row revision, rejects a write whose expected revision is stale, and reports the revision a write produced. Submits are replayed after a crash, so the server must treat a repeated <code>intent_id</code> as the same write (<code>intent/bindings.ts</code>, <code>bootCoordinator</code>).</li>
+  </ul>
+  <h2 id="schema">Schema changes discard the local database</h2>
+  <p>
+    The client schema is a DDL string plus a version number, both owned by the application
+  </p>
+  <p>
+    (<code>ClientSchema</code>, <code>schema-loader.ts</code>). The loader creates tables with <code>CREATE TABLE IF NOT EXISTS</code>,
+  </p>
+  <p>
+    so it never alters an existing table. It stamps the version and a hash of the DDL in <code>statebloom_meta</code>.
+  </p>
+  <ul>
+    <li><code>discardStaleSchema</code> compares the stamped version and DDL hash with the current ones. On a mismatch of either it drops every table the DDL defines and the stamp, and the application reloads the schema and re-syncs from the server. It does not migrate rows. A fresh database or one at the current version is left alone (<code>schema-loader.test.ts</code>, "leaves a fresh DB and a same-version DB untouched"). A changed DDL under an unchanged version is stale too (<code>schema-loader.test.ts</code>, "drops the tables and keeps the intents when only the DDL changed"); comment and whitespace changes are not, and a database stamped before the hash existed is judged on its version alone.</li>
+    <li>Before the drop it reads the intent log, the only copy of writes the server has not seen, and returns the rows on <code>preservedIntents</code> with <code>intentCount</code>. The application re-inserts them after <code>loadSchema</code>; they then replay (<code>schema-loader.test.ts</code>, "returns the queued intents and their count; they replay after loadSchema").</li>
+    <li><code>bootCoordinator</code> takes an optional <code>schema</code>. With it, boot discards a stale schema, loads the schema, re-inserts the preserved intents and stamps the new version in one transaction, then rehydrates the log and starts a <code>flush</code> of the queued writes without awaiting it (<code>schema-loader.test.ts</code>, "discards a stale schema, replays the preserved intents and flushes them", and the suite "bootCoordinator schema upgrade is one atomic unit"). A boot that stops or fails inside the transaction leaves the previous schema and its intent log, and the next boot retries the upgrade (<code>schema-loader.test.ts</code>, "bootCoordinator keeps the preserved intents when the boot dies after the drop"). A preserved conflict keeps its <code>conflict_snapshot</code> (<code>schema-loader.test.ts</code>, "a preserved conflict keeps its conflict_snapshot across a schema-upgrade boot"). Without it, calling <code>discardStaleSchema</code> and restoring the intents is the application's job.</li>
+  </ul>
+  <h2 id="offline">Offline behaviour</h2>
+  <ul>
+    <li>Reads and writes go to the local PGlite store, so they need no network. An emitted intent is persisted before <code>emit</code> resolves (<code>intent/coordinator.test.ts</code>, "runs command → intent → ack → sync-back → GC, persisting each transition").</li>
+    <li>If <code>submit</code> throws, the intent returns to <code>queued</code>, the batch stops, and the error goes to <code>onSubmitError</code>. The next <code>flush</code> replays it (<code>intent/coordinator.test.ts</code>, "requeues a pending intent when the transport fails, then replays it on the next flush").</li>
+    <li>Queued writes survive a reload and are sent in the order they were made, a create before its edits (<code>intent/bindings.test.ts</code>, "sends the create before the edit after a reload, and both confirm" and "replays same-millisecond edits in emit order after a reload"). A write that was in flight when the worker died is returned to <code>queued</code> on boot and sent again (<code>intent/bindings.test.ts</code>, "replays a write the worker died holding in flight, and keeps its optimistic overlay").</li>
+    <li>Durability is that of the <code>dataDir</code> given to the engine; an in-memory directory does not survive a reload.</li>
+    <li>The package does not detect connectivity. The application calls <code>flush</code> on reconnect and at boot (<code>intent/coordinator.ts</code>, retry notes on <code>IntentRetrying</code>).</li>
+    <li>Leaving a workspace (<code>evictWorkspace</code>) deletes its intents and rows, including unsent writes (<code>intent/coordinator.test.ts</code>, <code>coordinator.evictWorkspace</code>).</li>
+  </ul>
+  <h2 id="limitations">Open limitations</h2>
+  <ul>
+    <li>No automatic merge of concurrent edits; every stale write is surfaced to the application.</li>
+    <li>Conflicts are per row, not per field.</li>
+    <li>Schema changes discard and re-sync the local database. A client that is offline when its schema changes has nothing to read until it syncs again.</li>
+    <li>The package does not detect connectivity. Without <code>bootCoordinator</code>'s <code>schema</code> option the application calls <code>discardStaleSchema</code> and restores the preserved intents itself.</li>
+    <li>Writes are not guaranteed to be idempotent by the package; that depends on the server's handling of <code>intent_id</code>.</li>
+    <li>No server is provided, so there is no reference implementation of the revision check in this package.</li>
+  </ul>
+</DocsLayout>

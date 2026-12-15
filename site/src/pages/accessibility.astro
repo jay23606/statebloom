@@ -1,0 +1,321 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Accessible components. Hand-authored guide to building your own components to the bar
+// StateBloom's shipped primitives meet. It links that bar rather than restating it, and every
+// behavioural claim names the test that proves it; a claim with no named test does not belong
+// here. Test names are quoted verbatim; if you rename one, update this page.
+//
+// The worked example is the create-statebloom scaffold's src/rename-title.ts and its
+// src/rename-title.a11y.test.ts, run against packed tarballs by `pnpm smoke:create-statebloom`'s
+// `test` step. Light/dark rendering and reduced-motion behavior of this page are checked by
+// scripts/check-docs-site-rendering.mjs, the last step of `docs-site-build`.
+const repo = 'https://github.com/statebloom/statebloom/blob/main';
+const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-title.a11y.test.ts`;
+---
+<DocsLayout
+  title="Accessible components"
+  description="How to build StateBloom components that work with a keyboard and a screen reader, and how to test that they do."
+>
+  <h1>Accessible components</h1>
+
+  <p>
+    Every primitive StateBloom ships meets one accessibility bar, and automated tests enforce it:
+    keyboard operation, visible focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced
+    colors, text spacing, and an axe scan in five themes. This page is about the components
+    <em>you</em> write with <code>defineView</code>: how to build them to the same bar, and how to
+    test that they meet it. Each rule below names the test that proves StateBloom's own code follows
+    it.
+  </p>
+
+  <p>
+    A project created with <code>npm create statebloom</code> contains a worked example:
+    <code>src/rename-title.ts</code>, an inline "rename" control, and
+    <a href={scaffoldTest}><code>src/rename-title.a11y.test.ts</code></a>, its accessibility test.
+    The sections below refer to both.
+  </p>
+
+  <nav aria-label="On this page">
+    <ul class="toc">
+      <li><a href="#native-first">Start from native HTML</a></li>
+      <li><a href="#names">Accessible names and descriptions</a></li>
+      <li><a href="#keyboard">Keyboard interaction</a></li>
+      <li><a href="#focus">Focus entry and return</a></li>
+      <li><a href="#live-regions">Announcements</a></li>
+      <li><a href="#reduced-motion">Reduced motion</a></li>
+      <li><a href="#state">Styling state and ARIA state</a></li>
+      <li><a href="#testing">Testing: when a component needs an <code>.a11y.test.ts</code></a></li>
+    </ul>
+  </nav>
+
+  <h2 id="native-first">Start from native HTML</h2>
+
+  <p>
+    A <code>&lt;button&gt;</code> is focusable and activates on Enter and Space. A
+    <code>&lt;form&gt;</code> submits when you press Enter in one of its fields. A
+    <code>&lt;label&gt;</code> names its field. You get all of that by using the element, and none of
+    it by putting <code>role="button"</code> on a <code>&lt;div&gt;</code>. Use the native element
+    whenever one has the behavior you need. The rename example uses no ARIA at all.
+  </p>
+
+  <p>
+    Reach for ARIA roles only when no native element has the semantics, which in practice means
+    composite widgets: a listbox, tabs, a menu, a tree. Then implement the whole
+    <a href="https://www.w3.org/WAI/ARIA/apg/patterns/">WAI-ARIA Authoring Practices pattern</a> for
+    that widget: role, states and keyboard model together. A role without the keyboard behavior it
+    promises is worse than no role.
+  </p>
+
+  <p>
+    <strong>Proven by:</strong> the scaffold test "is reached with Tab and opened with Enter, which
+    moves focus into the named field" (the native button activates on Enter with no key handler).
+  </p>
+
+  <h2 id="names">Accessible names and descriptions</h2>
+
+  <ul>
+    <li>
+      Every interactive element needs a name. For a button, that is its visible text. For a field,
+      use a <code>&lt;label&gt;</code>. Use <code>aria-label</code> only when there is no visible
+      text, and when there is, keep it inside the accessible name so speech-input users can say what
+      they see.
+    </li>
+    <li>
+      Help text and error messages are descriptions. Connect them with
+      <code>aria-describedby</code>. StateBloom's <code>field()</code> chains both ids and marks the
+      error as an alert.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Proven by:</strong> <code>packages/view/src/forms/field.a11y.test.ts</code> — "renders
+    a &lt;label for&gt; pointing at the control id", "chains BOTH help and error ids
+    (space-separated) when both are set", "renders the error text in a role="alert" element
+    (announced) and keeps help visible alongside it". In the scaffold, "reports a field with no
+    accessible name (the scan is not vacuous)" shows axe fails a field with no name.
+  </p>
+
+  <h2 id="keyboard">Keyboard interaction</h2>
+
+  <ul>
+    <li>
+      Everything a pointer can do, the keyboard can do. Tab reaches every control, in the order they
+      appear.
+    </li>
+    <li>Escape cancels or closes whatever the user opened.</li>
+    <li>
+      A composite widget is one Tab stop; the arrow keys move within it, and Home and End jump to the
+      ends. This is the roving-tabindex pattern, and <code>RovingTabindexController</code> from
+      <code>@statebloom/view</code> implements it.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Proven by:</strong>
+    <code>packages/view/src/roving-tabindex-controller.a11y.test.ts</code> — "ArrowDown moves the
+    active item forward, updating tabindex, aria-selected, and focus", "Home and End jump to the first
+    and last item and focus them". In the scaffold: "cancels on Escape without saving, and returns
+    focus to Rename" and "reaches Save and Cancel in order with Tab from the field".
+  </p>
+
+  <h2 id="focus">Focus entry and return</h2>
+
+  <p>
+    When a user action reveals something to work in (an edit field, a dialog, a menu), move focus
+    into it. When it closes, move focus back to the control that opened it. Skip the second step and
+    focus falls to <code>&lt;body&gt;</code> as the content is removed, and a keyboard user starts
+    again from the top of the page.
+  </p>
+
+  <p>
+    In a <code>defineView</code> component, the new markup is not in the DOM until the next render,
+    so wait for it before moving focus. This is the rename example's:
+  </p>
+
+  <pre><code>{`async function startEditing(): Promise<void> {
+  editing.set(true);
+  host.requestUpdate();
+  await host.updateComplete; // the edit form is now rendered
+  field.value?.focus();
+}`}</code></pre>
+
+  <p>
+    StateBloom's dialogs, drawers and menus already do both, and the control that has focus shows a
+    visible focus indicator.
+  </p>
+
+  <p>
+    <strong>Proven by:</strong> the real-browser gallery usability suite: "focus restores to the
+    trigger after closing an overflowing overlay", "representative keyboard
+    targets expose a visible focus indicator". In the scaffold: "is reached with Tab and opened with
+    Enter, which moves focus into the named field" and "saves on Enter, returns focus to Rename, and
+    announces the new title".
+  </p>
+
+  <h2 id="live-regions">Announcements</h2>
+
+  <p>
+    A screen reader reads where the user is, not everything that changes. To tell a screen reader
+    user about something that happened elsewhere on the page, such as a save confirmation, call
+    <code>announce(message)</code> from <code>@statebloom/view</code>. It keeps one polite and one
+    assertive live region in the document, created before any text is written to them. Do not add
+    an <code>aria-live</code> element to your component for this: a region inserted together with its
+    text is often not read at all, and two components announcing at once talk over each other.
+    <a href="/concepts/#announcing">Concepts → Announcing transient messages</a> covers repeats and
+    de-duplication.
+  </p>
+
+  <p>
+    <strong>Proven by:</strong> <code>packages/view/src/announcer.test.ts</code> — "creates a
+    polite and an assertive live region, visually hidden but in the a11y tree", "mounts the region in
+    the DOM BEFORE writing text — the first announcement is not swallowed", "suppresses an identical
+    message arriving from a second source within the de-dupe window". In the scaffold: "saves on
+    Enter, returns focus to Rename, and announces the new title".
+  </p>
+
+  <h2 id="reduced-motion">Reduced motion</h2>
+
+  <p>
+    Users who set "reduce motion" in their operating system should not get animation they did not
+    ask for. Write animations and transitions so they only run under
+    <code>prefers-reduced-motion: no-preference</code>:
+  </p>
+
+  <pre><code>{`@media (prefers-reduced-motion: no-preference) {
+  .panel { transition: opacity 150ms ease-out; }
+}`}</code></pre>
+
+  <p>
+    State changes must still happen without the animation: a panel that closes with a fade must
+    still close, and still be removed, when the fade is skipped. StateBloom's
+    <code>AnimationController</code> skips the animation engine entirely under reduced motion.
+  </p>
+
+  <p>
+    <strong>Proven by:</strong> <code>packages/view/src/animation-controller.test.ts</code> —
+    "honors prefers-reduced-motion: short-circuits without touching the engine";
+    the real-browser gallery usability suite: "under prefers-reduced-motion the drawer closes
+    immediately and the node is still removed".
+  </p>
+
+  <h2 id="state">Styling state and ARIA state</h2>
+
+  <p>
+    A component's state reaches two audiences through two channels, and they are not
+    interchangeable:
+  </p>
+
+  <ul>
+    <li>
+      <strong>For styling</strong>, use a <code>data-*</code> attribute
+      (<code>data-state="open"</code>) or a CSS custom state declared with <code>defineView</code>'s
+      <code>cssStates</code> and matched by <code>:state(open)</code>. Assistive technology reads
+      neither.
+    </li>
+    <li>
+      <strong>For assistive technology</strong>, use the ARIA attribute that names the state:
+      <code>aria-expanded</code>, <code>aria-pressed</code>, <code>aria-selected</code>,
+      <code>aria-invalid</code>. Do not style off it: ARIA is the accessibility contract, and a look
+      tied to it changes whenever someone corrects the semantics.
+    </li>
+  </ul>
+
+  <p>
+    Set both from the same value in the same render, so they cannot disagree. StateBloom's own
+    primitives follow this rule
+    (<a href={`${repo}/adrs/0008-headless-state-exposure-styling-contract.md`}>ADR-0008</a>),
+    and a build check fails if StateBloom's CSS styles off <code>aria-invalid</code>.
+    <code>field.a11y.test.ts</code>'s "is "true" when an error
+    is set" pins the ARIA half for fields.
+  </p>
+
+  <h2 id="testing">Testing: when a component needs an <code>.a11y.test.ts</code></h2>
+
+  <p>Give a component its own <code>&lt;name&gt;.a11y.test.ts</code> if it does any of these:</p>
+
+  <ul>
+    <li>handles keys beyond what its native elements already do;</li>
+    <li>moves focus;</li>
+    <li>sets an ARIA role, state or property;</li>
+    <li>shows or hides content in response to the user;</li>
+    <li>announces anything.</li>
+  </ul>
+
+  <p>
+    A component that only renders static native content does not need one; the axe scan of
+    whatever page or parent renders it covers it. The rename example does four of the five, so it
+    has one. The counter only renders a native button, so it does not.
+  </p>
+
+  <p>What the test contains — the scaffold's is the template:</p>
+
+  <ol>
+    <li>
+      <strong>Real interaction.</strong> Drive it with
+      <code>@testing-library/user-event</code>: <code>user.tab()</code> to move focus,
+      <code>{"user.keyboard('{Enter}')"}</code> to press keys. These send the full event sequence and the
+      browser's default action. <code>element.click()</code> skips the keyboard entirely.
+    </li>
+    <li>
+      <strong>Focus after every step.</strong> Assert <code>document.activeElement</code>, including
+      where focus lands after something closes.
+    </li>
+    <li>
+      <strong>Names through roles.</strong> Find elements with
+      <code>{"getByRole('button', { name: 'Save' })"}</code>. If that query fails, a screen
+      reader user cannot find the control either.
+    </li>
+    <li>
+      <strong>An axe scan of every state</strong> the component can be in, with
+      <code>axe-core</code>'s <code>axe.run(element)</code>.
+    </li>
+    <li>
+      <strong>One check that the scan can fail</strong>, so a misconfigured scan cannot pass by
+      checking nothing.
+    </li>
+  </ol>
+
+  <p>
+    <strong>What a unit test cannot check.</strong> happy-dom and jsdom have no layout engine, so
+    axe marks color contrast as "incomplete" there instead of checking it, and nothing in them can
+    measure reflow at 320 CSS pixels, a 24×24 target, a visible focus ring or forced-colors
+    rendering. Those need a real browser. StateBloom's primitives get them from the rendered gallery
+    suites, which scan every primitive with axe in five themes, contrast included, and check
+    ("representative interactive targets meet the WCAG 2.2 24px minimum", "has no unintended
+    page-level horizontal overflow", "forced-colors mode preserves focus and state without color
+    alone", "gallery text-spacing conformance (SC 1.4.12)"). For your own components, run axe
+    in a browser test, and check contrast with your real theme.
+  </p>
+
+  <p>
+    Contributing a primitive to StateBloom itself? The contributor checklist is
+    <a href={`${repo}/guides/design_system_authoring.md#8-adding-a-new-primitive-the-contribution-north-star`}>"Adding a new primitive"</a>
+    in the design-system authoring guide.
+  </p>
+
+  <p>
+    See also <a href="/getting-started/">Getting Started</a>,
+    <a href="/concepts/#accessibility">Concepts → Accessibility</a> and the
+    <a href="/components/">Component Gallery</a>.
+  </p>
+
+  <style>
+    /* WCAG 2.2 SC 2.5.8: a stacked list of short links is not inline text, so each link needs a
+       24px-tall target. scripts/check-docs-site-rendering.mjs's axe scan enforces it. */
+    .toc a {
+      display: inline-block;
+      min-height: 24px;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+  </style>
+</DocsLayout>

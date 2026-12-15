@@ -1,0 +1,58 @@
+import nkzw from '@nkzw/oxlint-config';
+import { defineConfig } from 'oxlint';
+import statebloom from './packages/statebloom-lint-preset/oxlint/preset.ts';
+
+export default defineConfig({
+  // statebloom is listed after nkzw so its rule choices win over nkzw's defaults; the `rules`
+  // block below still wins over both.
+  extends: [nkzw, statebloom],
+  ignorePatterns: [
+    // The docs site is a separate npm project with its own toolchain.
+    'site/**',
+    // The create-statebloom scaffold template: a standalone project the CLI copies verbatim, linted
+    // inside a generated project, not here.
+    'packages/create-statebloom/template/**',
+    // oxlint has no Svelte parser; the component is compiled and typechecked by the Svelte toolchain.
+    'examples/framework-interop-conformance/src/**/*.svelte',
+  ],
+  overrides: [
+    {
+      env: {
+        node: true,
+      },
+      files: [
+        'scripts/**/*',
+        'packages/*/scripts/**',
+        // Compiled CLI entry: plain JS output outside a typed tsconfig project.
+        'packages/create-statebloom/bin/**',
+      ],
+    },
+    {
+      files: ['**/*.test.ts', '**/*.spec.ts'],
+      rules: {
+        'no-console': 'off',
+      },
+    },
+    {
+      env: {
+        node: true,
+      },
+      files: ['**/*.cjs'],
+      rules: {
+        '@typescript-eslint/no-require-imports': 'off',
+      },
+    },
+  ],
+  rules: {
+    '@typescript-eslint/array-type': 'off',
+    curly: 'off',
+    'import/no-namespace': 'off',
+    'no-console': 'off',
+    'perfectionist/sort-objects': 'off',
+    'unicorn/catch-error-name': 'off',
+    'unicorn/consistent-function-scoping': 'off',
+    'unicorn/no-useless-spread': 'warn',
+    'unicorn/prefer-string-replace-all': 'warn',
+    'unicorn/prefer-top-level-await': 'off',
+  },
+});

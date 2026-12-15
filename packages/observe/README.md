@@ -1,0 +1,163 @@
+# @statebloom/observe
+
+Small, generic tracing/observability primitives for StateBloom's boundary layers: redact arbitrary
+params for safe logging, wrap a boundary (a `ProjectionSource`, any async op, or a synchronous span)
+so every call emits a structured, redacted trace event, buffer those events in a bounded ring for a
+dev inspector to read, and read them back as critical paths, latency histograms, per-resource USE
+figures, and CPU vs. non-CPU splits. One inspector shape works for the store/projection/sync/command
+boundaries alike, and perf/error hotspots become visible without ever logging raw, unredacted user
+data.
+
+## One entry point
+
+`@statebloom/observe` is the only entry point; its exports are a stable, curated public API.
+
+| Module             | Exports                                                                                                                                                                                                                                                                                                                                                 | For                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `redact.ts`        | `redact`, `Redacted`, `RedactOptions`                                                                                                                                                                                                                                                                                                                   | Stripping PII from params before they reach an event.                                           |
+| `trace.ts`         | `TraceEvent`, `TraceOk`, `TraceErr`, `TraceEventBase`, `TraceSink`, `TraceContext`, `encodeTraceContext`, `decodeTraceContext`, `instrument`, `InstrumentOptions`, `traced`, `TracedOptions`, `startSpan`, `SpanOptions`, `Span`, `activeTrace`, `sampleTrace`, `recordGauge`, `GaugeOptions`                                                           | Emitting spans; carrying a trace across a worker; head-based sampling.; gauge samples           |
+| `buffer.ts`        | `createTraceBuffer`, `TraceBuffer`                                                                                                                                                                                                                                                                                                                      | A bounded ring-buffer sink and its read views.                                                  |
+| `critical-path.ts` | `criticalPath`, `CriticalPath`, `CriticalPathStep`                                                                                                                                                                                                                                                                                                      | The chain of spans that set a trace's latency, with each step's on-path run segments.           |
+| `histogram.ts`     | `createLatencyHistogram`, `LatencyHistogram`, `HistogramSnapshot`, `histogramPercentile`, `LATENCY_BUCKET_BOUNDS_MS`, `createTraceAggregator`, `TraceAggregator`, `TraceAggregatorOptions`, `OpStats`                                                                                                                                                   | Fixed-bucket latency histograms per boundary + op (run and queue time) and a batch export seam. |
+| `performance.ts`   | `withPerformanceMeasures`, `PerformanceMeasureOptions`, `PerformanceMeasurer`, `TraceMeasureDetail`, `observeMainThread`, `MainThreadOptions`, `MainThreadObserver`, `MainThreadObserverConstructor`, `MainThreadEntry`, `MAIN_THREAD_BOUNDARY`                                                                                                         | Spans as `performance.measure` entries; longtask and event-timing entries as trace events.      |
+| `resource.ts`      | `resourceUsage`, `ResourceUsage`, `ResourceUsageOptions`                                                                                                                                                                                                                                                                                                | Utilization, saturation and errors per resource (USE method).                                   |
+| `cpu.ts`           | `cpuSplit`, `StepCpuSplit`, `CpuProfile`, `CpuSample`, `CpuFrame`, `fromV8CpuProfile`, `V8CpuProfile`, `fromJsSelfProfile`, `JsSelfProfile`, `toSpeedscope`, `SpeedscopeOptions`, `SpeedscopeFile`, `SpeedscopeFrame`, `sourceMapResolver`, `SourceMapV3`, `LoadedSourceMap`, `SourceLocation`, `ResolveLocation`, `toCollapsedStacks`, `ProfileWindow` | CPU vs. non-CPU time per critical-path step; flame-graph export of on-CPU samples.              |
+
+There is no `/internal` seam — everything `src/index.ts` re-exports is meant for direct external
+use. Unlike `@statebloom/core`, this package's `package.json` declares only `main`/`types` and no
+`exports` map; it has exactly one public entry point and no subpath surface to route, so the
+missing map does not change the public API.
+
+## Public exports, at minimum
+
+- **`redact(value: unknown, options?: { numbers?: 'keep' | 'tag' }): Redacted`** — strips string
+  content from arbitrary params before they can reach a trace event, replacing every string with a
+  `'‹str›'` type tag while preserving numeric/boolean values and object/array _structure_ (up to 50
+  array entries, 4 levels of nesting). Object keys are kept verbatim (that is what lets the
+  inspector render the shape), so never key a params map by user data such as an email or a name.
+  The `Redacted` brand makes this unforgeable: nothing can be placed into a `TraceEventBase.params`
+  field without having gone through `redact()` first (`src/redact.ts`). `{ numbers: 'tag' }` also
+  replaces numbers and bigints with `'‹num›'`, for user payloads such as an intent `change`; the
+  kernel's inspection snapshot uses it there and keeps numeric values for projection params. A
+  traced non-domain error keeps its name and wording but quoted/parenthesized values in its message
+  become `'‹str›'`.
+- **`TraceEvent` (`TraceOk | TraceErr`), `TraceErr`, `TraceOk`** — the discriminated trace-event
+  union (`ok: true | false`) `instrument`/`traced` emit to a `TraceSink`. Re-exported through
+  `@statebloom/local-first`'s own public `index.ts`
+  (`export type { TraceErr, TraceEvent, TraceOk } from '@statebloom/observe';`,
+  `packages/local-first/src/index.ts`) — a kernel consumer can import these three types from
+  `@statebloom/local-first` directly without depending on `@statebloom/observe` itself.
+- **`criticalPath(events, traceId): CriticalPath | undefined`**, also `TraceBuffer.criticalPath(traceId)`
+  (`CriticalPath`, `CriticalPathStep`) — the spans on the longest dependency chain of one trace, with each span's
+  own `selfMs`, its `queuedMs` wait, and its `share` of `totalMs`; time with no covering span is reported as
+  `untracedMs`. Where two sibling spans overlap, the one that ends last owns the overlap and the earlier one keeps
+  only the part before it. A span whose parent is missing counts as a root.
+- **`TraceContext`, `encodeTraceContext`, `decodeTraceContext`** — the trace id and span id of one span, handed to the
+  traced function so work it starts can name it as parent; the encode/decode pair carries it across a worker boundary.
+- **Sampling.** `instrument`/`traced`/`startSpan` record every span when `enabled` (the default
+  outside production). Otherwise they record a trace when `sampleTrace(traceId, sampleRate)` holds:
+  a pure function of the trace id, so every span of a trace, in every realm configured with the
+  same rate, decides the same way and a sampled trace is never partial. An unsampled span still
+  hands its trace's context to its children. With `enabled: false` and `sampleRate` 0, the off path
+  is one comparison and nothing is allocated.
+- **`startSpan(boundary, op, params, sink, options)`** — opens a span synchronously and returns
+  `{ context, recording, end(count?), fail(thrown) }`, or `undefined` when tracing is fully off.
+  `@statebloom/view`'s `measureBudget` takes it through its `span` option, so a budget report
+  carries the trace id of the run it measured.
+- **`activeTrace()`** — the `{ sink, options }` of the recorded `traced()` span the caller runs inside
+  synchronously, for `startSpan`; `undefined` otherwise, including when tracing is off. It lets work a
+  traced op schedules (a view's render) open child spans later, with the wait as `queuedMs`, without the
+  op passing a context down.
+- **`createTraceAggregator({ export?, batchSize?, maxKeys? })`** — a sink that keeps a
+  fixed-bucket histogram of run time and one of queue time per boundary + op, readable as
+  `percentile(boundary, op, p, 'run' | 'queue')`. Buckets are log-linear (8 per power of two, from
+  1/16 ms to 2^17 ms), so a percentile is within 12.5% of the recorded value. At most `maxKeys`
+  keys (default 256); further keys share one `'‹other›'` key. `export` receives the redacted events
+  in batches of `batchSize` (default 100) and on `flush()`; without it no event is kept.
+- **`withPerformanceMeasures(sink, options?)`** — writes every event as
+  `performance.measure('<boundary>:<op>')` over its run time (plus `'<boundary>:<op> queued'` over
+  its wait), with `{ traceId, spanId, parentId?, ok }` as `detail`, so a Chrome performance
+  recording shows traced actions as named measures. Each measure is cleared from the timeline
+  buffer right after it is written unless `retainEntries` is set. Without `performance.measure` it
+  returns `sink` unchanged.
+- **`observeMainThread(sink, options?)`** — feeds longtask entries (each once as
+  `main-thread:longtask` run time, and as a `main-thread:blocked:longtask` wait step inside every
+  trace whose span overlapped it) and event-timing entries (`main-thread:event:<type>`, input delay
+  as `queuedMs`) into `sink`. Pass the returned `sink` to the tracers. Without `PerformanceObserver`
+  support for longtask or event timing (Node, workers, older browsers) it returns `sink` unchanged.
+- **`resourceUsage(events, { from?, to?, resources? })`** — utilization (busy time / window),
+  saturation (wait time, maximum and mean ops waiting) and errors by kind per resource, where a
+  resource is a set of boundary labels. `src/resource.ts` defines utilization, saturation and
+  errors for a resource. Only spans recorded with `enqueuedAt` carry a wait; in
+  `@statebloom/local-first`, `withTracing` records one for the store worker's request queue and the
+  write-path coordinator for the intent queue. Work still waiting has no span, so a resource's gauge
+  samples add `queueLength` (its latest value at the window's end) and `maxQueueLength`.
+- **`recordGauge(boundary, op, value, sink, options?)`** — one sample of a gauge, such as a queue's
+  length: an ok event with `gauge` set, `durationMs` 0 and a trace of its own, which
+  `resourceUsage` reads as queue length rather than as an op. Gated and sampled like `startSpan`.
+- **`cpuSplit(path, profile)`** — maps profiler samples (`fromV8CpuProfile` for Node `--cpu-prof`
+  or inspector profiles, `fromJsSelfProfile` for the browser JS Self-Profiling API) onto each
+  critical-path step's run segments: `cpuMs` is sampled CPU time, `offCpuMs` is `selfMs - cpuMs`.
+  `offCpuMs` is an approximation (JS cannot sample off-CPU time): idle, awaiting I/O, a worker or a
+  timer, or running untraced work. A profile covers one thread; steps it does not cover report
+  `undefined`. `toSpeedscope` and `toCollapsedStacks` export the on-CPU samples for
+  speedscope.app or flamegraph.pl. Platform limits are listed in `src/cpu.ts`.
+- **`toSpeedscope(profile, { root?, resolveLocation?, omitFrame?, from?, to?, name? })`** — names
+  each frame by its function (`(anonymous)` when unnamed) and puts its location in the frame's
+  `file`, `line` and `col`, with `root` (a path or `file:` URL, e.g. the repository root) removed
+  from the front of `file`. `resolveLocation: sourceMapResolver(load)` moves each location to its
+  original source through the script's source map; `load(scriptUrl)` returns the map (read from
+  disk, fetched, or taken from the inspector's `Debugger.scriptParsed`), as this package does no
+  I/O. `omitFrame` leaves out the frames of the code that captured the profile, and the samples
+  spent in it. `toCollapsedStacks` keeps the `name url:line` labels.
+
+## Role in the five-unit publish closure
+
+`@statebloom/observe` is one of the five units of the v0.1 publish closure, alongside `@statebloom/core`,
+`@statebloom/boundaries`, `@statebloom/view`, and `@statebloom/local-first`.
+`@statebloom/local-first` uses `redact` at runtime (`src/inspect.ts`) and re-exports this package's
+trace types publicly (see above), so `@statebloom/observe` must be an independently npm-resolvable
+package — inlining it into `@statebloom/local-first` would duplicate its code and orphan the host app's
+own dependency on it. It is deliberately small and dependency-light: no heavy
+transitive deps, so pulling it in costs an adopter almost nothing.
+
+## The 2-dependency external contract
+
+- **`@statebloom/core`** (runtime `dependencies`) — `trace.ts`'s `toErrorSummary` folds a thrown value
+  into the same closed domain-error taxonomy `@statebloom/core` defines (`isDomainError`,
+  `summarizeError`, the `ErrorSummary` type), so a traced error event is always a structured summary,
+  never a raw, unredacted stack trace or arbitrary thrown value.
+- **`@statebloom/boundaries`** (runtime `dependencies`; type-only in the JS, but the published
+  `.d.ts` imports it) — `trace.ts`'s `instrument()` takes and returns a
+  `ProjectionSource<Params, Row>` so a projection source can be wrapped transparently. Imported via `import type`, so nothing
+  from `@statebloom/boundaries` reaches this package's compiled runtime output; it exists purely so
+  `instrument()`'s signature type-checks against the real boundary contract.
+
+No sync engine, query builder, template library, or transport dependency of any kind — `redact()`
+and `createTraceBuffer()` in particular have zero dependencies at all.
+
+## What this package does _not_ do
+
+- **No transport of trace events anywhere.** `TraceSink` is a plain callback the consumer supplies
+  (e.g. `@statebloom/local-first`'s dev inspector, or `createTraceBuffer`'s in-memory ring buffer),
+  and `createTraceAggregator`'s `export` hands batches to a consumer callback — this package never
+  logs, persists, or ships an event over the network itself.
+- **No redaction allowlist/denylist by field name.** `redact()` strips every string unconditionally
+  and preserves only structure and numeric/boolean values; it has no notion of which fields are
+  "safe" to keep verbatim (`src/redact.ts`).
+- **No production-default tracing.** `instrument()`/`traced()`/`startSpan()` are dev-gated by
+  default (`!isProduction()`, read from the bare `process.env.NODE_ENV` expression that bundlers
+  replace at build time, so a production browser/worker bundle with no `process` global is still
+  production; an unbundled host with no `process` falls back to non-production) and run in
+  production only when a caller explicitly opts in via `sampleRate` — the package never assumes
+  unconditional prod tracing is safe.
+- **No CPU sampling of its own.** `cpuSplit` reads a profile the caller recorded; nothing here
+  starts a profiler or samples off-CPU time.
+
+## Maturity
+
+Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Exercised by the `src/*.test.ts` files beside each module. The host app is the only consumer (via
+`@statebloom/local-first`'s `src/inspect.ts` and the host app), and the shape has not been
+through a public breaking-change cycle. Treat every export as subject to change without a
+deprecation window until the package is actually published under `@statebloom/*`.

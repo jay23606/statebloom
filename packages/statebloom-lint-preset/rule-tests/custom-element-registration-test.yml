@@ -1,0 +1,14 @@
+id: custom-element-registration
+valid:
+  # No registration call at all — nothing for this marker rule to find.
+  - |
+    export class FooElement extends HTMLElement {}
+invalid:
+  # A literal-tag registration call site — this is the structural marker firing (see the rule's own
+  # header comment: firing here means "found a registration site to feed into the cross-file
+  # duplicate aggregator", not itself a violation in isolation).
+  - |
+    customElements.define('app-foo', FooElement);
+  # 3-arg registration form — the marker must also fire so the duplicate aggregator sees it.
+  - |
+    customElements.define('app-foo', FooElement, { extends: 'button' });

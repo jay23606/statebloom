@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# SB204: a `setInterval` callback that reads a signal to find out whether it changed. A signal already
+# says when it changes: `effect(() => ...)` re-runs as soon as a signal it read is written, and
+# `computed(() => ...)` derives a value from it. Polling reacts late by up to one interval, keeps
+# running while nothing changes, and is one more timer to clear.
+#
+# The rule fires when the callback passed inline to `setInterval` (also `window.`, `globalThis.`,
+# `self.`) calls `$X()` and `$X` is initialized with `signal(...)` or `computed(...)` in an enclosing
+# scope. A callback that also calls `$X.set(...)` is a timer that drives the signal (a clock writing
+# `seconds.set(seconds() + 1)`), not a poll, and does not fire. A callback passed by name
+# (`setInterval(tick, 1000)`) is not inspected.
+#
+# Advisory (warning): a timer that reads a signal is sometimes deliberate, such as a periodic autosave
+# of the current draft or a refresh against a server. Keep that timer inside `effect()` with
+# `clearInterval` in its cleanup, and put `// ast-grep-ignore` on the line above it.
+id: signal-polling
+language: TypeScript
+severity: warning
+message: >-
+  [SB204] setInterval polls signal `$X`. A signal reports its own changes: read it in
+  effect(() => ...) to act when it changes, or derive a value with computed(() => ...). See:
+  https://statebloom-docs.pages.dev/diagnostics/#signal-polling
+utils:
+  signal-call:
+    any:
+      - pattern: signal($$$)
+      - pattern: computed($$$)
+  # `$X()` with no arguments, where `$X` is initialized from signal()/computed() in an enclosing
+  # scope. The declaration test sits inside this util so the search for a read keeps looking past a
+  # call that is not a signal (`render(count())` finds `count()`).
+  signal-read:
+    kind: call_expression
+    all:
+      - has: { field: function, kind: identifier, pattern: $X }
+      - has: { field: arguments, not: { has: { kind: identifier } } }
+      - inside:
+          stopBy: end
+          has:
+            stopBy: end
+            kind: variable_declarator
+            all:
+              - has: { field: name, pattern: $X }
+              - has: { field: value, matches: signal-call }
+rule:
+  all:
+    - kind: call_expression
+    - has:
+        field: function
+        regex: ^(?:(?:window|globalThis|self)\.)?setInterval$
+    - has:
+        field: arguments
+        has:
+          nthChild: 1
+          has:
+            stopBy: end
+            matches: signal-read
+    - not:
+        has:
+          stopBy: end
+          pattern: $X.set($$$)

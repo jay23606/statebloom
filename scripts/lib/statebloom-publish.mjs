@@ -1,0 +1,767 @@
+// scripts/lib/statebloom-publish.mjs
+//
+// What StateBloom publishes, stated once, and the manifest rules a publish depends on. Shared by
+// `scripts/statebloom-pack-check.mjs` (packs and checks every package in `PUBLIC_PACKAGES`),
+// `scripts/statebloom-release.mjs` (refuses to publish while `releaseFindings` reports anything),
+// `scripts/statebloom-package-lifecycle.mjs` (the packages' `prepack` and `prepublishOnly` steps)
+// and `packages/create-statebloom/src/publish-readiness.test.ts`. Every export except
+// `readWorkspaceManifests` is pure: it takes manifests or file lists and returns findings, so a
+// test can plant a violation without touching the tree. A finding is a sentence naming the package
+// and the field to fix.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PUBLIC_REPO } from '../../site/scripts/lib/public-repo.mjs';
+import { GENERATED_ARTIFACTS } from './statebloom-generated.mjs';
+
+/**
+ * Every package StateBloom intends to publish, in build order: each package comes after every
+ * workspace package it names in any dependency field, `devDependencies` included, because
+ * `build` is plain `tsc` and type-checks against each upstream package's `dist/`. Packing in this
+ * order lets each `prepack` build against upstream output built moments before.
+ */
+export const PUBLIC_PACKAGES = Object.freeze([
+  '@statebloom/core',
+  '@statebloom/boundaries',
+  '@statebloom/observe',
+  '@statebloom/testing',
+  '@statebloom/view',
+  '@statebloom/local-first',
+  '@statebloom/ui',
+  '@statebloom/router',
+  '@statebloom/devtools',
+  '@statebloom/vite-hmr',
+  'statebloom-lint-preset',
+  'create-statebloom',
+]);
+
+/**
+ * Every public manifest's `repository.url`: the npm form of `PUBLIC_REPO`, the canonical public
+ * repository (`site/scripts/lib/public-repo.mjs`).
+ */
+export const REPOSITORY_URL = `git+${PUBLIC_REPO}.git`;
+
+/** The directories whose children are workspace packages (`pnpm-workspace.yaml`). */
+export const WORKSPACE_DIRS = Object.freeze(['packages', 'examples']);
+
+/** Fields an installed package resolves at run time. */
+const RUNTIME_DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+
+/** Fields a package's `build` resolves; its tests import its `devDependencies`. */
+const BUILD_DEPENDENCY_FIELDS = [...RUNTIME_DEPENDENCY_FIELDS, 'devDependencies'];
+
+/**
+ * @typedef {{
+ *   name: string,
+ *   version?: string,
+ *   private?: boolean,
+ *   scripts?: Record<string, string>,
+ *   repository?: string | { type?: string, url?: string, directory?: string },
+ *   types?: string,
+ *   typings?: string,
+ *   exports?: unknown,
+ *   'web-types'?: string,
+ *   dependencies?: Record<string, string>,
+ *   optionalDependencies?: Record<string, string>,
+ *   peerDependencies?: Record<string, string>,
+ *   devDependencies?: Record<string, string>,
+ * }} PackageManifest
+ * @typedef {{ dir: string, manifest: PackageManifest }} WorkspacePackage
+ * @typedef {ReadonlyMap<string, WorkspacePackage>} Workspace
+ */
+
+/**
+ * Read the manifest of every workspace package under `root`, keyed by package name. `dir` is the
+ * package directory relative to `root`, with `/` separators (`packages/view`).
+ *
+ * @param {string} root
+ * @returns {Map<string, WorkspacePackage>}
+ */
+export function readWorkspaceManifests(root) {
+  /** @type {Map<string, WorkspacePackage>} */
+  const workspace = new Map();
+  for (const parent of WORKSPACE_DIRS) {
+    for (const entry of readdirSync(join(root, parent), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      let text;
+      try {
+        text = readFileSync(join(root, parent, entry.name, 'package.json'), 'utf8');
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') continue;
+        throw error;
+      }
+      /** @type {PackageManifest} */
+      const manifest = JSON.parse(text);
+      workspace.set(manifest.name, { dir: `${parent}/${entry.name}`, manifest });
+    }
+  }
+  return workspace;
+}
+
+/**
+ * The workspace packages `manifest` names in `fields`, each with the first field naming it.
+ *
+ * @param {PackageManifest} manifest
+ * @param {readonly string[]} fields
+ * @param {Workspace} workspace
+ * @returns {{ name: string, field: string }[]}
+ */
+function workspaceDependencies(manifest, fields, workspace) {
+  const found = new Map();
+  for (const field of fields) {
+    const block = /** @type {Record<string, string> | undefined} */ (
+      manifest[/** @type {keyof PackageManifest} */ (field)]
+    );
+    for (const name of Object.keys(block ?? {})) {
+      if (workspace.has(name) && !found.has(name)) found.set(name, field);
+    }
+  }
+  return [...found].map(([name, field]) => ({ name, field }));
+}
+
+/**
+ * The publish closure: every package in `publicNames` exists in the workspace, and every
+ * workspace package it resolves at run time (`dependencies`, `optionalDependencies`,
+ * `peerDependencies`) is in `publicNames` too. A public package whose internal dependency stays
+ * unpublished installs with an unresolvable `@statebloom/*` version.
+ *
+ * @param {Workspace} workspace
+ * @param {readonly string[]} [publicNames]
+ * @returns {string[]}
+ */
+export function closureFindings(workspace, publicNames = PUBLIC_PACKAGES) {
+  const listed = new Set(publicNames);
+  const findings = [];
+  for (const name of publicNames) {
+    const pkg = workspace.get(name);
+    if (pkg === undefined) {
+      findings.push(`${name} is listed as public, but no workspace package.json declares it.`);
+      continue;
+    }
+    for (const dep of workspaceDependencies(pkg.manifest, RUNTIME_DEPENDENCY_FIELDS, workspace)) {
+      if (listed.has(dep.name)) continue;
+      findings.push(
+        `${name} names ${dep.name} in ${pkg.dir}/package.json \`${dep.field}\`, but ${dep.name} ` +
+          'is not in PUBLIC_PACKAGES (scripts/lib/statebloom-publish.mjs), so an install of ' +
+          `${name} could not resolve it.`
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * Every package in `publicNames` that is still `"private": true`. `changeset publish` skips a
+ * private package, so publishing with one left over ships its dependents without it.
+ *
+ * @param {Workspace} workspace
+ * @param {readonly string[]} [publicNames]
+ * @returns {string[]}
+ */
+export function privateFindings(workspace, publicNames = PUBLIC_PACKAGES) {
+  const findings = [];
+  for (const name of publicNames) {
+    const pkg = workspace.get(name);
+    if (pkg?.manifest.private !== true) continue;
+    findings.push(
+      `${name} is "private": true in ${pkg.dir}/package.json, so \`changeset publish\` ` +
+        'would skip it.'
+    );
+  }
+  return findings;
+}
+
+/**
+ * Every workspace package outside `publicNames` that is not `"private": true`. `changeset publish`
+ * publishes every non-private workspace package, so one missing from the list would publish
+ * without any of the checks the list drives.
+ *
+ * @param {Workspace} workspace
+ * @param {readonly string[]} [publicNames]
+ * @returns {string[]}
+ */
+export function unlistedPublicFindings(workspace, publicNames = PUBLIC_PACKAGES) {
+  const listed = new Set(publicNames);
+  const findings = [];
+  for (const [name, pkg] of workspace) {
+    if (listed.has(name) || pkg.manifest.private === true) continue;
+    findings.push(
+      `${name} (${pkg.dir}) is not "private": true, so \`changeset publish\` would publish ` +
+        'it, but it is not in PUBLIC_PACKAGES (scripts/lib/statebloom-publish.mjs). Add it ' +
+        'there or mark it private.'
+    );
+  }
+  return findings;
+}
+
+/**
+ * Everything that must hold before `changeset publish` runs: the closure, no public package left
+ * private, and no unlisted package published by accident.
+ *
+ * @param {Workspace} workspace
+ * @param {readonly string[]} [publicNames]
+ * @returns {string[]}
+ */
+export function releaseFindings(workspace, publicNames = PUBLIC_PACKAGES) {
+  return [
+    ...closureFindings(workspace, publicNames),
+    ...privateFindings(workspace, publicNames),
+    ...unlistedPublicFindings(workspace, publicNames),
+  ];
+}
+
+/**
+ * The release findings sorted by what they stop. A real publish fails on every one of
+ * `releaseFindings`. A dry run fails on the closure and unlisted-package findings, which a dry run
+ * exists to catch, and reports each public package still `"private": true` as blocking a real
+ * publish only: the flags stay set until the release-readiness step flips them.
+ *
+ * @param {Workspace} workspace
+ * @param {{ dryRun: boolean }} mode
+ * @param {readonly string[]} [publicNames]
+ * @returns {{ failures: string[], blocksPublish: string[] }}
+ */
+export function releaseCheck(workspace, { dryRun }, publicNames = PUBLIC_PACKAGES) {
+  if (!dryRun) return { failures: releaseFindings(workspace, publicNames), blocksPublish: [] };
+  return {
+    failures: [
+      ...closureFindings(workspace, publicNames),
+      ...unlistedPublicFindings(workspace, publicNames),
+    ],
+    blocksPublish: privateFindings(workspace, publicNames),
+  };
+}
+
+/**
+ * The arguments of `pnpm release`: `--dry-run` alone, or arguments for `changeset publish`
+ * (for example `--otp 123456`). A dry run publishes nothing, so it takes no publish argument.
+ *
+ * @param {readonly string[]} args
+ * @returns {{ dryRun: boolean, publishArgs: string[] }}
+ */
+export function releaseArguments(args) {
+  if (!args.includes('--dry-run')) return { dryRun: false, publishArgs: [...args] };
+  const rest = args.filter((arg) => arg !== '--dry-run');
+  if (rest.length > 0) {
+    throw new Error(`\`--dry-run\` takes no other arguments; got ${rest.join(' ')}.`);
+  }
+  return { dryRun: true, publishArgs: [] };
+}
+
+/**
+ * The `<owner>/<repo>` of a browsable GitHub repository URL (`https://github.com/<owner>/<repo>`),
+ * the form GitHub Actions gives in `GITHUB_REPOSITORY`.
+ *
+ * @param {string} url
+ * @returns {string}
+ */
+export function githubOwnerRepo(url) {
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url);
+  if (match === null) {
+    throw new Error(`${url} is not a https://github.com/<owner>/<repo> repository URL.`);
+  }
+  return match[1];
+}
+
+/**
+ * The repository gate of a real publish: inside GitHub Actions (`GITHUB_ACTIONS` is `true`) it
+ * runs only in the repository `publicRepo` names. The registry accepts a provenance attestation
+ * only when the source repository is public and every manifest's `repository.url` names it, and a
+ * trusted publisher names that repository too, so a run anywhere else would publish without
+ * provenance or fail half-way through. Outside GitHub Actions (a maintainer's machine, the first
+ * publish of a name) there is no repository to check.
+ *
+ * @param {Record<string, string | undefined>} env The process environment.
+ * @param {string} [publicRepo]
+ * @returns {string | null} The finding, or `null` when the publish may run here.
+ */
+export function publishRepositoryFinding(env, publicRepo = PUBLIC_REPO) {
+  const expected = githubOwnerRepo(publicRepo);
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY === expected) return null;
+  const actual = env.GITHUB_REPOSITORY ?? 'an unnamed repository';
+  return (
+    `This workflow runs in ${actual}, but StateBloom publishes only from ${expected} ` +
+    "(PUBLIC_REPO in site/scripts/lib/public-repo.mjs), the repository every manifest's " +
+    '`repository.url` names and npm checks the provenance attestation against. Run the publish ' +
+    `job in ${expected}, or run it with \`dry-run\` ticked here.`
+  );
+}
+
+/**
+ * `order` is a build order: every workspace package a member names in any dependency field
+ * (`devDependencies` included) comes earlier in `order`.
+ *
+ * @param {Workspace} workspace
+ * @param {readonly string[]} [order]
+ * @returns {string[]}
+ */
+export function buildOrderFindings(workspace, order = PUBLIC_PACKAGES) {
+  const position = new Map(order.map((name, index) => [name, index]));
+  const findings = [];
+  for (const [index, name] of order.entries()) {
+    const pkg = workspace.get(name);
+    if (pkg === undefined) continue;
+    for (const dep of workspaceDependencies(pkg.manifest, BUILD_DEPENDENCY_FIELDS, workspace)) {
+      const depIndex = position.get(dep.name);
+      if (depIndex !== undefined && depIndex < index) continue;
+      findings.push(
+        `${name} builds against ${dep.name} (\`${dep.field}\`), which ` +
+          (depIndex === undefined ? 'is not in the build order' : 'comes after it in the order') +
+          '; move it earlier in PUBLIC_PACKAGES (scripts/lib/statebloom-publish.mjs).'
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * The `prepack` rule: a pack (and so a publish) first runs the package's `clean-dist` script, then
+ * its `build` script, so a tarball never carries output older than its sources or none at all.
+ * Each step may be written as `pnpm run <script>` or as that script's own command; later steps
+ * after `&&` are free.
+ *
+ * @param {PackageManifest} manifest
+ * @returns {string | null} The finding, or `null` when the rule holds.
+ */
+export function prepackFinding(manifest) {
+  const scripts = manifest.scripts ?? {};
+  const clean = scripts['clean-dist'];
+  const build = scripts.build;
+  if (clean === undefined || build === undefined) {
+    return `${manifest.name} lacks a "clean-dist" or "build" script for its "prepack" to run.`;
+  }
+  const prepack = scripts.prepack;
+  if (prepack === undefined) {
+    return (
+      `${manifest.name} has no "prepack" script, so a publish packs whatever build output is on ` +
+      'disk. Add "prepack": "pnpm run clean-dist && pnpm run build".'
+    );
+  }
+  const [first, second] = prepack.split(' && ').map((step) => step.trim());
+  const runs = (step, scriptName, command) => step === `pnpm run ${scriptName}` || step === command;
+  if (runs(first, 'clean-dist', clean) && runs(second, 'build', build)) return null;
+  return (
+    `${manifest.name}'s "prepack" is ${JSON.stringify(prepack)}; it must start with ` +
+    '"pnpm run clean-dist && pnpm run build".'
+  );
+}
+
+/**
+ * The `repository` rule: an object naming the canonical repository and the package's directory in
+ * it. npm provenance needs the field, and the registry page links to it.
+ *
+ * @param {PackageManifest} manifest
+ * @param {string} dir The package directory relative to the repository root (`packages/view`).
+ * @returns {string | null}
+ */
+export function repositoryFinding(manifest, dir) {
+  const expected = { type: 'git', url: REPOSITORY_URL, directory: dir };
+  const actual = manifest.repository;
+  if (
+    typeof actual === 'object' &&
+    actual.type === expected.type &&
+    actual.url === expected.url &&
+    actual.directory === expected.directory
+  ) {
+    return null;
+  }
+  return (
+    `${manifest.name}'s "repository" is ${JSON.stringify(actual ?? null)}; expected ` +
+    `${JSON.stringify(expected)}.`
+  );
+}
+
+/**
+ * True when the manifest declares TypeScript declarations (`types`, `typings`, or a `types`
+ * condition anywhere in `exports`). attw checks how declarations resolve, so a package without any
+ * (a bin-only CLI) has nothing for it to check.
+ *
+ * @param {PackageManifest} manifest
+ * @returns {boolean}
+ */
+export function declaresTypes(manifest) {
+  if (manifest.types !== undefined || manifest.typings !== undefined) return true;
+  /** @param {unknown} value @returns {boolean} */
+  const hasTypesCondition = (value) =>
+    value !== null &&
+    typeof value === 'object' &&
+    Object.entries(value).some(([key, nested]) => key === 'types' || hasTypesCondition(nested));
+  return hasTypesCondition(manifest.exports);
+}
+
+/**
+ * The generated (gitignored) files a package bundles, relative to its directory: its share of
+ * `GENERATED_ARTIFACTS.files`. A pack skips a missing `files` entry without a word, so these are
+ * the files a publish can silently lose.
+ *
+ * @param {string} dir The package directory relative to the repository root (`packages/view`).
+ * @returns {string[]}
+ */
+export function generatedDocsFor(dir) {
+  const prefix = `${dir}/`;
+  return GENERATED_ARTIFACTS.files
+    .filter((file) => file.startsWith(prefix))
+    .map((file) => file.slice(prefix.length));
+}
+
+/**
+ * The files in `required` (paths relative to the package root) that a tarball's entry list lacks.
+ * Every entry of a `pnpm pack` tarball sits under `package/`.
+ *
+ * @param {Iterable<string>} entries
+ * @param {readonly string[]} required
+ * @returns {string[]}
+ */
+export function missingTarballFiles(entries, required) {
+  const present = new Set(entries);
+  return required.filter((file) => !present.has(`package/${file}`));
+}
+
+/**
+ * Set the top-level `version` of a web-types document, changing nothing else in the text. The
+ * artifact names the version of the package that ships it, and the version is only known once
+ * `changeset version` has run, so the packages' `prepack` stamps it from `package.json`.
+ *
+ * @param {string} text The web-types document.
+ * @param {string} version
+ * @returns {string} `text` itself when the version already matches.
+ */
+export function stampWebTypesVersion(text, version) {
+  const current = JSON.parse(text);
+  if (typeof current?.version !== 'string') {
+    throw new Error('the web-types document has no top-level "version" string to stamp.');
+  }
+  if (current.version === version) return text;
+  // Top-level members sit at two-space indentation; a nested "version" is indented further.
+  const topLevelVersion = /^ {2}"version": "(?:[^"\\]|\\.)*"/gm;
+  const matches = text.match(topLevelVersion) ?? [];
+  if (matches.length !== 1) {
+    throw new Error(
+      `expected one two-space-indented top-level "version" line, found ${matches.length}.`
+    );
+  }
+  const stamped = text.replaceAll(topLevelVersion, () => `  "version": ${JSON.stringify(version)}`);
+  if (JSON.parse(stamped).version !== version) {
+    throw new Error('the stamped "version" line is not the document\'s top-level version.');
+  }
+  return stamped;
+}
+
+/**
+ * Compare a scaffolded project with the template it came from. `templateFiles` and `scaffoldFiles`
+ * are paths relative to each root, with `/` separators. The scaffold renames the template's root
+ * `_gitignore` to `.gitignore` (npm drops a published `.gitignore`); every other file must arrive
+ * under its own name. A `.DS_Store` in the working template is Finder metadata that npm never
+ * packs, so it is not expected.
+ *
+ * @param {readonly string[]} templateFiles
+ * @param {readonly string[]} scaffoldFiles
+ * @returns {{ missing: string[], unexpected: string[] }}
+ */
+export function scaffoldDifferences(templateFiles, scaffoldFiles) {
+  const expected = new Set(
+    templateFiles
+      .filter((file) => file !== '.DS_Store' && !file.endsWith('/.DS_Store'))
+      .map((file) => (file === '_gitignore' ? '.gitignore' : file))
+  );
+  const actual = new Set(scaffoldFiles);
+  return {
+    missing: [...expected].filter((file) => !actual.has(file)).sort(),
+    unexpected: [...actual].filter((file) => !expected.has(file)).sort(),
+  };
+}
+
+const WORKSPACE_FILE = 'pnpm-workspace.yaml';
+
+/** Drop a trailing YAML comment and surrounding blanks from the text after `key:`. */
+function yamlScalar(rest) {
+  return rest.replace(/(^|[ \t])#.*$/, '').trim();
+}
+
+/**
+ * The workspace's release-age cooldown in minutes: the top-level `minimumReleaseAge` of
+ * `pnpm-workspace.yaml`, the one place it is set. A missing key, or a value that is not a positive
+ * integer, throws; there is no default, because a silent default is a cooldown nobody chose.
+ *
+ * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
+ * @returns {number}
+ */
+export function releaseCooldownMinutes(workspaceYaml) {
+  const match = /^minimumReleaseAge:(.*)$/m.exec(workspaceYaml);
+  if (match === null) {
+    throw new Error(
+      `${WORKSPACE_FILE} has no top-level \`minimumReleaseAge\`, so the pack-check install has ` +
+        'no release-age cooldown to apply. Restore the key; the pack check never defaults it.'
+    );
+  }
+  const value = yamlScalar(match[1]);
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(
+      `${WORKSPACE_FILE} \`minimumReleaseAge\` is ${JSON.stringify(value)}, not a positive ` +
+        'integer number of minutes.'
+    );
+  }
+  return Number(value);
+}
+
+/** A YAML scalar without its surrounding single or double quotes. */
+function unquoteYaml(scalar) {
+  return /^(['"]).*\1$/.test(scalar) ? scalar.slice(1, -1) : scalar;
+}
+
+/**
+ * The packages `minimumReleaseAgeExclude` exempts from the cooldown (inline `[a, b]` or a block
+ * list), unquoted; empty when the key is absent or `[]`.
+ *
+ * @param {string} workspaceYaml
+ * @returns {string[]}
+ */
+export function releaseCooldownExclusions(workspaceYaml) {
+  const lines = workspaceYaml.split(/\r?\n/);
+  const at = lines.findIndex((line) => line.startsWith('minimumReleaseAgeExclude:'));
+  if (at === -1) return [];
+  const inline = yamlScalar(lines[at].slice('minimumReleaseAgeExclude:'.length));
+  const flow = /^\[(.*)\]$/.exec(inline);
+  if (flow !== null) {
+    return flow[1]
+      .split(',')
+      .map((entry) => unquoteYaml(entry.trim()))
+      .filter((entry) => entry !== '');
+  }
+  if (inline !== '') return [unquoteYaml(inline)];
+  const entries = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+    const item = /^[ \t]*-[ \t]+(.*)$/.exec(line);
+    if (item === null) break;
+    entries.push(unquoteYaml(yamlScalar(item[1])));
+  }
+  return entries;
+}
+
+/**
+ * The publish-date cutoff of the workspace's cooldown: `now` minus `minimumReleaseAge`, as an ISO
+ * timestamp. A version published after it is too fresh to install.
+ *
+ * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
+ * @param {Date} now the clock
+ * @returns {string}
+ */
+export function releaseCutoff(workspaceYaml, now) {
+  if (Number.isNaN(now.getTime())) throw new Error('The install clock is not a valid date.');
+  return new Date(now.getTime() - releaseCooldownMinutes(workspaceYaml) * 60_000).toISOString();
+}
+
+/**
+ * The publish-date cutoff of a pack-check install: `now` minus the workspace cooldown, as an ISO
+ * timestamp. Throws when the workspace exempts packages from the cooldown, because the install
+ * has no per-package cutoff and an exemption it silently dropped would be a different policy from
+ * the one the workspace states.
+ *
+ * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
+ * @param {Date} now the clock
+ * @returns {string}
+ */
+export function packCheckCutoff(workspaceYaml, now) {
+  const cutoff = releaseCutoff(workspaceYaml, now);
+  const excluded = releaseCooldownExclusions(workspaceYaml);
+  if (excluded.length > 0) {
+    throw new Error(
+      `${WORKSPACE_FILE} lists \`minimumReleaseAgeExclude\` entries (${excluded.join(', ')}); the ` +
+        'pack-check install cannot honour them, since `npm install --before` has one cutoff for ' +
+        'every package. Remove the entries for the pack check, or teach packCheckInstallArgs ' +
+        '(scripts/lib/statebloom-publish.mjs) to carry them.'
+    );
+  }
+  return cutoff;
+}
+
+/**
+ * The `npm install` arguments both pack checks use in their scratch projects. `--ignore-scripts`
+ * keeps a dependency's install script from running on the maintainer's machine at release time,
+ * when publish credentials may be present; nothing in the install closure needs one (esbuild
+ * takes its platform binary from an optional dependency). `--before` is a hard filter on every
+ * registry version npm considers, the tarballs' own dependencies and peers and everything below
+ * them included: a version published after the cutoff is never installed, and a range with no
+ * version old enough fails the install (`ENOVERSIONS`, or `ETARGET` naming the package).
+ *
+ * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
+ * @param {Date} now the clock
+ * @returns {string[]}
+ */
+export function packCheckInstallArgs(workspaceYaml, now) {
+  return [
+    'install',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    `--before=${packCheckCutoff(workspaceYaml, now)}`,
+  ];
+}
+
+/**
+ * What a maintainer reads when the cooldown makes the scratch install fail.
+ *
+ * @param {string} workspaceYaml
+ * @param {Date} now
+ * @returns {string}
+ */
+export function packCheckInstallHint(workspaceYaml, now) {
+  return (
+    'The scratch install refuses every registry version published after ' +
+    `${packCheckCutoff(workspaceYaml, now)} (the workspace's \`minimumReleaseAge\`, ` +
+    `${releaseCooldownMinutes(workspaceYaml)} minutes, in ${WORKSPACE_FILE}). If npm reports that ` +
+    'no version matches or is available, a dependency range the packages declare has no release ' +
+    'older than that: wait until the newest matching release is old enough and run the check ' +
+    'again, or narrow the range in the package.json that declares it to a release that is. Do ' +
+    'not lower `minimumReleaseAge` to get past it.'
+  );
+}
+
+/**
+ * `packCheckInstallArgs` and `packCheckInstallHint` for the workspace at `root`, against the
+ * real clock unless one is given.
+ *
+ * @param {string} root
+ * @param {Date} [now]
+ * @returns {{ args: string[], hint: string }}
+ */
+export function readPackCheckInstall(root, now = new Date()) {
+  const workspaceYaml = readFileSync(join(root, WORKSPACE_FILE), 'utf8');
+  return {
+    args: packCheckInstallArgs(workspaceYaml, now),
+    hint: packCheckInstallHint(workspaceYaml, now),
+  };
+}
+
+/**
+ * The `pnpm-workspace.yaml` lines that give a pnpm project outside the workspace (the
+ * create-statebloom smoke's scaffold) the workspace's own cooldown and exclusions, so its install
+ * refuses a version published inside the window. pnpm picks the newest in-range version that is old
+ * enough; when no in-range version is, strict mode fails the install with
+ * `ERR_PNPM_NO_MATURE_MATCHING_VERSION` naming the package. A missing publish time is refused, not
+ * waved through. The exclusions are quoted as JSON strings, which YAML reads verbatim.
+ *
+ * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
+ * @returns {string[]}
+ */
+export function pnpmReleaseAgeSettings(workspaceYaml) {
+  const excluded = releaseCooldownExclusions(workspaceYaml);
+  return [
+    `minimumReleaseAge: ${releaseCooldownMinutes(workspaceYaml)}`,
+    'minimumReleaseAgeStrict: true',
+    'minimumReleaseAgeIgnoreMissingTime: false',
+    ...(excluded.length === 0
+      ? ['minimumReleaseAgeExclude: []']
+      : ['minimumReleaseAgeExclude:', ...excluded.map((name) => `  - ${JSON.stringify(name)}`)]),
+  ];
+}
+
+/**
+ * The registry packages a parsed `package-lock.json` locks, grouped by package: `packument` is the
+ * registry URL the package's metadata (and so each version's publish time) is read from, taken from
+ * the lock's own `resolved` tarball URL. Workspace links, bundled dependencies and git or file
+ * sources have no registry publish time and are left out.
+ *
+ * @param {{ packages?: Record<string, { name?: string, version?: string, resolved?: string, link?: boolean }> }} lock
+ * @returns {{ name: string, packument: string, versions: string[] }[]}
+ */
+export function lockedRegistryPackages(lock) {
+  const byPackument = new Map();
+  for (const [path, entry] of Object.entries(lock.packages ?? {})) {
+    const { resolved, version } = entry;
+    if (path === '' || entry.link === true || resolved === undefined || version === undefined) {
+      continue;
+    }
+    const tarball = resolved.lastIndexOf('/-/');
+    if (!/^https?:\/\//.test(resolved) || tarball === -1) continue;
+    const packument = resolved.slice(0, tarball);
+    const name =
+      entry.name ?? path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    const group = byPackument.get(packument) ?? { name, packument, versions: [] };
+    if (!group.versions.includes(version)) group.versions.push(version);
+    byPackument.set(packument, group);
+  }
+  return [...byPackument.values()].map((group) => ({
+    ...group,
+    versions: group.versions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
+  }));
+}
+
+/** Whether `name` matches an exclusion entry: the exact name, or a pattern where `*` is any run. */
+function excludedByName(name, entry) {
+  if (/.@/.test(entry)) {
+    throw new Error(
+      `${WORKSPACE_FILE} \`minimumReleaseAgeExclude\` entry ${JSON.stringify(entry)} names a ` +
+        'version; the lockfile check matches package names and `*` patterns only. Teach ' +
+        'tooFreshLockedVersions (scripts/lib/statebloom-publish.mjs) to carry versions.'
+    );
+  }
+  const pattern = entry
+    .split('*')
+    .map((part) => part.replaceAll(/[$()+.?[\\\]^{|}]/g, String.raw`\$&`))
+    .join('.*');
+  return new RegExp(`^${pattern}$`).test(name);
+}
+
+/**
+ * The locked versions that are too fresh to install: published after the workspace's cutoff, or
+ * with no publish time in the registry's metadata. Packages the workspace excludes are exempt.
+ * `publishTimes` maps each package's `packument` URL to the registry's `time` object
+ * (version to ISO timestamp).
+ *
+ * @param {{
+ *   packages: { name: string, packument: string, versions: string[] }[],
+ *   publishTimes: Map<string, Record<string, string>>,
+ *   workspaceYaml: string,
+ *   now: Date,
+ * }} input
+ * @returns {{ name: string, version: string, published: string | undefined }[]}
+ */
+export function tooFreshLockedVersions({ packages, publishTimes, workspaceYaml, now }) {
+  const cutoff = releaseCutoff(workspaceYaml, now);
+  const excluded = releaseCooldownExclusions(workspaceYaml);
+  const fresh = [];
+  for (const { name, packument, versions } of packages) {
+    if (excluded.some((entry) => excludedByName(name, entry))) continue;
+    const times = publishTimes.get(packument) ?? {};
+    for (const version of versions) {
+      const published = times[version];
+      if (published === undefined || new Date(published).toISOString() > cutoff) {
+        fresh.push({ name, version, published });
+      }
+    }
+  }
+  return fresh;
+}
+
+/**
+ * What a maintainer reads when the docs site's lockfile holds a version inside the cooldown.
+ *
+ * @param {{ name: string, version: string, published: string | undefined }[]} fresh
+ * @param {string} workspaceYaml
+ * @param {Date} now
+ * @returns {string}
+ */
+export function lockReleaseAgeFailure(fresh, workspaceYaml, now) {
+  const list = fresh.map(
+    ({ name, version, published }) =>
+      `  ${name}@${version} (${published === undefined ? 'no publish time in the registry' : `published ${published}`})`
+  );
+  return (
+    `site/package-lock.json locks ${fresh.length} version(s) published after ` +
+    `${releaseCutoff(workspaceYaml, now)} (the workspace's \`minimumReleaseAge\`, ` +
+    `${releaseCooldownMinutes(workspaceYaml)} minutes, in ${WORKSPACE_FILE}):\n${list.join('\n')}\n` +
+    '`npm ci` installs a lockfile as written and never rechecks publish dates, so nothing has been ' +
+    'installed. Either wait until the locked version is old enough, or pin the package to an ' +
+    'older version that is (in site/package.json, or its `overrides`), run `npm install` in ' +
+    'site/ and commit the lockfile. Do not lower `minimumReleaseAge` to get past it.'
+  );
+}
+
+/**
+ * The `vitest` and `happy-dom` ranges the testing pack check's consumer project declares: the
+ * workspace's own ranges (root `devDependencies`, `pnpm-workspace.yaml` `overrides`). Held here
+ * because the override block is YAML; a guard test fails when this drifts from the workspace.
+ */
+export const CONSUMER_VERSIONS = Object.freeze({ vitest: '^5.0.5', 'happy-dom': '^21.0.4' });

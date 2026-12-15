@@ -1,0 +1,738 @@
+// The write-path reconciliation core. A pure, immutable model of the intent lifecycle and the
+// reconciliation rule: no DOM, no DB, no postMessage. It upholds six invariants (no-flicker,
+// no-lost-update, rollback, conflict-surfaced, handoff, determinism), each covered by
+// machine.test.ts.
+//
+// Functional core, imperative shell: every operation is a pure `(log, …) => log` transition
+// returning a new IntentLog; the shell (PGlite persistence, sync events) lives at the edges.
+// Lifecycle: queued → pending → confirmed | rejected | superseded | abandoned. The intent
+// `change` is a partial overlay of the target row's value `V`; `Intent<Partial<V>>` is the
+// boundary contract from @statebloom/boundaries.
+
+import type { EntityId, IntentId } from '@statebloom/core';
+import type { Intent } from '@statebloom/boundaries';
+
+/** A synced authoritative entity snapshot the optimistic log overlays. */
+export interface BaseRow<V> {
+  readonly revision: number;
+  readonly value: V;
+}
+
+/**
+ * The server's verdict on a submitted (pending) intent. `retry` is a distinct outcome from
+ * `reject`: the server did not refuse the write, it is shedding load under pool pressure ("busy",
+ * not "wrong"), so the intent must not revert, only requeue for a later replay.
+ *
+ * An `ack`'s `serverRevision` is the revision this intent's write produced, which on a replay is
+ * not the row's current revision. `rebaseSiblings: false` marks an ack that cannot prove that (a
+ * replay whose response carries no applied revision): the intent confirms, but queued siblings keep
+ * their `expectedRevision`. Absent means `true`.
+ */
+export type ServerResult<V> =
+  | { readonly rebaseSiblings?: boolean; readonly serverRevision: number; readonly type: 'ack' }
+  | { readonly type: 'reject' }
+  | { readonly currentRevision: number; readonly currentValue: V; readonly type: 'conflict' }
+  | { readonly retryAfterMs: number; readonly type: 'retry' };
+
+/**
+ * A surfaced conflict (invariant I4): a pending intent's `expectedRevision` no longer matched the
+ * authoritative revision, so the change was not silently applied; it is recorded here for the
+ * ConflictResolver.
+ */
+export interface IntentConflict<V> {
+  /** The optimistic delta the rejected intent tried to apply (for field-level diffing). */
+  readonly change: Partial<V>;
+  readonly entityId: EntityId;
+  readonly expectedRevision: number;
+  readonly intentId: IntentId;
+  readonly serverRevision: number;
+  readonly serverValue: V;
+}
+
+/**
+ * A recorded plain reject: a pending intent the server refused with a non-409 status
+ * (400/422/500), so its optimistic overlay stops applying and the projected value reverts to base.
+ * Unlike a 409 (which records an {@link IntentConflict} with the authoritative snapshot for the
+ * resolver), a plain reject carries no server snapshot; it is recorded here so the revert is
+ * observable (a calm "a change was rejected and reverted" notice), never silent.
+ */
+export interface IntentReject<V> {
+  /** Semantic label of the refused write, e.g. `task.status.update`; names *what* was reverted. */
+  readonly auditLabel: string;
+  /** The optimistic delta the rejected intent tried to apply. */
+  readonly change: Partial<V>;
+  readonly entityId: EntityId;
+  readonly intentId: IntentId;
+}
+
+/**
+ * The append-only intent log over a synced base, plus any surfaced conflicts (409s) and plain
+ * rejects (non-409s). Immutable.
+ */
+export interface IntentLog<V extends object> {
+  readonly base: ReadonlyMap<EntityId, BaseRow<V>>;
+  readonly conflicts: ReadonlyArray<IntentConflict<V>>;
+  readonly intents: ReadonlyArray<Intent<Partial<V>>>;
+  readonly rejects: ReadonlyArray<IntentReject<V>>;
+}
+
+/** The reconciled value of an entity: base, optionally overlaid by its overlaying intents. */
+export interface ProjectedEntity<V> {
+  /** True iff an in-flight (or confirmed-but-not-yet-synced) intent is overlaying base. */
+  readonly optimistic: boolean;
+  readonly revision: number;
+  readonly value: V;
+}
+
+/**
+ * Fields needed to append a new intent. `id`/`ts` are caller-assigned; `createIntent` keeps `ts`
+ * strictly increasing per log, so a `ts` at or before the newest one is stored bumped.
+ */
+export interface NewIntent<V extends object> {
+  readonly auditLabel: string;
+  readonly change: Partial<V>;
+  readonly entityId: EntityId;
+  readonly expectedRevision: number;
+  readonly id: IntentId;
+  /**
+   * Encoded trace context (`encodeTraceContext`) of the action that made this intent, when it was
+   * traced. The coordinator keeps it in memory for the intent's life so the submit joins that trace.
+   * Not part of the persisted record.
+   */
+  readonly trace?: string;
+  readonly ts: number;
+}
+
+/** An empty log, optionally seeded with base rows (keyed by raw entity id). */
+export function createLog<V extends object>(
+  initialBase: Readonly<Record<string, BaseRow<V>>> = {}
+): IntentLog<V> {
+  const base = new Map<EntityId, BaseRow<V>>();
+  for (const [rawId, row] of Object.entries(initialBase)) {
+    const id = rawId as EntityId;
+    assertStoredRevision(id, row.revision);
+    base.set(id, Object.freeze({ value: row.value, revision: row.revision }));
+  }
+  return { base, intents: [], conflicts: [], rejects: [] };
+}
+
+/**
+ * Revisions start at {@link FIRST_STORED_REVISION}; 0 means "no row yet" and marks a create. A
+ * base row below that would make an ordinary edit of it read as a create and supersede queued
+ * writes to other fields, so it is refused rather than shifted.
+ */
+function assertStoredRevision(entityId: EntityId, revision: number): void {
+  if (!(revision >= FIRST_STORED_REVISION)) {
+    throw new Error(
+      `base row for ${entityId} has revision ${revision}: revisions start at ${FIRST_STORED_REVISION}, 0 means no row yet`
+    );
+  }
+}
+
+/**
+ * The `expectedRevision` of a base-less insert: "no row exists yet". No stored row carries it
+ * (revisions start at {@link FIRST_STORED_REVISION}), so an intent at this revision is a create,
+ * e.g. a `task.create` POST.
+ */
+const BASELESS_REVISION = 0;
+
+/**
+ * The revision `project` reports for an entity with no synced base: the revision its create
+ * will store. Never {@link BASELESS_REVISION}: an edit pinned at the projected revision of a create
+ * that has not synced yet is an update of that row, and at 0 it would read as a second create and
+ * supersede the first, so the record would never be created.
+ */
+const FIRST_STORED_REVISION = 1;
+
+/**
+ * An insert the server has not acknowledged yet: a base-less intent (see
+ * {@link BASELESS_REVISION}) that is still queued or in flight, for an entity with no synced base.
+ * Until it confirms, the entity does not exist on the server, so a later write to it has nothing
+ * to land on: it must neither replace the insert nor be sent ahead of it (see `supersededBy`,
+ * `awaitsInsert`).
+ */
+function isUnackedInsert<V extends object>(log: IntentLog<V>, it: Intent<Partial<V>>): boolean {
+  return (
+    it.expectedRevision === BASELESS_REVISION &&
+    (it.status === 'queued' || it.status === 'pending') &&
+    !log.base.has(it.entityId)
+  );
+}
+
+/**
+ * The ids of intents in `log.intents` that a new intent for `entityId`, expecting
+ * `expectedRevision` and writing `change`, would supersede: a `queued` (not-yet-submitted) intent
+ * for the same entity whose every written key the new change overwrites. A queued intent that
+ * writes a key the new change does not is not superseded (dropping it would silently lose that
+ * field's edit, I2), so both stay queued and are sent in order. They are never merged: each keeps
+ * its own `expectedRevision`, so an older write made against a revision a foreign write has since
+ * moved past still surfaces that conflict (I4) instead of riding on the newer intent's revision. An
+ * omitted `change` overwrites everything, i.e. supersedes every queued intent.
+ *
+ * Exception: an unacknowledged insert is never superseded by an update. That update is a write to
+ * the row the insert creates, so it queues behind the insert instead of replacing it; superseding
+ * it would leave the update to PATCH an entity that was never created. An insert
+ * (`expectedRevision` {@link BASELESS_REVISION}) is a whole-row write and replaces every queued
+ * intent. Among updates to the same keys, the last writer wins. An omitted `expectedRevision` is an
+ * update. Shared by `createIntent` (which marks these `superseded` in the returned log) and the
+ * coordinator's `emit` (which persists these as `superseded` before appending) so the supersede
+ * rule has exactly one definition and the in-memory transition and the durable log cannot drift
+ * apart.
+ */
+export function supersededBy<V extends object>(
+  log: IntentLog<V>,
+  entityId: EntityId,
+  expectedRevision?: number,
+  change?: Partial<V>
+): ReadonlyArray<IntentId> {
+  const replacesInsert = expectedRevision === BASELESS_REVISION;
+  const overwrites = (it: Intent<Partial<V>>): boolean =>
+    replacesInsert ||
+    change === undefined ||
+    Object.keys(it.change).every((key) => Object.hasOwn(change, key));
+  return log.intents
+    .filter(
+      (it) =>
+        it.entityId === entityId &&
+        it.status === 'queued' &&
+        (replacesInsert || !isUnackedInsert(log, it)) &&
+        overwrites(it)
+    )
+    .map((it) => it.id);
+}
+
+/**
+ * True iff `intentId` is a write queued behind an unacknowledged insert of its entity: an
+ * earlier intent in the log that still has to create the row this one writes to. Such an intent is
+ * held: `submit` leaves it queued and the coordinator's flush skips it, until the insert confirms
+ * (its ack rebases the held write onto the revision the insert produced, see `rebaseOnAck`) or
+ * fails (`applyServerResult` then rejects the held write, recorded). Never sent first, never lost.
+ */
+export function awaitsInsert<V extends object>(log: IntentLog<V>, intentId: IntentId): boolean {
+  const index = log.intents.findIndex((it) => it.id === intentId);
+  const target = log.intents[index];
+  if (target === undefined) return false;
+  return log.intents
+    .slice(0, index)
+    .some((it) => it.entityId === target.entityId && isUnackedInsert(log, it));
+}
+
+/**
+ * True iff `intentId` is a queued write whose entity already has another write in flight:
+ * a `pending` intent the server has not answered yet. Both carry the revision the client last saw,
+ * so sending this one now makes whichever lands second 409 against the client's own first write.
+ * Such an intent is held like one behind an unacknowledged insert: `submit` leaves it queued and the
+ * coordinator's flush skips it, until the in-flight write settles (an ack rebases it onto the
+ * revision that write produced, see `rebaseOnAck`). One write per entity on the wire at a time.
+ */
+export function awaitsInFlight<V extends object>(log: IntentLog<V>, intentId: IntentId): boolean {
+  const target = log.intents.find((it) => it.id === intentId);
+  if (target === undefined) return false;
+  return log.intents.some(
+    (it) => it.id !== intentId && it.entityId === target.entityId && it.status === 'pending'
+  );
+}
+
+/**
+ * Append a new queued intent. Any prior *not-yet-submitted* (queued) intent for the same
+ * entity whose keys this change fully overwrites is superseded: last writer wins, but the
+ * superseded intent keeps a terminal status rather than vanishing (invariant I2: no lost update).
+ * A queued intent writing a key this change does not stays queued. An unacknowledged insert is
+ * superseded only by another insert (see `supersededBy`). The stored `expectedRevision` is rebased
+ * onto the entity's own confirmed write that still overlays (see `rebaseOnOwnConfirmed`); the
+ * supersede rule keys off the caller's revision, not the rebased one.
+ *
+ * The stored `ts` is strictly increasing across the log: a `ts` at or before the newest
+ * intent's is bumped to one millisecond past it. Two writes in the same millisecond otherwise tie,
+ * and neither the SQL overlay (`entity-overlay.ts`) nor the durable log (`store.ts` `LOG_ORDER`)
+ * has a sequence column to recover append order from, so they fold or replay a tie by id. With
+ * `ts` strictly increasing, log order, `ts` order and the store's replay order are one order. The
+ * bump moves a time by at most the number of same-millisecond writes, in milliseconds.
+ */
+export function createIntent<V extends object>(
+  log: IntentLog<V>,
+  spec: NewIntent<V>
+): IntentLog<V> {
+  if (spec.expectedRevision === BASELESS_REVISION && log.base.has(spec.entityId)) {
+    throw new Error(
+      `intent for ${spec.entityId} has expectedRevision 0 but the entity already has a base row: revision 0 means no row yet, so an edit of an existing row must carry its revision (>= ${FIRST_STORED_REVISION})`
+    );
+  }
+  const supersededIds = new Set(
+    supersededBy(log, spec.entityId, spec.expectedRevision, spec.change)
+  );
+  const intents = log.intents.map((it) =>
+    supersededIds.has(it.id) ? Object.freeze({ ...it, status: 'superseded' as const }) : it
+  );
+  const newestTs = log.intents.reduce((max, it) => Math.max(max, it.ts), Number.NEGATIVE_INFINITY);
+  const created: Intent<Partial<V>> = Object.freeze({
+    id: spec.id,
+    entityId: spec.entityId,
+    change: spec.change,
+    expectedRevision: rebaseOnOwnConfirmed(log, spec.entityId, spec.expectedRevision),
+    auditLabel: spec.auditLabel,
+    status: 'queued',
+    ts: Math.max(spec.ts, newestTs + 1),
+  });
+  return {
+    base: log.base,
+    intents: [...intents, created],
+    conflicts: log.conflicts,
+    rejects: log.rejects,
+  };
+}
+
+/**
+ * Mark a queued intent as submitted (queued → pending). No-op otherwise, and for an intent held
+ * behind its entity's unacknowledged insert (see `awaitsInsert`) or behind another write to its
+ * entity still in flight (see `awaitsInFlight`).
+ */
+export function submit<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
+  if (awaitsInsert(log, intentId) || awaitsInFlight(log, intentId)) return log;
+  return transition(log, intentId, (it) =>
+    it.status === 'queued' ? Object.freeze({ ...it, status: 'pending' as const }) : it
+  );
+}
+
+/**
+ * Revert a submitted intent (pending → queued) so a later flush re-submits it. Used when the
+ * transport fails rather than the server rejecting: the write is not lost, it waits for
+ * a retry attempt. No-op once terminal.
+ */
+export function requeue<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
+  return transition(log, intentId, (it) =>
+    it.status === 'pending' ? Object.freeze({ ...it, status: 'queued' as const }) : it
+  );
+}
+
+/** Cancel an in-flight intent (queued | pending → abandoned). No-op once terminal. */
+export function cancel<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
+  return transition(log, intentId, (it) =>
+    it.status === 'queued' || it.status === 'pending'
+      ? Object.freeze({ ...it, status: 'abandoned' as const })
+      : it
+  );
+}
+
+/**
+ * Apply the server's verdict to a pending intent. Acks for superseded/abandoned/terminal
+ * intents are ignored (a late ack must not resurrect a discarded intent). A conflict and a
+ * reject both end the intent as `rejected`; a conflict additionally records an IntentConflict
+ * (I4) so the change is surfaced with its authoritative snapshot, while a plain (non-409) reject
+ * records an IntentReject so its revert-to-base is observable rather than silent; neither is
+ * silently applied. A `retry` is neither: it reverts pending to queued exactly
+ * like `requeue`'s offline/transport-failure path, preserving the optimistic overlay (a queued
+ * intent still overlays in `project`) for the coordinator to replay within its bound. It is handled
+ * here, not folded into the ack/else branch below, so it can never be misclassified as a
+ * rejection.
+ *
+ * An insert the server refuses (reject or conflict) takes the writes queued behind it down with
+ * it: the entity was never created, so each of them would only PATCH a missing row. Each ends
+ * `rejected` with its own IntentReject, so the revert is shown, never silent.
+ */
+export function applyServerResult<V extends object>(
+  log: IntentLog<V>,
+  intentId: IntentId,
+  result: ServerResult<V>
+): IntentLog<V> {
+  const target = log.intents.find((it) => it.id === intentId);
+  if (!target || target.status !== 'pending') return log;
+
+  if (result.type === 'retry') {
+    const intents = log.intents.map((it) =>
+      it.id === intentId ? Object.freeze({ ...it, status: 'queued' as const }) : it
+    );
+    return { base: log.base, intents, conflicts: log.conflicts, rejects: log.rejects };
+  }
+
+  const conflicts =
+    result.type === 'conflict'
+      ? [
+          ...log.conflicts,
+          Object.freeze({
+            intentId,
+            entityId: target.entityId,
+            change: target.change,
+            expectedRevision: target.expectedRevision,
+            serverRevision: result.currentRevision,
+            serverValue: result.currentValue,
+          }),
+        ]
+      : log.conflicts;
+
+  // Held writes behind an insert that will now never exist (see `awaitsInsert`).
+  const insertRefused = result.type !== 'ack' && isUnackedInsert(log, target);
+  const targetIndex = log.intents.indexOf(target);
+  const strandedIds = new Set(
+    insertRefused
+      ? log.intents
+          .filter(
+            (it, i) => i > targetIndex && it.entityId === target.entityId && it.status === 'queued'
+          )
+          .map((it) => it.id)
+      : []
+  );
+
+  const refused = [
+    ...(result.type === 'reject' ? [target] : []),
+    ...log.intents.filter((it) => strandedIds.has(it.id)),
+  ];
+  const rejects =
+    refused.length > 0
+      ? [
+          ...log.rejects,
+          ...refused.map((it) =>
+            Object.freeze({
+              intentId: it.id,
+              entityId: it.entityId,
+              change: it.change,
+              auditLabel: it.auditLabel,
+            })
+          ),
+        ]
+      : log.rejects;
+
+  const intents = log.intents.map((it) => {
+    if (strandedIds.has(it.id)) return Object.freeze({ ...it, status: 'rejected' as const });
+    if (it.id !== intentId) return rebaseOnAck(it, target, result);
+    if (result.type !== 'ack') return Object.freeze({ ...it, status: 'rejected' as const });
+    const confirmed = Object.freeze({
+      ...it,
+      status: 'confirmed' as const,
+      serverRevision: result.serverRevision,
+    });
+    if (result.rebaseSiblings !== false) provenRevision.add(confirmed);
+    return confirmed;
+  });
+
+  return { base: log.base, intents, conflicts, rejects };
+}
+
+/**
+ * Clear a surfaced conflict: drop the IntentConflict and garbage-collect its (already `rejected`)
+ * intent so neither lingers. Pure and idempotent: an unknown intentId is a no-op.
+ * The user's *decision* (overwrite vs discard) is a separate act: overwrite emits a fresh intent at
+ * the server revision before clearing; discard just clears and lets sync bring the latest row.
+ * (Distinct from `conflict.ts:resolveConflict`, which only *renders* a conflict as a diff view.)
+ */
+export function clearConflict<V extends object>(
+  log: IntentLog<V>,
+  intentId: IntentId
+): IntentLog<V> {
+  const conflicts = log.conflicts.filter((c) => c.intentId !== intentId);
+  if (conflicts.length === log.conflicts.length) return log;
+  const intents = log.intents.filter((it) => it.id !== intentId);
+  return { base: log.base, intents, conflicts, rejects: log.rejects };
+}
+
+/**
+ * Acknowledge a recorded plain reject, mirroring `clearConflict`: drop the IntentReject and
+ * garbage-collect its (already `rejected`) intent so neither lingers or replays on reload. Pure and
+ * idempotent: an unknown intentId returns the same log object identity (nothing to persist). The
+ * revert to base already happened when the reject was recorded; this is the UI's durable "I have
+ * shown this notice", as `clearConflict` removes a resolved conflict's dead intent.
+ */
+export function acknowledgeReject<V extends object>(
+  log: IntentLog<V>,
+  intentId: IntentId
+): IntentLog<V> {
+  const rejects = log.rejects.filter((r) => r.intentId !== intentId);
+  if (rejects.length === log.rejects.length) return log;
+  const intents = log.intents.filter((it) => it.id !== intentId);
+  return { base: log.base, intents, conflicts: log.conflicts, rejects };
+}
+
+/**
+ * Sync the authoritative base for an entity, then garbage-collect any confirmed intent whose
+ * change is now reflected in base (`serverRevision <= revision`). This is the handoff (I5):
+ * optimism keeps overlaying until the real value arrives, then lets go seamlessly.
+ */
+export function syncBase<V extends object>(
+  log: IntentLog<V>,
+  entityId: EntityId,
+  value: V,
+  revision: number
+): IntentLog<V> {
+  return syncBaseBatch(log, [{ entityId, value, revision }]);
+}
+
+/** One authoritative row synced from a batch, as {@link syncBaseBatch} consumes it. */
+export interface SyncBaseEntry<V> {
+  readonly entityId: EntityId;
+  readonly revision: number;
+  readonly value: V;
+}
+
+/**
+ * Sync a whole batch of authoritative base rows in one pass, then garbage-collect every confirmed
+ * intent whose change is now reflected in base (the same handoff rule as {@link syncBase}, applied
+ * per entry). The base map is copied once per batch, and that single draft copy is mutated for
+ * every entry before the result is frozen back into the immutable log; N sequential `syncBase`
+ * calls would copy the entire map per row, O(n²) to ingest a table of n rows. A caller that owns
+ * its base map outright (the coordinator) skips even that copy via {@link syncBaseInto}.
+ *
+ * A row older than the one already held for its entity (a lower `revision`, in base or earlier in
+ * the same batch) is ignored: delivery is not ordered per entity (a snapshot applied after a newer
+ * stream event, an at-least-once replay, one batch carrying an entity newest-first), and adopting
+ * it would regress base below the confirmed intents the GC below lets go. A row at the same
+ * revision is a re-delivery and replaces the held one.
+ */
+export function syncBaseBatch<V extends object>(
+  log: IntentLog<V>,
+  entries: ReadonlyArray<SyncBaseEntry<V>>
+): IntentLog<V> {
+  if (entries.length === 0) return log;
+  return syncBaseInto(log, new Map(log.base), entries);
+}
+
+/**
+ * {@link syncBaseBatch} writing into `base` in place instead of a copy of `log.base`, and
+ * returning a log over `base`. Internal to the kernel: only for a caller that owns `base` and has
+ * not handed it out, since every log that shares the map sees the writes. `syncBaseBatch` is this
+ * over a fresh copy, so the two cannot drift.
+ */
+export function syncBaseInto<V extends object>(
+  log: IntentLog<V>,
+  base: Map<EntityId, BaseRow<V>>,
+  entries: ReadonlyArray<SyncBaseEntry<V>>
+): IntentLog<V> {
+  const synced = new Set<EntityId>();
+  for (const { entityId, value, revision } of entries) {
+    assertStoredRevision(entityId, revision);
+    synced.add(entityId);
+    const held = base.get(entityId);
+    if (held !== undefined && revision < held.revision) continue;
+    base.set(entityId, Object.freeze({ value, revision }));
+  }
+  // Every entity in the batch now holds its highest revision in `base`, so base and the GC gate
+  // agree on one revision per entity.
+  const intents = log.intents.filter((it) => {
+    const revision = synced.has(it.entityId) ? base.get(it.entityId)?.revision : undefined;
+    if (revision === undefined) return true;
+    return !(
+      it.status === 'confirmed' &&
+      it.serverRevision !== undefined &&
+      it.serverRevision <= revision
+    );
+  });
+  return { base, intents, conflicts: log.conflicts, rejects: log.rejects };
+}
+
+/**
+ * The reconciliation rule. Projected value = base overlaid by every *overlaying* intent, applied in
+ * `ts` order so the most recent write to a field wins, where an intent
+ * overlays iff
+ *   status ∈ {queued, pending}  OR  (status = confirmed AND base.revision < serverRevision).
+ * Layering them all (rather than only the newest) keeps an earlier in-flight or confirmed field on
+ * screen while a later write to another field is queued, until base itself carries it (I1); each
+ * confirmed intent lets go on its own once base reaches its `serverRevision`.
+ * With no base, the entity's most-recent overlaying insert (see {@link BASELESS_REVISION}) stands in
+ * for it: a write made before the insert synced overlays the insert's change exactly as it would a
+ * synced base, so the columns it does not touch keep the insert's values. The revision is then
+ * {@link FIRST_STORED_REVISION}, so an edit pinned at it queues behind the insert. The insert is
+ * recognized by its revision alone, never its audit label: the SQL overlay's create branch keys on
+ * the same `expected_revision = 0`. With neither a base nor an overlaying
+ * insert there is no row to overlay, so it returns `undefined`, as SQL returns no row.
+ */
+export function project<V extends object>(
+  log: IntentLog<V>,
+  entityId: EntityId
+): ProjectedEntity<V> | undefined {
+  const base = log.base.get(entityId);
+  const overlaying = overlayingIntents(log, entityId, base);
+  if (overlaying.length === 0) {
+    return base === undefined
+      ? undefined
+      : { value: base.value, revision: base.revision, optimistic: false };
+  }
+  const insert =
+    base === undefined
+      ? overlayingIntents(
+          log,
+          entityId,
+          base,
+          (it) => it.expectedRevision === BASELESS_REVISION
+        ).at(-1)
+      : undefined;
+  const baseValue = base?.value ?? (insert?.change as V | undefined);
+  if (baseValue === undefined) return undefined;
+  return {
+    value: overlaying.reduce<V>((value, it) => ({ ...value, ...it.change }), baseValue),
+    revision: base?.revision ?? FIRST_STORED_REVISION,
+    optimistic: true,
+  };
+}
+
+/** Find an intent by id (e.g. to inspect its status). */
+export function findIntent<V extends object>(
+  log: IntentLog<V>,
+  intentId: IntentId
+): Intent<Partial<V>> | undefined {
+  return log.intents.find((it) => it.id === intentId);
+}
+
+/**
+ * Select intents safe to garbage-collect: rows that are terminal and no longer overlay any
+ * projection, so dropping them changes nothing a caller can observe through `project`/`findIntent`.
+ * Three kinds would otherwise accumulate without bound:
+ *   - `superseded`: a prior not-yet-submitted write to the same entity (`createIntent`'s
+ *     last-writer-wins rule marks it terminal, per I2, but never deletes it);
+ *   - `abandoned`: a cancelled in-flight write (`cancel`), terminal, never deleted;
+ *   - `confirmed` whose `serverRevision` is already at-or-below its entity's current
+ *     `base.revision`: the watermark `syncBase` uses to decide an intent no longer overlays (I5
+ *     handoff). This covers a confirmed intent whose entity base advanced by some means other than
+ *     that intent's own `applySync` call (e.g. rehydrated at boot already past its own handoff),
+ *     which `applySync`'s own per-call GC cannot have swept.
+ * Excluded (the handoff invariant): `queued`/`pending` (always active overlays), `confirmed` above
+ * base (still overlaying until its own handoff), and `rejected` (a plain reject or a surfaced
+ * conflict; the latter's dead intent is GC'd by `clearConflict`, not here; a rejected row is never
+ * in this selector's output).
+ */
+export function collectGarbage<V extends object>(log: IntentLog<V>): ReadonlyArray<IntentId> {
+  const collected: IntentId[] = [];
+  for (const it of log.intents) {
+    if (it.status === 'superseded' || it.status === 'abandoned') {
+      collected.push(it.id);
+      continue;
+    }
+    if (it.status === 'confirmed' && it.serverRevision !== undefined) {
+      const baseRevision = log.base.get(it.entityId)?.revision;
+      if (baseRevision !== undefined && it.serverRevision <= baseRevision) collected.push(it.id);
+    }
+  }
+  return collected;
+}
+
+// ── internals ───────────────────────────────────────────────────────────────
+
+/**
+ * Self-conflict avoidance. When an intent for entity E acks at revision R, advance any *queued*
+ * sibling intent for E that is still expecting a revision below R.
+ *
+ * The problem it solves: `expectedRevision` is captured at emit time from the base revision, and
+ * `project`'s optimistic branch reports base (the overlay does not advance it). So editing the same
+ * entity twice before the first write syncs back leaves the second intent expecting a revision its
+ * own predecessor has already moved the server past, and it 409s the user against their own
+ * keystrokes. Nothing is lost (the conflict surfaces with its authoritative snapshot per I4), but a
+ * conflict prompt should mean "someone else changed this", not "you typed twice".
+ *
+ * Why this cannot mask a foreign write: an ack at R is the server's statement that it applied this
+ * intent to the revision this intent expected. Had a foreign write landed first, the revision check
+ * would have produced a 409 instead, and this branch would never run. So `R` is provably a revision
+ * this client authored, and rebasing onto it skips exactly one thing: the client's own preceding
+ * write. A foreign write landing after the ack is untouched by this: the sibling submits expecting
+ * R, the server is past R, and it conflicts as it should. (Covered by the paired tests in
+ * coordinator.test.ts.)
+ *
+ * That argument needs R to be the revision the intent's own write produced. A replayed write
+ * answers with the row's current revision, which may include a foreign write that landed after the
+ * original; when the application's server reports the produced revision separately, the adapter
+ * acks at it (`readAck`). A replay that cannot report it acks with `rebaseSiblings: false`, and the
+ * siblings keep their revision, so their own submits surface any foreign write as a conflict.
+ *
+ * Scoped to `queued` for the same reason `supersededBy` is: a `pending` sibling has already been
+ * submitted with its `expectedRevision`, so rebasing it would change the client's record of a
+ * question already asked, not the question itself. The `<` guard keeps this monotonic and makes a
+ * late/out-of-order ack a no-op rather than a regression of the watermark.
+ *
+ * In memory only. `expected_revision` is written once at insert and `IntentPersistence.update` has
+ * no channel for it, so a reload between the ack and the sibling's flush replays the stale value
+ * and can re-open the self-conflict on that narrow path. Closing it needs a new persistence method
+ * and a store-schema change.
+ */
+function rebaseOnAck<V extends object>(
+  it: Intent<Partial<V>>,
+  target: Intent<Partial<V>>,
+  result: ServerResult<V>
+): Intent<Partial<V>> {
+  if (result.type !== 'ack' || result.rebaseSiblings === false) return it;
+  if (it.entityId !== target.entityId || it.status !== 'queued') return it;
+  if (it.expectedRevision >= result.serverRevision) return it;
+  return Object.freeze({ ...it, expectedRevision: result.serverRevision });
+}
+
+/**
+ * Confirmed intents whose `serverRevision` is proven to be the revision their own write produced:
+ * an ack without `rebaseSiblings: false` (see {@link ServerResult}). A replay ack that cannot prove
+ * it answers the row's current revision, which may include a foreign write, so it is never a rebase
+ * target. Held out of band, keyed by the frozen confirmed intent, because the proof is not part of
+ * the exported `Intent` shape and a rehydrated confirmed row (which has lost the ack that confirmed
+ * it) must not count as proven. A WeakSet entry dies with the intent.
+ */
+const provenRevision = new WeakSet<object>();
+
+/**
+ * Self-conflict avoidance for an edit emitted after its entity's own acked write, the other half of
+ * {@link rebaseOnAck}, which only reaches intents queued before the ack. `expectedRevision` is read
+ * from the base revision, and `project`'s optimistic branch reports base, so
+ * while the changelog stream lags (or reconnects) a new edit still carries the revision the user's
+ * own acked save has already moved the server past, and 409s against it.
+ *
+ * Returns the highest `serverRevision` among the entity's own confirmed intents that still overlay
+ * (`base.revision < serverRevision`, the exact condition `overlayingIntents` uses) and whose revision is
+ * proven to be what their write produced; `expectedRevision` unchanged when there is none or it is
+ * not above it (monotonic, like `rebaseOnAck`). Once the stream delivers the write, the intent stops
+ * overlaying, is dropped by `syncBaseBatch`, and the base revision is the right one again.
+ *
+ * Cannot mask a foreign write, by `rebaseOnAck`'s argument: a proven ack at R means the server
+ * applied this client's write on the revision it expected, so R is a revision this client authored.
+ * A foreign write landing after the ack moves the server past R and the edit still conflicts.
+ */
+function rebaseOnOwnConfirmed<V extends object>(
+  log: IntentLog<V>,
+  entityId: EntityId,
+  expectedRevision: number
+): number {
+  const baseRevision = log.base.get(entityId)?.revision ?? Number.NEGATIVE_INFINITY;
+  let rebased = expectedRevision;
+  for (const it of log.intents) {
+    if (it.entityId !== entityId || it.status !== 'confirmed' || !provenRevision.has(it)) continue;
+    if (it.serverRevision !== undefined && baseRevision < it.serverRevision) {
+      rebased = Math.max(rebased, it.serverRevision);
+    }
+  }
+  return rebased;
+}
+
+function transition<V extends object>(
+  log: IntentLog<V>,
+  intentId: IntentId,
+  step: (it: Intent<Partial<V>>) => Intent<Partial<V>>
+): IntentLog<V> {
+  let changed = false;
+  const intents = log.intents.map((it) => {
+    if (it.id !== intentId) return it;
+    const next = step(it);
+    if (next !== it) changed = true;
+    return next;
+  });
+  return changed
+    ? { base: log.base, intents, conflicts: log.conflicts, rejects: log.rejects }
+    : log;
+}
+
+/**
+ * Every overlaying intent for `entityId`, among those `include` accepts, oldest first by `ts`
+ * (equal `ts` keep log order, so the later-appended write layers on top; `createIntent` keeps `ts`
+ * strictly increasing, so only a log built some other way has ties).
+ */
+function overlayingIntents<V extends object>(
+  log: IntentLog<V>,
+  entityId: EntityId,
+  base: BaseRow<V> | undefined,
+  include: (it: Intent<Partial<V>>) => boolean = () => true
+): ReadonlyArray<Intent<Partial<V>>> {
+  const baseRevision = base?.revision ?? Number.NEGATIVE_INFINITY;
+  return log.intents
+    .filter(
+      (it) =>
+        it.entityId === entityId &&
+        include(it) &&
+        (it.status === 'queued' ||
+          it.status === 'pending' ||
+          (it.status === 'confirmed' &&
+            it.serverRevision !== undefined &&
+            baseRevision < it.serverRevision))
+    )
+    .toSorted((a, b) => a.ts - b.ts);
+}

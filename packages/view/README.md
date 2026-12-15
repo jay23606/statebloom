@@ -1,0 +1,930 @@
+# @statebloom/view
+
+`@statebloom/view` is the signals and custom-element renderer that draws StateBloom views.
+
+The owned reactive-signals + custom-element runtime: the "view layer" half of StateBloom's kernel, per
+[ADR-0006](../../adrs/0006-reactive-controller-protocol-scoped-registry.md). It has
+two independent halves that compose but do not depend on each other beyond the shared signal core:
+
+- **Reactivity core** (`signals.ts`): push-pull fine-grained signals/computed/effect, the
+  lazy/glitch-free "reactively" (Solid/TC39-Signals-style) marking algorithm, with no virtual DOM and
+  no diff pass.
+- **Owned renderer** (`virtual-list.ts`, `define-view.ts`, `define-element.ts`, the controller
+  primitives): a recycled, keyed, virtualized row pool for large lists, plus the low-ceremony
+  `defineView` authoring factory and the Reactive Controller protocol behavior attaches to. lit-html
+  sits on top of the signal core for templating; it is an implementation detail, not a public
+  dependency surface (`html`/`svg`/`render`/`nothing`/`ifDefined`/`live`/`keyedRepeat`/`ref`/`createRef` are
+  re-exported so consumers never import lit-html directly; see "Curated template directives" below).
+
+## Six entry points
+
+| Entry point                       | For                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Stability                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `@statebloom/view`                | The full curated surface: signals, `defineView`, the Reactive Controller protocol, `AnchorController`, `RovingTabindexController`, `createAbortHandle`, `bindProjection`, the `VirtualList` renderer, and the re-exported lit-html templating primitives.                                                                                                                                                                                                                                                                                                                                                                                        | Stable, curated public API.                                       |
+| `@statebloom/view/view`           | The lean authoring path: `defineView`, `signal`/`computed`/`effect`, `html`/`svg`/`nothing`/`ifDefined`/`render`, `keyedRepeat`/`createRef`/`ref`, `fromObject`/`cx`, manual registration (`defineElement`/`tag`/`configureTagPrefix`), `visuallyHiddenClass`, `resolveTextDirection` and the icon functions. Its bundled module graph never reaches `@floating-ui/dom` or `motion` (only reachable via `AnchorController`/`AnimationController`, both root-barrel-only), for a browser import-map consumer that loads a specifier directly with no bundler tree-shaking. See `src/view.ts`'s header and `pnpm check:create-statebloom-nobuild`. | Stable — tree-shakeable subset of the root export; graph-checked. |
+| `@statebloom/view/signals`        | Just the reactivity core (`signal`/`computed`/`effect`/`batch`/`untrack`/`on`), for a consumer that wants reactivity without the renderer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Stable — tree-shakeable subset of the root export.                |
+| `@statebloom/view/latency-budget` | The `measureBudget`/`assertWithinBudget` gate, standalone and engine-free — usable from anywhere that needs a timing budget without pulling in signals or the renderer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Stable — subpath only; not in the root barrel.                    |
+| `@statebloom/view/forms`          | The form primitives: `field`/`fieldA11y`, `fieldArray`, `formErrorSummary`, and the `FormAssociatedElement` draft→commit base with per-field Zod-issue surfacing. The schema-driven `DeclarativeFormElement` lives in `@statebloom/ui/forms` because it composes `@statebloom/ui` primitives, and this package never depends on that one. No i18n or app coupling: message text is host-injected.                                                                                                                                                                                                                                                | Stable — subpath only; not in the root barrel.                    |
+| `@statebloom/view/overlays`       | The overlay shells (behavior-owning, but styled with Tailwind utilities, see the `@source` note below): modal `OverlayElement`, `PopoverElement`, `TooltipElement`, `MenuElement`, `ToasterElement` + the `toast` bus, `ComboboxElement`, `CommandElement`, `ContextMenuElement`, `MenubarElement`, and the `Select` family. Positioning/motion stay behind `AnchorController`/`AnimationController`.                                                                                                                                                                                                                                            | Stable — subpath only; not in the root barrel.                    |
+
+### `/overlays`, `/forms` and `/latency-budget` are subpath-only
+
+The overlay shells (`OverlayElement`, `PopoverElement`, `ToasterElement`, `ComboboxElement`, the `Select`
+family and the rest; their surface classes are Tailwind utilities inside this package's `dist`, so a Tailwind v4
+host needs `@source '../node_modules/@statebloom/view/dist';` in its CSS entry, relative to that file), the form primitives (`field`, `FormAssociatedElement`, `formClasses`, …) and the
+latency-budget gate (`measureBudget`, `setBudgetMode`, …) are exported only from
+`@statebloom/view/overlays`, `@statebloom/view/forms` and `@statebloom/view/latency-budget`.
+The root barrel does not re-export them.
+
+This package has no separate API-inventory doc: `src/index.ts`, the file `exports['.']` points at, is the
+authoritative inventory: every export there carries a comment naming what it is and why it exists.
+The other two generic-core packages sit alongside this one:
+[`@statebloom/local-first`](../local-first) (the data-layer core) and [`@statebloom/boundaries`](../boundaries) (the boundary
+contract types both `@statebloom/local-first` and this package type-check against without depending on each other).
+
+### Importing without a DOM (SSR, Node tests)
+
+Every entry point imports in Node. A component module that calls `defineView({ tag, … })` at module
+scope also imports there, during server rendering or from a test in Vitest's default `node`
+environment: without a DOM (`HTMLElement` undefined), `defineView` still validates the definition but
+registers nothing and returns an inert class, and `defineElement` does nothing. Constructing that
+class throws `defineView("<tag>"): no DOM …`, naming the tag. Create the element in the browser, or
+run the test in a DOM environment (happy-dom, jsdom).
+
+## The 3-dependency external contract
+
+- **lit-html**: the templating primitive `defineView` and `createVirtualList` render through
+  (`define-view.ts`, `virtual-list.ts`). Re-exported (`html`/`svg`/`render`/`nothing`/`ifDefined`/`live`, plus
+  the curated directives `keyedRepeat`/`ref`/`createRef`; see "Curated template directives" below) so a
+  consumer never takes a direct dependency on lit-html itself, and it stays swappable, in principle,
+  behind this package's boundary.
+- **@floating-ui/dom**: collision-aware anchored positioning (flip/shift/scroll-reposition),
+  referenced from exactly one file, `anchor-controller.ts`. Every floating primitive
+  (popover/tooltip/menu/combobox) built on `AnchorController` never imports floating-ui directly.
+- **motion**: animation engine for transitions and micro-interactions, referenced behind
+  `AnimationController` (`animation-controller.ts`).
+
+`@statebloom/boundaries`'s boundary types (`ProjectionDelta`, `ProjectionSource`) are consumed as **type-only**
+imports, but the published `.d.ts` files import them, so `@statebloom/boundaries` is a regular `dependency` (a
+consumer's compiler resolves it from its own `node_modules`; without it `ProjectionSource` silently becomes `any`
+under `skipLibCheck`). Nothing from it ships in this package's runtime output. The root entry re-exports
+`ProjectionDelta` as a type, so typing a delta for `VirtualList.apply` or `DeltaSink.apply`
+needs no direct dependency on `@statebloom/boundaries`.
+
+### `skipLibCheck: true` is required for the root entry
+
+The root barrel re-exports Motion's types (`AnimationPlaybackControls`, `DOMKeyframesDefinition`
+and others) for `AnimationController`, so a project importing `@statebloom/view` type-checks
+Motion's own `.d.ts` files. Those reference `HTMLWebViewElement`, which TypeScript's `DOM` lib does
+not declare. With `skipLibCheck: false` the import fails inside a dependency, not in your code
+(TypeScript 7.0.2, `lib` ES2023 + DOM):
+
+```text
+framer-motion/dist/dom.d.ts(298,14): error TS2552: Cannot find name 'HTMLWebViewElement'.
+```
+
+Set `"skipLibCheck": true` (the `create-statebloom` scaffold and TypeScript's own `tsc --init`
+default do). If you must keep it `false`, import from `@statebloom/view/view`, whose type graph
+never reaches Motion. The root barrel keeps these re-exports.
+
+## Supported environments
+
+Every published StateBloom package declares `"engines": { "node": "^22.11 || ^24 || >=26" }`:
+the Node.js versions for building, testing and server-side imports (see "Importing without a DOM"
+above). The packages use ES2024 built-ins such as `Promise.withResolvers` without a polyfill.
+
+In the browser StateBloom targets **Baseline Widely available**: features that have worked in
+current Chrome/Edge, Firefox and Safari for 30 months. A newer, Baseline Newly available feature
+ships only behind a capability check, with a dated fallback. The full rule and its ledger are in
+ADR-0011 (`adrs/0011-baseline-support-floor.md`).
+
+## Content Security Policy
+
+`@statebloom/view` works under `Content-Security-Policy: style-src 'self'` with no
+`style-src-attr 'unsafe-inline'`. No element in this package writes a `style` attribute: inline
+styles (overlay height caps, grid cells, anchored positions) go through the CSSOM
+(`element.style.setProperty`), which the policy allows, and the package injects no `<style>`
+element. Your own templates keep that guarantee by using `styleProperties` (see "Curated template
+directives" below) instead of a `style` attribute.
+
+What this package does not cover: a stylesheet you load needs a `style-src` that allows it, and
+`@statebloom/devtools` injects a `<style>` that needs the page's nonce (see its README).
+
+## Public API surface story
+
+StateBloom's authoring surface is exactly **two idioms**, not three:
+
+1. **`defineView`** (`src/define-view.ts`): the low-ceremony factory for components. One call
+   generates the custom-element class, its render effect, and its `props` external-input channel,
+   replacing a three-unit split (element class + `mount*` controller + `el.configuration` setter
+   handshake) with one call.
+2. **The `ReactiveController` protocol** (ADR-0006): the unit of composable _behavior_. A controller
+   implements the `hostConnected`/`hostDisconnected`/`hostUpdate`/`hostUpdated` lifecycle edges against
+   a `ReactiveControllerHost` (`MountHost` for a headless, non-element mount), using Lit's exact member
+   names for structural interop. `AnchorController` and `RovingTabindexController` are the shipped catalog.
+
+**`mount*(container, …) => Dispose` is not part of the public authoring surface.** It is an internal
+adapter pattern: a five-line façade that creates a `MountHost`, attaches the relevant controllers, and
+returns a teardown. It is documented only in the eject-path/migration material (ADR-0006's "Worked
+examples" section), not presented to a new adopter as something to reach for. A new consumer of this
+package should use `defineView` for components and `ReactiveController` for behavior.
+
+## Curated template directives
+
+`html`/`svg`/`render`/`nothing`/`ifDefined` cover the templating basics. Four more ordinary-authoring
+needs are covered here: identity-keyed lists, stable DOM references, inline styles a strict CSP
+allows, and `defineView.template`'s return type. **Do not import `lit-html` or
+`lit-html/directives/*` directly**: every curated helper below is re-exported through this
+package's own root barrel (`@statebloom/view`), as `html`/`ifDefined` are, so lit-html stays an
+implementation detail, not a dependency your code takes.
+
+- **`keyedRepeat(items, keyFn, itemTemplate)`**: identity-keyed list rendering. React-style
+  `key="..."` attributes are inert in lit-html; only a real keyed reconciler reorders/reuses DOM by
+  identity. This is not a raw re-export of lit-html's own `repeat()`: a raw re-export would silently
+  break the auto-batching guarantee for every `@event=` handler inside a repeated item (lit-html's
+  `repeat()` invokes its per-item template callback lazily, during its own commit, strictly after this
+  package's batching walk has already run over the outer template). `keyedRepeat` wraps each item's
+  freshly-built template through the same walk before handing it to lit-html's real `repeat()`, so a
+  `@click=` handler on a row runs inside `batch()` like any other handler in this package. Item
+  templates are evaluated while `template()` runs, so an item template that throws throws from
+  `template()`:
+
+  ```ts
+  import { html, keyedRepeat } from '@statebloom/view';
+
+  template: ({ rows }) => html`
+    <ul>
+      ${keyedRepeat(
+        rows(),
+        (row) => row.id,
+        (row) => html`<li @click=${() => selectRow(row.id)}>${row.label}</li>`
+      )}
+    </ul>
+  `;
+  ```
+
+  `keyedRepeat` has no "keyless" overload (unlike lit-html's `repeat`, which falls back to positional
+  diffing when `keyFn` is omitted). An author who wants plain positional list rendering has
+  ``items.map(item => html`...`)``, which `render()`'s own top-level batching walk covers with no
+  directive needed.
+
+  Beyond `keyedRepeat`, `render()` also walks the eager arguments of any lit directive result
+  (``cache(html`...`)``, `guard`, ...), so a nested template's `@event=` handlers are batched too.
+  `when` and `choose` call their callbacks while `template()` runs, so the walk sees their
+  templates. A template built lazily, during lit-html's commit, inside a directive's callback
+  argument (`guard`'s callback, `repeat`'s item callback) is out of the walk's reach: use
+  `keyedRepeat` for repeats. The generators of lit-html's `map` and `join` are walked as the commit
+  pulls from them, so a handler in a template they yield is batched like one from `items.map`. A
+  re-iterable collection such as a `Set` of templates is not walked; spread it into an array
+  (``[...set].map(item => html`...`)``).
+
+  A signal read inside any directive callback, eager or lazy, is a dependency of the view, with or
+  without a `schedule` that defers the commit. `guard` runs its callback only when its dependency
+  values change, so a signal read only inside it re-renders the view once, keeps the guarded
+  output and stops being a dependency: list such a signal's value in the dependency array instead.
+
+- **`ref(refOrCallback)` / `createRef<T>()`**: a stable DOM reference for routine cases (an
+  autofocus-on-mount input, an anchor element handed to a controller) without re-running a selector
+  query on every read:
+
+  ```ts
+  import { createRef, html, ref } from '@statebloom/view';
+
+  const inputRef = createRef<HTMLInputElement>();
+  template: () => html`<input ${ref(inputRef)} />`;
+  // e.g. in a ReactiveController's hostUpdated: inputRef.value?.focus();
+  ```
+
+  Straight re-export of lit-html's own `ref`/`createRef`: an `ElementPart` directive that only calls a
+  callback / sets `.value` on commit/disconnect, with no nested template construction to wrap, so it
+  carries none of `repeat()`'s batching hazard.
+
+- **`live(value)`**: bind a property/attribute by comparing against the _live_ DOM value rather than
+  lit-html's last-committed one (`<input type="checkbox" .checked=${live(isOn())}>`,
+  `<select .value=${live(choice())}>`). Required for browser-mutable controls: the user's edit moves
+  the DOM away from the committed value, so a plain binding whose value did not change writes nothing
+  and a refused write never snaps the control back. Straight re-export of lit-html's own
+  `live`: a property/attribute-position directive with no nested template to wrap.
+
+- **`styleProperties(properties)`**: inline styles that work under a strict Content Security
+  Policy. Bind it in element position with CSS property names as `setProperty` takes them
+  (kebab-case or `--custom-property`):
+
+  ```ts
+  import { html, styleProperties } from '@statebloom/view';
+
+  template: () =>
+    html`<div
+      class="absolute"
+      ${styleProperties({ 'inset-inline-start': `${percent()}%` })}
+    ></div>`;
+  ```
+
+  It writes each property with `element.style.setProperty` while lit-html commits the template, so
+  a new element is never painted without its styles. A property whose value becomes `undefined`, or
+  that a later map leaves out, is removed; properties it never set are left alone. Do not bind a
+  `style` attribute instead (``style=${`left: ${percent}%`}`` or a static `style="…"`): a page served
+  with `style-src 'self'` blocks it and the element renders unstyled. lit-html's `styleMap` is not
+  curated for the same reason: its first render writes a `style` attribute.
+
+- **`classMap` is not curated.** Dynamic classes compose a plain string with the `cx` helper
+  (`forms/field.ts`, `forms/field-array.ts`, `forms/form-error-summary.ts`, `overlays/combobox.ts`,
+  `icon.ts`; an app can use its own `cn` (`clsx` + `twMerge`)), bound with an ordinary
+  `class=${cx(...)}` attribute interpolation. A second way to do the same thing does not belong in a
+  minimal helper set. See `template-directives.ts`'s header for the inventory and
+  [DESIGN.md](./DESIGN.md) for the reasoning.
+
+**`defineView.template` returns `Renderable`, not only `TemplateResult`.** A component's template may
+return `nothing`, `undefined` (render an empty root, e.g. a conditionally-hidden component), a bare
+`Node`, a primitive, or an array/fragment of templates, in addition to an ordinary `` html`...` `` result:
+the same set `inputs.content` and rich `properties` accept in a child binding. A template returning `undefined` clears whatever was previously rendered; it is not mistaken for "no template computed
+yet", so no stale DOM stays on screen (see `define-view.ts`'s `hasLatestTemplate` field).
+
+## Validated, configurable attribute-backed inputs
+
+A `props` entry is a per-key union: a bare default (`{ count: 0 }`, shorthand for
+`{ count: { default: 0 } }`) or a richer `ViewPropDeclaration` for an input that needs custom
+conversion, validation, a non-default attribute name, or opt-in property→attribute reflection. Mix
+both freely in one `props` object:
+
+```ts
+import { defineView, enumProp, html, type ViewPropDeclaration } from '@statebloom/view';
+
+defineView({
+  tag: 'volume-control',
+  props: {
+    label: 'Volume', // bare default — shorthand for `{ default: 'Volume' }`
+    // A validated number: the built-in numeric parse rejects a non-finite result (instead of
+    // producing NaN), and `validate` adds a domain-specific range check on top.
+    volume: {
+      default: 50,
+      validate: (v) => v >= 0 && v <= 100,
+    } satisfies ViewPropDeclaration<number>,
+    // A strictly-typed enum, inferred as a literal union (not `string`) — no `any`/`as` needed.
+    status: enumProp(['active', 'inactive'] as const, 'active'),
+    // A custom attribute name + opt-in reflection (a property write also updates the DOM attribute).
+    limit: {
+      default: 10,
+      attribute: 'max-limit',
+      reflect: true,
+    } satisfies ViewPropDeclaration<number>,
+  },
+  state: () => ({}),
+  template: (_state, { label, volume, status, limit }) =>
+    html`<span>${label()}: ${volume()} (${status()}, limit ${limit()})</span>`,
+});
+```
+
+**Malformed-attribute policy:** A `parse` throw or a `validate` rejection throws
+`DefineViewInvalidAttributeError` (naming the tag, attribute, prop key, and raw value) in dev/test
+(fail-loud), and falls back to the declared `default` with a `console.warn` in production (fail-soft),
+never `NaN` and never a crashed production render. Attribute removal always restores `default`
+directly, unvalidated. (A reflected boolean's own `false` property write is the one exception: the attribute
+removal it performs does not reset the prop, so `{ default: true, reflect: true }` can be set to `false`.) Every field beyond `default` (`attribute`, `parse`, `validate`, `reflect`,
+`stringify`) is optional: a declaration with none of them set behaves identically to the bare default
+it wraps.
+
+The `attribute` field a declared input surfaces (its resolved attribute name, whether it reflects, and
+whether it is governed by `parse`/`validate`/both) is described by the dev-only `InputDescriptor`
+metadata the instrumentation seam exposes via `describeInputs()` on the exported
+`DefineViewInstrumentationTarget`; its entries are the exported `InputDescriptor` type.
+
+## Declared events and CSS state hooks
+
+`props`/`properties` declare what goes into a component. Two further optional channels declare what
+comes out of it: the custom events it dispatches, and the `:state()` names a consumer may style it
+by. Both are opt-in: a definition declaring neither allocates nothing extra and never attaches an
+`ElementInternals` handle.
+
+```ts
+import { defineView, eventType, html } from '@statebloom/view';
+
+defineView({
+  tag: 'volume-control',
+  // Each name becomes emittable as `host.emit(name, detail)`, with the detail checked against the
+  // declaration. `eventType()` declares a detail-less event; `eventType<T>()` one that carries `T`.
+  events: {
+    'volume-change': eventType<{ volume: number }>(),
+    'volume-reset': eventType({ cancelable: true }),
+  },
+  // Each name becomes writable as `host.cssStates.set(name, present)` and stylable by a consumer as
+  // `volume-control:state(muted)`. The value is the state's INITIAL presence.
+  cssStates: { muted: false },
+  state: (_inputs, host) => {
+    // `host.ariaDefaults` owns the element's single ElementInternals handle and `host.cssStates`
+    // shares it. Never `new AriaDefaults(host)` — see the one-handle note below.
+    host.ariaDefaults.set('role', 'group');
+    return {
+      change: (volume: number): void => {
+        host.cssStates.set('muted', volume === 0);
+        host.emit('volume-change', { volume });
+      },
+      // `emit` returns dispatchEvent's verdict — `false` when a listener cancelled the event.
+      reset: (): void => {
+        if (host.emit('volume-reset')) host.cssStates.set('muted', false);
+      },
+    };
+  },
+  template: (state) => html`<button @click=${() => state.change(0)}>mute</button>`,
+});
+```
+
+**The declarations are load-bearing, not metadata.** `host.emit` is the only way to dispatch a
+declared event and `host.cssStates` the only writer of a declared state, so the declared list cannot
+drift from what the component actually does. Emitting an undeclared name is a type error; a JS caller
+reaching the same path gets a throw in dev/test and a `console.warn` without a dispatch in production,
+the same fail-loud-dev/fail-soft-prod split `DefineViewInvalidAttributeError` applies to a
+malformed attribute.
+
+**The returned class is typed from the declarations.** `defineView` returns a
+`DefinedViewConstructor`: an instance carries each `props`/`properties` entry as a typed property, and
+`addEventListener` types a declared event's `detail`. Name the instance type with
+`ElementOf<typeof VolumeControl>` (for example in an `HTMLElementTagNameMap` augmentation) instead of
+hand-writing an interface that mirrors the definition.
+
+**Event defaults are `bubbles: true, composed: true, cancelable: false`**, overridable per
+declaration. The first two deliberately differ from the DOM's own `false`: a declared event exists to be
+heard by an ancestor (and, when the consumer places the element inside their own shadow root, from
+outside it), which is what makes it the component's outward contract rather than an internal
+notification; `overlay-element.ts`'s `overlay-close` dispatches the same way. The typed `change`
+events of select, radio-group, toggle-group, toggle, accordion and resizable are the package's other
+shipped events, listed in `custom-elements.json` with their `detail` types; those six hand-written
+`change` events bubble but are not `composed`, so the composed default above is `defineView`-specific.
+`cancelable` stays `false` because a cancelable event is
+a promise that the component will actually check `emit`'s return value. Event names are whatever the
+component chooses: no prefix is enforced, and a declared name may deliberately match a native DOM
+event (a component re-dispatching `change` on commit is a legitimate shape).
+
+**CSS states ride `ElementInternals.states`, never a `data-*` attribute**: the channel page script
+cannot forge, which `custom-states.ts` also gives the hand-written owned elements, reached here through
+that same class rather than a second implementation. They are presence-only, because a `CSSStateSet` is a
+`Set<string>`: declare the "true" side of a pair (`open`, never `closed`) and let the base rule style
+the absent case. A name that is not a CSS `<custom-ident>` throws at definition time, since no
+`:state()` selector could ever match it.
+
+**One `ElementInternals` handle per element, owned by `host.ariaDefaults`.** `attachInternals()` may
+be called at most once per element and throws on the second call, so `defineView`'s element follows
+`CompoundHostElement`'s ownership split: `host.ariaDefaults` (an `AriaDefaults`) owns the
+handle and `host.cssStates` borrows it. A `state()` factory that needs default role/ARIA semantics
+must therefore use `host.ariaDefaults.set('role', 'listbox')`, **never `new AriaDefaults(host)`**,
+which would attach a second handle and throw in every environment that implements the method (every
+real browser, and jsdom; happy-dom implements none, which is why
+`define-view-internals.test.ts` runs under jsdom). Both writers are lazy: an element that touches
+neither attaches nothing, and a `cssStates` declaration whose states all start absent costs nothing
+until one is set.
+
+**Not covered: component-level CSS custom properties.** There is no `cssProperties` channel. No such
+surface exists in this package or `@statebloom/ui`, and a declaration channel for a surface that does
+not exist would freeze dead public API. These declarations are not emitted into
+`custom-elements.json` or the generated `.d.ts`.
+
+## Icons: directional entries under right-to-left
+
+`registerIcons` takes a host's catalog once at boot. Each value is a bare `svg` fragment or
+`{ fragment, directional: true }`. Mark an entry directional when the glyph points along the inline
+axis _and_ its horizontal mirror is exactly the glyph a right-to-left reader expects, such as a
+symmetric back/forward arrow or a drill-in chevron:
+
+```ts
+registerIcons({
+  Download: svg`<path d="…" />`,
+  ArrowLeft: { fragment: svg`<path d="m12 19-7-7 7-7" /><path d="M19 12H5" />`, directional: true },
+});
+```
+
+`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS
+`:dir(rtl)`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
+change with no call-site code and no re-render. A bare-fragment entry renders unmirrored. The
+mirror is the Tailwind utility `[&:dir(rtl)]:-scale-x-100`: a Tailwind host `@source`s this package as
+for every other runtime utility (`@source '../node_modules/@statebloom/view/dist';`, relative to your CSS
+entry; Tailwind v4 does not scan `node_modules`), and `@statebloom/ui/styles.css` already carries it. `@statebloom/ui`'s
+date-picker relies on `ArrowLeft`/`ArrowRight` being registered directional. Why CSS rather than paired
+glyphs, which glyphs qualify, and the limits (a direction set only through the CSS `direction` property
+is not seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
+
+## Lazy loading and code-splitting
+
+`createLazyComponent` (`src/lazy-component.ts`) is a tested runtime helper rather than a scaffold
+utility or a docs recipe. Deduplication under concurrency, retry after failure, and abort on teardown
+are testable behavior, the same category as `createAsyncResource`/`createDebouncedCallback`, so it
+lives and is tested here. See [DESIGN.md](./DESIGN.md), `lazy-component.ts`, for the full reasoning, including
+why this is a _deduplicated_ `load()` rather than `createAsyncResource`'s cancel-and-restart `run()`:
+two overlapping callers must share one result (and one underlying registration), not have the second
+silently abort the first.
+
+`loader` is author-supplied and does both the dynamic import and the explicit registration, following
+the "explicit register over module side effect" convention of the scaffold's own `hello-counter.ts`
+demo component:
+
+```ts
+import { createLazyComponent, defineView, html } from '@statebloom/view';
+
+// A module-scope singleton: every consumer that might trigger this load (multiple mounted host
+// elements, a hover-prefetch AND a click) shares ONE `LazyComponent`, so the underlying chunk is
+// imported and registered exactly once no matter how many callers race it.
+const lazyWidget = createLazyComponent(async () => {
+  const { defineBigWidget } = await import('./big-widget.js');
+  return defineBigWidget(); // registers via defineElement/defineView, returns the class
+});
+
+defineView({
+  tag: 'widget-host',
+  state: () => ({}),
+  template: () => {
+    if (lazyWidget.loading()) return html`<p role="status" aria-live="polite">Loading…</p>`;
+    if (lazyWidget.error() !== undefined)
+      return html`<p role="alert">Couldn't load the widget.</p>`;
+    if (lazyWidget.data() !== undefined) return html`<big-widget-tag></big-widget-tag>`;
+    return html`<button type="button" @click=${() => void lazyWidget.load()}>Load</button>`;
+  },
+});
+
+// Safe, fire-and-forget prefetch: a hover/route-transition trigger that never produces an
+// unhandled rejection even if the import fails; `error`/a later `load()` still observe the failure.
+element.addEventListener('pointerenter', () => lazyWidget.preload(), { once: true });
+```
+
+- **Exactly once under concurrency; pending/success/failure/collision all observable.** `load()`
+  returns the same promise to every caller while an attempt is in flight, and the cached value
+  once it succeeds; `loading`/`data`/`error` are ordinary read-only signals a `defineView` template
+  reads reactively. A real `defineElement`/`defineView` registration collision reaches `error`
+  through the same path as an ordinary import failure: `loader` is awaited inside one try/catch,
+  so a synchronous collision throw becomes a rejected promise with no special-case code in this
+  primitive.
+- **Safe prefetch.** `preload()` triggers the same deduplicated attempt but swallows its own
+  rejection; the shared `error` signal and any later `load()` caller still see the failure.
+- **Composes with `createAsyncResource`, explicit registration, and HMR.** It is built on the same
+  `createAbortHandle` primitive `createAsyncResource` uses, alongside it rather than through it (see
+  [DESIGN.md](./DESIGN.md)); it composes with `hello-counter.ts`'s explicit-registration convention by
+  construction (that is what `loader` calls); and it composes with `defineView`'s state-preserving HMR:
+  a hot-swapped implementation stays behind the same stable class `createLazyComponent` already
+  cached, so the cache never needs to know a hot swap happened. See `lazy-component.test.ts`'s
+  "composition with defineView + state-preserving HMR" suite.
+- **Accessible pending/error states**, demonstrated in `examples/lazy-loading-demo`: a `role=
+  "status"`/`aria-live="polite"` pending announcement, a `role="alert"` error announcement with a retry
+  action, and focus moved to the newly-loaded region once it is available.
+- **Tests** for concurrent loads, retry after failure, duplicate registration, aborted consumers and
+  HMR dev mode are all in `lazy-component.test.ts`. Real Vite HMR (module re-execution driven by
+  `import.meta.hot`) cannot run inside Vitest (`packages/vite-hmr`'s own suite documents the
+  same constraint), so the HMR case drives `define-view-hmr.ts`'s own dev seam
+  (`applyDefineViewHotUpdate`) directly, the same call the Vite plugin's injected accept-handler makes
+  in a real dev session.
+- **Interaction-triggered demo**: `examples/lazy-loading-demo` has multiple mounted host elements,
+  each with a "Load" button, sharing one module-scope `LazyComponent`, which shows the
+  interaction-triggered load is deduplicated across independently-mounted consumers, not just
+  concurrent calls on one.
+
+## Context: "Where's context?"
+
+The first question a React developer asks. `createApp()` composition-root injection reaches app
+authors but not a mid-tree component, so without a context primitive, deep-tree concerns (theme,
+density, i18n namespace, form scope) have to be prop-threaded. The answer is an implementation of the
+[Web Components CG Context Protocol](https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/context.md)
+(the `context-request` event, as implemented by `@lit/context`), **not** a `@lit/context`
+dependency. Because the wire protocol (event name + own-property `context`/`callback`/`subscribe`
+shape) matches exactly, a StateBloom provider can serve a Lit consumer and vice versa, with no shared
+dependency (the same structural-interop approach ADR-0006 takes for reactive controllers).
+
+| React                      | StateBloom                                                 | Notes                                                                               |
+| -------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `createContext<T>()`       | `createContext<T>(Symbol('theme'))`                        | Brands a unique key with the value type; the key is any value with stable identity. |
+| `<Ctx.Provider value={v}>` | `new ContextProvider(host, getEl, ctx, v)`                 | A reactive controller. `v` may be a plain value **or** a `Signal<T>` (reactive).    |
+| `useContext(Ctx)`          | `consume(host, getEl, ctx)`                                | Returns `ReadonlySignal<T \| undefined>`; read it in a template for reactive reads. |
+| (imperative read)          | `new ContextConsumer(host, getEl, ctx, cb, { subscribe })` | The lower-level controller `consume()` is sugar over — callback instead of signal.  |
+
+Key points:
+
+- **The `getElement` accessor** (the second argument) is injected rather than assumed: a headless
+  `MountHost` is not itself a DOM node, whereas a `defineView` element _is_ its own host. From a
+  `defineView` component, `state(props, host)` receives the element, so `getElement` is `() => host`;
+  from a `mount*` controller, pass the container already in scope. (Same idiom as
+  `RovingTabindexController`.)
+- **Nearest-provider-wins**: the request bubbles until a matching provider answers and calls
+  `stopPropagation()`.
+- **Late providers**: a consumer whose request no provider answered (its provider's element was not
+  defined yet, or the provider was attached later) is answered once a matching provider around it
+  connects. A provider announces itself with the protocol's `context-provider` event, which
+  `@lit/context`'s `ContextRoot` also listens for. A consumer that disconnects first stops waiting.
+  The waiting consumers of one document share a single `context-provider` listener, added with the
+  first and removed with the last, so a part that never gets a provider (a standalone `sb-toggle`)
+  costs a set entry, not a listener.
+- **No state shared between trees**: the provider lives on the DOM tree, so two `createApp()` roots on one
+  page resolve their own providers independently even when they share a context key.
+- **Signals compose**: provide a `Signal<T>` and every subscribed consumer is re-notified on change,
+  with no subscription protocol of its own; `consume()` surfaces that as a signal a template reads
+  directly. Exports: `createContext`, `ContextProvider`, `ContextConsumer`, `consume`,
+  `ContextRequestEvent` (see `src/context.ts`). The public docs site's "Where's context?" page has the
+  worked React→StateBloom walkthrough.
+
+## Authoring contract: scheduling and events
+
+Two pieces of authoring know-how live in their own doc, because both the two-clock model and the
+events recipe are dense enough to need a page of their own:
+[`guides/statebloom_runtime_authoring_contract.md`](../../guides/statebloom_runtime_authoring_contract.md)
+is the canonical, single source of truth for exact scheduling behavior; this README does not restate the specifics so
+the two cannot drift apart. It covers:
+
+- **The two-clock model**: signals flush synchronously (`signals.ts`); the render frame itself
+  (`hostUpdate` → render → `hostUpdated`) is driven by an `UpdateScheduler`, synchronous by default
+  and pluggable via an options field on **both** `MountHost` and `defineView` (`defineView`'s
+  `schedule` option; see the authoring-contract doc for exactly what is and is not interposed on each
+  host), plus a worked write→effect→requestUpdate→frame→`hostUpdated` example covering when a read
+  immediately after a write does (and does not) see the new frame, and what `updateComplete` is for.
+- **Events**: typed callback-props (not `CustomEvent`) are the convention for component APIs in this
+  layer, `CustomEvent` is reserved for framework-boundary seams, and the
+  `HTMLElementEventMap`/`GlobalEventHandlersEventMap` augmentation recipe keeps those boundary
+  events typed.
+
+## What desktop-class latency looks like, measured
+
+`latency-budget.ts` is the runtime gate for the interaction budgets below. These budgets are wired
+into production call sites via
+`measureBudget`/`assertWithinBudget` and covered by dedicated tests:
+
+| Interaction                       | Budget name              | Ideal  |
+| --------------------------------- | ------------------------ | ------ |
+| Open a task / panel               | `open-task-panel`        | 100 ms |
+| Navigate between primary views    | `navigate-primary-view`  | 150 ms |
+| Keypress / typing feedback (grid) | `grid-keypress-to-paint` | 16 ms  |
+
+Development defaults to `strict` mode (an overrun throws `LatencyBudgetError` immediately, failing the
+build loud rather than shipping a silent regression); production defaults to `lenient` (an overrun
+reports and the interaction still completes). CI enforces these three interactions; see
+`packages/view/src/latency-budget.test.ts`'s "wired budget contracts" suite.
+
+`observeInputLatency(options?)` from the same subpath measures what an fps counter hides: the time from
+an input event's timestamp to just after the next paint (default events `keydown` and `pointerdown`).
+Its `stats()` return the last sample, the count, the average and maximum, and how many went over
+`options.budgetMs`; with a budget, each sample is also reported to `options.onReport` as a
+`BudgetReport` named `input-to-paint:<type>` without ever throwing. Nothing listens until it is
+called, and `stop()` removes the listeners. The `@statebloom/devtools` render HUD shows these numbers
+next to the signal propagation cost.
+
+The default is chosen once, when the module loads, from `process.env.NODE_ENV` as your bundler
+replaces it (Vite's production build, webpack's `optimization.nodeEnv`, esbuild's `define`):
+`'production'` gives `lenient`. A page that loads the package unbundled through an import map gets
+no replacement and has no `process` global, so it runs in the development (`strict`) posture. Under
+Node, `NODE_ENV=test` defaults to `lenient` unless `PERF_STRICT=1`, because parallel test runs make
+wall-clock measurements noisy. `setBudgetMode()` at bootstrap overrides all of these.
+
+## Named nodes and dev-mode diagnostics
+
+Every reactive node (`signal`, `computed`, `effect`) and every `MountHost` accepts an optional
+`name`: `signal(0, { name: 'taskCount' })`, `effect(fn, { name: 'syncTitle' })`, `new MountHost(render,
+schedule, { name: 'projectBoard' })`. Without it, error messages name no node; the option is not a
+required idiom.
+
+**Name your hot-path nodes.** Anonymous nodes are fine for one-off bindings, but a node that
+participates in a cycle, a flush-loop cap, or a batched notification failure is far easier to
+diagnose by name than by stack trace alone:
+
+- `ReactiveCycleError` (an effect writing to a signal it reads, a computed reading itself
+  mid-recompute, or a graph that never settles) names the offending node when it has one: `effect
+  "syncTitle" wrote to a signal it reads, during its own run` instead of the generic unnamed
+  wording. The non-settling case (effects that keep queuing each other for 10,000 flush waves, e.g.
+  two effects that write each other's source) lists the queued effects' names. The queued effects
+  stay queued, so **every later write re-enters the cycle and throws again until the cycle is
+  broken.**
+- The aggregated notification `AggregateError` ("N effects threw during signal notification") lists
+  the names of the effects that threw, when any are set.
+- `MountHostFlushLoopError` (the re-entrant flush cap) names the attached controllers' classes; a
+  named host also identifies _which_ `MountHost` instance looped, useful when many hosts exist across
+  an app. It and `defineView`'s `DefineViewFlushLoopError` are exported from both the root and `/view`
+  entries, so `instanceof` works without a deep import.
+- In development builds, a signal converted to a string (`${count}` in an `html` template, or
+  `String(count)`) throws `SignalStringifiedError` during the element's render, naming the signal
+  when it has a debug name and pointing at `${count()}`. Browsers report it as an uncaught error
+  from that render, and the test helpers (`mountElement`, `render`) rethrow it; a later render's
+  throw surfaces at the `.set()` that triggered it (possibly inside an `AggregateError` when
+  several effects fail). Production cost is one `!== undefined` check per signal creation.
+
+`getNodeName(handle)` (from `signals.ts`) takes the `Signal`/`Computed` accessor or the `Dispose`
+returned by `effect()` and returns the name given via `options.name`, or `undefined`. `MountHost`
+exposes the same idea as a `.name` getter.
+
+In development builds the graph itself is inspectable too, for the `@statebloom/devtools` signal-graph
+panel: `inspectNode(handle)` returns a snapshot with the node's `sources` (what it read), `dependents`
+(what reads it) and `lastChange` (value and `Date.now()` time), each neighbour a `NodeRef` whose
+`inspect()` takes the same snapshot of it; `getNamedNodes()` lists the live nodes that were given a
+name; `subscribeNodeChanges(listener)` fires after each recorded change. Inspecting a computed never
+recomputes it, and a `readonly()` view resolves to the signal it wraps. All three are inert in a
+production build (`inspectNode` returns `undefined`): the registry lives in
+`signal-graph-inspect.ts`, behind the same `process.env.NODE_ENV` branch as the stringify guard, so
+production keeps only one `!== undefined` check per node creation and nothing on a read or a write.
+
+Also dev-only, `getPropagationStats()` reports the signal runtime's cost per turn: `last`, `worst` and
+`total` each carry `computeds` (computed evaluations), `effects` (effect runs), `flushes` and `ms` (time
+inside the runtime: an effect flush, or a computed evaluated outside one, a nested computed counted
+once). A turn is the synchronous run between the first signal activity and the next microtask
+checkpoint, so read it after `await Promise.resolve()`. `subscribePropagationStats(listener)` fires as
+each turn closes and `resetPropagationStats()` clears the record. In a production build the meter
+(`signal-propagation-meter.ts`) is folded away behind the same branch: `getPropagationStats()` returns
+`undefined` and the cost is one `!== undefined` check per computed creation and per flush.
+
+`installDefineViewProfiler()` (and `installRuntimeProfiler()`, which also installs the `MountHost`
+profiler) gives every `defineView` element constructed afterwards a `DefineViewInstrumentationTarget`
+for the devtools render HUD and inspector. The target and the inspection code behind it are
+development-only too: a production bundle contains none of it, `installDefineViewProfiler()` has no
+effect there, and the cost is one `undefined` check per constructed element.
+
+In development, a render scheduled from inside an `@statebloom/observe` `traced()` op records a
+`view:flush` span and a `view:commit` span in that op's trace. The span code loads with a dynamic
+import when a render host module (`defineView`'s element or `MountHost`) is first evaluated, and
+records from the moment that import settles: after the importing modules have run, and after a
+network fetch when the dev server serves it as its own file. A render scheduled before then still
+renders, but its two spans are lost. A production bundle contains no span code and no
+`@statebloom/observe`. A page that loads the package unbundled through an import map has no
+`process` global, so it records no spans and never loads `@statebloom/observe` or
+`@statebloom/core`: its import map needs no entry for either unless the page imports them itself.
+
+**Cost:** a named node retains one extra string reference, which is negligible but real, and it ships
+in production too (there is no build-time name-stripping step). If the retained string becomes a
+measurable concern for a specific hot path, do not name that node, or strip it at the call site; this
+package does not erase names as a bundler transform.
+
+## Duplicate runtime copies
+
+The runtime is a singleton: the signal graph, `registerIcons` catalog, tag prefix and latency-budget mode are
+module-level state, so two installed copies are two separate frameworks (a signal from your copy is not tracked
+by an effect from another). `@statebloom/ui`, `@statebloom/router` and `@statebloom/devtools` therefore declare
+`@statebloom/view` as a **peer dependency** (`^0.1.0`): install it once in your app and the package manager
+reports a version outside the range at install time instead of nesting a second copy. In development, loading a
+second copy logs one `console.warn` naming both versions; production bundles contain no warning code. See
+[Duplicate runtime copies](https://statebloom-docs.pages.dev/diagnostics/#duplicate-runtime-copies).
+
+## Size budget
+
+One entry point carries a byte budget: `@statebloom/view/view`, <!-- generated:view-entry-budget -->15,850<!-- /generated:view-entry-budget --> bytes
+minified + gzip level 9, recorded in `size-budget.json`. `pnpm check:size-budget` measures it: esbuild
+bundles the built `dist/view.js` for the browser as one ES module with nothing external (`lit-html` is
+counted), minified, with `import.meta.env.DEV` false, and the size is that output gzipped at level 9.
+The check fails when the size is over the budget, and when the budget is more than 10% above the size,
+so a shrink gets recorded: lower `entryGzipBytes` to the value the message suggests (the size plus 5%,
+rounded up to 50 bytes). `pnpm check:create-statebloom-nobuild` loads the built entry in a real browser and
+fails when its module graph reaches any external package other than `lit-html` (so
+`@floating-ui/dom` and `motion` stay out), and the `src/*.prod-bundle.test.ts` files fail when a
+dev-only diagnostic reaches a production bundle.
+
+Numbers from a packaging measurement:
+
+- The `virtual-list` module tree-shakes to **~42 KB** on its own under `moduleResolution: "bundler"`;
+  a consumer that only needs `@statebloom/view/signals` or `@statebloom/view/latency-budget` does not
+  pay for it.
+- The package's `exports` map + `sideEffects: false` add nothing to a host bundle: the measured host
+  bundle stayed at exactly 1,353,533 bytes, same content hash, with and without them.
+
+No other subpath (`virtual-list`, `signals`, `latency-budget`, the root barrel) has a byte budget.
+Release and compatibility rules:
+[ADR-0040, the StateBloom changelog and breaking-change policy](../../adrs/0040-statebloom-changelog-and-pre-1-0-breaking-changes.md).
+
+## `@statebloom/testing`
+
+Testing utilities for StateBloom adopters are provided by the sibling package `@statebloom/testing`.
+
+Its `@statebloom/testing/setup` subpath provides opt-in, idempotent DOM test environment polyfills
+(`ResizeObserver`, `isContentEditable`, `HTMLDialogElement.showModal`/`close`) suitable for Vitest
+and Jest environments (such as happy-dom or jsdom) where native implementations may be missing.
+
+## Unproven surface — no product consumer
+
+The overlay primitives below render in the gallery and pass their own a11y suites, but have **no
+consumer in product code**: their API has been shaped by a test and a gallery recipe, not by a
+caller, and no real view mounts and unmounts them. A primitive in this state can hide teardown
+defects that a gallery cannot show (for example shared attribute ownership, or a leaked listener per
+instance), which a real consumer would surface.
+
+- `@statebloom/view/overlays::context-menu-element`
+- `@statebloom/view/overlays::menubar-element`
+- `@statebloom/view/overlays::select`
+
+Scope note: this list covers `@statebloom/view/overlays` only. The root barrel's own exports
+(signals, `defineView`, the controller protocol, `createVirtualList`, `createTable`) are outside the
+gate that maintains it, because "no direct product caller" carries no information about a reactivity
+or rendering primitive; it is proven by what is built on top of it. See
+`scripts/check-primitive-consumer-coverage.ts`'s SCOPE section for the full argument and for the
+root-barrel components it therefore does not cover.
+
+Per-primitive reasoning is in `scripts/primitive-consumer-dispositions.tsv`;
+`primitive-consumer-check` keeps this list and that ledger in sync in both directions.
+
+## Core by design: `reducerSignal` and `keyedMap`
+
+Two root-barrel exports have **no caller in product code at all**: `reducerSignal` and `keyedMap`.
+If you look for a call site to learn from, there is none; that is intended.
+
+> `keyedMap` has a direct peer in Solid 2.0 (`mapArray`). None of Solid 2.0, Lit, Svelte 5, Preact
+> Signals or TC39 Signals ships a reducer primitive, and the published-surface review recommends
+> removing `reducerSignal` before the package is published.
+
+**Why they exist without a consumer.** A reactivity library without a reducer primitive and without
+per-key incrementality is incomplete, whatever a given app needs; both are standard in comparable
+libraries (Solid's `mapArray`/`indexArray`, the reducer pattern generally). The core reactivity
+surface is not shaped by whether one app dispatches actions. These two are siblings of
+`signal`/`effect`/`untrack`/`batch`: "no product call site" says no more about them than it says about
+`untrack`.
+
+That is also why the coverage gate behind the section above does not cover them. It is scoped to the
+two **component** barrels and excludes this package's root barrel, on the reasoning that a
+rendering-and-reactivity primitive is proven by what is built on top of it. The exclusion is stated
+in `scripts/check-primitive-consumer-coverage.ts`'s SCOPE section.
+
+Each still has a gallery recipe (in `gallery.html`, sections `reducer-signal` and `keyed-map`)
+that drives it from a real rendering caller, the same bar `applyTableQuery` is held to. Each recipe
+shows the primitive's _distinguishing_ property rather than a value it happens to hold:
+
+- **`reducerSignal`** runs the same three user gestures against a plain `signal` driven by
+  read-modify-write and against a `reducerSignal` driven by `dispatch`, side by side. The stale
+  capture is opened by one click and written back by another, with a third click committing in
+  between, so the plain side visibly clobbers the interleaved update and the reducer side does not.
+- **`keyedMap`** prints, per row, how many times that row's own per-key effect has run, and prints
+  separately how many times the collection's structural effect has run. Changing one key's value
+  advances exactly one counter and leaves the rest still; a reorder advances only the
+  structural one; a removal names the disposed key via an `onCleanup()` registered inside the mapper.
+
+One consumer that looks plausible and is **not** one: the intent state machine
+(`packages/local-first/src/intent/machine.ts`) is `(state, action) => state` spelled as named
+functions, and is the most reducer-shaped code in the repository. It is also **pure by design and
+holds no signals**; that purity is what makes the intent log auditable and testable in isolation, and
+converting it would inject reactivity into a pure domain module. Each module header repeats this
+warning.
+
+## Grid selection by row identity
+
+With `rowId` set, `createVirtualList`'s multi-selection is a set of row **ids**, not ranks. A selected
+row stays selected (as itself) while it is out of view, through any insert, delete or re-rank, and
+leaves the selection only when a delta delivers the whole result without it. `onSelectionChange`'s
+`ids` is therefore the selection; `ranks` and `rows` cover only the selected rows whose position the
+list knows (in the current window, or last seen at a rank nothing has shown to have shifted).
+
+`selectAll()` is a flag plus the rows deselected since: every row of the result is selected,
+including rows that join it later, and its cost does not grow with the result. While it holds,
+`onSelectionChange` reports the selection as that flag: its fourth argument `all` is
+`{ except }`, the ids deselected since the select-all, and `ranks`/`rows`/`ids` cover only the current
+window's selected rows. A host that acts on the selection resolves "every row of the result except
+`except`" against its own data. The callback fires when the selection changes, not when the window
+moves. `selectedRanks` then returns every rank of the result, built on each read.
+
+## Grid column layout needs no stylesheet
+
+`createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header
+and every data row is a CSS grid whose tracks are the container's `--vlist-cols` custom property
+(`createTable`'s `gridTemplateColumns` sets it), or equal-width columns when it is unset, and each
+row clips to its fixed `rowHeight`. Cells may shrink below their content and clip what does not fit.
+These styles are written through the CSSOM, so they apply under a strict `style-src` CSP.
+Everything else is theme: style it under the container's `[data-vlist]` attribute (gaps, padding,
+borders, the sticky header's background, `[data-selected]`/`[data-cursor]` rows). Inline styles win
+over a stylesheet, so the layout properties themselves are not a theming hook.
+
+## Beyond `applyTableQuery`: composing a real row model
+
+`applyTableQuery` (`src/table-query.ts`) is the opt-in, tree-shakable in-memory row model shipped
+with `createTable`. It is **deliberately minimal**, and its doc comment states the ceiling
+explicitly so a reader can tell a scope boundary from a missing feature: no column resize/reorder/
+pin, no grouping or aggregation, no cell selection or spanning, no server-side row-model contract.
+
+**Compose, do not compete.** TanStack Table **v9** ships ten framework adapters, and one of them is
+Lit: _"Lit Table supports Lit 3.1 and newer through a `TableController` reactive controller."_ A
+`TableController` uses **the same integration idiom as this package**: StateBloom's own primitives
+attach to a host through the `ReactiveController` protocol (ADR-0006). So an adopter who needs a
+fuller row model does not have to leave Lit or StateBloom: the two occupy different layers and attach
+the same way.
+
+TanStack Table is a **row model**: it does not render headers, does not own `aria-sort`, and does not
+integrate a virtualizer. StateBloom's table primitives sit above the row model.
+
+### Which layer owns what
+
+| Concern                                                                    | Owner                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Grouping, aggregation, faceting, column/cell models, derived rows          | TanStack's `TableController` (`@tanstack/lit-table`)    |
+| Server-side row model: pagination cursors, fetch/refetch, async            | TanStack's row model, or your own data layer            |
+| The **final ordered row array** handed to the view                         | TanStack's row model                                    |
+| Sortable `role="columnheader"` + `aria-sort` + Enter/Space affordance      | StateBloom `createTable` (`src/table.ts`)               |
+| `data-filtered` header reflection, `caption` → grid accessible name        | StateBloom `createTable`                                |
+| Virtualized `role="grid"`, roving keyboard nav, row selection, live region | StateBloom `createVirtualList` (via `TableHandle.list`) |
+| Column alignment across header and body (`--vlist-cols`)                   | StateBloom `createTable`'s `gridTemplateColumns`        |
+
+### How the two meet
+
+`createTable` is headless in the strict sense: it **never sorts or filters the data**. It emits
+`onSort(columnKey, direction)` and exposes the composed state as `TableHandle.query`; the consumer
+resolves that state and feeds the resulting row order back through `TableHandle.apply()`. That single
+seam is the whole composition:
+
+1. StateBloom renders the header and owns the gesture. A header activation fires `onSort`.
+2. Push that into the row model instead of into `applyTableQuery`. A `TableController` is a Lit
+   reactive controller on the same host, so it re-derives its rows and requests an update the same
+   way any StateBloom controller does.
+3. Hand the row model's resulting rows back to `TableHandle.apply()`: the whole result, as one
+   `reset`. `virtual-list` keeps them all and renders only the rows the viewport shows, overscan
+   included, re-slicing as the user scrolls and as the container resizes. An in-memory host needs
+   no `onWindowChange`; a host whose data lives elsewhere answers `onWindowChange` with that window
+   instead. A list mounted at height 0 (a collapsed panel, an inactive tab) renders a fallback
+   window of 20 rows plus overscan, not the whole result, and renders the real viewport slice once
+   the container gains a height.
+4. Keep `aria-sort` truthful by mirroring the row model's sort state through `TableHandle.setSort()`,
+   which reflects the attribute **without** re-firing `onSort`, so the two directions do not loop.
+
+`applyTableQuery` drops out of step 2. Nothing else in the composition changes, which is why keeping
+it minimal costs an adopter nothing.
+
+### Why a doc and not a gallery recipe
+
+`@tanstack/lit-table` is **not** a dependency of this package, and this section is not an endorsement
+to add one here. The adopter installs it in **their** project. A runnable recipe would add a
+dependency on a library this package does not use (and newly published versions are held back by
+this repo's pnpm release-age cooldown, `pnpm-workspace.yaml`); a doc cannot rot into a dependency.
+
+## If `sb-*` collides with something else on the page
+
+Every element this package (and `@statebloom/ui`) registers shares one tag prefix, resolved through
+`tag('localName')`, default `sb` (`sb-toaster`, `sb-select`, `sb-checkbox`, …). Nothing else on a
+typical page uses `sb-*`, but if a host app already has a same-named custom element (its own design
+system, a vendored widget, another copy of this library at a different version) that is a **tag
+collision**, and the fix is one call, made **before** anything in this package registers an element:
+
+```ts
+import { configureTagPrefix } from '@statebloom/view';
+
+configureTagPrefix('my-prefix'); // before any defineX()/createApp() call
+```
+
+With a prefix configured, every `defineX()` of this package and `@statebloom/ui` called with no
+argument registers under it, resolved **when `defineX()` runs**: the single-tag factories
+(`defineCombobox()` → `my-prefix-combobox`, `defineSlider()`, …) and the compound ones
+(`defineSelect()`, `defineAccordion()`, `defineRadioGroup()`, `defineToggleGroup()` → every part under
+`my-prefix-…`), plus the elements `dialog()`, `drawer()`, `checkboxGroup()` and
+`defineDeclarativeForm()` compose. An argument you pass (`defineCombobox('sb-combobox')`,
+`defineSelect('sb')`) always wins. The exported `*_DEFAULT_TAG` constants (`COMBOBOX_DEFAULT_TAG`,
+…) stay the literal `sb-*` names: they document the **default-prefix** tag and are not re-read when
+a prefix is configured; use `tag('combobox')` when you need the live name. Likewise every element of
+this package and `@statebloom/ui` declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
+`document.createElement('sb-select')` and `querySelector('sb-select')` return `SelectElement`; under
+another prefix, declare your tags yourself.
+`@statebloom/devtools` registers its inspector, render HUD and time-travel panel inside
+`installStatebloomDevtools()` under the prefix in force **at that call**, so a static import followed
+by `configureTagPrefix()` is safe; importing the package registers nothing.
+
+**What a collision looks like** if you do not do this (per `defineElement`'s default `onCollision`,
+`define-element.ts`):
+
+- **In dev and test, it throws.** A same-name collision between two different constructors is
+  always a real bug, so the fail-loud default surfaces it immediately rather than letting one
+  silently shadow the other.
+- **In production, it warns and keeps the first registration**: `console.warn`, no thrown error,
+  so a collision never crashes a production render. The second registration's constructor never
+  backs that tag either way; the warning is easy to miss in a log.
+
+`configureTagPrefix` is process-/module-wide (there is no per-`createApp()`-instance prefix; see
+[DESIGN.md](./DESIGN.md), `define-element.ts`, for the multi-version reasoning), so call it once, early,
+at your app's own bootstrap, not per component. Full mechanism and the collision-safety contract:
+[Custom-element registration safety](https://statebloom-docs.pages.dev/diagnostics/#custom-element-registration-safety)
+and [ADR-0006 §2](../../adrs/0006-reactive-controller-protocol-scoped-registry.md).
+
+## Using StateBloom with a coding agent
+
+`@statebloom/view` is not published to any registry (the same "not yet published" caveat as the
+site's Getting Started page), so none of this works from a registry install. Once it is installed,
+the package carries an authoring guide for coding agents at
+`node_modules/@statebloom/view/AGENT_GUIDE.md`. It matches the installed version and covers the
+authoring rules TypeScript does not catch. Add this line to your own `AGENTS.md` or `CLAUDE.md`:
+
+```text
+Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.
+```
+
+The package also ships a StateBloom skill in the [Agent Skills](https://agentskills.io/) format, at
+`node_modules/@statebloom/view/skills/statebloom/SKILL.md`. It gives an agent a reading order, a
+planning step, a table of what the framework already handles (need, guide, example, export) and a
+closing checklist with one line per diagnostic. To install it, copy the `skills/statebloom`
+directory into the skills directory your agent reads, for example `.agents/skills/statebloom`.
+
+Projects created with `create-statebloom` already carry these rules in their root `AGENTS.md`, and
+the skill at `.agents/skills/statebloom/SKILL.md`.
+
+Whether the guide changes what an agent writes is measured on demand, per rule, with and without
+the guide in context, by the project's agent-guide evals.
+
+## Maturity
+
+Pre-publish. Package name `@statebloom/view`, version `0.1.0`, `private: true`: it is not published to
+any registry. **The host app is the only consumer.** The package is covered by automated unit and a11y test
+suites (`pnpm -C packages/view run test`), including a11y-specific
+suites (`roving-tabindex-controller.a11y.test.ts`, `virtual-list.a11y.test.ts`), and latency-budget
+contract tests, but there is no external adopter and the API has not been through a public
+breaking-change cycle. The `sb` default tag prefix (`define-element.ts`'s `DEFAULT_TAG_PREFIX`)
+and the demonstration `sb-hello-counter` element are the places the StateBloom brand appears in
+_runtime behavior_.
+
+## What this package does _not_ do
+
+- No data layer, no store, no sync client, no intent machine: that is `@statebloom/local-first`.
+- No boundary-contract type definitions of its own: it consumes `@statebloom/boundaries`'s (`ProjectionDelta`,
+  `ProjectionSource`) as types only.
+- No app-specific components, controllers, or business logic: the host application owns domain
+  views and app components; this package only supplies the primitives they are built from.
+- No shadow DOM / encapsulation by default (the v0.1 headless verdict, ADR-0006 §2): light DOM only;
+  scoped registries are an explicit future opt-in tier, not shipped here.
+- No general-purpose data-grid row model: `applyTableQuery` is deliberately minimal and stops short
+  of column resize/reorder/pin, grouping/aggregation, cell selection/spanning, and any server-side
+  row-model contract. Compose a row model instead; see "Beyond `applyTableQuery`" above.

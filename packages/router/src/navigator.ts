@@ -1,0 +1,312 @@
+import { createPath, parsePath, type Location } from './location.js';
+import { shouldInterceptNavigateEvent } from './intercept.js';
+
+export interface RouterNavigator {
+  createHref(to: string): string;
+  /**
+   * Detach the navigator: remove every listener it added to `window` or the `Navigation` object, so
+   * creating several navigators on one window does not accumulate them. A disposed navigator's
+   * `getLocation()` does not follow traversals and its subscribers are not notified of them.
+   * Idempotent. A no-op for the memory navigator, which adds none.
+   */
+  dispose(): void;
+  getLocation(): Location;
+  go(delta: number): void;
+  navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
+  subscribe(listener: () => void): () => void;
+}
+
+// ── Scroll restoration across the three navigators ─────────────────────────────────────────────────
+// The three implementations differ on purpose:
+//
+//   • createNavigationApiNavigator — the platform owns it. `e.intercept()` is called with no
+//     `scroll` option, so the default `"after-transition"` behavior applies: a push/replace
+//     navigation scrolls to the fragment or the top, and a traversal restores the saved position.
+//     Nothing to add, and nothing may be added — see the comment at the `navigate` listener.
+//   • createHistoryNavigator — `pushState`/`replaceState` do not touch scroll at all, and they do
+//     not run the platform's fragment navigation algorithm either: the URL changes and the
+//     viewport stays where the outgoing view left it. `scrollToDocumentStart()` and
+//     `scrollToFragment()` below close both gaps, matching what the Navigation API path
+//     gets from the platform. A target URL without a fragment scrolls to the document start
+//     synchronously; a target URL with one scrolls to its target element in a microtask after the
+//     subscribers ran (the host mounts the destination view synchronously inside `emit()`, the same
+//     timing `createAppRouter` uses for the route transition), so the lookup sees the destination
+//     view.
+//     Traversals are left alone on purpose: the browser's own `history.scrollRestoration` (default
+//     `'auto'`) restores the saved position on `popstate`, and scrolling by hand would destroy
+//     exactly the behavior the Navigation API path preserves.
+//   • createMemoryNavigator — has no DOM and no viewport (it is the in-memory/test implementation),
+//     so scroll position is not a concept it can have. It must never touch `window`.
+//
+// Pinned by `navigator.scroll.test.ts`.
+function scrollToDocumentStart(): void {
+  if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+  window.scrollTo({ behavior: 'instant', left: 0, top: 0 });
+}
+
+/**
+ * The element a fragment indicates, in the platform's order (HTML "find a potential indicated
+ * element"): an element whose id equals the fragment as written in the URL, then an `<a name>`
+ * anchor with that name, then the same two lookups with the fragment percent-decoded. A malformed
+ * escape leaves only the raw candidate.
+ */
+function findFragmentTarget(fragment: string): Element | null {
+  const candidates = [fragment];
+  try {
+    const decoded = decodeURIComponent(fragment);
+    if (decoded !== fragment) candidates.push(decoded);
+  } catch {
+    // malformed percent-escape: the platform leaves it undecoded too
+  }
+  for (const candidate of candidates) {
+    const byId = document.getElementById(candidate);
+    if (byId !== null) return byId;
+    const named = Array.from(document.querySelectorAll('a[name]')).find(
+      (a) => a.getAttribute('name') === candidate
+    );
+    if (named !== undefined) return named;
+  }
+  return null;
+}
+
+/**
+ * The scroll half of the platform's fragment navigation for a URL that carries a fragment. An
+ * indicated element is scrolled into view; the empty fragment and `top` (ASCII case-insensitive)
+ * mean the document start. Any other fragment with no element is a no-op for a same-document
+ * navigation, exactly as natively, but a different path is a new view, so it starts at the top.
+ */
+function scrollToFragment(fragment: string, sameDocument: boolean): void {
+  if (typeof document === 'undefined') return;
+  const target = fragment === '' ? null : findFragmentTarget(fragment);
+  if (target !== null) {
+    target.scrollIntoView();
+  } else if (fragment === '' || fragment.toLowerCase() === 'top' || !sameDocument) {
+    scrollToDocumentStart();
+  }
+}
+
+/**
+ * Listener set with a fan-out that survives a throwing subscriber: every listener is
+ * notified, then the failure surfaces to the caller (the single error, or an `AggregateError`).
+ * Iterating the live `Set` keeps unsubscribe-during-emit working.
+ */
+function createEmitter(): { emit(): void; subscribe(listener: () => void): () => void } {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    emit() {
+      const errors: unknown[] = [];
+      for (const l of listeners) {
+        try {
+          l();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1)
+        throw new AggregateError(errors, 'Multiple navigator subscribers threw');
+    },
+  };
+}
+
+let keySeq = 0;
+function nextKey(): string {
+  keySeq += 1;
+  return `${Date.now().toString(36)}${keySeq.toString(36)}`;
+}
+
+// A fixed, never-resolved origin: the URL standard needs one to resolve a relative reference, and the
+// memory navigator has no `window` to ask. Only the path/query/fragment of the result are kept.
+const MEMORY_ORIGIN = 'http://memory.invalid';
+
+/**
+ * Resolve `to` against `from` (the current entry; the root for an initial entry) with the URL
+ * standard's relative-reference resolution, the same one the browser applies for the History and
+ * Navigation API navigators: a query-only or fragment-only target inherits the rest of the current
+ * URL, `.`/`..` segments are normalized, and a relative path replaces the base's last segment.
+ */
+function toLocation(to: string, state: unknown, from?: Location): Location {
+  const base = new URL(
+    from ? `${MEMORY_ORIGIN}${from.pathname}${from.search}` : '/',
+    MEMORY_ORIGIN
+  );
+  const { pathname, search, hash } = new URL(to, base);
+  return { pathname, search, hash, state, key: nextKey() };
+}
+
+/** No DOM, no viewport, no scroll — see the scroll-restoration note above. */
+export function createMemoryNavigator(
+  initialEntries: string[] = ['/'],
+  initialIndex?: number
+): RouterNavigator & { _entries(): Location[]; _index(): number } {
+  const entries: Location[] = initialEntries.map((e) => toLocation(e, null));
+  let index = initialIndex ?? entries.length - 1;
+  const { subscribe, emit } = createEmitter();
+
+  return {
+    getLocation: () => entries[index]!,
+    subscribe,
+    navigate(to, opts) {
+      const next = toLocation(to, opts?.state ?? null, entries[index]);
+      if (opts?.replace) {
+        entries[index] = next;
+      } else {
+        entries.splice(index + 1, entries.length, next);
+        index = entries.length - 1;
+      }
+      emit();
+    },
+    go(delta) {
+      const target = Math.min(Math.max(index + delta, 0), entries.length - 1);
+      if (target !== index) {
+        index = target;
+        emit();
+      }
+    },
+    createHref: (to) => createPath(parsePath(to)),
+    dispose: () => {},
+    _entries: () => entries,
+    _index: () => index,
+  };
+}
+
+function readWindowLocation(state: unknown): Location {
+  return {
+    pathname: window.location.pathname,
+    search: window.location.search,
+    hash: window.location.hash,
+    state,
+    key: nextKey(),
+  };
+}
+
+export function createHistoryNavigator(): RouterNavigator {
+  const { subscribe, emit } = createEmitter();
+  let current = readWindowLocation(window.history.state ?? null);
+  // Bumped by every navigation and traversal; a queued fragment scroll runs only if no later
+  // one superseded it (a subscriber redirecting during `emit()` must not scroll the old fragment).
+  let navigationSeq = 0;
+
+  // No scroll handling here on purpose: `history.scrollRestoration` (default `'auto'`) already
+  // restores the saved position for a traversal, exactly as the Navigation API path's
+  // `"after-transition"` default does.
+  const onPopState = (): void => {
+    current = readWindowLocation(window.history.state ?? null);
+    navigationSeq += 1;
+    emit();
+  };
+  window.addEventListener('popstate', onPopState);
+
+  return {
+    getLocation: () => current,
+    subscribe,
+    navigate(to, opts) {
+      const method = opts?.replace ? 'replaceState' : 'pushState';
+      const { pathname: fromPathname, search: fromSearch } = window.location;
+      window.history[method](opts?.state ?? null, '', to);
+      current = readWindowLocation(opts?.state ?? null);
+      const seq = (navigationSeq += 1);
+      const fragment = window.location.hash.slice(1);
+      if (fragment === '') {
+        // Match the Navigation API path's push/replace default.
+        scrollToDocumentStart();
+        emit();
+        return;
+      }
+      // `pushState`/`replaceState` never run the fragment navigation algorithm, so do its
+      // scroll here, after `emit()` has let subscribers mount the destination view.
+      const sameDocument =
+        window.location.pathname === fromPathname && window.location.search === fromSearch;
+      queueMicrotask(() => {
+        if (seq === navigationSeq) scrollToFragment(fragment, sameDocument);
+      });
+      emit();
+    },
+    go(delta) {
+      window.history.go(delta);
+    },
+    createHref: (to) => to,
+    dispose() {
+      window.removeEventListener('popstate', onPopState);
+    },
+  };
+}
+
+function urlToLocation(url: string, state: unknown): Location {
+  const u = new URL(url, window.location.origin);
+  return { pathname: u.pathname, search: u.search, hash: u.hash, state, key: nextKey() };
+}
+
+/** Options of {@link createNavigationApiNavigator}. */
+export interface NavigationApiNavigatorOptions {
+  /**
+   * A same-origin destination the app does not render: a server route such as an OIDC `start`
+   * that answers with a redirect. Its navigation is left to the browser as a document load instead
+   * of being intercepted into a same-document one, which would never reach the server.
+   */
+  readonly isDocumentNavigation?: (url: URL) => boolean;
+}
+
+export function createNavigationApiNavigator(
+  nav: Navigation = window.navigation,
+  options: NavigationApiNavigatorOptions = {}
+): RouterNavigator {
+  const { subscribe, emit } = createEmitter();
+
+  const readCurrent = (): Location => {
+    const entry = nav.currentEntry;
+    const url = entry?.url ?? window.location.href;
+    return urlToLocation(url, entry?.getState?.() ?? null);
+  };
+  let current = readCurrent();
+
+  const onCurrentEntryChange = (): void => {
+    current = readCurrent();
+    emit();
+  };
+  nav.addEventListener('currententrychange', onCurrentEntryChange);
+
+  // Keep same-document navigations SPA without disabling default scroll restoration.
+  const onNavigate = (event: Event): void => {
+    const e = event as NavigateEvent;
+    // A reload asks for a new document. `location.reload()` fires `navigate` with
+    // `navigationType: 'reload'` and `canIntercept: true`; intercepting it would turn the reload into
+    // a same-document navigation that loads nothing, leaving the tab on its old document.
+    if (e.navigationType === 'reload') return;
+    const destUrl = new URL(e.destination.url);
+    if (options.isDocumentNavigation?.(destUrl)) return;
+    const intercept = shouldInterceptNavigateEvent({
+      canIntercept: e.canIntercept,
+      hashChange: e.hashChange,
+      destinationSameDocument: e.destination.sameDocument,
+      downloadRequest: e.downloadRequest,
+      formData: e.formData,
+      destinationSameOrigin: destUrl.origin === window.location.origin,
+    });
+    if (intercept) {
+      e.intercept(); // no custom scroll -> platform default "after-transition"
+    }
+  };
+  nav.addEventListener('navigate', onNavigate);
+
+  return {
+    getLocation: () => current,
+    subscribe,
+    navigate(to, opts) {
+      nav.navigate(to, { history: opts?.replace ? 'replace' : 'push', state: opts?.state ?? null });
+    },
+    go(delta) {
+      if (delta === 0) return;
+      window.history.go(delta);
+    },
+    createHref: (to) => to,
+    dispose() {
+      nav.removeEventListener('currententrychange', onCurrentEntryChange);
+      nav.removeEventListener('navigate', onNavigate);
+    },
+  };
+}

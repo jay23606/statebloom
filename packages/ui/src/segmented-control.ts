@@ -1,0 +1,74 @@
+// Segmented Control: class strings for `@statebloom/view`'s headless `toggle-group.ts`, whose
+// `type="single"` (one pressed toggle, deselectable) already is segmented-control behaviour.
+// `segmentedControlClass()` styles the Root track and `segmentedItemClass()` each `<sb-toggle>`; a
+// consumer applies them through `class`. Same shape as `radio-card.ts`; `toggle-group.ts` does not
+// change. Design reasoning: packages/ui/DESIGN.md, "segmented-control.ts".
+//
+// Rules:
+//   - Select `state-on:`, never `state-checked:`: `ToggleElement` exposes `:state(on)` and
+//     `aria-pressed`. There is no `state-off`. The `state-*` variants are declared in
+//     packages/ui/variants.css; without that import these strings compile to nothing.
+//   - Structure / focus: `<sb-toggle>` is the one interactive element and is the segment itself;
+//     `focus-visible:` applies to it directly.
+//   - Palette: `tabs.ts`'s track/pill pair (`--surface-muted` track, `--surface` pill), not
+//     `radio-card.ts`'s colours.
+//   - Selected: `state-on:font-semibold` always, plus `forced-colors:state-on:border-2` and
+//     `[border-color:Highlight]` under forced colors.
+//   - Disabled: `state-disabled:text-text-muted` (never opacity) plus
+//     `forced-colors:state-disabled:line-through`. Both are required.
+//   - Fixed height and reflow: no `h-*`. The Root uses `flex-wrap` and items omit
+//     `whitespace-nowrap`, so nothing overflows at 320px.
+//   - No `border-accent`: no `--color-accent` token exists.
+import { cn } from './cn.js';
+
+/** Options for `segmentedControl()`. */
+export interface SegmentedControlOptions {
+  /**
+   * Escape-hatch extra classes on the group's track wrapper: the override contract (§2/§9). Merged
+   * last through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
+   * deterministically wins.
+   */
+  readonly class?: string;
+}
+
+/** Options for one `segmentedItem()`. */
+export interface SegmentedItemOptions {
+  /**
+   * Escape-hatch extra classes on each segment: the override contract (§2/§9). Merged last through
+   * `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically
+   * wins.
+   */
+  readonly class?: string;
+}
+
+/**
+ * Track/layout classes for the `<sb-toggle-group type="single">` Root when its children use
+ * {@link segmentedItemClass}. A muted, padded, rounded strip that wraps rather than overflows or
+ * clips at narrow widths (SC 1.4.10); see this file's header on fixed height and reflow.
+ */
+export function segmentedControlClass(options: SegmentedControlOptions = {}): string {
+  return cn(
+    'inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface-muted p-1',
+    options.class
+  );
+}
+
+/**
+ * Segment-look classes for a single `<sb-toggle>` inside a segmented-control Root. Purely visual:
+ * it only selects off `toggle-group.ts`'s `:state(on)`/`:state(disabled)` custom states and adds no
+ * attribute, no listener, no focusable element. See this file's header for why the primitive needs
+ * no change and for the forced-colors/disabled/reflow decisions.
+ *
+ * ```ts
+ * html`<sb-toggle-group class=${segmentedControlClass()} type="single" value="day">
+ *   <sb-toggle class=${segmentedItemClass()} value="day">Day</sb-toggle>
+ *   <sb-toggle class=${segmentedItemClass()} value="week">Week</sb-toggle>
+ * </sb-toggle-group>`
+ * ```
+ */
+export function segmentedItemClass(options: SegmentedItemOptions = {}): string {
+  return cn(
+    'inline-flex cursor-pointer items-center justify-center gap-1 rounded-[calc(var(--radius-md)-4px)] px-3 py-1.5 text-sm text-app-fg transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface state-on:bg-surface state-on:font-semibold state-disabled:cursor-not-allowed state-disabled:text-text-muted forced-colors:state-on:border-2 forced-colors:state-on:[border-color:Highlight] forced-colors:state-disabled:[color:GrayText] forced-colors:state-disabled:line-through',
+    options.class
+  );
+}

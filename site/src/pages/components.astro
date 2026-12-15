@@ -1,0 +1,204 @@
+---
+// Component Gallery. Served at /components/, not /gallery/, because that exact path is claimed by
+// the synced static artifact itself (public/gallery/index.html); Astro's public/ takes precedence
+// over a same-path page route and silently skips building the page there.
+//
+// Embedding mechanism: an <iframe> onto the web app's own built, self-contained gallery document
+// (site/public/gallery/index.html, a copy of the host app synced by
+// scripts/sync-gallery.mjs). This is the straightforward way to publish a whole standalone HTML
+// document (including its own <style>, its own bootstrap script, and its own asset graph) inside an
+// Astro page: it cannot be inlined as Astro/framework markup without re-sourcing the entire
+// Tailwind-v4 token pipeline and 14 ui/* primitives into site/, which would let the two copies
+// drift and is impractical outside the pnpm workspace (see the internal docs-site design note for
+// why site/ stays outside the workspace at all).
+//
+// Theme matrix: the gallery document reads `?theme=<id>` client-side; valid ids are default, the
+// 4 Catppuccin flavors and high-contrast. The buttons below rewrite the iframe's `src` query string; no theme logic
+// lives in this page, all of it lives in the embedded document.
+const THEMES = [
+  { id: 'default', label: 'Default' },
+  { id: 'latte', label: 'Latte' },
+  { id: 'frappe', label: 'Frappé' },
+  { id: 'macchiato', label: 'Macchiato' },
+  { id: 'mocha', label: 'Mocha' },
+  { id: 'high-contrast', label: 'High contrast' },
+];
+
+// The live gallery is held back from the public site until it is built from the published
+// StateBloom packages alone: the document it embeds today is the host application's own
+// gallery. While this is false the page renders no switcher and no iframe, and
+// `docs-site-build` neither syncs nor ships public/gallery/.
+const GALLERY_PUBLISHED = false;
+
+import DocsLayout from '../layouts/DocsLayout.astro';
+---
+<DocsLayout title="Component Gallery">
+  <h1>Component Gallery</h1>
+  {
+    GALLERY_PUBLISHED ? (
+      <p>
+        Every StateBloom primitive, rendered live, across all six themes. This page embeds the built
+        gallery document unmodified: same primitives, same tokens, same theme registry.
+      </p>
+    ) : (
+      <p data-testid="gallery.unpublished">
+        The live gallery is not published yet. The sections below describe the installable package
+        the gallery renders.
+      </p>
+    )
+  }
+  <p>
+    See <a href="/theming/">Theming & Tokens</a> and <a href="/overrides/">Overriding & Extending Styles</a>
+    for how the themes and each primitive's <code>class</code> escape hatch work.
+  </p>
+
+  <section class="installable" aria-labelledby="installable-heading">
+    <h2 id="installable-heading">The installable styled layer — <code>@statebloom/ui</code></h2>
+    <p>
+      Every gallery primitive is an <strong>installable package</strong>,
+      <code>@statebloom/ui</code>, extracted verbatim from the app's own styled factories, with
+      <strong>zero app-domain coupling</strong>. It is the styled counterpart to the
+      framework-neutral <code>@statebloom/view</code>: 17 generic primitives (<code>button</code>,
+      <code>badge</code>, <code>card</code>, <code>avatar</code>, <code>checkbox</code>,
+      <code>input</code>, <code>switch</code>, <code>tabs</code>, <code>spinner</code>,
+      <code>skeleton</code>, <code>progress</code>, <code>slider</code>, <code>pagination</code>,
+      <code>emptyState</code>, <code>errorState</code>, <code>date-picker</code>,
+      <code>sparkline</code>) that emit Tailwind-v4 utility strings bridged to <code>@theme</code>
+      tokens. You import a factory and supply the tokens:
+    </p>
+    <pre><code>{`// app.css
+@import "tailwindcss";
+@import "@statebloom/ui/tokens.css";   // starting-point calm-light theme (or provide your own @theme)
+
+// a view
+import { button, badge } from "@statebloom/ui";
+import { DatePickerElement } from "@statebloom/ui/date-picker";  // per-factory subpath registers only its tag
+
+render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></pre>
+    <p>
+      The consumer's <code>class</code> is merged <strong>last</strong> through <code>tailwind-merge</code>
+      (the override contract), so a conflicting utility deterministically wins, with no
+      <code>!important</code>. Theming is entirely host-configurable: re-point a token in your own
+      <code>@theme</code> and every bridged utility follows.
+    </p>
+    <p class="maturity-note">
+      <strong>Maturity:</strong> <code>@statebloom/ui</code> is <code>private</code> and not yet
+      published to npm; the shipped <code>tokens.css</code> is a minimal <em>starting-point</em>
+      theme, not a full design system. The host app is the only consumer and re-consumes it through thin
+      re-export shims, so the gallery renders the exact same primitives, unchanged. Until
+      publication it is intentionally absent from the <a href="/api-reference/">API Reference</a>
+      (which lists published packages only).
+    </p>
+  </section>
+
+  {
+    GALLERY_PUBLISHED && (
+      <div class="theme-switcher" data-testid="gallery.theme-switcher" role="group" aria-labelledby="gallery-theme-label">
+        <span id="gallery-theme-label" class="theme-label">Theme</span>
+        {THEMES.map((theme, i) => (
+          <button
+            type="button"
+            data-theme-button={theme.id}
+            aria-pressed={i === 0 ? 'true' : 'false'}
+          >
+            {theme.label}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  {
+    GALLERY_PUBLISHED && (
+      <p class="theme-state" data-testid="gallery.theme-state" aria-live="polite">
+        Current theme: <span id="gallery-theme-name">Default</span>
+      </p>
+    )
+  }
+
+  {
+    GALLERY_PUBLISHED && (
+      <iframe
+        id="gallery-frame"
+        title="StateBloom component gallery"
+        src="/gallery/index.html?theme=default"
+        data-testid="gallery.iframe"
+      />
+    )
+  }
+
+  <script>
+    const THEME_IDS = ['default', 'latte', 'frappe', 'macchiato', 'mocha', 'high-contrast'];
+    const frame = document.getElementById('gallery-frame') as HTMLIFrameElement | null;
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme-button]');
+
+    function setTheme(themeId: string) {
+      if (!frame || !THEME_IDS.includes(themeId)) {
+        return;
+      }
+      frame.src = `/gallery/index.html?theme=${themeId}`;
+      for (const button of buttons) {
+        const isActive = button.dataset.themeButton === themeId;
+        button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      }
+      const named = document.querySelector<HTMLButtonElement>(`[data-theme-button="${themeId}"]`);
+      const label = document.getElementById('gallery-theme-name');
+      if (label && named) {
+        label.textContent = named.textContent;
+      }
+    }
+
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        const themeId = button.dataset.themeButton;
+        if (themeId) {
+          setTheme(themeId);
+        }
+      });
+    }
+  </script>
+
+  <style>
+    .theme-switcher {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+    .theme-switcher button {
+      padding: 0.4rem 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--docs-border, #d0d7de);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .theme-switcher button[aria-pressed='true'] {
+      background: var(--docs-accent, #0969da);
+      border-color: var(--docs-accent, #0969da);
+      color: #fff;
+    }
+    #gallery-frame {
+      display: block;
+      width: 100%;
+      height: 80vh;
+      min-height: 640px;
+      border: 1px solid var(--docs-border, #d0d7de);
+      border-radius: 8px;
+    }
+    .installable {
+      margin: 1.5rem 0;
+      padding: 1rem 1.25rem;
+      border: 1px solid var(--docs-border, #d0d7de);
+      border-radius: 8px;
+    }
+    .installable pre {
+      overflow-x: auto;
+    }
+    .installable .maturity-note {
+      font-size: 0.9rem;
+      opacity: 0.85;
+    }
+  </style>
+</DocsLayout>

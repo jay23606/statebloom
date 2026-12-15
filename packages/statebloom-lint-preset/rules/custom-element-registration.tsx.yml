@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# `.tsx` companion to custom-element-registration.yml — ast-grep's TypeScript parser does not match
+# `.tsx` files at all (a `language: TypeScript` rule silently skips them), so full-repo coverage
+# needs both language variants scanned and their matches merged. Same convention this repo uses
+# for scripts/projection-boundary/tasks-list-join.yml + .tsx.yml. Keep this file's `rule:` in
+# sync with custom-element-registration.yml — see that file for the rationale.
+id: custom-element-registration-tsx
+language: TSX
+severity: info
+message: >-
+  This registers `$TAG` as a global custom element. A tag can be registered once per page, so a second
+  registration of `$TAG` (another file, or a second copy of a package) throws a DOMException when
+  customElements.define() runs. Nothing to fix here unless `$TAG` is defined twice.
+rule:
+  pattern: customElements.define($TAG, $CLASS)

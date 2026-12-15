@@ -1,0 +1,25 @@
+{
+  "name": "devtools-demo",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Devtools example: time-travel over an append-only intent log (step back/forward through mutations via @statebloom/local-first's logAtStep/project) with @statebloom/devtools' time-travel panel, plus defineView examples for the one-spectrum tutorial. Isolated example package with no app coupling.",
+  "main": "./dist/devtools-panel.js",
+  "types": "./dist/devtools-panel.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*",
+    "@statebloom/devtools": "workspace:*",
+    "@statebloom/local-first": "workspace:*",
+    "@statebloom/view": "workspace:*"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2"
+  }
+}

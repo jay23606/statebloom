@@ -1,0 +1,754 @@
+// `statebloom-verify`: one command that checks a StateBloom app the way its author would, rung by
+// rung, and stops at the first rung that finds a problem:
+//
+//   typecheck  tsc --noEmit
+//   template   lit-analyzer src (types inside html`...` templates, which tsc does not read)
+//   lint       oxlint ., then ast-grep scan src (statebloom-lint-preset's rules)
+//   boot       index.html's module scripts loaded into happy-dom (or jsdom) under the app's Vite
+//              config: anything thrown, any coded diagnostic (`[SB203] ...`), any console.error,
+//              any custom element in the page that nothing registered
+//   a11y       axe-core over the booted page, then the app's own `*.a11y.test.*` files
+//   browser    with --browser only: the dev server loaded in Chromium through Playwright, with the
+//              same console checks and an axe scan that can judge colour contrast
+//
+// Every tool is the app's own, resolved from its root, so the command adds no dependency to this
+// package. A tool's entry comes from its package's `bin` and is started directly, never through a
+// shell, so no path or argument is re-parsed. A rung whose tool is not installed is skipped and
+// listed under "Not exercised" with the install that enables it. Coded diagnostics carry the
+// rewrite `statebloom-help <code>` prints (from `@statebloom/view`, when installed).
+//
+// `bin/statebloom-verify.mjs` is the one caller. Exit: 0 every rung that ran passed, 1 a rung
+// failed, 2 usage error.
+
+import { spawnSync } from 'node:child_process';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  ENV_DIR,
+  ENV_ENVIRONMENT,
+  ENV_REPORT,
+  ENV_ROOT,
+  HARNESS_CONFIG,
+  HARNESS_CONFIG_SOURCE,
+  HARNESS_DIR,
+  HARNESS_REPORT,
+  HARNESS_TEST,
+  HARNESS_TEST_SOURCE,
+} from './harness.js';
+import {
+  axeFindings,
+  bootFindings,
+  consoleFindings,
+  formatReport,
+  litAnalyzerCompleted,
+  parseAstGrepJson,
+  parseLitAnalyzerOutput,
+  parseOxlintUnix,
+  parseTscOutput,
+} from './report.js';
+import type {
+  AxeViolation,
+  BootReport,
+  ConsoleEntry,
+  Finding,
+  HelpLookup,
+  RungName,
+  RungResult,
+} from './report.js';
+
+/** Where the command writes. Injected so a caller can capture the output. */
+export interface VerifyIo {
+  err(line: string): void;
+  out(line: string): void;
+}
+
+export interface VerifyOptions {
+  readonly browser: boolean;
+  readonly root: string;
+}
+
+const USAGE = [
+  'Usage: statebloom-verify [--browser] [--root <dir>]',
+  '',
+  'Checks a StateBloom app in order and stops at the first problem: typecheck, template',
+  'diagnostics, lint, a DOM boot of index.html, accessibility, and with --browser a Chromium load',
+  'of the dev server through Playwright. Each problem is printed with its fix; anything the app',
+  'has no tool for is listed under "Not exercised". Tools are looked up only in the app\'s own',
+  "node_modules, from the app's directory up to the filesystem root; NODE_PATH and global folders",
+  'are not searched, and the tools it starts get no NODE_PATH.',
+];
+
+/** How long the browser rung lets the page run after `load` before reading its console. */
+const BROWSER_SETTLE_MS = 500;
+
+/** Parses argv; a string is a usage error. */
+export function parseVerifyArgs(argv: readonly string[], cwd: string): VerifyOptions | string {
+  let browser = false;
+  let root = cwd;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === '--browser') browser = true;
+    else if (arg === '--root' && argv[index + 1] !== undefined)
+      root = resolve(cwd, argv[++index] ?? '');
+    else if (arg?.startsWith('--root=') === true) root = resolve(cwd, arg.slice('--root='.length));
+    else return `statebloom-verify: unknown argument "${arg ?? ''}"`;
+  }
+  return { browser, root };
+}
+
+/** The package that ships each tool the ladder runs, where it is not named after the tool. */
+const TOOL_PACKAGES: Readonly<Record<string, string>> = {
+  'ast-grep': '@ast-grep/cli',
+  'statebloom-help': '@statebloom/view',
+  tsc: 'typescript',
+};
+
+/** Leading bytes of the executables a package can ship as a bin: ELF, Mach-O, PE. */
+const NATIVE_MAGIC: ReadonlyArray<readonly number[]> = [
+  [0x7f, 0x45, 0x4c, 0x46],
+  [0xce, 0xfa, 0xed, 0xfe],
+  [0xcf, 0xfa, 0xed, 0xfe],
+  [0xca, 0xfe, 0xba, 0xbe],
+  [0x4d, 0x5a],
+];
+
+function isNativeExecutable(file: string): boolean {
+  const head = Buffer.alloc(4);
+  const fd = openSync(file, 'r');
+  let length: number;
+  try {
+    length = readSync(fd, head, 0, head.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  return NATIVE_MAGIC.some(
+    (magic) => magic.length <= length && magic.every((byte, index) => head[index] === byte)
+  );
+}
+
+/**
+ * The real directory of package `name` in the app's own dependency tree: the first
+ * `node_modules/<name>` from `root` up to the filesystem root, symlinks followed (a pnpm layout, a
+ * hoisted workspace dependency); undefined when the app has not installed it. Read by path rather
+ * than `require.resolve`, which also searches `NODE_PATH` and the global folders and so can
+ * find a package the app never installed. Every lookup on the app's behalf goes through here.
+ */
+function packageDir(root: string, name: string): string | undefined {
+  for (let dir = root; ; dir = dirname(dir)) {
+    const candidate = join(dir, 'node_modules', name);
+    if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** The conditions `require.resolve` matched, in the order the `exports` object lists them. */
+const EXPORT_CONDITIONS: ReadonlySet<string> = new Set(['node', 'require', 'default']);
+
+type ExportTarget =
+  | string
+  | readonly ExportTarget[]
+  | { readonly [condition: string]: ExportTarget };
+
+function exportFile(target: ExportTarget | undefined): string | undefined {
+  if (typeof target === 'string') return target;
+  if (target === undefined || target === null) return undefined;
+  const candidates = Array.isArray(target)
+    ? target
+    : Object.entries(target)
+        .filter(([condition]) => EXPORT_CONDITIONS.has(condition))
+        .map(([, value]) => value);
+  for (const candidate of candidates) {
+    const file = exportFile(candidate as ExportTarget);
+    if (file !== undefined) return file;
+  }
+  return undefined;
+}
+
+/**
+ * The file `specifier` (`name`, `@scope/name` or either with a `/subpath`) names in the app's own
+ * dependency tree, or undefined when the app has not installed the package or its `exports` map
+ * does not expose the subpath. The bare name resolves to the `"."` export, else `main`, else
+ * `index.js`; a subpath resolves to the same-named `exports` key, else the file at that path.
+ */
+function resolveInApp(root: string, specifier: string): string | undefined {
+  const parts = specifier.split('/');
+  const nameLength = specifier.startsWith('@') ? 2 : 1;
+  const dir = packageDir(root, parts.slice(0, nameLength).join('/'));
+  if (dir === undefined) return undefined;
+  const subpath = parts.slice(nameLength).join('/');
+  const key = subpath === '' ? '.' : `./${subpath}`;
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+    exports?: ExportTarget;
+    main?: string;
+  };
+  let target: string | undefined;
+  const { exports } = manifest;
+  if (exports === undefined) target = key === '.' ? (manifest.main ?? 'index.js') : subpath;
+  else if (typeof exports === 'object' && !Array.isArray(exports)) {
+    const map = exports as { readonly [key: string]: ExportTarget };
+    // A map whose keys are not subpaths is the conditions object of the `"."` export itself.
+    const bySubpath = Object.keys(map).some((k) => k.startsWith('.'));
+    target = exportFile(bySubpath ? map[key] : key === '.' ? exports : undefined);
+  } else target = key === '.' ? exportFile(exports) : undefined;
+  if (target === undefined) return undefined;
+  const file = join(dir, target);
+  return existsSync(file) ? file : undefined;
+}
+
+/** How to start one tool. `shell` is always false: no path or argument passes through a shell. */
+export interface SpawnPlan {
+  readonly args: readonly string[];
+  readonly command: string;
+  readonly shell: false;
+}
+
+/**
+ * How to run tool `name` with `args` from the app at `root` on `platform`; undefined when the app
+ * has not installed it. A JS entry runs under this Node; a native binary runs directly.
+ * `@ast-grep/cli`'s postinstall copies its platform binary over the bin, or on win32 beside the
+ * bin's JS shim as `<bin>.exe`.
+ */
+export function spawnPlan(
+  root: string,
+  name: string,
+  args: readonly string[],
+  platform: NodeJS.Platform
+): SpawnPlan | undefined {
+  const dir = packageDir(root, TOOL_PACKAGES[name] ?? name);
+  if (dir === undefined) return undefined;
+  const { bin } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+    bin?: string | Readonly<Record<string, string>>;
+  };
+  const target = typeof bin === 'string' ? bin : bin?.[name];
+  if (target === undefined) return undefined;
+  const entry = join(dir, target);
+  if (!existsSync(entry)) return undefined;
+  if (platform === 'win32' && existsSync(`${entry}.exe`))
+    return { command: `${entry}.exe`, args, shell: false };
+  if (isNativeExecutable(entry)) return { command: entry, args, shell: false };
+  return { command: process.execPath, args: [entry, ...args], shell: false };
+}
+
+/** `spawnPlan` for this machine. */
+function tool(root: string, name: string, args: readonly string[]): SpawnPlan | undefined {
+  return spawnPlan(root, name, args, process.platform);
+}
+
+interface RunResult {
+  readonly output: string;
+  readonly status: number;
+  readonly stdout: string;
+}
+
+/**
+ * The environment a tool starts with: this process's, less `NODE_PATH`, so a tool that resolves its
+ * own dependencies through CommonJS cannot reach a copy the app never installed, then `extra`.
+ * Matched case-insensitively because Windows environment names are, and a spread copy of
+ * `process.env` keeps whichever case the parent was given. Everything else is kept, since the
+ * tools need `PATH`, `HOME`, `FORCE_COLOR` and the CI variables. `NODE_OPTIONS` is kept too: it
+ * carries heap and warning settings the tools rely on and names no module search path, and the
+ * global folders CommonJS also searches (`$HOME/.node_modules`) hang off `HOME`, which the tools
+ * need for their own caches.
+ */
+function toolEnvironment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.toUpperCase() !== 'NODE_PATH') env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
+function run(root: string, plan: SpawnPlan, env: NodeJS.ProcessEnv = {}): RunResult {
+  const result = spawnSync(plan.command, plan.args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: toolEnvironment(env),
+    maxBuffer: 64 * 1024 * 1024,
+    shell: plan.shell,
+  });
+  if (result.error !== undefined) throw result.error;
+  const stdout = result.stdout ?? '';
+  return { output: `${stdout}${result.stderr ?? ''}`, status: result.status ?? 1, stdout };
+}
+
+function tail(output: string, lines = 20): string {
+  return output.trim().split('\n').slice(-lines).join('\n        ');
+}
+
+/** The fallback finding when a tool failed and printed nothing the parser recognised. */
+function rawFailure(tool: string, output: string, fix: string): Finding {
+  return { message: `${tool} failed:\n        ${tail(output)}`, fix };
+}
+
+function rung(
+  name: RungName,
+  rerun: string,
+  findings: readonly Finding[],
+  extra: { notes?: readonly string[]; notExercised?: readonly string[] } = {}
+): RungResult {
+  return {
+    name,
+    rerun,
+    findings,
+    notes: extra.notes ?? [],
+    notExercised: extra.notExercised ?? [],
+    status: findings.length > 0 ? 'fail' : 'pass',
+  };
+}
+
+function skipped(name: RungName, rerun: string, reason: string): RungResult {
+  return {
+    name,
+    rerun,
+    findings: [],
+    notes: [],
+    notExercised: [`${name}: ${reason}`],
+    status: 'skipped',
+  };
+}
+
+/** `statebloom-help <code>`'s "Rewrite:" line, from the app's installed `@statebloom/view`. */
+function helpLookup(root: string): HelpLookup {
+  const help = tool(root, 'statebloom-help', []);
+  const cache = new Map<string, string | undefined>();
+  return (code) => {
+    if (help === undefined) return undefined;
+    if (!cache.has(code)) {
+      const { stdout } = run(root, { ...help, args: [...help.args, code] });
+      cache.set(code, /^\s*Rewrite:\s*(.+)$/m.exec(stdout)?.[1]?.trim());
+    }
+    return cache.get(code);
+  };
+}
+
+function typecheck(root: string): RungResult {
+  const rerun = 'npx tsc --noEmit';
+  const tsc = tool(root, 'tsc', ['--noEmit', '--pretty', 'false']);
+  if (tsc === undefined)
+    return skipped('typecheck', rerun, 'TypeScript is not installed (npm install -D typescript)');
+  const result = run(root, tsc);
+  if (result.status === 0) return rung('typecheck', rerun, []);
+  const findings = parseTscOutput(result.output);
+  return rung(
+    'typecheck',
+    rerun,
+    findings.length > 0 ? findings : [rawFailure('tsc', result.output, 'Read the output above.')]
+  );
+}
+
+function template(root: string): RungResult {
+  const rerun = 'npx lit-analyzer src';
+  const analyzer = tool(root, 'lit-analyzer', ['--noColor', 'src']);
+  if (analyzer === undefined) {
+    return skipped(
+      'template',
+      rerun,
+      'lit-analyzer is not installed, so html`...` templates were not type-checked (npm install -D lit-analyzer ts-lit-plugin)'
+    );
+  }
+  if (!existsSync(join(root, 'src')))
+    return skipped('template', rerun, 'there is no src/ directory to analyze');
+  const result = run(root, analyzer);
+  if (!litAnalyzerCompleted(result.output)) {
+    return rung('template', rerun, [
+      rawFailure(
+        'lit-analyzer',
+        result.output,
+        'lit-analyzer crashed instead of reporting. If the output names ScriptTarget or a missing export, it loaded TypeScript 7, which has no classic compiler API: pin typescript to ^6.'
+      ),
+    ]);
+  }
+  if (result.status === 0) return rung('template', rerun, []);
+  const findings = parseLitAnalyzerOutput(result.output);
+  return rung(
+    'template',
+    rerun,
+    findings.length > 0
+      ? findings
+      : [rawFailure('lit-analyzer', result.output, 'Read the output above.')]
+  );
+}
+
+function lint(root: string, lookup: HelpLookup): RungResult {
+  const oxlint = tool(root, 'oxlint', ['--format=unix', '.']);
+  const astGrep = existsSync(join(root, 'sgconfig.yml'))
+    ? tool(root, 'ast-grep', ['scan', 'src', '--json=compact'])
+    : undefined;
+  const rerun = [oxlint && 'npx oxlint .', astGrep && 'npx ast-grep scan src']
+    .filter(Boolean)
+    .join(' && ');
+  if (oxlint === undefined && astGrep === undefined) {
+    return skipped(
+      'lint',
+      'npm run lint',
+      'neither oxlint nor ast-grep with an sgconfig.yml is installed (npm install -D oxlint statebloom-lint-preset @ast-grep/cli)'
+    );
+  }
+  const findings: Finding[] = [];
+  const notes: string[] = [];
+  const notExercised: string[] = [];
+  if (oxlint === undefined) notExercised.push('lint: oxlint is not installed');
+  else {
+    const result = run(root, oxlint);
+    const { errors, warnings } = parseOxlintUnix(result.output);
+    findings.push(...errors);
+    notes.push(...warnings);
+    if (result.status !== 0 && errors.length === 0) {
+      findings.push(
+        rawFailure('oxlint', result.output, 'Read the output above; `npx oxlint .` reproduces it.')
+      );
+    }
+  }
+  if (astGrep === undefined) {
+    notExercised.push(
+      "lint: statebloom-lint-preset's ast-grep rules did not run (they need @ast-grep/cli and an sgconfig.yml)"
+    );
+  } else {
+    const result = run(root, astGrep);
+    const parsed = parseAstGrepJson(result.stdout, lookup);
+    if (parsed === undefined) {
+      findings.push(
+        rawFailure(
+          'ast-grep',
+          result.output,
+          'Check sgconfig.yml: its ruleDirs must point at node_modules/statebloom-lint-preset/rules.'
+        )
+      );
+    } else {
+      findings.push(...parsed.errors);
+      notes.push(...parsed.warnings);
+    }
+  }
+  return rung('lint', rerun, findings, { notes, notExercised });
+}
+
+/** The DOM environment the boot rung runs in: the first the app has installed. */
+function domEnvironment(root: string): string | undefined {
+  return ['happy-dom', 'jsdom'].find((name) => packageDir(root, name) !== undefined);
+}
+
+function boot(
+  root: string,
+  lookup: HelpLookup
+): { report: BootReport | undefined; result: RungResult } {
+  const rerun = 'index.html loaded in a DOM under Vitest';
+  const dir = join(root, ...HARNESS_DIR);
+  const vitest = tool(root, 'vitest', [
+    'run',
+    '--config',
+    join(dir, HARNESS_CONFIG),
+    '--root',
+    root,
+    '--reporter',
+    'dot',
+  ]);
+  const environment = domEnvironment(root);
+  if (vitest === undefined || environment === undefined) {
+    return {
+      report: undefined,
+      result: skipped(
+        'boot',
+        rerun,
+        'the app was not started in a DOM: it needs vitest and happy-dom (npm install -D vitest happy-dom)'
+      ),
+    };
+  }
+  if (!existsSync(join(root, 'index.html'))) {
+    return {
+      report: undefined,
+      result: skipped('boot', rerun, 'there is no index.html at the project root to load'),
+    };
+  }
+  mkdirSync(dir, { recursive: true });
+  const reportPath = join(dir, HARNESS_REPORT);
+  rmSync(reportPath, { force: true });
+  writeFileSync(join(dir, HARNESS_CONFIG), HARNESS_CONFIG_SOURCE);
+  writeFileSync(join(dir, HARNESS_TEST), HARNESS_TEST_SOURCE);
+  const result = run(root, vitest, {
+    NODE_ENV: 'test',
+    [ENV_DIR]: dir,
+    [ENV_ENVIRONMENT]: environment,
+    [ENV_REPORT]: reportPath,
+    [ENV_ROOT]: root,
+  });
+  if (!existsSync(reportPath)) {
+    return {
+      report: undefined,
+      result: rung('boot', rerun, [
+        rawFailure(
+          'the boot harness',
+          result.output,
+          'The app could not be loaded under Vitest; the output above names the cause.'
+        ),
+      ]),
+    };
+  }
+  const report = JSON.parse(readFileSync(reportPath, 'utf8')) as BootReport;
+  const { findings, notes, notExercised } = bootFindings(report, lookup);
+  if (result.status !== 0 && findings.length === 0) {
+    findings.push(
+      rawFailure(
+        'the boot run',
+        result.output,
+        'Something failed after the page loaded; the output above names it.'
+      )
+    );
+  }
+  return { report, result: rung('boot', rerun, findings, { notes, notExercised }) };
+}
+
+/** Files named `<name>.a11y.test.<ext>` under src/. */
+function a11yTestFiles(dir: string, found: string[] = []): string[] {
+  if (!existsSync(dir)) return found;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) a11yTestFiles(path, found);
+    else if (/\.a11y\.test\.[cm]?[jt]sx?$/.test(entry.name)) found.push(path);
+  }
+  return found;
+}
+
+function a11y(root: string, report: BootReport | undefined): RungResult {
+  const findings: Finding[] = [];
+  const notExercised: string[] = [];
+  if (report === undefined)
+    notExercised.push('a11y: the page was not scanned, because it was not booted');
+  else if (!report.axe)
+    notExercised.push(
+      'a11y: axe-core is not installed, so the page was not scanned (npm install -D axe-core)'
+    );
+  else {
+    findings.push(...axeFindings(report.violations));
+    if (report.contrastUnchecked) {
+      notExercised.push(
+        'a11y: colour contrast, which needs layout (run `npm run verify -- --browser`)'
+      );
+    }
+  }
+  const files = a11yTestFiles(join(root, 'src')).map((file) => file.slice(root.length + 1));
+  const vitest = tool(root, 'vitest', ['run', ...files]);
+  const rerun = [
+    'axe over the booted page',
+    ...(files.length > 0 ? [`npx vitest run ${files.join(' ')}`] : []),
+  ].join('; ');
+  if (files.length === 0) {
+    notExercised.push(
+      'a11y: keyboard and focus behaviour; there are no src/**/*.a11y.test.ts files'
+    );
+  } else if (vitest === undefined) {
+    notExercised.push(`a11y: ${files.join(', ')} did not run (vitest is not installed)`);
+  } else if (findings.length === 0) {
+    const result = run(root, vitest);
+    if (result.status !== 0) {
+      const failed = result.output
+        .split('\n')
+        .filter((line) => /^\s*(FAIL|×|✗)\s/.test(line))
+        .slice(0, 10);
+      findings.push({
+        message: `accessibility tests failed:\n        ${(failed.length > 0 ? failed.map((line) => line.trim()).join('\n        ') : tail(result.output)).trim()}`,
+        fix: `Restore the keyboard, focus or naming behaviour each failing test names; \`npx vitest run ${files.join(' ')}\` shows the assertions.`,
+      });
+    }
+  }
+  return rung('a11y', rerun, findings, { notExercised });
+}
+
+// Structural types for the app's Playwright and Vite, which this package does not depend on.
+interface PlaywrightPage {
+  addScriptTag(options: { path: string }): Promise<unknown>;
+  evaluate<T>(expression: string): Promise<T>;
+  goto(url: string, options: { waitUntil: 'load' }): Promise<unknown>;
+  on(event: 'console', listener: (message: { text(): string; type(): string }) => void): void;
+  on(event: 'pageerror', listener: (error: Error) => void): void;
+  waitForTimeout(ms: number): Promise<void>;
+}
+interface PlaywrightBrowser {
+  close(): Promise<void>;
+  newPage(): Promise<PlaywrightPage>;
+}
+interface PlaywrightModule {
+  chromium?: { launch(): Promise<PlaywrightBrowser> };
+  default?: PlaywrightModule;
+}
+interface ViteModule {
+  createServer(config: object): Promise<{
+    close(): Promise<void>;
+    listen(): Promise<unknown>;
+    resolvedUrls: { local: string[] } | null;
+  }>;
+}
+
+const AXE_IN_PAGE = `axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations.map((v) => ({
+  id: v.id, help: v.help, helpUrl: v.helpUrl,
+  nodes: v.nodes.map((n) => ({ target: n.target.join(' '), failureSummary: n.failureSummary })),
+})))`;
+
+async function browser(root: string, requested: boolean, lookup: HelpLookup): Promise<RungResult> {
+  const rerun = 'npx statebloom-verify --browser';
+  if (!requested) {
+    return skipped(
+      'browser',
+      rerun,
+      'not requested; `npm run verify -- --browser` loads the dev server in Chromium (needs @playwright/test and `npx playwright install chromium`)'
+    );
+  }
+  const resolveOptional = (name: string): string | undefined => resolveInApp(root, name);
+  const playwrightPath = resolveOptional('playwright') ?? resolveOptional('@playwright/test');
+  const vitePath = resolveOptional('vite');
+  if (playwrightPath === undefined || vitePath === undefined) {
+    return rung('browser', rerun, [
+      {
+        message: `--browser needs ${playwrightPath === undefined ? 'Playwright' : 'Vite'}, and it is not installed.`,
+        fix: 'npm install -D @playwright/test vite, then npx playwright install chromium.',
+      },
+    ]);
+  }
+  // Both are the app's own installs, located at run time; this package depends on neither.
+  const playwright = (await import(pathToFileURL(playwrightPath).href)) as PlaywrightModule;
+  const vite = (await import(pathToFileURL(vitePath).href)) as ViteModule;
+  const chromium = playwright.chromium ?? playwright.default?.chromium;
+  if (chromium === undefined) {
+    return rung('browser', rerun, [
+      { message: `${playwrightPath} exports no chromium.`, fix: 'Install @playwright/test.' },
+    ]);
+  }
+  const server = await vite.createServer({
+    root,
+    clearScreen: false,
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  const findings: Finding[] = [];
+  const notes: string[] = [];
+  try {
+    await server.listen();
+    const url = server.resolvedUrls?.local[0];
+    if (url === undefined) throw new Error('the Vite dev server reported no local URL');
+    let instance: PlaywrightBrowser;
+    try {
+      instance = await chromium.launch();
+    } catch (error) {
+      return rung('browser', rerun, [
+        {
+          message: `Chromium did not start: ${String(error).split('\n')[0] ?? ''}`,
+          fix: 'npx playwright install chromium',
+        },
+      ]);
+    }
+    try {
+      const page = await instance.newPage();
+      const entries: ConsoleEntry[] = [];
+      page.on('console', (message) => {
+        const type = message.type();
+        if (type === 'error' || type === 'warning') {
+          entries.push({ level: type === 'error' ? 'error' : 'warn', text: message.text() });
+        }
+      });
+      page.on('pageerror', (error) => {
+        findings.push({
+          message: `uncaught in the browser: ${error.message}`,
+          fix: 'Catch or remove the cause of this error; it escaped while the page ran.',
+        });
+      });
+      await page.goto(url, { waitUntil: 'load' });
+      await page.waitForTimeout(BROWSER_SETTLE_MS);
+      const fromConsole = consoleFindings(entries, lookup);
+      findings.push(...fromConsole.findings);
+      notes.push(...fromConsole.notes);
+      const axePath = resolveOptional('axe-core/axe.min.js');
+      if (axePath !== undefined) {
+        await page.addScriptTag({ path: axePath });
+        findings.push(...axeFindings(await page.evaluate<AxeViolation[]>(AXE_IN_PAGE)));
+      }
+    } finally {
+      await instance.close();
+    }
+  } finally {
+    await server.close();
+  }
+  return rung('browser', rerun, findings, { notes });
+}
+
+/** Runs the ladder against `options.root` and prints the report. Returns the exit code. */
+export async function runVerify(options: VerifyOptions, io: VerifyIo): Promise<number> {
+  const { root } = options;
+  if (!existsSync(join(root, 'package.json'))) {
+    io.err(
+      `statebloom-verify: no package.json in ${root}; run it from the app's root or pass --root.`
+    );
+    return 2;
+  }
+  const lookup = helpLookup(root);
+  let bootReport: BootReport | undefined;
+  const ladder: ReadonlyArray<readonly [RungName, () => Promise<RungResult> | RungResult]> = [
+    ['typecheck', () => typecheck(root)],
+    ['template', () => template(root)],
+    ['lint', () => lint(root, lookup)],
+    [
+      'boot',
+      () => {
+        const { report, result } = boot(root, lookup);
+        bootReport = report;
+        return result;
+      },
+    ],
+    ['a11y', () => a11y(root, bootReport)],
+    ['browser', () => browser(root, options.browser, lookup)],
+  ];
+  const results: RungResult[] = [];
+  let failed = false;
+  for (const [name, check] of ladder) {
+    if (failed) {
+      results.push({
+        name,
+        rerun: '',
+        findings: [],
+        notes: [],
+        notExercised: [],
+        status: 'not-run',
+      });
+      continue;
+    }
+    io.err(`statebloom-verify: ${name}...`);
+    const result = await check();
+    results.push(result);
+    failed = result.status === 'fail';
+  }
+  for (const line of formatReport(results)) io.out(line);
+  return failed ? 1 : 0;
+}
+
+/** The `bin` entry point: argv without the node and script paths. */
+export async function runVerifyCli(argv: readonly string[]): Promise<number> {
+  const io: VerifyIo = {
+    err: (line) => {
+      process.stderr.write(`${line}\n`);
+    },
+    out: (line) => {
+      process.stdout.write(`${line}\n`);
+    },
+  };
+  if (argv.includes('--help') || argv.includes('-h')) {
+    for (const line of USAGE) io.out(line);
+    return 0;
+  }
+  const options = parseVerifyArgs(argv, process.cwd());
+  if (typeof options === 'string') {
+    io.err(options);
+    for (const line of USAGE) io.err(line);
+    return 2;
+  }
+  return runVerify(options, io);
+}

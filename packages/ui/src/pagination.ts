@@ -1,0 +1,276 @@
+// Pagination primitive: a stateless lit-html template function, `pagination(opts) =>
+// TemplateResult`, rendering the caller-owned `page`/`pageCount`/`siblingCount` and reporting page
+// changes via `onPageChange`. Design reasoning: packages/ui/DESIGN.md, "pagination.ts".
+//
+// Rules:
+//   - Markup: `<nav>` > `<ul>` > `<li>` holding Previous, the page range, and Next. Each button is its
+//     own Tab stop; no roving tabindex.
+//   - Buttons are native `<button>`s styled with `buttonClass({ variant, size })`, not `button()`,
+//     which cannot set `aria-current`.
+//   - The current page has `aria-current="page"` and no extra `data-*` (ADR-0008).
+//   - Previous/Next are text labels, not icons. Default copy is neutral and never contains "!";
+//     every label is caller-overridable.
+//   - Reflow: the `<nav>` is a full-width `@container`. The numbered range and the compact
+//     "Page N of M" `<li>` are both always rendered; container-query variants hide one with
+//     `display: none`, never `visibility: hidden`. Previous/Next stay visible at every width. The
+//     compact label is text, not a button.
+import { html, ifDefined, nothing, type TemplateResult } from '@statebloom/view/view';
+import { cn } from './cn.js';
+import { buttonClass } from './button.js';
+
+/**
+ * The pure page-list algorithm (the crux of this primitive, kept free of DOM/lit so it can be
+ * unit-tested exhaustively in isolation). Returns the ordered sequence of items to render: 1-based page
+ * numbers and `'ellipsis'` placeholders.
+ *
+ * Behavior:
+ *   - The first page (`1`) and last page (`pageCount`) are always included.
+ *   - `siblingCount` pages are shown on each side of `page`: a "sliding window" of width
+ *     `siblingCount * 2 + 1` centered on `page`. Near either boundary the window is shifted, not
+ *     shrunk, to stay full width, so the visible block reads as a constant size regardless of where
+ *     `page` sits (e.g. `page=1, pageCount=10, siblingCount=1` shows `[1, 2, 3]`, not just `[1, 2]`:
+ *     the window that would have started before page 1 is shifted right by the deficit instead of
+ *     clipped).
+ *   - Once first/last/window are unioned into a sorted set of shown pages, each gap between
+ *     consecutive shown pages is resolved: a gap of exactly one page (i.e. exactly one page number is
+ *     missing) shows that page directly (an ellipsis must never stand in for a single hidden page),
+ *     while a gap of more than one page collapses to a single `'ellipsis'`.
+ *   - When `pageCount` is small enough that the window plus first/last would already cover every page
+ *     (`pageCount <= siblingCount * 2 + 5`, i.e. first + last + current + a full sibling window on
+ *     each side, the "roughly 5 + 2*siblingCount" threshold), every page `1..pageCount` is returned
+ *     directly with no ellipses. This falls out as the boundary case of the same window/gap logic.
+ *
+ * Defensive behavior: `pageCount <= 0` returns `[]`; `pageCount === 1` returns `[1]`. An out-of-range
+ * `page` (below 1 or above `pageCount`) is clamped into `[1, pageCount]` before computing the window:
+ * the algorithm always reasons about a valid current page, it just tolerates a caller passing a stale
+ * or momentarily out-of-sync one rather than producing a nonsensical range.
+ */
+export function paginationRange(params: {
+  readonly page: number;
+  readonly pageCount: number;
+  readonly siblingCount?: number;
+}): Array<number | 'ellipsis'> {
+  const { page, pageCount, siblingCount: rawSiblingCount = 1 } = params;
+
+  if (pageCount <= 0) {
+    return [];
+  }
+  if (pageCount === 1) {
+    return [1];
+  }
+
+  // Defensive: a negative/fractional siblingCount would otherwise corrupt the window arithmetic below.
+  const siblingCount = Math.max(0, Math.trunc(rawSiblingCount));
+
+  // Everything fits without an ellipsis: first + last + current + a full sibling window on each side.
+  const totalVisibleWhenFlat = siblingCount * 2 + 5;
+  if (pageCount <= totalVisibleWhenFlat) {
+    return integerRange(1, pageCount);
+  }
+
+  const clampedPage = Math.min(Math.max(page, 1), pageCount);
+
+  // A width-(siblingCount*2+1) window centered on the current page, shifted (not shrunk) to stay
+  // inside [1, pageCount] when it would otherwise run past a boundary.
+  let siblingsStart = clampedPage - siblingCount;
+  let siblingsEnd = clampedPage + siblingCount;
+  if (siblingsStart < 1) {
+    siblingsEnd += 1 - siblingsStart;
+    siblingsStart = 1;
+  }
+  if (siblingsEnd > pageCount) {
+    siblingsStart -= siblingsEnd - pageCount;
+    siblingsEnd = pageCount;
+  }
+  siblingsStart = Math.max(siblingsStart, 1);
+  siblingsEnd = Math.min(siblingsEnd, pageCount);
+
+  const shown = new Set<number>([1, pageCount]);
+  for (let p = siblingsStart; p <= siblingsEnd; p += 1) {
+    shown.add(p);
+  }
+
+  const sorted = [...shown].sort((a, b) => a - b);
+  const result: Array<number | 'ellipsis'> = [];
+  let previous: number | undefined;
+  for (const current of sorted) {
+    if (previous === undefined) {
+      result.push(current);
+    } else {
+      const gap = current - previous;
+      if (gap === 1) {
+        result.push(current);
+      } else if (gap === 2) {
+        // Exactly one page is missing between `previous` and `current`: show it directly rather than
+        // collapsing it behind an ellipsis (an ellipsis must never hide just one page).
+        result.push(previous + 1, current);
+      } else {
+        result.push('ellipsis', current);
+      }
+    }
+    previous = current;
+  }
+  return result;
+}
+
+function integerRange(start: number, end: number): number[] {
+  const length = end - start + 1;
+  return Array.from({ length }, (_, i) => start + i);
+}
+
+/** Options for `pagination()`. */
+export interface PaginationOptions {
+  /**
+   * Escape-hatch extra classes: the override contract (§2/§9). Merged last through `cn` onto the
+   * `<nav>`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
+   * deterministically wins.
+   */
+  readonly class?: string;
+  /**
+   * Compact current-page context shown in place of the numbered page range at narrow container
+   * widths: plain text, not a control, so its wording is context rather than an action.
+   * Defaults to a neutral `Page {page} of {pageCount}`.
+   */
+  readonly compactPageLabel?: (page: number, pageCount: number) => string;
+  /** Accessible name for the `<nav>` landmark. Defaults to a neutral, non-coercive label. */
+  readonly label?: string;
+  /**
+   * Accessible label for the Next control. Defaults to a neutral, non-coercive label. When passed, it is
+   * also the button's visible text unless `nextText` is given, so the accessible name always contains
+   * the visible text (WCAG 2.5.3) and a localised label localises the button.
+   */
+  readonly nextLabel?: string;
+  /** Visible text of the Next control. Defaults to `nextLabel` when passed, else "Next". */
+  readonly nextText?: string;
+  /**
+   * Called with the page the user chose. The neighbour is computed from the clamped current page, so
+   * if `page` is out of `[1, pageCount]` (e.g. the data shrank) the UI shows the nearest valid page as
+   * current and `onPageChange` is not called to correct it; the caller owns reconciling `page`.
+   */
+  readonly onPageChange?: (page: number) => void;
+  /** Current page, 1-based. Clamped into `[1, pageCount]` for display. */
+  readonly page: number;
+  /** Total pages. `0` (no results) renders the controls disabled with no "Page N of M" text. */
+  readonly pageCount: number;
+  /**
+   * Accessible label for a page button. Defaults to a neutral `Page {n}`; the current page carries
+   * `aria-current="page"` rather than restating "current" in the label text, so copy stays uniform and
+   * calm across every page button.
+   */
+  readonly pageLabel?: (page: number) => string;
+  /**
+   * Accessible label for the Previous control. Defaults to a neutral, non-coercive label. When passed,
+   * it is also the button's visible text unless `prevText` is given (see `nextLabel`).
+   */
+  readonly prevLabel?: string;
+  /** Visible text of the Previous control. Defaults to `prevLabel` when passed, else "Previous". */
+  readonly prevText?: string;
+  readonly siblingCount?: number;
+  /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
+  readonly testId?: string;
+}
+
+// `@container` (Tailwind v4) sets `container-type: inline-size` on the nav itself; `flex w-full` makes
+// the nav's own resolved width reflect the space its caller gives it (rather than shrinking to
+// content), which is what makes that container-type measurement meaningful. See packages/ui/DESIGN.md for
+// why this is a container query and not a viewport media query.
+const navBase = 'flex w-full @container';
+const listBase = 'flex flex-wrap items-center gap-1';
+const ellipsisClass = 'inline-flex min-w-8 items-center justify-center px-1 text-text-muted';
+// Below this container width, every numbered/ellipsis `<li>` (marked `data-pagination-range`) is
+// hidden (AT + visually: `hidden` is `display: none`, restored to the `<li>` default of `list-item`
+// once there is room) in favor of the single compact "Page N of M" `<li>` (marked
+// `data-pagination-compact`); above it, the reverse. Two opposite variants of one threshold, so
+// exactly one group is visible/operable at a time; Previous/Next carry neither class and are
+// always visible.
+const rangeItemClass = 'hidden @min-[26rem]:list-item';
+const compactItemClass = '@min-[26rem]:hidden';
+
+/**
+ * The generic Pagination primitive:
+ *
+ * ```ts
+ * pagination({ page: 3, pageCount: 12, onPageChange: (p) => (page = p) });
+ * pagination({ page: 1, pageCount: 3 }); // small pageCount — every page shown, no ellipsis
+ * ```
+ */
+export function pagination(options: PaginationOptions): TemplateResult {
+  const {
+    class: extra,
+    compactPageLabel = (p: number, count: number) => `Page ${p} of ${count}`,
+    label = 'Pagination',
+    nextLabel: nextLabelOption,
+    nextText: nextTextOption,
+    onPageChange,
+    page,
+    pageCount,
+    pageLabel = (p: number) => `Page ${p}`,
+    prevLabel: prevLabelOption,
+    prevText: prevTextOption,
+    siblingCount = 1,
+    testId,
+  } = options;
+
+  const prevLabel = prevLabelOption ?? 'Previous page';
+  const nextLabel = nextLabelOption ?? 'Next page';
+  const prevText = prevTextOption ?? prevLabelOption ?? 'Previous';
+  const nextText = nextTextOption ?? nextLabelOption ?? 'Next';
+  const clampedPage = Math.min(Math.max(page, 1), Math.max(pageCount, 1));
+  const isFirst = clampedPage <= 1;
+  const isLast = clampedPage >= pageCount;
+  const items = paginationRange({ page: clampedPage, pageCount, siblingCount });
+
+  return html`<nav aria-label=${label} class=${cn(navBase, extra)} data-testid=${testId ?? nothing}>
+    <ul class=${listBase}>
+      <li>
+        <button
+          aria-label=${prevLabel}
+          class=${buttonClass({ size: 'sm', variant: 'ghost' })}
+          ?disabled=${isFirst}
+          type="button"
+          @click=${() => onPageChange?.(clampedPage - 1)}
+        >
+          ${prevText}
+        </button>
+      </li>
+      ${items.map((item) =>
+        item === 'ellipsis'
+          ? html`<li class=${rangeItemClass} data-pagination-range>
+              <span aria-hidden="true" class=${ellipsisClass}>&hellip;</span>
+            </li>`
+          : html`<li class=${rangeItemClass} data-pagination-range>
+              <button
+                aria-current=${ifDefined(item === clampedPage ? 'page' : undefined)}
+                aria-label=${pageLabel(item)}
+                class=${buttonClass({
+                  size: 'sm',
+                  variant: item === clampedPage ? 'primary' : 'outline',
+                })}
+                type="button"
+                @click=${() => onPageChange?.(item)}
+              >
+                ${item}
+              </button>
+            </li>`
+      )}
+      ${
+        pageCount < 1
+          ? nothing
+          : html`<li class=${compactItemClass} data-pagination-compact>
+              ${compactPageLabel(clampedPage, pageCount)}
+            </li>`
+      }
+      <li>
+        <button
+          aria-label=${nextLabel}
+          class=${buttonClass({ size: 'sm', variant: 'ghost' })}
+          ?disabled=${isLast}
+          type="button"
+          @click=${() => onPageChange?.(clampedPage + 1)}
+        >
+          ${nextText}
+        </button>
+      </li>
+    </ul>
+  </nav>`;
+}

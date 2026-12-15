@@ -1,0 +1,53 @@
+{
+  "name": "@statebloom/boundaries",
+  "version": "0.1.0",
+  "files": [
+    "dist",
+    "API.md",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "!dist/**/*.test.*",
+    "!dist/**/*.d.ts.map",
+    "!dist/.tsbuildinfo"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statebloom/statebloom.git",
+    "directory": "packages/boundaries"
+  },
+  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "clean-dist": "rm -rf dist",
+    "prepack": "pnpm run clean-dist && pnpm run build",
+    "prepublishOnly": "node ../../scripts/statebloom-package-lifecycle.mjs require-docs",
+    "dev": "tsc -w",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*"
+  }
+}

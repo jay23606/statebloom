@@ -1,0 +1,89 @@
+{
+  "name": "@statebloom/ui",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statebloom/statebloom.git",
+    "directory": "packages/ui"
+  },
+  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "customElements": "custom-elements.json",
+  "web-types": "./web-types.json",
+  "sideEffects": [
+    "*.css",
+    "dist/merge.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./forms": {
+      "types": "./dist/forms/index.d.ts",
+      "default": "./dist/forms/index.js"
+    },
+    "./tokens.css": "./tokens.css",
+    "./tokens.json": "./tokens.json",
+    "./variants.css": "./variants.css",
+    "./styles.css": "./styles.css",
+    "./package.json": "./package.json",
+    "./custom-elements.json": "./custom-elements.json",
+    "./web-types.json": "./web-types.json",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "tokens.css",
+    "tokens.json",
+    "variants.css",
+    "styles.entry.css",
+    "styles.css",
+    "custom-elements.json",
+    "web-types.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "!dist/**/*.test.*",
+    "!dist/**/*.d.ts.map",
+    "!dist/.tsbuildinfo",
+    "!dist/test-setup.*"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean-dist": "rm -rf dist",
+    "prepack": "pnpm run clean-dist && pnpm run build && node ../../scripts/statebloom-package-lifecycle.mjs stamp-web-types",
+    "dev": "tsc -w",
+    "test": "vitest run --passWithNoTests",
+    "gen:styles": "node ../../scripts/gen-ui-styles.mjs",
+    "gen:styles:stdout": "node ../../scripts/gen-ui-styles.mjs --stdout"
+  },
+  "dependencies": {
+    "tailwind-merge": "^3.7.0"
+  },
+  "peerDependencies": {
+    "@statebloom/view": "workspace:^0.1.0"
+  },
+  "devDependencies": {
+    "@statebloom/view": "workspace:*",
+    "@tailwindcss/cli": "4.3.3",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@types/node": "^26.6.5",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}

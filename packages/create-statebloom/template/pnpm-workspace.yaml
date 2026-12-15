@@ -1,0 +1,8 @@
+# pnpm settings for this project (pnpm reads them from this file, not package.json).
+#
+# @ast-grep/cli's install script puts the native ast-grep binary in place. pnpm 11 and later stop an
+# install that has an unapproved build script, and pnpm 10 skips the script, which leaves a slower
+# fallback that warns on every run. npm and Yarn run the script without being asked, and Bun reads
+# `trustedDependencies` in package.json.
+allowBuilds:
+  '@ast-grep/cli': true

@@ -1,0 +1,32 @@
+// Coverage for the shared `visuallyHiddenClass` primitive, which returns the `sr-only` utility
+// class for visually hidden text. The `focusable` mode serves the skip-to-content link
+// (`skip-link.ts`), which is hidden until it receives focus.
+import { describe, expect, it } from 'vitest';
+import { visuallyHiddenClass } from './visually-hidden.js';
+
+describe('visuallyHiddenClass', () => {
+  it('defaults to the plain `sr-only` convention (always visually hidden)', () => {
+    expect(visuallyHiddenClass()).toBe('sr-only');
+  });
+
+  it('with no options is the plain sr-only class literal', () => {
+    // With no options the helper returns exactly the plain `sr-only` literal, so a caller using it
+    // renders the same class string as one that writes the literal.
+    expect(visuallyHiddenClass({})).toBe('sr-only');
+  });
+
+  it('adds `focus:not-sr-only` when `focusable: true` (the skip-link mode)', () => {
+    expect(visuallyHiddenClass({ focusable: true })).toBe('sr-only focus:not-sr-only');
+  });
+
+  it('does not add `focus:not-sr-only` when `focusable: false`', () => {
+    expect(visuallyHiddenClass({ focusable: false })).toBe('sr-only');
+  });
+
+  it('appends a consumer `class` override last (§2522 override contract)', () => {
+    expect(visuallyHiddenClass({ class: 'extra-class' })).toBe('sr-only extra-class');
+    expect(visuallyHiddenClass({ focusable: true, class: 'extra-class' })).toBe(
+      'sr-only focus:not-sr-only extra-class'
+    );
+  });
+});

@@ -1,0 +1,108 @@
+// Tests for the conflict resolution surface. Drives a real conflict through the machine (stale
+// expectedRevision, invariant I4) and asserts the resolver reports only the diverging fields, the
+// revision gap, and a ConflictError carrying the causal revisions.
+
+import { describe, expect, it } from 'vitest';
+import { asEntityId, asIntentId } from '@statebloom/core';
+import {
+  applyServerResult,
+  createIntent,
+  createLog,
+  submit,
+  type IntentConflict,
+} from './machine.js';
+import { hasConflict, listConflicts, resolveConflict } from './conflict.js';
+
+interface Task {
+  status: string;
+  title: string;
+}
+
+const A = asEntityId('A');
+
+// Produce a recorded conflict by submitting an intent against a base the server has moved past.
+function conflictFrom(
+  change: Partial<Task>,
+  serverValue: Task,
+  serverRevision: number
+): IntentConflict<Task> {
+  let log = createLog<Task>({ A: { value: { status: 'todo', title: 'A' }, revision: 1 } });
+  log = createIntent(log, {
+    id: asIntentId('i1'),
+    entityId: A,
+    change,
+    expectedRevision: 1,
+    auditLabel: 'task.edit',
+    ts: 1,
+  });
+  log = submit(log, asIntentId('i1'));
+  log = applyServerResult(log, asIntentId('i1'), {
+    type: 'conflict',
+    currentRevision: serverRevision,
+    currentValue: serverValue,
+  });
+  const recorded = log.conflicts[0];
+  if (recorded === undefined) throw new Error('expected a recorded conflict');
+  return recorded;
+}
+
+describe('resolveConflict', () => {
+  it('reports only fields whose attempted value diverges from the server', () => {
+    // status diverges (blocked vs active); title is unchanged from the server's 'A'.
+    const conflict = conflictFrom(
+      { status: 'blocked', title: 'A' },
+      { status: 'active', title: 'A' },
+      2
+    );
+    const res = resolveConflict(conflict);
+    expect(res.fields).toEqual([{ field: 'status', attempted: 'blocked', current: 'active' }]);
+  });
+
+  it('computes the revision gap between the intent base and the server', () => {
+    const conflict = conflictFrom({ status: 'blocked' }, { status: 'active', title: 'A' }, 5);
+    const res = resolveConflict(conflict);
+    expect(res.revisionGap).toBe(4); // serverRevision 5 − expectedRevision 1
+    expect(res.expectedRevision).toBe(1);
+    expect(res.serverRevision).toBe(5);
+  });
+
+  it('surfaces a ConflictError carrying the causal revisions (taxonomy)', () => {
+    const conflict = conflictFrom({ status: 'blocked' }, { status: 'active', title: 'A' }, 3);
+    const res = resolveConflict(conflict);
+    expect(res.error.kind).toBe('conflict');
+    expect(res.error.entityId).toBe(A);
+    expect(res.error.expectedRevision).toBe(1);
+    expect(res.error.actualRevision).toBe(3);
+  });
+
+  it('reports an empty field set when the change matches the server (no real divergence)', () => {
+    const conflict = conflictFrom({ status: 'active' }, { status: 'active', title: 'A' }, 2);
+    expect(resolveConflict(conflict).fields).toEqual([]);
+  });
+});
+
+describe('listConflicts / hasConflict', () => {
+  it('lists every recorded conflict and answers per-entity presence', () => {
+    let log = createLog<Task>({ A: { value: { status: 'todo', title: 'A' }, revision: 1 } });
+    log = createIntent(log, {
+      id: asIntentId('i1'),
+      entityId: A,
+      change: { status: 'blocked' },
+      expectedRevision: 1,
+      auditLabel: 'x',
+      ts: 1,
+    });
+    log = submit(log, asIntentId('i1'));
+    log = applyServerResult(log, asIntentId('i1'), {
+      type: 'conflict',
+      currentRevision: 2,
+      currentValue: { status: 'active', title: 'A' },
+    });
+
+    expect(hasConflict(log, A)).toBe(true);
+    expect(hasConflict(log, asEntityId('Z'))).toBe(false);
+    const all = listConflicts(log);
+    expect(all).toHaveLength(1);
+    expect(all[0]?.fields[0]?.field).toBe('status');
+  });
+});

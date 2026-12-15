@@ -1,18 +1,66 @@
 {
-  "name": "@statebloom/monorepo",
+  "name": "statebloom-workspace",
   "version": "0.0.0",
   "private": true,
-  "description": "StateBloom monorepo root. Not published.",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/statebloom/statebloom.git"
+  "license": "Apache-2.0",
+  "description": "StateBloom monorepo: the @statebloom/* packages, examples and docs site.",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "test": "pnpm run build && pnpm -r run test",
+    "lint": "oxlint . --disable-nested-config",
+    "lint:fix": "oxlint . --fix --disable-nested-config",
+    "fmt:check": "oxfmt --check .",
+    "fmt:fix": "oxfmt --write .",
+    "gen:docs": "node scripts/check-statebloom-generated.mjs --write",
+    "check:generated": "node scripts/check-statebloom-generated.mjs",
+    "check:prose": "node scripts/check-statebloom-prose.mjs",
+    "pack:check": "node scripts/statebloom-pack-check.mjs",
+    "pack:check:testing": "node scripts/statebloom-testing-pack-check.mjs",
+    "release": "node scripts/statebloom-release.mjs",
+    "smoke:create-statebloom": "node scripts/create-statebloom-smoke.mjs",
+    "check:create-statebloom-nobuild": "node scripts/create-statebloom-nobuild-check.mjs",
+    "check:framework-interop": "node scripts/check-framework-interop-conformance.mjs",
+    "check:island": "node scripts/check-statebloom-island-conformance.mjs",
+    "check:native-upgrade": "node scripts/check-native-upgrade-conformance.mjs",
+    "check:ui-styles-cascade": "node scripts/check-ui-styles-cascade.mjs",
+    "check:baseline-expiries": "node scripts/statebloom-guards/baseline-expiries.mjs",
+    "check:design-tokens": "node scripts/statebloom-guards/design-tokens.mjs",
+    "check:element-registration": "node scripts/statebloom-guards/element-registration.mjs",
+    "check:layout-animations": "node scripts/statebloom-guards/layout-animations.mjs",
+    "check:lit-analyzer": "node scripts/statebloom-guards/lit-analyzer.mjs",
+    "check:aria-invalid-styling": "node scripts/statebloom-guards/aria-invalid-styling.mjs",
+    "check:inline-style-attributes": "node scripts/statebloom-guards/inline-style-attributes.mjs",
+    "check:parse-once": "node scripts/statebloom-guards/parse-once.mjs",
+    "check:size-budget": "node scripts/statebloom-guards/size-budget.mjs",
+    "check:ui-styles-drift": "node scripts/statebloom-guards/ui-styles-drift.mjs",
+    "build:site": "node scripts/check-statebloom-generated.mjs --write && npm --prefix site run gen:designer-docs && npm --prefix site run build && npm --prefix site run gen:md-mirrors && npm --prefix site run gen:llms-full",
+    "check:docs-site-build-output": "node scripts/statebloom-guards/docs-site-build-output.mjs",
+    "test:guards": "vitest run --config scripts/statebloom-guards/vitest.config.ts"
   },
   "packageManager": "pnpm@11.13.1",
-  "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "eslint": "^10.8.1",
-    "prettier": "^3.9.6"
+  "engines": {
+    "node": "^22.11 || ^24 || >=26",
+    "pnpm": ">=11.0.0"
   },
-  "license": "Apache-2.0",
-  "author": "Creative Stack, LLC"
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@ast-grep/cli": "0.51.3",
+    "@changesets/cli": "^3.0.3",
+    "@nkzw/oxlint-config": "^1.2.1",
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.5",
+    "@vitest/coverage-v8": "^5.0.5",
+    "esbuild": "^0.28.1",
+    "fast-check": "^4.10.2",
+    "jsdom": "^29.0.1",
+    "lit-analyzer": "2.0.3",
+    "oxfmt": "^0.74.0",
+    "oxlint": "^1.89.0",
+    "publint": "^0.3.25",
+    "ts-lit-plugin": "2.0.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.6",
+    "vitest": "^5.0.5"
+  }
 }

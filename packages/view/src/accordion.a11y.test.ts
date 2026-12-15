@@ -1,0 +1,860 @@
+/** @vitest-environment jsdom */
+// a11y and behaviour coverage for the compound Accordion. The asserted behaviours are the
+// parts+context contract (Root provides context, each item generates the id pair, trigger and panel
+// consume it), the APG accordion keyboard model (all triggers stay in the normal tab order; arrow
+// keys move focus only; Enter/Space toggles the focused trigger; Home/End jump to the first/last
+// enabled trigger), single (+collapsible) vs multiple modes, disabled-item skipping, `change`
+// emission, and the motion-neutral toggle (the primitive never applies a layout/height style). Plain
+// DOM assertions, no @testing-library.
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { renderSnapshot } from '@statebloom/testing';
+import { AccordionElement, defineAccordion, type AccordionChangeDetail } from './accordion.js';
+import type { CompoundHostElement } from './compound-host-element.js';
+
+beforeAll(() => {
+  // Idempotent and guarded (defineElement): registers sb-accordion / sb-accordion-item /
+  // sb-accordion-trigger / sb-accordion-panel.
+  defineAccordion('sb');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+interface Mounted {
+  changes: AccordionChangeDetail[];
+  el: AccordionElement;
+  items: CompoundHostElement[];
+  panels: CompoundHostElement[];
+  triggers: CompoundHostElement[];
+}
+
+interface MountOptions {
+  collapsible?: boolean;
+  disabled?: boolean;
+  sections?: ReadonlyArray<{ disabled?: boolean; panel: string; title: string; value: string }>;
+  type?: 'multiple' | 'single';
+  value?: string;
+}
+
+const DEFAULT_SECTIONS: ReadonlyArray<{
+  disabled?: boolean;
+  panel: string;
+  title: string;
+  value: string;
+}> = [
+  { panel: 'Content A', title: 'Section A', value: 'a' },
+  { panel: 'Content B', title: 'Section B', value: 'b' },
+  { panel: 'Content C', title: 'Section C', value: 'c' },
+];
+
+function mount(options: MountOptions = {}): Mounted {
+  const sections = options.sections ?? DEFAULT_SECTIONS;
+  const el = document.createElement('sb-accordion') as AccordionElement;
+  el.setAttribute('type', options.type ?? 'single');
+  if (options.collapsible) el.setAttribute('collapsible', '');
+  if (options.value !== undefined) el.setAttribute('value', options.value);
+  if (options.disabled) el.setAttribute('disabled', '');
+
+  for (const section of sections) {
+    const item = document.createElement('sb-accordion-item');
+    item.setAttribute('value', section.value);
+    if (section.disabled) item.setAttribute('disabled', '');
+    const trigger = document.createElement('sb-accordion-trigger');
+    trigger.textContent = section.title;
+    const panel = document.createElement('sb-accordion-panel');
+    panel.textContent = section.panel;
+    item.append(trigger, panel);
+    el.append(item);
+  }
+
+  const changes: AccordionChangeDetail[] = [];
+  el.addEventListener('change', (event) => {
+    changes.push((event as CustomEvent<AccordionChangeDetail>).detail);
+  });
+
+  // Root connects (and provides context) before its children in tree order — append the whole subtree.
+  document.body.append(el);
+
+  const items = Array.from(el.querySelectorAll<CompoundHostElement>('[data-accordion-item]'));
+  const triggers = Array.from(el.querySelectorAll<CompoundHostElement>('[role="button"]'));
+  const panels = Array.from(el.querySelectorAll<CompoundHostElement>('[role="region"]'));
+  return { changes, el, items, panels, triggers };
+}
+
+const key = (target: HTMLElement, k: string): void =>
+  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+
+describe('Accordion — parts + context wiring', () => {
+  it('wires role/aria on trigger + panel, paired by id', () => {
+    const { triggers, panels } = mount();
+    expect(triggers).toHaveLength(3);
+    expect(panels).toHaveLength(3);
+    for (const [i, trigger] of triggers.entries()) {
+      const panel = panels[i]!;
+      expect(trigger.getAttribute('role')).toBe('button');
+      expect(panel.getAttribute('role')).toBe('region');
+      expect(trigger.id).not.toBe('');
+      expect(panel.id).not.toBe('');
+      expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
+      expect(panel.getAttribute('aria-labelledby')).toBe(trigger.id);
+    }
+  });
+
+  it('the Root itself carries no role (APG places none on the accordion container)', () => {
+    const { el } = mount();
+    expect(el.getAttribute('role')).toBeNull();
+  });
+
+  it('a closed panel is hidden + carries no :state(open); the initially-open one (via `value`) does', () => {
+    const { panels } = mount({ value: 'b' });
+    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[1]!.hidden).toBe(false);
+    expect(panels[2]!.hidden).toBe(true);
+    expect(panels[0]!.hasCustomState('open')).toBe(false);
+    expect(panels[1]!.hasCustomState('open')).toBe(true);
+  });
+
+  it('a panel owns display:block always, open or closed, so wrapped text respects its padding and `content-visibility: hidden` can take effect while closed', () => {
+    // A custom element defaults to `display: inline`, under which horizontal padding does not indent
+    // wrapped lines, and under which `content-visibility` computes to a no-op (it only takes effect
+    // on an atomic principal box). A closed panel therefore needs `block` too, not just an open one.
+    const { panels } = mount({ value: 'b' });
+    expect(panels[0]!.style.display).toBe('block');
+    expect(panels[1]!.style.display).toBe('block');
+    expect(panels[2]!.style.display).toBe('block');
+  });
+
+  it('a closed panel also zeroes its own padding — `content-visibility: hidden` collapses auto-sized content height but not an explicit padding, so leaving it would shift every later item down', () => {
+    const { panels } = mount({ value: 'b' });
+    expect(panels[1]!.style.padding).toBe('');
+    expect(panels[0]!.style.padding).toBe('0px');
+    expect(panels[2]!.style.padding).toBe('0px');
+  });
+
+  it('the item exposes :state(open) too, mirroring its trigger/panel', () => {
+    const { items } = mount({ value: 'a' });
+    expect(items[0]!.hasCustomState('open')).toBe(true);
+    expect(items[1]!.hasCustomState('open')).toBe(false);
+  });
+
+  it('a trigger/panel with no Accordion Root ancestor is inert (no context answered)', () => {
+    const orphanTrigger = document.createElement('sb-accordion-trigger');
+    orphanTrigger.textContent = 'Orphan';
+    document.body.append(orphanTrigger);
+    expect(orphanTrigger.getAttribute('role')).toBeNull();
+
+    const orphanPanel = document.createElement('sb-accordion-panel');
+    document.body.append(orphanPanel);
+    expect(orphanPanel.getAttribute('role')).toBeNull();
+  });
+});
+
+describe('Accordion — type="single"', () => {
+  it('opening one item closes the previously open item', () => {
+    const { triggers, panels, el } = mount({ value: 'a' });
+    expect(panels[0]!.hidden).toBe(false);
+
+    triggers[1]!.click();
+    expect(el.value).toBe('b');
+    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[1]!.hidden).toBe(false);
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('collapsible=false: clicking the open item is a no-op (stays open, no change fired)', () => {
+    const { triggers, panels, el, changes } = mount({ value: 'a' });
+    triggers[0]!.click();
+    expect(el.value).toBe('a');
+    expect(panels[0]!.hidden).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
+  it('collapsible=true: clicking the open item closes it (all-closed allowed)', () => {
+    const { triggers, panels, el, changes } = mount({ collapsible: true, value: 'a' });
+    triggers[0]!.click();
+    expect(el.value).toBe('');
+    expect(panels[0]!.hidden).toBe(true);
+    expect(changes).toEqual([{ type: 'single', value: null, values: [] }]);
+  });
+
+  it('emits change with the newly opened value', () => {
+    const { triggers, changes } = mount();
+    triggers[2]!.click();
+    expect(changes).toEqual([{ type: 'single', value: 'c', values: ['c'] }]);
+  });
+});
+
+describe('Accordion — type="multiple"', () => {
+  it('items are independent — multiple can be open at once', () => {
+    const { triggers, panels, el } = mount({ type: 'multiple' });
+    triggers[0]!.click();
+    triggers[2]!.click();
+    expect(el.values).toEqual(['a', 'c']);
+    expect(panels[0]!.hidden).toBe(false);
+    expect(panels[1]!.hidden).toBe(true);
+    expect(panels[2]!.hidden).toBe(false);
+  });
+
+  it('clicking an open item closes just that one', () => {
+    const { triggers, el } = mount({ type: 'multiple' });
+    triggers[0]!.click();
+    triggers[1]!.click();
+    triggers[0]!.click();
+    expect(el.values).toEqual(['b']);
+  });
+
+  it('emits change with the full expanded array', () => {
+    const { triggers, changes } = mount({ type: 'multiple' });
+    triggers[0]!.click();
+    triggers[1]!.click();
+    expect(changes).toEqual([
+      { type: 'multiple', value: 'a', values: ['a'] },
+      { type: 'multiple', value: 'b', values: ['a', 'b'] },
+    ]);
+  });
+});
+
+describe('Accordion — Enter/Space toggles the trigger itself', () => {
+  it('Enter toggles', () => {
+    const { triggers, el, changes } = mount();
+    triggers[0]!.focus();
+    key(triggers[0]!, 'Enter');
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([{ type: 'single', value: 'a', values: ['a'] }]);
+  });
+
+  it('Space toggles', () => {
+    const { triggers, el } = mount();
+    key(triggers[1]!, ' ');
+    expect(el.value).toBe('b');
+  });
+
+  it('Enter/Space on a disabled item does nothing', () => {
+    const { triggers, el } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+      ],
+    });
+    key(triggers[1]!, 'Enter');
+    expect(el.value).toBe('');
+  });
+});
+
+describe('Accordion — an editable control inside the trigger owns its keys and clicks', () => {
+  const controls: ReadonlyArray<[string, () => HTMLElement]> = [
+    ['input', () => document.createElement('input')],
+    ['textarea', () => document.createElement('textarea')],
+    ['select', () => document.createElement('select')],
+    [
+      'contenteditable region',
+      () => {
+        const div = document.createElement('div');
+        div.setAttribute('contenteditable', 'true');
+        return div;
+      },
+    ],
+    [
+      'form-associated custom element',
+      () => {
+        if (!customElements.get('sb-acc-form-control')) {
+          customElements.define(
+            'sb-acc-form-control',
+            class extends HTMLElement {
+              static formAssociated = true;
+            }
+          );
+        }
+        return document.createElement('sb-acc-form-control');
+      },
+    ],
+  ];
+
+  for (const [kind, create] of controls) {
+    it(`Enter and Space in a nested ${kind} do not toggle or get cancelled; click does not toggle`, () => {
+      const { triggers, el } = mount();
+      const control = create();
+      triggers[0]!.append(control);
+      for (const k of ['Enter', ' ']) {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+        control.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      control.click();
+      expect(el.value).toBe('');
+    });
+  }
+
+  it('a key and a click on the rest of the trigger still toggle', () => {
+    const { triggers, el } = mount({ collapsible: true });
+    const icon = document.createElement('span');
+    triggers[0]!.append(document.createElement('input'), icon);
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: ' ' });
+    icon.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(el.value).toBe('a');
+    icon.click();
+    expect(el.value).toBe('');
+  });
+});
+
+describe('Accordion — arrow keys MOVE FOCUS ONLY (all triggers stay in the tab order)', () => {
+  it('every enabled trigger carries tabindex=0 (no roving)', () => {
+    const { triggers } = mount();
+    for (const trigger of triggers) expect(trigger.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('ArrowDown moves focus to the next trigger, wrapping at the end — without toggling', () => {
+    const { triggers, el } = mount();
+    triggers[0]!.focus();
+
+    key(triggers[0]!, 'ArrowDown');
+    expect(document.activeElement).toBe(triggers[1]);
+    expect(el.value).toBe(''); // focus moved only; nothing opened
+
+    key(triggers[1]!, 'ArrowDown');
+    expect(document.activeElement).toBe(triggers[2]);
+
+    key(triggers[2]!, 'ArrowDown'); // wraps back to the first
+    expect(document.activeElement).toBe(triggers[0]);
+  });
+
+  it('ArrowUp moves focus to the previous trigger, wrapping at the start', () => {
+    const { triggers } = mount();
+    triggers[0]!.focus();
+    key(triggers[0]!, 'ArrowUp'); // wraps to the last
+    expect(document.activeElement).toBe(triggers[2]);
+
+    key(triggers[2]!, 'ArrowUp');
+    expect(document.activeElement).toBe(triggers[1]);
+  });
+
+  it('Home/End move focus to the first/last enabled trigger', () => {
+    const { triggers } = mount();
+    triggers[1]!.focus();
+    key(triggers[1]!, 'End');
+    expect(document.activeElement).toBe(triggers[2]);
+
+    key(triggers[2]!, 'Home');
+    expect(document.activeElement).toBe(triggers[0]);
+  });
+
+  it('skips disabled items during arrow navigation', () => {
+    const { triggers } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+        { panel: 'Content C', title: 'Section C', value: 'c' },
+      ],
+    });
+    triggers[0]!.focus();
+    key(triggers[0]!, 'ArrowDown'); // skip disabled Section B -> Section C
+    expect(document.activeElement).toBe(triggers[2]);
+  });
+});
+
+describe('Accordion — disabled item', () => {
+  it('a disabled item’s trigger carries tabindex=-1 and rejects click/Enter', () => {
+    const { triggers, el } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+      ],
+    });
+    expect(triggers[1]!.getAttribute('tabindex')).toBe('-1');
+    expect(triggers[1]!.hasCustomState('disabled')).toBe(true);
+
+    triggers[1]!.click();
+    expect(el.value).toBe('');
+    key(triggers[1]!, 'Enter');
+    expect(el.value).toBe('');
+  });
+});
+
+describe('Accordion — group disabled', () => {
+  it('a disabled Root ignores arrow keys and click on its triggers', () => {
+    const { triggers, el } = mount({ disabled: true });
+    triggers[0]!.focus();
+    key(triggers[0]!, 'ArrowDown');
+    expect(document.activeElement).toBe(triggers[0]); // no movement
+    triggers[0]!.click();
+    expect(el.value).toBe('');
+  });
+});
+
+// Every trigger exposes `aria-disabled` (from root, item or its own `disabled`), not just
+// `:state(disabled)`: axe-core and assistive technology read the ARIA attribute, not a styling hook,
+// to know an element is inactive. Accordion is the one family with three disabling levels (root,
+// item, trigger's own).
+describe('Accordion — aria-disabled', () => {
+  it('a trigger under a disabled item carries aria-disabled="true"; its enabled siblings carry "false"', () => {
+    const { triggers } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+      ],
+    });
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('false');
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('a disabled Root propagates aria-disabled="true" to every trigger, even ones with no own/item `disabled`', () => {
+    const { triggers } = mount({ disabled: true });
+    for (const trigger of triggers) {
+      expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    }
+  });
+
+  it('re-enabling the ROOT clears aria-disabled back to "false" on triggers with no own/item `disabled`', () => {
+    // Root-disabled precedence: re-enabling the root clears aria-disabled on triggers with no
+    // own/item `disabled`. Live mutation of a trigger's or item's own `disabled` is covered in the
+    // "own `disabled` attribute are reactive" block below.
+    //
+    // The snapshot proves the three aria-disabled flips and that nothing else in the accordion's
+    // markup changed; a per-trigger `getAttribute` loop would only prove the one attribute it reads.
+    const { el } = mount({ disabled: true });
+    const view = renderSnapshot(el);
+    el.removeAttribute('disabled');
+    expect(view.diff()).toMatchInlineSnapshot(`
+      "- <sb-accordion data-accordion="" disabled="" type="single">
+      + <sb-accordion data-accordion="" type="single">
+        …
+      -     <sb-accordion-trigger aria-controls="«id1»" aria-disabled="true" aria-expanded="false" data-accordion-trigger="" id="«id2»" role="button" tabindex="-1">
+      +     <sb-accordion-trigger aria-controls="«id1»" aria-disabled="false" aria-expanded="false" data-accordion-trigger="" id="«id2»" role="button" tabindex="0">
+        …
+      -     <sb-accordion-trigger aria-controls="«id3»" aria-disabled="true" aria-expanded="false" data-accordion-trigger="" id="«id4»" role="button" tabindex="-1">
+      +     <sb-accordion-trigger aria-controls="«id3»" aria-disabled="false" aria-expanded="false" data-accordion-trigger="" id="«id4»" role="button" tabindex="0">
+        …
+      -     <sb-accordion-trigger aria-controls="«id5»" aria-disabled="true" aria-expanded="false" data-accordion-trigger="" id="«id6»" role="button" tabindex="-1">
+      +     <sb-accordion-trigger aria-controls="«id5»" aria-disabled="false" aria-expanded="false" data-accordion-trigger="" id="«id6»" role="button" tabindex="0">"
+    `);
+  });
+
+  it('rejects pointer activation on an aria-disabled trigger', () => {
+    const { triggers, el } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+      ],
+    });
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('true');
+    triggers[1]!.click();
+    expect(el.value).toBe('');
+  });
+
+  it('rejects keyboard activation (Space) on an aria-disabled trigger', () => {
+    const { triggers, el } = mount({
+      sections: [
+        { panel: 'Content A', title: 'Section A', value: 'a' },
+        { disabled: true, panel: 'Content B', title: 'Section B', value: 'b' },
+      ],
+    });
+    key(triggers[1]!, ' ');
+    expect(el.value).toBe('');
+  });
+});
+
+describe('Accordion — isolation', () => {
+  it('two independent accordions do not share expanded state', () => {
+    const first = mount();
+    const second = mount();
+    first.triggers[0]!.click();
+    expect(first.el.value).toBe('a');
+    expect(second.el.value).toBe('');
+  });
+});
+
+describe('Accordion — find-in-page (hidden="until-found")', () => {
+  it('a closed panel carries hidden="until-found"; an open panel carries no hidden attribute; beforematch expands the closed one through the normal toggle path (one change event)', () => {
+    const { panels, triggers, changes } = mount({ value: 'a' });
+    expect(panels[0]!.getAttribute('hidden')).toBeNull(); // open
+    expect(panels[1]!.getAttribute('hidden')).toBe('until-found'); // closed
+
+    panels[1]!.dispatchEvent(new Event('beforematch'));
+
+    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('true');
+    expect(panels[1]!.getAttribute('hidden')).toBeNull();
+    expect(changes).toEqual([{ type: 'single', value: 'b', values: ['b'] }]);
+  });
+
+  it('type="single": revealing a collapsed panel via beforematch collapses the previously-expanded sibling', () => {
+    const { panels } = mount({ value: 'a' });
+    expect(panels[2]!.getAttribute('hidden')).toBe('until-found');
+
+    panels[2]!.dispatchEvent(new Event('beforematch'));
+
+    expect(panels[2]!.getAttribute('hidden')).toBeNull(); // c, revealed, open
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found'); // a, collapsed
+  });
+
+  it('graceful degradation: the collapsed hidden value is pinned to the literal "until-found" string (not just the boolean), and trigger click still expands/collapses normally with no beforematch support', () => {
+    const { panels, triggers, el } = mount();
+    // Pin the literal attribute value: an environment that cannot honour "until-found" (or an
+    // implementation that sets plain `this.hidden = true`) still hides the element, so only the
+    // attribute value distinguishes the two. A behavioural assertion alone could not tell them apart.
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
+    expect(panels[0]!.hidden).toBe(true); // boolean IDL getter is unaffected by the attribute's string value
+
+    triggers[0]!.click();
+    expect(el.value).toBe('a');
+    expect(panels[0]!.hidden).toBe(false);
+    expect(panels[0]!.getAttribute('hidden')).toBeNull();
+
+    triggers[1]!.click(); // single mode: opening b closes a
+    expect(el.value).toBe('b');
+    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
+  });
+});
+
+describe('Accordion — motion-neutral (no layout animation shipped by the primitive)', () => {
+  it('toggles a panel via `hidden` + `:state(open)` + a `display` default — no height/layout ANIMATION style is ever set', () => {
+    const { triggers, panels } = mount({ collapsible: true });
+    const panel = panels[0]!;
+    // The panel ships a `display` structural default (wrapped text must respect padding) but no
+    // layout-animation styles: no height/max-height/transition/animation. The primitive ships no
+    // animation, so any of these would break that guarantee.
+    const expectNoAnimationStyle = (): void => {
+      expect(panel.style.height).toBe('');
+      expect(panel.style.maxHeight).toBe('');
+      expect(panel.style.transition).toBe('');
+      expect(panel.style.animation).toBe('');
+    };
+
+    expect(panel.hidden).toBe(true);
+    expect(panel.style.display).toBe('block'); // closed: still `block`, so `content-visibility: hidden` behind `hidden="until-found"` can take effect
+    expectNoAnimationStyle();
+
+    triggers[0]!.click();
+    expect(panel.hidden).toBe(false);
+    expect(panel.hasCustomState('open')).toBe(true);
+    expect(panel.style.display).toBe('block');
+    expectNoAnimationStyle();
+
+    triggers[0]!.click();
+    expect(panel.hidden).toBe(true);
+    expect(panel.style.display).toBe('block');
+    expectNoAnimationStyle();
+  });
+});
+
+describe('Accordion — attribute order never changes the authored mode/value pair', () => {
+  const MARKUP = (attrs: string): string =>
+    `<sb-accordion ${attrs}>${['a', 'b']
+      .map(
+        (v) =>
+          `<sb-accordion-item value="${v}"><sb-accordion-trigger>${v}</sb-accordion-trigger><sb-accordion-panel>${v} panel</sb-accordion-panel></sb-accordion-item>`
+      )
+      .join('')}</sb-accordion>`;
+  const expandedOf = (root: ParentNode): string[] =>
+    Array.from(root.querySelectorAll('sb-accordion-trigger')).map(
+      (t) => t.getAttribute('aria-expanded') ?? ''
+    );
+  const hiddenOf = (root: ParentNode): (boolean | string)[] =>
+    Array.from(root.querySelectorAll<HTMLElement>('sb-accordion-panel')).map((p) => p.hidden);
+
+  it.each([
+    ['value before type', 'value="a,b" type="multiple"'],
+    ['type before value', 'type="multiple" value="a,b"'],
+  ])(
+    'already-registered construction from parsed markup expands both items: %s ',
+    (_label, attrs) => {
+      document.body.innerHTML = MARKUP(attrs);
+      const el = document.body.querySelector('sb-accordion') as AccordionElement;
+      expect(expandedOf(el)).toEqual(['true', 'true']);
+      expect(hiddenOf(el)).toEqual([false, false]);
+      expect(el.values).toEqual(['a', 'b']);
+    }
+  );
+
+  it.each([
+    ['value before type', 'value="a,b" type="multiple"'],
+    ['type before value', 'type="multiple" value="a,b"'],
+  ])('upgrade of pre-existing (inert) markup expands both items: %s ', (_label, attrs) => {
+    // Template content lives in an inert document with no registry: the elements upgrade only when
+    // adopted into the live document, with attribute callbacks replayed in authored order.
+    const template = document.createElement('template');
+    template.innerHTML = MARKUP(attrs);
+    document.body.append(template.content);
+    const el = document.body.querySelector('sb-accordion') as AccordionElement;
+    expect(expandedOf(el)).toEqual(['true', 'true']);
+    expect(hiddenOf(el)).toEqual([false, false]);
+  });
+
+  it('setting `value` before `type` through DOM APIs on a connected accordion expands both items', () => {
+    document.body.innerHTML = MARKUP('');
+    const el = document.body.querySelector('sb-accordion') as AccordionElement;
+    el.setAttribute('value', 'a,b');
+    el.setAttribute('type', 'multiple');
+    expect(expandedOf(el)).toEqual(['true', 'true']);
+    expect(el.values).toEqual(['a', 'b']);
+  });
+
+  it('single mode keeps the literal comma value and empty value stays empty', () => {
+    document.body.innerHTML = MARKUP('value="a,b"');
+    const el = document.body.querySelector('sb-accordion') as AccordionElement;
+    expect(el.value).toBe('a,b');
+    expect(expandedOf(el)).toEqual(['false', 'false']);
+    el.setAttribute('value', '');
+    expect(el.values).toEqual([]);
+    el.setAttribute('type', 'multiple');
+    expect(el.values).toEqual([]);
+  });
+
+  it('a type change does not clobber state the user already changed, and reconciliation emits no change', () => {
+    document.body.innerHTML = MARKUP('value="a,b"');
+    const el = document.body.querySelector('sb-accordion') as AccordionElement;
+    const changes: unknown[] = [];
+    el.addEventListener('change', (event) => changes.push(event));
+    el.setAttribute('type', 'multiple');
+    expect(el.values).toEqual(['a', 'b']);
+    expect(changes).toEqual([]);
+    (el.querySelectorAll('sb-accordion-trigger')[0] as HTMLElement).click();
+    expect(el.values).toEqual(['b']);
+    expect(changes).toHaveLength(1);
+    el.removeAttribute('type');
+    el.setAttribute('type', 'multiple');
+    expect(el.values).toEqual(['b']);
+    expect(changes).toHaveLength(1);
+  });
+});
+
+describe("Accordion — a trigger's and item's own `disabled` attribute are reactive", () => {
+  const tabOrder = (): HTMLElement[] =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('button, [tabindex]')).filter(
+      (node) => node.tabIndex >= 0
+    );
+
+  it('toggling a trigger `disabled` both directions updates aria-disabled,:state(disabled) and tabindex immediately', () => {
+    const { triggers } = mount();
+    const trigger = triggers[0]!;
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    trigger.setAttribute('disabled', '');
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger.hasCustomState('disabled')).toBe(true);
+    expect(trigger.tabIndex).toBe(-1);
+    trigger.removeAttribute('disabled');
+    expect(trigger.getAttribute('aria-disabled')).toBe('false');
+    expect(trigger.hasCustomState('disabled')).toBe(false);
+    expect(trigger.tabIndex).toBe(0);
+  });
+
+  it('toggling an ITEM `disabled` reaches its trigger both directions', () => {
+    const { items, triggers } = mount();
+    items[1]!.setAttribute('disabled', '');
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('true');
+    expect(triggers[1]!.hasCustomState('disabled')).toBe(true);
+    expect(triggers[1]!.tabIndex).toBe(-1);
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('false');
+    items[1]!.removeAttribute('disabled');
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('false');
+    expect(triggers[1]!.hasCustomState('disabled')).toBe(false);
+    expect(triggers[1]!.tabIndex).toBe(0);
+  });
+
+  it('an initially disabled item enabled later becomes Tab-reachable ', () => {
+    const before = document.createElement('button');
+    document.body.append(before);
+    const { items, triggers } = mount({
+      sections: [
+        { disabled: true, panel: 'A', title: 'A', value: 'a' },
+        { disabled: true, panel: 'B', title: 'B', value: 'b' },
+      ],
+    });
+    expect(tabOrder()).toEqual([before]);
+    for (const item of items) item.removeAttribute('disabled');
+    expect(tabOrder()).toEqual([before, triggers[0], triggers[1]]);
+  });
+
+  it('a newly disabled trigger/item is skipped by arrow-key navigation', () => {
+    const { items, triggers } = mount();
+    items[1]!.setAttribute('disabled', '');
+    triggers[0]!.focus();
+    key(triggers[0]!, 'ArrowDown');
+    expect(document.activeElement).toBe(triggers[2]);
+    triggers[2]!.setAttribute('disabled', '');
+    triggers[0]!.focus();
+    key(triggers[0]!, 'End');
+    expect(document.activeElement).toBe(triggers[0]);
+  });
+
+  it('a trigger/item disabled after enabling cannot activate or emit change; root-disabled still wins', () => {
+    const { el, items, triggers, changes } = mount();
+    items[0]!.setAttribute('disabled', '');
+    triggers[1]!.setAttribute('disabled', '');
+    triggers[0]!.click();
+    triggers[1]!.click();
+    key(triggers[1]!, 'Enter');
+    expect(el.values).toEqual([]);
+    expect(changes).toEqual([]);
+    el.setAttribute('disabled', '');
+    triggers[1]!.removeAttribute('disabled');
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('true');
+    triggers[1]!.click();
+    expect(changes).toEqual([]);
+    el.removeAttribute('disabled');
+    expect(triggers[1]!.getAttribute('aria-disabled')).toBe('false');
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('Accordion — keys from panel content and nested accordions are left alone', () => {
+  it('ArrowUp, ArrowDown, Home and End inside a panel input are not intercepted ', () => {
+    const { triggers, panels } = mount({ value: 'a' });
+    const input = document.createElement('input');
+    panels[0]!.replaceChildren(input);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    for (const k of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(input);
+    }
+    expect(triggers).toHaveLength(3);
+  });
+
+  it("an arrow on a nested accordion trigger does not move the outer root's focus ", () => {
+    const { panels, triggers: outerTriggers } = mount({ value: 'a' });
+    const inner = document.createElement('sb-accordion') as AccordionElement;
+    inner.setAttribute('type', 'single');
+    for (const v of ['x', 'y']) {
+      const item = document.createElement('sb-accordion-item');
+      item.setAttribute('value', v);
+      const trigger = document.createElement('sb-accordion-trigger');
+      trigger.textContent = `Inner ${v}`;
+      const panel = document.createElement('sb-accordion-panel');
+      panel.textContent = `Inner content ${v}`;
+      item.append(trigger, panel);
+      inner.append(item);
+    }
+    panels[0]!.replaceChildren(inner);
+    const innerTriggers = Array.from(inner.querySelectorAll<HTMLElement>('[role="button"]'));
+    expect(innerTriggers).toHaveLength(2);
+
+    innerTriggers[0]!.focus();
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'ArrowDown',
+    });
+    innerTriggers[0]!.dispatchEvent(event);
+    expect(document.activeElement).toBe(innerTriggers[1]);
+    for (const t of outerTriggers) expect(document.activeElement).not.toBe(t);
+  });
+});
+
+/** A minimal form-associated custom element: the platform's marker is the static `formAssociated`. */
+class NestedFormControl extends HTMLElement {
+  public static readonly formAssociated = true;
+}
+customElements.define('zz-accordion-nested-face', NestedFormControl);
+
+const press = (target: Node, k: string): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+  target.dispatchEvent(event);
+  return event;
+};
+
+describe('Accordion — keys from inside a trigger or panel', () => {
+  const HANDLED: ReadonlyArray<readonly [string, number, number]> = [
+    ['ArrowDown', 0, 1],
+    ['ArrowUp', 0, 2],
+    ['Home', 1, 0],
+    ['End', 1, 2],
+  ];
+
+  it.each(HANDLED)(
+    '%s from an element inside a trigger moves focus like the trigger itself',
+    (k, from, to) => {
+      const { triggers } = mount();
+      const icon = document.createElement('span');
+      triggers[from]!.append(icon);
+      triggers[from]!.focus();
+      expect(press(icon, k).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(triggers[to]);
+    }
+  );
+
+  it('a key whose target is the parent of a text node inside a trigger is handled', () => {
+    const { triggers } = mount();
+    const label = document.createElement('span');
+    label.textContent = 'wrapped';
+    triggers[0]!.replaceChildren(label);
+    expect(label.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(press(label, 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(triggers[1]);
+  });
+
+  it('focus on a descendant of a trigger is the origin for movement', () => {
+    const { triggers } = mount();
+    const icon = document.createElement('span');
+    icon.tabIndex = -1;
+    triggers[1]!.append(icon);
+    icon.focus();
+    press(icon, 'ArrowDown');
+    expect(document.activeElement).toBe(triggers[2]);
+  });
+
+  const editables: ReadonlyArray<readonly [string, () => HTMLElement]> = [
+    ['input', () => document.createElement('input')],
+    ['form-associated custom element', () => document.createElement('zz-accordion-nested-face')],
+    ['textarea', () => document.createElement('textarea')],
+    [
+      'contenteditable',
+      () => {
+        const div = document.createElement('div');
+        div.setAttribute('contenteditable', 'true');
+        return div;
+      },
+    ],
+  ];
+
+  describe.each(editables)('nested %s', (_name, make) => {
+    it.each(['ArrowDown', 'ArrowUp', 'Home', 'End'])(
+      '%s inside a trigger is neither handled nor cancelled',
+      (k) => {
+        const { triggers } = mount();
+        const field = make();
+        triggers[0]!.append(field);
+        field.tabIndex = 0;
+        field.focus();
+        expect(press(field, k).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(field);
+      }
+    );
+
+    it.each(['ArrowDown', 'ArrowUp', 'Home', 'End'])(
+      '%s inside a panel is neither handled nor cancelled',
+      (k) => {
+        const { panels, triggers } = mount({ value: 'a' });
+        const field = make();
+        panels[0]!.append(field);
+        field.tabIndex = 0;
+        field.focus();
+        expect(press(field, k).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(field);
+        expect(document.activeElement).not.toBe(triggers[1]);
+      }
+    );
+  });
+
+  it('a key from a nested accordion inside a panel is handled by the inner accordion only', () => {
+    const outer = mount({ value: 'a' });
+    const inner = mount();
+    outer.panels[0]!.append(inner.el);
+    inner.triggers[0]!.focus();
+    const event = press(inner.triggers[0]!, 'ArrowDown');
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inner.triggers[1]);
+    // The outer accordion's triggers never took focus.
+    expect(outer.triggers).not.toContain(document.activeElement);
+    const icon = document.createElement('span');
+    inner.triggers[1]!.append(icon);
+    press(icon, 'End');
+    expect(document.activeElement).toBe(inner.triggers[2]);
+  });
+});

@@ -1,0 +1,443 @@
+// How statebloom-verify locates and spawns each tool of the ladder. Every fixture is a small
+// node_modules tree inside a temp directory whose path holds spaces and cmd.exe metacharacters, so
+// a plan that let the root reach a shell would split or reinterpret it.
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runVerify, spawnPlan } from './cli.js';
+
+/** A path segment cmd.exe would split on (space) or reinterpret (`&`, `%`, `^`, `(`, `)`). */
+const HOSTILE = 'Jane Doe & 100% ^(x)';
+
+/** The tools the ladder spawns, by bin name. */
+const LADDER_TOOLS = ['tsc', 'lit-analyzer', 'oxlint', 'ast-grep', 'vitest', 'statebloom-help'];
+
+const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]);
+
+let tmp: string;
+let root: string;
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'sb-verify-'));
+  root = join(tmp, HOSTILE, 'app');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'package.json'), '{"name":"app","private":true}');
+});
+
+afterEach(() => {
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+/** Writes `files` (relative to the package directory) and a package.json holding `manifest`. */
+function installPackage(
+  dir: string,
+  manifest: Record<string, unknown>,
+  files: Readonly<Record<string, string | Buffer>>
+): string {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), content);
+  }
+  return realpathSync(dir);
+}
+
+const NODE_SCRIPT = '#!/usr/bin/env node\n';
+
+/** Installs every tool the ladder spawns, in the layouts their real packages use. */
+function installLadder(): void {
+  const modules = join(root, 'node_modules');
+  installPackage(
+    join(modules, 'typescript'),
+    { name: 'typescript', bin: { tsc: './bin/tsc', tsserver: './bin/tsserver' } },
+    { 'bin/tsc': NODE_SCRIPT, 'bin/tsserver': NODE_SCRIPT }
+  );
+  installPackage(
+    join(modules, 'lit-analyzer'),
+    { name: 'lit-analyzer', bin: { 'lit-analyzer': 'cli.js' } },
+    { 'cli.js': NODE_SCRIPT }
+  );
+  installPackage(
+    join(modules, 'oxlint'),
+    { name: 'oxlint', bin: { oxlint: 'bin/oxlint' }, exports: { '.': './dist/index.js' } },
+    { 'bin/oxlint': NODE_SCRIPT }
+  );
+  installPackage(
+    join(modules, '@ast-grep', 'cli'),
+    { name: '@ast-grep/cli', bin: { sg: 'sg', 'ast-grep': 'ast-grep' } },
+    { 'ast-grep': NODE_SCRIPT, sg: NODE_SCRIPT }
+  );
+  installPackage(
+    join(modules, 'vitest'),
+    { name: 'vitest', bin: { vitest: './vitest.mjs' }, exports: { '.': './index.js' } },
+    { 'vitest.mjs': NODE_SCRIPT }
+  );
+  installPackage(
+    join(modules, '@statebloom', 'view'),
+    {
+      name: '@statebloom/view',
+      bin: { 'statebloom-help': './bin/statebloom-help.mjs' },
+      exports: { '.': './dist/index.js' },
+    },
+    { 'bin/statebloom-help.mjs': NODE_SCRIPT }
+  );
+}
+
+describe('spawnPlan', () => {
+  it('builds a spawn plan that survives a root containing spaces on win32', () => {
+    installLadder();
+    const plan = spawnPlan(root, 'tsc', ['--noEmit'], 'win32');
+    expect(plan).toEqual({
+      command: process.execPath,
+      args: [join(realpathSync(root), 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit'],
+      shell: false,
+    });
+    expect(plan?.args[0]).toMatch(/typescript[\\/]bin[\\/]tsc$/);
+  });
+
+  it('never interpolates root into a shell string', () => {
+    installLadder();
+    const args = ['--root', root, '--config', join(root, 'x.config.ts')];
+    for (const platform of ['win32', 'darwin', 'linux'] as const) {
+      for (const name of LADDER_TOOLS) {
+        const plan = spawnPlan(root, name, args, platform);
+        expect(plan, `${name} on ${platform}`).toBeDefined();
+        expect(plan?.shell).toBe(false);
+        expect(plan?.command).toBe(process.execPath);
+        // The root reaches the tool only as whole argv elements: the entry file and the
+        // caller's arguments, each passed through unchanged.
+        expect(plan?.args.slice(1)).toEqual(args);
+        expect(plan?.args[0]).not.toMatch(/\.(cmd|bat)$/i);
+      }
+    }
+  });
+
+  it('hands a root holding spaces and cmd metacharacters to the tool as one argument', () => {
+    installPackage(
+      join(root, 'node_modules', 'echo-args'),
+      { name: 'echo-args', bin: { 'echo-args': './echo.cjs' } },
+      { 'echo.cjs': 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n' }
+    );
+    const args = [root, '%PATH%', 'a&b', '"quoted"', 'trailing\\'];
+    const plan = spawnPlan(root, 'echo-args', args, process.platform);
+    if (plan === undefined) throw new Error('echo-args was not resolved');
+    const result = spawnSync(plan.command, plan.args, {
+      cwd: root,
+      encoding: 'utf8',
+      shell: plan.shell,
+    });
+    expect(result.error).toBeUndefined();
+    expect(JSON.parse(result.stdout)).toEqual(args);
+  });
+
+  it('resolves a bin given as a string', () => {
+    const dir = installPackage(
+      join(root, 'node_modules', 'lit-analyzer'),
+      { name: 'lit-analyzer', bin: 'cli.js' },
+      { 'cli.js': NODE_SCRIPT }
+    );
+    expect(spawnPlan(root, 'lit-analyzer', ['src'], 'linux')).toEqual({
+      command: process.execPath,
+      args: [join(dir, 'cli.js'), 'src'],
+      shell: false,
+    });
+  });
+
+  it('resolves the named entry of a bin given as an object', () => {
+    const dir = installPackage(
+      join(root, 'node_modules', 'typescript'),
+      { name: 'typescript', bin: { tsserver: './bin/tsserver', tsc: './bin/tsc' } },
+      { 'bin/tsc': NODE_SCRIPT, 'bin/tsserver': NODE_SCRIPT }
+    );
+    expect(spawnPlan(root, 'tsc', [], 'linux')?.args).toEqual([join(dir, 'bin', 'tsc')]);
+  });
+
+  it('finds a package whose exports map hides its package.json', () => {
+    const dir = installPackage(
+      join(root, 'node_modules', '@statebloom', 'view'),
+      {
+        name: '@statebloom/view',
+        bin: { 'statebloom-help': './bin/statebloom-help.mjs' },
+        exports: { '.': './dist/index.js' },
+      },
+      { 'bin/statebloom-help.mjs': NODE_SCRIPT }
+    );
+    expect(spawnPlan(root, 'statebloom-help', ['SB203'], 'win32')).toEqual({
+      command: process.execPath,
+      args: [join(dir, 'bin', 'statebloom-help.mjs'), 'SB203'],
+      shell: false,
+    });
+  });
+
+  it('follows the symlinks of a pnpm layout to the real entry', () => {
+    const store = join(root, 'node_modules', '.pnpm', 'vitest@5.1.2', 'node_modules', 'vitest');
+    const dir = installPackage(
+      store,
+      { name: 'vitest', bin: { vitest: './vitest.mjs' }, exports: { '.': './index.js' } },
+      { 'vitest.mjs': NODE_SCRIPT }
+    );
+    symlinkSync(store, join(root, 'node_modules', 'vitest'), 'dir');
+    mkdirSync(join(root, 'node_modules', '.bin'));
+    symlinkSync(join(store, 'vitest.mjs'), join(root, 'node_modules', '.bin', 'vitest'));
+    expect(spawnPlan(root, 'vitest', ['run'], 'linux')).toEqual({
+      command: process.execPath,
+      args: [join(dir, 'vitest.mjs'), 'run'],
+      shell: false,
+    });
+  });
+
+  describe('@ast-grep/cli', () => {
+    const astGrep = (files: Readonly<Record<string, string | Buffer>>): string =>
+      installPackage(
+        join(root, 'node_modules', '@ast-grep', 'cli'),
+        { name: '@ast-grep/cli', bin: { sg: 'sg', 'ast-grep': 'ast-grep' } },
+        files
+      );
+
+    it('runs the native binary its postinstall copied over the bin, without node or a shell', () => {
+      const dir = astGrep({ 'ast-grep': ELF, sg: ELF });
+      expect(spawnPlan(root, 'ast-grep', ['scan', 'src'], 'linux')).toEqual({
+        command: join(dir, 'ast-grep'),
+        args: ['scan', 'src'],
+        shell: false,
+      });
+    });
+
+    it.each([
+      ['Mach-O 64-bit', [0xcf, 0xfa, 0xed, 0xfe]],
+      ['Mach-O universal', [0xca, 0xfe, 0xba, 0xbe]],
+    ])('recognises a %s binary as native', (_kind, magic) => {
+      const dir = astGrep({ 'ast-grep': Buffer.from([...magic, 0, 0]) });
+      expect(spawnPlan(root, 'ast-grep', [], 'darwin')?.command).toBe(join(dir, 'ast-grep'));
+    });
+
+    it('runs ast-grep.exe on win32, where the postinstall keeps the JS shim beside it', () => {
+      const dir = astGrep({
+        'ast-grep': NODE_SCRIPT,
+        'ast-grep.exe': Buffer.from([0x4d, 0x5a, 0x90, 0x00]),
+      });
+      expect(spawnPlan(root, 'ast-grep', ['scan'], 'win32')).toEqual({
+        command: join(dir, 'ast-grep.exe'),
+        args: ['scan'],
+        shell: false,
+      });
+    });
+
+    it('runs the JS shim through node when no native binary was installed', () => {
+      const dir = astGrep({ 'ast-grep': NODE_SCRIPT });
+      for (const platform of ['win32', 'linux'] as const) {
+        expect(spawnPlan(root, 'ast-grep', ['scan'], platform)).toEqual({
+          command: process.execPath,
+          args: [join(dir, 'ast-grep'), 'scan'],
+          shell: false,
+        });
+      }
+    });
+  });
+
+  describe('a tool that is not installed', () => {
+    it('has no plan', () => {
+      // An installed package without the bin is as absent as no package.
+      installPackage(join(root, 'node_modules', 'oxlint'), { name: 'oxlint' }, {});
+      for (const platform of ['win32', 'linux'] as const) {
+        expect(spawnPlan(root, 'tsc', [], platform)).toBeUndefined();
+        expect(spawnPlan(root, 'oxlint', [], platform)).toBeUndefined();
+      }
+    });
+
+    it('is reported under "Not exercised" with the install that enables it', async () => {
+      // NODE_PATH and the global folders (which pnpm's bin shim points at its own store) must
+      // not stand in for the app's node_modules.
+      const out: string[] = [];
+      const io = { err: () => {}, out: (line: string) => out.push(line) };
+      const code = await runVerify({ browser: false, root }, io);
+      expect(code).toBe(0);
+      expect(out).toEqual(
+        expect.arrayContaining([
+          '  - typecheck: TypeScript is not installed (npm install -D typescript)',
+          '  - template: lit-analyzer is not installed, so html`...` templates were not type-checked (npm install -D lit-analyzer ts-lit-plugin)',
+          '  - lint: neither oxlint nor ast-grep with an sgconfig.yml is installed (npm install -D oxlint statebloom-lint-preset @ast-grep/cli)',
+          '  - boot: the app was not started in a DOM: it needs vitest and happy-dom (npm install -D vitest happy-dom)',
+        ])
+      );
+    });
+  });
+});
+
+/**
+ * Runs `body` with `NODE_PATH` set to `dir`. Node reads `NODE_PATH` once at start-up, so the
+ * module paths are rebuilt for the duration and restored afterwards: the setting never outlives
+ * the call or reaches another test.
+ */
+async function withNodePath<T>(dir: string, body: () => Promise<T>): Promise<T> {
+  const module_ = createRequire(import.meta.url)('node:module') as { _initPaths(): void };
+  const before = process.env.NODE_PATH;
+  process.env.NODE_PATH = dir;
+  module_._initPaths();
+  try {
+    return await body();
+  } finally {
+    if (before === undefined) delete process.env.NODE_PATH;
+    else process.env.NODE_PATH = before;
+    module_._initPaths();
+  }
+}
+
+async function verifyOutput(target: string, browser: boolean): Promise<string> {
+  const out: string[] = [];
+  const io = { err: () => {}, out: (line: string) => out.push(line) };
+  await runVerify({ browser, root: target }, io);
+  return out.join('\n');
+}
+
+/** A project whose path needs no escaping, for the rungs that `import()` a file URL of the app. */
+function plainApp(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{"name":"app","private":true}');
+  return dir;
+}
+
+const BOOT_NEEDS_DOM = 'boot: the app was not started in a DOM';
+const FAKE_FILES = { 'index.js': 'module.exports = {};\n' };
+const FAKE_VITEST = {
+  name: 'vitest',
+  bin: { vitest: './vitest.mjs' },
+  exports: { '.': './index.js' },
+};
+
+describe("resolving the app's own packages", () => {
+  let outside: string;
+
+  beforeEach(() => {
+    // A directory only `NODE_PATH` reaches, holding copies of every package a lookup asks for.
+    outside = join(tmp, 'outside');
+    for (const name of ['happy-dom', 'jsdom', 'playwright', '@playwright/test', 'vite']) {
+      installPackage(join(outside, name), { name, main: 'index.js' }, FAKE_FILES);
+    }
+  });
+
+  describe('through NODE_PATH', () => {
+    it('does not offer a DOM environment the app never installed', async () => {
+      installPackage(join(root, 'node_modules', 'vitest'), FAKE_VITEST, {
+        'vitest.mjs': NODE_SCRIPT,
+      });
+      const output = await withNodePath(outside, () => verifyOutput(root, false));
+      expect(output).toContain(BOOT_NEEDS_DOM);
+    });
+
+    it('does not offer Playwright or Vite to the browser rung', async () => {
+      const output = await withNodePath(outside, () => verifyOutput(root, true));
+      expect(output).toContain('--browser needs Playwright, and it is not installed.');
+    });
+
+    it('does not offer Vite when only Playwright is installed', async () => {
+      const app = plainApp(join(tmp, 'plain'));
+      installPackage(join(app, 'node_modules', 'playwright'), { name: 'playwright' }, FAKE_FILES);
+      const output = await withNodePath(outside, () => verifyOutput(app, true));
+      expect(output).toContain('--browser needs Vite, and it is not installed.');
+    });
+  });
+
+  describe('the environment of a spawned tool', () => {
+    // A `tsc` that records which `NODE_PATH`-like variables and which marker it was started with.
+    const RECORD_ENV = [
+      NODE_SCRIPT,
+      "const { writeFileSync } = require('node:fs');",
+      'const nodePath = Object.keys(process.env).filter((key) => /^node_path$/i.test(key));',
+      "writeFileSync('seen-env.json', JSON.stringify({ nodePath, marker: process.env.SB_VERIFY_MARKER ?? null }));",
+      '',
+    ].join('\n');
+
+    it('has no NODE_PATH even when the parent has one, and keeps the rest of the environment', async () => {
+      installPackage(
+        join(root, 'node_modules', 'typescript'),
+        { name: 'typescript', bin: { tsc: './bin/tsc' } },
+        { 'bin/tsc': RECORD_ENV }
+      );
+      const saved = { marker: process.env.SB_VERIFY_MARKER, nodePath: process.env.NODE_PATH };
+      process.env.SB_VERIFY_MARKER = 'kept';
+      process.env.NODE_PATH = join(tmp, 'outside');
+      try {
+        await verifyOutput(root, false);
+      } finally {
+        if (saved.marker === undefined) delete process.env.SB_VERIFY_MARKER;
+        else process.env.SB_VERIFY_MARKER = saved.marker;
+        if (saved.nodePath === undefined) delete process.env.NODE_PATH;
+        else process.env.NODE_PATH = saved.nodePath;
+      }
+      const seen = JSON.parse(readFileSync(join(root, 'seen-env.json'), 'utf8')) as {
+        marker: string | null;
+        nodePath: string[];
+      };
+      expect(seen).toEqual({ marker: 'kept', nodePath: [] });
+    });
+  });
+
+  describe('a package the app installed', () => {
+    const bootSkipped = async (target: string): Promise<boolean> =>
+      (await verifyOutput(target, false)).includes(BOOT_NEEDS_DOM);
+
+    it('is found in its own node_modules', async () => {
+      installPackage(join(root, 'node_modules', 'vitest'), FAKE_VITEST, {
+        'vitest.mjs': NODE_SCRIPT,
+      });
+      installPackage(join(root, 'node_modules', 'happy-dom'), { name: 'happy-dom' }, FAKE_FILES);
+      expect(await bootSkipped(root)).toBe(false);
+    });
+
+    it('is found when a workspace package depends on one hoisted to the workspace root', async () => {
+      const workspace = join(tmp, 'workspace');
+      const app = plainApp(join(workspace, 'packages', 'app'));
+      installPackage(join(workspace, 'node_modules', 'vitest'), FAKE_VITEST, {
+        'vitest.mjs': NODE_SCRIPT,
+      });
+      installPackage(join(workspace, 'node_modules', 'jsdom'), { name: 'jsdom' }, FAKE_FILES);
+      expect(await bootSkipped(app)).toBe(false);
+    });
+
+    it('is found through a symlinked node_modules entry as pnpm creates', async () => {
+      installPackage(join(root, 'node_modules', 'vitest'), FAKE_VITEST, {
+        'vitest.mjs': NODE_SCRIPT,
+      });
+      const store = join(
+        root,
+        'node_modules',
+        '.pnpm',
+        'happy-dom@1.0.0',
+        'node_modules',
+        'happy-dom'
+      );
+      installPackage(store, { name: 'happy-dom' }, FAKE_FILES);
+      symlinkSync(store, join(root, 'node_modules', 'happy-dom'), 'dir');
+      expect(await bootSkipped(root)).toBe(false);
+    });
+
+    it("is the app's Playwright that the browser rung loads, hoisted or not", async () => {
+      const workspace = join(tmp, 'workspace');
+      const app = plainApp(join(workspace, 'packages', 'app'));
+      installPackage(
+        join(workspace, 'node_modules', 'playwright'),
+        { name: 'playwright' },
+        FAKE_FILES
+      );
+      installPackage(
+        join(app, 'node_modules', 'vite'),
+        { name: 'vite', main: 'index.js' },
+        FAKE_FILES
+      );
+      expect(await verifyOutput(app, true)).toContain('exports no chromium');
+    });
+  });
+});

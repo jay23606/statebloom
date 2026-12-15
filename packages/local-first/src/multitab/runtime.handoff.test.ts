@@ -1,0 +1,184 @@
+// A follower that is promoted to leader drops the relay it forwarded through. A sync it had
+// forwarded to the old leader and not yet seen acked can no longer be acked by anyone, so the
+// promoted tab must fail it rather than leave the tab's applyChanges waiting forever.
+import { asWorkspaceId } from '@statebloom/core';
+import { describe, expect, it } from 'vitest';
+import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
+import type { LockManagerLike } from './protocol.js';
+import { createMultiTabRuntime } from './runtime.js';
+import { createChannelBus, makeFakeLockManager, waitFor } from './testing.js';
+
+describe('createMultiTabRuntime promotion with a sync in flight', () => {
+  it('fails the sync the old leader took but never acked once this tab is promoted', async () => {
+    const bus = createChannelBus();
+    const locks = makeFakeLockManager();
+    const leaderHandled: StoreRequest[] = [];
+    // Tab A's core takes requests and never acks: its tab goes away before the ack is sent.
+    const silentCore = (): StoreCore => ({
+      handle: async (req) => {
+        leaderHandled.push(req);
+      },
+      dispose: async () => {},
+    });
+    const aEvents: StoreEvent[] = [];
+    const a = createMultiTabRuntime({
+      channel: bus.open(),
+      clientId: 'tab-a',
+      createCore: silentCore,
+      dataDir: 'memory://ws',
+      emitToTab: (e) => aEvents.push(e),
+      locks,
+    });
+    const bEvents: StoreEvent[] = [];
+    const b = createMultiTabRuntime({
+      channel: bus.open(),
+      clientId: 'tab-b',
+      createCore: () => ({ handle: async () => {}, dispose: async () => {} }),
+      dataDir: 'memory://ws',
+      emitToTab: (e) => bEvents.push(e),
+      locks,
+    });
+    await waitFor(() => aEvents.some((e) => e.kind === 'role' && e.isLeader));
+    expect(aEvents.filter((e) => e.kind === 'role').at(-1)).toEqual({
+      isLeader: true,
+      kind: 'role',
+    });
+
+    b.handleTabRequest({ changes: [], kind: 'sync', syncId: 'sync-1', table: 'tasks' });
+    await waitFor(() => leaderHandled.some((r) => r.kind === 'sync'));
+    expect(leaderHandled.filter((r) => r.kind === 'sync')).toHaveLength(1);
+
+    await a.dispose(); // releases the lock, so tab B is promoted
+    await waitFor(() => bEvents.some((e) => e.kind === 'synced'));
+
+    expect(bEvents.filter((e) => e.kind === 'role').at(-1)).toEqual({
+      isLeader: true,
+      kind: 'role',
+    });
+    expect(bEvents.filter((e) => e.kind === 'synced')).toEqual([
+      { error: expect.stringContaining('leader'), kind: 'synced', syncId: 'sync-1' },
+    ]);
+    await b.dispose();
+  });
+});
+
+// An emit the old leader never handled before going away must reach the promoted leader, and a
+// replayed subscription must carry its window beside the params, not merged into them.
+describe('createMultiTabRuntime promotion while the old leader went silent', () => {
+  /** A lock manager whose second waiter on a name is granted only when the test says the holder
+   *  died. Per name, so a follower's own liveness lock is granted at once. */
+  function manualLocks(): LockManagerLike & { holderDied(): void } {
+    let waiter: (() => Promise<void>) | null = null;
+    const held = new Set<string>();
+    return {
+      request(name, _options, callback) {
+        if (!held.has(name)) {
+          held.add(name);
+          return callback();
+        }
+        waiter = callback;
+        return new Promise(() => {});
+      },
+      query: async () => ({ held: [...held].map((name) => ({ name })) }),
+      holderDied() {
+        void waiter?.();
+      },
+    };
+  }
+
+  const recordingCore =
+    (handled: StoreRequest[]) =>
+    (emit: (event: StoreEvent) => void): StoreCore => ({
+      async handle(req) {
+        handled.push(req);
+        if (req.kind === 'boot')
+          emit({ kind: 'ready', timing: { phases: {}, totalMs: 0 }, warm: false });
+      },
+      async dispose() {},
+    });
+
+  const BOOT: StoreRequest = {
+    kind: 'boot',
+    dataDir: 'idb://notes',
+    workspaceId: asWorkspaceId('7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b'),
+  };
+
+  /** Tab A leads, tab B follows; `kill` silences A's channel and hands the lock to B. */
+  async function twoTabs() {
+    const bus = createChannelBus();
+    const locks = manualLocks();
+    const handledA: StoreRequest[] = [];
+    const handledB: StoreRequest[] = [];
+    const channelA = bus.open();
+    createMultiTabRuntime({
+      channel: channelA,
+      dataDir: 'idb://notes',
+      locks,
+      emitToTab: () => {},
+      createCore: recordingCore(handledA),
+    }).handleTabRequest(BOOT);
+    const tabB = createMultiTabRuntime({
+      channel: bus.open(),
+      dataDir: 'idb://notes',
+      locks,
+      emitToTab: () => {},
+      createCore: recordingCore(handledB),
+    });
+    tabB.handleTabRequest(BOOT);
+    await waitFor(() => false, 5);
+    return {
+      handledA,
+      handledB,
+      tabB,
+      kill() {
+        // The browser kills tab A: its channel goes silent before its lock is freed.
+        channelA.close();
+      },
+      promote: () => locks.holderDied(),
+    };
+  }
+
+  it('hands an emit the dead leader never handled to the promoted core, exactly once', async () => {
+    const emit: StoreRequest = {
+      kind: 'emit',
+      spec: {
+        id: 'c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91',
+        entityId: '5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c',
+        change: { title: 'typed in tab B' },
+        expectedRevision: 3,
+        auditLabel: 'note.title.update',
+        ts: 1,
+      },
+    };
+    const tabs = await twoTabs();
+    tabs.kill();
+    tabs.tabB.handleTabRequest(emit); // relayed to the dead leader
+    tabs.promote();
+    await waitFor(() => tabs.handledB.some((r) => r.kind === 'emit'));
+    await waitFor(() => false, 5);
+
+    expect(tabs.handledB.map((r) => r.kind)).toContain('boot');
+    expect(tabs.handledA.filter((r) => r.kind === 'emit')).toHaveLength(0);
+    expect(tabs.handledB.filter((r) => r.kind === 'emit')).toEqual([emit]);
+  });
+
+  it('replays a subscription with the params it was made with, then its window', async () => {
+    const tabs = await twoTabs();
+    tabs.tabB.handleTabRequest({
+      kind: 'subscribe',
+      subscriptionId: 'sub-1',
+      projection: 'notes-by-tag',
+      params: ['urgent', 'q4'],
+    });
+    tabs.tabB.handleTabRequest({ kind: 'setWindow', subscriptionId: 'sub-1', start: 50, end: 100 });
+    tabs.kill();
+    tabs.promote();
+    await waitFor(() => tabs.handledB.some((r) => r.kind === 'setWindow'));
+
+    const replayed = tabs.handledB.filter((r) => r.kind === 'subscribe' || r.kind === 'setWindow');
+    expect(replayed).toEqual([
+      expect.objectContaining({ kind: 'subscribe', params: ['urgent', 'q4'] }),
+      expect.objectContaining({ kind: 'setWindow', start: 50, end: 100 }),
+    ]);
+  });
+});

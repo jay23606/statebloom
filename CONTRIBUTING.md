@@ -83,17 +83,171 @@ and redistribute the code, including in commercial and proprietary products; nam
 
 ## Before you open a pull request
 
-The build contract is the `justfile`, and it works on a bare clone with no agent tooling installed:
-
 ```
-pnpm install --frozen-lockfile
-just check
+pnpm install
+pnpm test
+pnpm lint
+pnpm fmt:check
 ```
 
-`just check` runs lint, formatting, type checks, and tests. Please make sure it passes. Install the
-git hooks that run it automatically with `just install-hooks`.
+`pnpm test` builds every package and example, then runs their tests. Please make sure all four pass.
+See [README.md](README.md) for the prerequisites (Playwright Chromium, the `ast-grep` CLI).
 
-## Conventions
+A change to a published package also carries a changeset: run `pnpm changeset`, pick the packages
+and bump level, write the changelog entry, and commit the file it creates with the change.
+[.changeset/README.md](.changeset/README.md) says how to choose the bump level and write the entry;
+ADR-0040 records why.
 
-Repository conventions live in [AGENTS.md](AGENTS.md), which applies to human and automated
-contributors alike.
+## Writing tests
+
+Unit tests are `*.test.ts` files beside the source. Every file runs under Vitest's `node`
+environment unless its first line says otherwise, so a test that needs a DOM opts in per file:
+`// @vitest-environment happy-dom` (what most `@statebloom/view` tests use) or
+`/** @vitest-environment jsdom */` (for example `packages/view/src/compound-late-root.test.ts`).
+Do not change a package's default environment in its Vitest config. A test that needs a real
+engine (layout, focus, the real upgrade timing of parsed markup) is a `*.browser.test.ts` that
+drives Chromium through Playwright, as `packages/router/src/navigator.browser.test.ts` and
+`packages/view/src/define-view-late-define.browser.test.ts` do. A browser test shares its browser
+launch, but each test sets up its own page, so it passes alone and under `--sequence.shuffle`.
+
+### Choosing a test environment
+
+happy-dom 21 departs from the DOM specification in three ways that change the order or count of
+custom-element callbacks. A test that observes any of them can pass or fail for the wrong reason.
+
+1. It calls `connectedCallback` twice when it upgrades an element on connect: an element created
+   before its tag is defined and not yet in the document, defined, then appended.
+
+   ```ts
+   const el = document.createElement(tag); // undefined, disconnected
+   customElements.define(tag, Recorder);
+   document.body.append(el);
+   expect(connects).toBe(1); // happy-dom: 2
+   ```
+
+   An element already in the document when its tag is defined gets one call, as does one created
+   after the definition.
+
+2. It upgrades nested instances of one tag inner-first.
+
+   ```ts
+   document.body.innerHTML = `<${tag} id="outer"><${tag} id="inner"></${tag}></${tag}>`;
+   customElements.define(tag, Recorder); // expect(order).toEqual(['outer', 'inner']);
+   ```
+
+   happy-dom records `['inner', 'outer']`.
+
+3. It runs `connectedCallback` on an appended subtree's children before its root.
+
+   ```ts
+   root.append(child);
+   document.body.append(root);
+   expect(order).toEqual(['root', 'child']); // happy-dom: ['child', 'root']
+   ```
+
+`packages/view/src/happy-dom-departures.test.ts` pins all three and fails when happy-dom fixes one,
+which is the cue to revise this section.
+
+Rules for choosing:
+
+- A test whose assertions depend on connect order, upgrade order, or the number of
+  `connectedCallback` calls goes in a jsdom file (`/** @vitest-environment jsdom */`), which follows
+  the specification for all three. `packages/view/src/compound-late-root.test.ts`,
+  `packages/view/src/context-late-provider.test.ts` and
+  `packages/view/src/define-view-content.nested.test.ts` select it this way.
+- A test of one element created after its tag is defined, connected once, or one that asserts only
+  the final rendered state, is fine under happy-dom. It does not see any of the three.
+- Neither simulation has a layout engine. A test that needs layout, or the timing of a real
+  parser, belongs in a `*.browser.test.ts`.
+- When a happy-dom test would need a workaround for one of the three (a guard against the second
+  `connectedCallback`, a simulated order), write the test in jsdom or a browser test instead.
+
+## Releasing
+
+Packages are published by the Publish workflow (`.github/workflows/publish.yml`), dispatched by
+hand from the Actions tab of `statebloom/statebloom`. It runs `pnpm release` on a GitHub-hosted
+runner with npm trusted publishing: no npm token is stored anywhere, and every published tarball
+carries a provenance attestation that names the commit and workflow it was built from. Its
+`dry-run` input is ticked by default.
+
+A release publishes the versions `pnpm changeset version` wrote. Commit and push that result, then
+dispatch the workflow with `dry-run` ticked, then again with it unticked. The workflow cannot push
+git tags, so tag the release afterwards from an up-to-date checkout: `pnpm changeset git-tag`, then
+`git push origin --tags`.
+
+`pnpm release` (`scripts/statebloom-release.mjs`) runs these steps and stops at the first failure,
+before anything is published:
+
+1. Inside GitHub Actions it refuses to start unless the workflow runs in `statebloom/statebloom`,
+   the repository `PUBLIC_REPO` (`site/scripts/lib/public-repo.mjs`) names. npm attaches
+   provenance only from a public repository that matches every manifest's `repository.url`
+   ([npm: generating provenance statements](https://docs.npmjs.com/generating-provenance-statements)).
+   Outside GitHub Actions there is nothing to check.
+2. `pnpm pack:check` packs every package in `PUBLIC_PACKAGES`
+   (`scripts/lib/statebloom-publish.mjs`), checks the tarballs, installs them into a clean project
+   and scaffolds an app with the packed `create-statebloom`.
+3. It checks the publish closure: no package in `PUBLIC_PACKAGES` is still `"private": true`, every
+   workspace package a public package needs at run time is in `PUBLIC_PACKAGES` too, and no package
+   outside the list would publish. Each failure names the package and the field to change. Until the
+   first release every package is still private, so this step fails and lists them.
+4. `pnpm changeset publish`, with lifecycle scripts off, so it publishes the output step 2 built
+   and checked. Arguments given to `pnpm release` are passed on, for example
+   `pnpm release --otp 123456`. Under pnpm, `changeset publish` publishes each package with
+   `pnpm publish`, which performs the trusted-publishing token exchange inside GitHub Actions. The
+   workflow sets `PNPM_CONFIG_PROVENANCE=true`, so a package that cannot get a provenance
+   attestation fails to publish instead of publishing without one.
+
+`pnpm release --dry-run`, the workflow's default, publishes nothing. It runs the pack check
+unchanged, fails on the closure and unlisted-package findings of step 3, and lists without failing
+what blocks a real publish: each package still `"private": true`, and a repository step 1 would
+refuse. Then it runs `pnpm publish --dry-run` for each package in `PUBLIC_PACKAGES`, in that order,
+with lifecycle scripts off: this packs the output the pack check built exactly as the publish
+would and prints each `<name>@<version>` with the registry it would go to. The dry run
+is a separate job outside the `npm-publish` environment, so it waits for no approval and makes no
+trusted-publishing token exchange. A dry run does not show which versions are already on the
+registry, whether the registry would accept an upload, whether a trusted publisher matches the
+repository, workflow file and environment, or whether a provenance attestation would be accepted;
+only a real publish tests those. A real publish runs in the `npm-publish` environment: the job
+waits until its required reviewer approves the run.
+
+Before the first publish through the workflow, an owner of the npm organization sets up:
+
+- the npm names: the `@statebloom` organization, which owns the scope of the ten
+  `@statebloom/*` packages, and the unscoped names `create-statebloom` and `statebloom-lint-preset`;
+- the repository `statebloom/statebloom`, public, since npm generates no provenance from a private
+  repository;
+- the `private` flags: no package in `PUBLIC_PACKAGES` is still `"private": true`;
+- the GitHub environment `npm-publish` (repository Settings, Environments, New environment) with a
+  required reviewer, who approves each real publish before its job starts. Required reviewers are
+  available on a public repository on the Free plan, which a provenance publish needs anyway;
+- a trusted publisher on each of the twelve packages: GitHub Actions, organization `statebloom`,
+  repository `statebloom`, workflow file `publish.yml`, environment `npm-publish`, with
+  `npm publish` allowed (a new configuration allows only `npm stage publish` unless `npm publish`
+  is ticked). npm refuses the token exchange from a job outside the named environment. From the
+  command line, with npm 11.15.0 or later:
+  `npm trust github <package> --repository statebloom/statebloom --file publish.yml --environment npm-publish --allow-publish`.
+  A new trusted publisher expires unless a publish through it succeeds within two days
+  ([npm: trusted publishing](https://docs.npmjs.com/trusted-publishers)).
+
+npm accepts a trusted publisher only for a package that already exists on the registry
+([npm trust](https://docs.npmjs.com/cli/v11/commands/npm-trust)), so the workflow cannot make the
+first publish of a name. If a name was reserved by publishing a placeholder version below the first
+release, the first real version goes through the workflow like every later one. Otherwise the first
+version of that name is published from a maintainer's machine: log in with `npm login` as an owner
+of the organization, check out the pushed release commit and run `pnpm release` (with `--otp` when
+npm asks for it). That version has no provenance attestation. Then add the trusted publisher and
+publish every later version through the workflow.
+
+Publish only through `pnpm release`. A bare `pnpm changeset publish` runs each package's
+`prepack` in parallel within a dependency level, and `@statebloom/local-first` builds against
+`@statebloom/view`'s output while view's `prepack` deletes and rebuilds it.
+
+Each package's `prepack` runs its `clean-dist` and `build` scripts, so every tarball carries freshly
+built output, however it is packed. The `prepack` of `@statebloom/view` and `@statebloom/ui` also
+sets the `version` in their `web-types.json` from `package.json`; commit that change after a version
+bump.
+A package that bundles generated docs (`API.md`, `help-exports.json`) refuses to publish
+(`prepublishOnly`) while they are missing; `pnpm gen:docs` writes them.
+
+Every package under `packages/` is in `PUBLIC_PACKAGES`, after each workspace package it depends on.
+`pnpm test:guards` fails until a new package is added there in that order.

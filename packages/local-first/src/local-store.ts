@@ -1,0 +1,377 @@
+// The kernel-lite tier, `createLocalStore`: an in-memory intent-log store that needs no
+// infrastructure. No Postgres, no worker, no `@statebloom/view` dependency. It is the middle rung of
+// StateBloom's data-layer gradient:
+//
+//   (1) local signal state (`defineView`)
+//   (2) local intent-log store (this file)
+//   (3) synced projection (full kernel)
+//
+// It is not a second reconciliation engine. It packages the existing pure machine, as the devtools
+// demo composes it by hand:
+//   - `createLog` / `createIntent` / `submit`: append a queued, then pending, intent (machine.ts);
+//   - `project`: reconcile base ⊕ active intent (machine.ts, the one reconciliation rule);
+//   - `stepCount` / `logAtStep`: time-travel over the store's step history (time-travel.ts).
+// The only thing this module adds is a thin stateful shell: it holds the current `IntentLog<V>`,
+// auto-assigns intent ids / monotonic timestamps so a caller can `update(entityId, change)` in one
+// line, and makes the current projection reactive. With no sync, it is also the tier's handoff: an
+// acknowledged write folds into base and a superseded one leaves the live log, which therefore holds
+// only unsettled writes; time travel reads a step history kept apart from it.
+//
+// Reactivity without a `@statebloom/view` dependency. Signals live only in `@statebloom/view`, which
+// `@statebloom/local-first` must not depend on (it would invert the layering and pull
+// lit-html/motion into the zero-infrastructure tier). So the store inverts the dependency: it holds
+// its current log in one injected `WritableSignal`, created via an optional `SignalFactory` the
+// caller supplies. A consumer that injects `@statebloom/view`'s `signal` gets signals-reactive
+// projections: a `computed`/`effect` that calls `store.project(id)` reads that signal and re-runs on
+// the next `update`, because `project` reads through the same signal `update` writes to.
+// `@statebloom/local-first` itself stays signal-library-agnostic: the structural
+// `WritableSignal`/`SignalFactory` types below are defined here and match `@statebloom/view`'s
+// `signal`. When no factory is injected the store falls back to a trivial non-tracking holder, and
+// a plain `subscribe(listener)` is always available for non-signals consumers. An example with the
+// real `signal`, where a computed re-runs on dispatch, is examples/devtools-demo/src/local-store-todo.ts.
+
+import { asIntentId, type EntityId, type IntentId } from '@statebloom/core';
+import type { Intent } from '@statebloom/boundaries';
+import {
+  acknowledgeReject as acknowledgeRejectTx,
+  applyServerResult,
+  collectGarbage,
+  createIntent,
+  createLog,
+  project,
+  submit,
+  syncBaseBatch,
+  type BaseRow,
+  type IntentLog,
+  type NewIntent,
+  type ProjectedEntity,
+  type ServerResult,
+} from './intent/machine.js';
+import { isSemanticAuditLabel } from './intent/coordinator.js';
+import { logAtStep } from './time-travel.js';
+
+/**
+ * A readable+writable reactive cell, structurally matching `@statebloom/view`'s `signal`: calling it
+ * reads the current value (and, in a real signals runtime, tracks the read); `.set` replaces it (and
+ * notifies trackers). Defined here so `@statebloom/local-first` stays free of a `@statebloom/view`
+ * dependency: the store is generic over any cell of this shape, and only the consumer injects a
+ * concrete `signal`.
+ */
+export interface WritableSignal<T> {
+  (): T;
+  set(next: T): void;
+}
+
+/** Creates a fresh {@link WritableSignal} seeded with `initial`. `@statebloom/view`'s `signal` satisfies this. */
+export type SignalFactory = <T>(initial: T) => WritableSignal<T>;
+
+/** Per-update overrides. Every field is optional: omit them and the store fills sensible defaults so a
+ *  caller can `update(entityId, change)` in one line. */
+export interface LocalStoreUpdateMeta {
+  /** Semantic (dotted) audit label for this write, e.g. `todo.title.update`. Defaults to `local.update`
+   *  (a valid semantic label), so the same intent also passes the synced coordinator's `emit` guard. */
+  readonly auditLabel?: string;
+  /** The base revision this edit was computed against (causal base, invariant I3). Defaults to the
+   *  current projection's revision, i.e. "edit the value as it reads right now"; for an entity with no
+   *  base yet that already has a local create, that is the first stored revision (1), so the
+   *  edit is not itself taken for a create. The very first write to an unknown entity is the
+   *  create (revision 0). */
+  readonly expectedRevision?: number;
+  /** Explicit intent id. Defaults to an auto-assigned UUID, so the intent passes the persistence id contract unchanged. */
+  readonly id?: IntentId;
+  /** Explicit timestamp (drives last-writer-wins ordering). Defaults to an auto-assigned monotonic tick
+   *  strictly greater than every prior intent's `ts`, so a later `update` always wins. */
+  readonly ts?: number;
+}
+
+export interface LocalStoreOptions<V extends object> {
+  /** Seed authoritative base rows the log sits over (keyed by raw entity id), exactly as `createLog`. */
+  readonly base?: Readonly<Record<string, BaseRow<V>>>;
+  /** How many steps the time-travel history (`stepCount`/`logAt`/`projectionAt`) keeps; the
+   *  live `log` lets go of settled intents regardless. Past the limit the oldest step goes once its
+   *  write has settled, its effect folded into the history's base. While the oldest is still queued
+   *  or pending, a later step that no longer shows (superseded, rejected) goes instead; with none,
+   *  the history stays over the limit until one settles. Default: every step is kept. */
+  readonly historyLimit?: number;
+  /** Optional reactive-cell factory (inject `@statebloom/view`'s `signal` for signals-reactive projections).
+   *  When omitted, a trivial non-tracking holder is used and reactivity is available via `subscribe`. */
+  readonly signalFactory?: SignalFactory;
+}
+
+export interface LocalStore<V extends object> {
+  /** Acknowledge (dismiss) a surfaced reject once its calm notice has shown. Thin wrapper over machine
+   *  `acknowledgeReject`; drops the `IntentReject` and its rejected intent. No-op if unknown. */
+  acknowledgeReject(intentId: IntentId): void;
+  /** Append + submit an already-built intent spec (the escape hatch that shares the synced tier's own
+   *  `NewIntent` builders verbatim). Returns the intent id. */
+  dispatch(spec: NewIntent<V>): IntentId;
+  /** The live log: a plain `IntentLog<V>` of the writes still unsettled over the current base. This
+   *  is the seam into the synced tier: the same intents recorded here plug into
+   *  `createWritePathCoordinator` unchanged (moving from tier 2 to tier 3 adds transport without
+   *  rewriting intents). Settled intents leave it: an acknowledged write is folded into `base` (see
+   *  `resolve`) and a superseded one is dropped, so its size, and the cost of `project`/`update`,
+   *  follow the unsettled writes rather than the session. The full step history is
+   *  `logAt(stepCount())`. */
+  readonly log: IntentLog<V>;
+  /** The step history truncated to its first `step` intents (pure; `logAtStep`), each intent with its
+   *  latest status, over the history's base. `step` is clamped to range. */
+  logAt(step: number): IntentLog<V>;
+  /** Reconcile `entityId` through the current log (base overlaid by its active intent). Reads the
+   *  backing signal, so a `@statebloom/view` `computed`/`effect` calling this re-runs on the next `update`. */
+  project(entityId: EntityId): ProjectedEntity<V> | undefined;
+  /** `entityId`'s reconciled value as of step `step` (`project(logAt(step), entityId)`): time travel. */
+  projectionAt(entityId: EntityId, step: number): ProjectedEntity<V> | undefined;
+  /** Apply a server result to a pending intent: confirm `{type:'ack',serverRevision}`, reject
+   *  `{type:'reject'}`, or a `{type:'conflict'}` snapshot. Thin wrapper over machine
+   *  `applyServerResult`; a no-op if the intent is not `pending`. The local tier has no sync, so an
+   *  ack is its handoff: the change is applied to the entity's base at the acknowledged
+   *  revision (or the held one, if higher) and the confirmed intent leaves the live log. Afterwards
+   *  every queued intent that is no longer held behind an unacknowledged insert is submitted: a
+   *  write waiting on a create goes pending once the create acks, and a `retry` verdict's intent
+   *  goes pending again, so both can be resolved in turn. A reject records an observable
+   *  `IntentReject` in `log.rejects` (the "no silent revert" record) and the overlay drops. This is
+   *  the seam the synced tier's server normally drives; the local tier exposes it so a consumer (e.g.
+   *  a demo or a fully-offline app) can model the full optimistic lifecycle without transport. */
+  resolve(intentId: IntentId, result: ServerResult<V>): void;
+  /** Steps in the history: one per appended intent, up to `historyLimit`. A time-travel slider
+   *  ranges over `[0, stepCount()]`. */
+  stepCount(): number;
+  /** Subscribe to log changes (fires after every `update`/`dispatch` with the new log). Returns an
+   *  unsubscribe. Always available, whether or not a `signalFactory` was injected. */
+  subscribe(listener: (log: IntentLog<V>) => void): () => void;
+  /** The one-line ergonomic path: append + submit an optimistic change to `entityId`, auto-assigning a
+   *  monotonic id/ts and defaulting the audit label + expected revision. Returns the intent id. */
+  update(entityId: EntityId, change: Partial<V>, meta?: LocalStoreUpdateMeta): IntentId;
+}
+
+/** A trivial, non-tracking {@link SignalFactory}: a plain holder used when the caller injects none. It
+ *  satisfies the `WritableSignal` shape (read via call, write via `.set`) but has no dependency
+ *  tracking; reactivity for such a store is delivered through `subscribe` instead. */
+const plainSignalFactory: SignalFactory = <T>(initial: T): WritableSignal<T> => {
+  let current = initial;
+  const read = (() => current) as WritableSignal<T>;
+  read.set = (next: T) => {
+    current = next;
+  };
+  return read;
+};
+
+/**
+ * Create an in-memory intent-log store. Packages the pure machine (`createLog`/`createIntent`/
+ * `submit`/`project`) and time-travel (`stepCount`/`logAtStep`) behind a thin stateful shell, with
+ * no reconciliation logic of its own. Entity-agnostic: `V` is any row value; the concrete entity
+ * type (a todo, a bookmark, …) lives in the consumer, never here.
+ */
+export function createLocalStore<V extends object>(
+  options: LocalStoreOptions<V> = {}
+): LocalStore<V> {
+  const makeSignal = options.signalFactory ?? plainSignalFactory;
+  const initial = createLog<V>(options.base);
+  // The store's one piece of reactive state: the current log. `project` reads it (so a real signal
+  // tracks); `dispatch` writes it via `.set` (so a real signal notifies).
+  const state: WritableSignal<IntentLog<V>> = makeSignal(initial);
+  // The same log, untracked. The write paths read this one, so `update`/`dispatch` called inside an
+  // `effect`, a `computed` or a `defineView` `state()` neither subscribes it to the log nor reports
+  // a top-level signal read (SB203). `commit` sets both.
+  let latest = initial;
+
+  const listeners = new Set<(log: IntentLog<V>) => void>();
+  // Monotonic counters for auto-assigned ids/timestamps. `clock` tracks the highest `ts` seen (explicit
+  // or auto) so an auto `ts` is always strictly greater than every prior intent's; later update wins.
+  let clock = 0;
+
+  // The step history time travel reads, kept apart from the live log so that log can let go
+  // of settled intents: one cell per appended intent, in append order, holding its latest status, over
+  // the base as it stood before the oldest kept step. Each transition is recorded before it is
+  // compacted, so a write keeps its last status here after it leaves the live log.
+  const historyLimit = options.historyLimit ?? Number.POSITIVE_INFINITY;
+  let historyBase = initial.base;
+  const steps: Array<{ intent: Intent<Partial<V>> }> = [];
+  const stepOf = new Map<IntentId, { intent: Intent<Partial<V>> }>();
+
+  // Bumped by every commit. A listener that writes re-enters `commit`, which notifies every listener
+  // with the newer log; the outer loop then stops so no listener's last call carries a superseded log.
+  let generation = 0;
+
+  function commit(next: IntentLog<V>): void {
+    const mine = ++generation;
+    latest = next;
+    state.set(next);
+    for (const listener of listeners) {
+      listener(next);
+      if (generation !== mine) return;
+    }
+  }
+
+  // Submit every queued intent that is not held behind an unacknowledged insert. The
+  // machine's `submit` is already a no-op for a held or non-queued intent, so this only moves the ones
+  // that are ready; it returns the same log when none are.
+  function submitReleased(log: IntentLog<V>): IntentLog<V> {
+    return log.intents.reduce(
+      (next, it) => (it.status === 'queued' ? submit(next, it.id) : next),
+      log
+    );
+  }
+
+  // The tier's handoff. No sync delivers the row an ack produced, so the store applies each
+  // confirmed change to its entity's base itself, at the acknowledged revision or the held one if
+  // that is higher (nothing else advances this base), which lets the confirmed intent go
+  // (`syncBaseBatch`). Superseded intents go too (`collectGarbage`): neither overlays any more.
+  function compact(log: IntentLog<V>): IntentLog<V> {
+    const rows = new Map<EntityId, BaseRow<V>>();
+    for (const it of log.intents) {
+      if (it.status !== 'confirmed' || it.serverRevision === undefined) continue;
+      const held = rows.get(it.entityId) ?? log.base.get(it.entityId);
+      rows.set(it.entityId, {
+        value: { ...held?.value, ...it.change } as V,
+        revision: Math.max(held?.revision ?? it.serverRevision, it.serverRevision),
+      });
+    }
+    const folded = syncBaseBatch(
+      log,
+      Array.from(rows, ([entityId, row]) => ({ entityId, ...row }))
+    );
+    const collected = new Set(collectGarbage(folded));
+    return collected.size === 0
+      ? folded
+      : { ...folded, intents: folded.intents.filter((it) => !collected.has(it.id)) };
+  }
+
+  // `intent` alone over the history's base: `project` folds it in as it reconciles any step, and
+  // reports `optimistic` only while it still overlays there.
+  function alone(intent: Intent<Partial<V>>): ProjectedEntity<V> | undefined {
+    return project(
+      { base: historyBase, intents: [intent], conflicts: [], rejects: [] },
+      intent.entityId
+    );
+  }
+
+  // Bring the history back within `historyLimit`, one step at a time (rule: `historyLimit`'s doc).
+  function trimHistory(): void {
+    while (steps.length > historyLimit) {
+      const oldest = steps[0]?.intent;
+      if (oldest === undefined) return;
+      let index = 0;
+      if (oldest.status === 'queued' || oldest.status === 'pending') {
+        index = steps.findIndex((step) => alone(step.intent)?.optimistic !== true);
+        if (index === -1) return;
+      } else {
+        const folded = alone(oldest);
+        if (folded?.optimistic === true) {
+          historyBase = new Map(historyBase).set(
+            oldest.entityId,
+            Object.freeze({ value: folded.value, revision: folded.revision })
+          );
+        }
+      }
+      const [dropped] = steps.splice(index, 1);
+      if (dropped !== undefined) stepOf.delete(dropped.intent.id);
+    }
+  }
+
+  // Record a transition's intents in the history: a new step for `appended`, the latest status for
+  // every intent already kept.
+  function record(log: IntentLog<V>, appended?: IntentId): void {
+    for (const intent of log.intents) {
+      const step = stepOf.get(intent.id);
+      if (step !== undefined) {
+        step.intent = intent;
+      } else if (intent.id === appended) {
+        const added = { intent };
+        steps.push(added);
+        stepOf.set(intent.id, added);
+      }
+    }
+    trimHistory();
+  }
+
+  // The history as one log, with the live log's conflicts and rejects. Reads `state`, so a reactive
+  // caller tracks it: every step lands with a commit.
+  function history(): IntentLog<V> {
+    const { conflicts, rejects } = state();
+    return { base: historyBase, intents: steps.map((step) => step.intent), conflicts, rejects };
+  }
+
+  // Defined as a closure (not a `this`-bound method) so it stays correct under destructuring.
+  function dispatch(spec: NewIntent<V>): IntentId {
+    // The same contract the synced tier enforces, so an intent recorded here plugs into
+    // `createWritePathCoordinator` unchanged: fail at the first tier, with the coordinator's message.
+    if (!isSemanticAuditLabel(spec.auditLabel)) {
+      throw new Error(
+        `intent for ${spec.entityId} has a non-semantic auditLabel: "${spec.auditLabel}"`
+      );
+    }
+    clock = Math.max(clock, spec.ts);
+    const next = submitReleased(createIntent(latest, spec));
+    record(next, spec.id);
+    commit(compact(next));
+    return spec.id;
+  }
+
+  return {
+    get log() {
+      return state();
+    },
+
+    project(entityId) {
+      return project(state(), entityId);
+    },
+
+    stepCount() {
+      state(); // tracked like every other read: a step lands with the commit that writes the log
+      return steps.length;
+    },
+
+    projectionAt(entityId, step) {
+      return project(logAtStep(history(), step), entityId);
+    },
+
+    logAt(step) {
+      return logAtStep(history(), step);
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    dispatch,
+
+    update(entityId, change, meta = {}) {
+      const id = meta.id ?? asIntentId(crypto.randomUUID());
+      const ts = meta.ts ?? clock + 1;
+      // Unpinned: the current projection's revision. For an entity whose only row is a local create
+      // that is the first stored revision, 1 (`project`), so the edit is not itself taken for a
+      // create; a wholly unknown entity's first write is the create (0).
+      const expectedRevision = meta.expectedRevision ?? project(latest, entityId)?.revision ?? 0;
+      return dispatch({
+        id,
+        entityId,
+        change,
+        expectedRevision,
+        auditLabel: meta.auditLabel ?? 'local.update',
+        ts,
+      });
+    },
+
+    resolve(intentId, result) {
+      const next = submitReleased(applyServerResult(latest, intentId, result));
+      record(next);
+      commit(compact(next));
+    },
+
+    acknowledgeReject(intentId) {
+      const current = latest;
+      const next = acknowledgeRejectTx(current, intentId);
+      // The acknowledged reject's intent leaves the history with it, as it leaves the live log.
+      const step = next === current ? undefined : stepOf.get(intentId);
+      if (step !== undefined) {
+        steps.splice(steps.indexOf(step), 1);
+        stepOf.delete(intentId);
+      }
+      commit(next);
+    },
+  };
+}

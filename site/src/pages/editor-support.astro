@@ -1,0 +1,285 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Editor support. Hand-authored framing page, same shape as overrides.astro/theming.astro: short
+// prose plus pointers, no duplicated reference content. The two artifacts it describes are both
+// committed and maintained by hand (no generator in this repository writes them):
+//   - packages/{view,ui}/custom-elements.json
+//   - packages/{view,ui}/web-types.json  (describes the same elements and attributes)
+// `pnpm run pack:check` fails when either is missing or empty from the tarball, or when
+// web-types.json does not match the package and its manifest (`verifyCemBundled`,
+// `verifyWebTypesBundled` in scripts/statebloom-pack-check.mjs). Nothing compares them with the
+// element definitions in source, so a change to an element's attributes or properties edits both
+// files in the same commit.
+//
+// The prose below states no absolute counts, on purpose. Nothing generates this page and no gate
+// checks it, and hand-written prose about counts goes stale silently after the code moves (that is
+// why scripts/check-statebloom-behavioral-claims.ts exists). An element count is the first thing
+// here that would go stale, so the page makes the claim that stays true ("every custom element the
+// package registers") and sends the reader to the artifact for the number. A snapshot, for
+// orientation only: 33 elements (23 runtime, 10 ui), 25 attributes, 41 properties, 0 events.
+//
+// "Template diagnostics" describes the create-statebloom scaffold's lit-analyzer + ts-lit-plugin
+// setup (packages/create-statebloom/template: tsconfig.json's plugin entry, package.json's `lint`
+// script, .vscode/settings.json). Its claims about what each rule reports are proven outside this
+// workspace by `pnpm smoke:create-statebloom`'s `template-diagnostics` step (fixtures in
+// scripts/lib/template-diagnostics.mjs), not by anything on this page.
+---
+<DocsLayout title="Editor support">
+  <h1>Editor support</h1>
+
+  <p>
+    Both element-registering StateBloom packages ship machine-readable metadata describing what they
+    put in the custom-element registry, so your editor can complete a tag, its attributes and its
+    properties without you writing a type declaration by hand. Two files per package, both committed
+    with the source and both in the published tarball:
+  </p>
+
+  <ul>
+    <li>
+      <code>custom-elements.json</code> — a
+      <a href="https://github.com/webcomponents/custom-elements-manifest">Custom Elements Manifest</a>,
+      the cross-tool standard. Advertised by <code>package.json</code>'s
+      <code>"customElements"</code> field.
+    </li>
+    <li>
+      <code>web-types.json</code> — JetBrains' IDE metadata format, describing the same
+      elements and attributes as the manifest. Advertised by <code>package.json</code>'s
+      <code>"web-types"</code> field.
+    </li>
+  </ul>
+
+  <h2>What the manifest covers</h2>
+
+  <p>
+    Every custom element the package registers, in both <code>@statebloom/view</code> and
+    <code>@statebloom/ui</code>. For each one: its default tag, its observed attributes, its
+    property-only configuration surface (the members you set as JS properties, never as attributes),
+    any declared events, its CSS <code>:state()</code> hooks, and its content-projection slots. It is
+    maintained by hand next to the source that does the registering. The pack check rejects a
+    missing or empty file, but nothing compares it with the elements, so a change to an element's
+    attributes edits the manifest in the same commit.
+  </p>
+
+  <p>
+    Fidelity follows what the source actually declares. An element whose configuration is one typed
+    <code>configuration</code> property shows exactly that one property — which is most of them. Two
+    channels are currently empty for every element: none declares an event yet, and CSS custom
+    properties are deliberately left out pending the override-contract work.
+  </p>
+
+  <h2>What it deliberately does not cover</h2>
+
+  <p>
+    <strong>The stateless template-function primitives.</strong> A Custom Elements Manifest describes
+    custom elements, and these are not custom elements — they are plain functions returning a
+    lit-html template, called from your own template rather than registered in the tag registry.
+    There is no tag for the manifest to name. <code>@statebloom/ui</code> ships these:
+    <code>badge()</code>, <code>breadcrumb()</code>, <code>button()</code>, <code>card()</code>,
+    <code>dataList()</code>, <code>dialogBody()</code>, <code>emptyState()</code>,
+    <code>errorState()</code>, <code>item()</code>, <code>pagination()</code>,
+    <code>progress()</code>, <code>skeleton()</code>, <code>sparkline()</code> and
+    <code>spinner()</code>.
+  </p>
+
+  <p>
+    This is a property of the format, not a gap in the manifest file: nothing CEM can express would
+    describe a function call. You get those primitives' options from their TypeScript types, which
+    your editor already resolves from the package's own declarations, including their
+    <code>variant</code>/<code>size</code>/<code>tone</code> axes.
+  </p>
+
+  <h2>A recorded tag is the default, not a guarantee</h2>
+
+  <p>
+    Every registration factory in these packages takes its tag — or, for the compound families, a tag
+    <em>prefix</em> — as an overridable parameter. <code>defineTextarea()</code> registers
+    <code>&lt;sb-textarea&gt;</code>; <code>defineTextarea('my-textarea')</code> registers
+    <code>&lt;my-textarea&gt;</code>, and both are supported use. The manifest's
+    <code>tagName</code> is a fixed string with no way to say "configurable", so what it records is
+    the <strong>default</strong> tag only.
+  </p>
+
+  <p>
+    Two consequences worth internalising before you rely on completion. An element you registered
+    under your own tag will not be completed — the metadata does not name it, and there is no
+    mechanism by which it could. And an editor offering you <code>&lt;sb-textarea&gt;</code> is not
+    evidence that tag is registered in <em>your</em> app; that depends on which factory you called
+    with which argument. Every entry says so in its own description, so the caveat travels with the
+    data into the completion popup rather than living only on this page.
+  </p>
+
+  <h2>Pointing your editor at it</h2>
+
+  <p>
+    <strong>WebStorm, IntelliJ IDEA and the other JetBrains IDEs</strong> read
+    <code>web-types.json</code> automatically. Install the package; the IDE follows the
+    <code>"web-types"</code> field in its <code>package.json</code> and picks up tag, attribute and
+    property completion plus the inline descriptions. There is nothing to configure and no plugin to
+    install.
+  </p>
+
+  <p>
+    <strong>VS Code</strong> reads a different format, <code>html.customData</code>, its own HTML
+    custom-data schema, which StateBloom does not emit. That would be a third file describing the
+    same elements, and it has not been done.
+    Tag completion is what is missing. Checking what you write inside a template — tags, attributes,
+    events, bound property types — comes from the template diagnostics below, which work in VS Code.
+  </p>
+
+  <p>
+    <strong>Anything that consumes a Custom Elements Manifest</strong> — documentation generators,
+    catalog tooling, custom linters — can read <code>custom-elements.json</code> straight out of the
+    installed package. That file is the source both of this page's claims and of the
+    <code>web-types</code> file itself.
+  </p>
+
+  <h2>What the web-types file leaves out</h2>
+
+  <p>
+    It is a narrower format than the manifest, so three things in the manifest are dropped on the way
+    across rather than translated approximately: <strong>slots</strong> (web-types has no element-level
+    slot channel an IDE reads), <strong>CSS <code>:state()</code> hooks</strong> (its CSS namespace
+    describes properties and selectors a library defines, which is not the same thing), and
+    <strong>documentation links</strong> (there is no per-element page to link to yet, and a dead
+    link in a completion popup is worse than none). Read
+    <code>custom-elements.json</code> when you want the complete picture.
+  </p>
+
+  <h2>Template diagnostics</h2>
+
+  <p>
+    TypeScript checks your <code>.ts</code> code but never looks inside an
+    <code>html`…`</code> template, so a typo'd attribute, a misspelled event or a wrongly typed
+    binding in markup compiles cleanly. A project created with <code>npm create statebloom</code>
+    comes with template diagnostics for that gap: the
+    <a href="https://github.com/runem/lit-analyzer"><code>lit-analyzer</code></a> CLI for the command
+    line and CI, and <code>ts-lit-plugin</code> for the editor. Both read one configuration, the
+    <code>ts-lit-plugin</code> entry in the project's <code>tsconfig.json</code>, so the editor and CI
+    report the same findings. The scaffold's own <code>README.md</code> walks through it in its
+    "Editor setup and template diagnostics" section.
+  </p>
+
+  <ul>
+    <li>
+      <strong>CI and the command line:</strong> <code>npm run lint</code> runs <code>oxlint</code>, then
+      <code>lit-analyzer src</code>, and fails on any template error.
+    </li>
+    <li>
+      <strong>VS Code:</strong> accept the prompt to use the workspace TypeScript version (or run
+      <em>TypeScript: Select TypeScript Version</em> → <em>Use Workspace Version</em>). The scaffold's
+      <code>.vscode/settings.json</code> points VS Code at <code>node_modules/typescript</code>; the
+      plugin loads into that TypeScript server only, not the one VS Code bundles.
+    </li>
+    <li>
+      <strong>Other editors:</strong> any editor running the project's own TypeScript server loads the
+      plugin from <code>tsconfig.json</code> with no further setup.
+    </li>
+  </ul>
+
+  <p>
+    <strong>The scaffold uses TypeScript 6, not 7.</strong> The TypeScript 7 package has no classic
+    compiler API and ships no <code>tsserver</code>, and both tools need them: the CLI loads
+    <code>typescript</code> when it starts, and the plugin runs inside the TypeScript server. The
+    scaffold moves to 7 once both tools support it.
+  </p>
+
+  <h3>Declaring your own elements</h3>
+
+  <p>
+    A <code>defineView</code> element has no class the tools can see, so each one needs a declaration
+    on <code>HTMLElementTagNameMap</code>, placed in the module that calls <code>defineView</code>.
+    Without it, a template using the tag reports an unknown tag; with it, a template that uses the tag
+    without importing that module reports a missing import, which is how an element never registered
+    on that code path gets caught. Map the tag to the type <code>defineView</code> generates:
+    <code>ElementOf&lt;typeof View&gt;</code> carries the declared <code>props</code> and
+    <code>properties</code> as typed properties and types each declared event's <code>detail</code>
+    in <code>addEventListener</code>. Name it with an interface when the element has events, so it can
+    carry one <code>@fires</code> JSDoc tag per event for the template tools:
+  </p>
+
+  <pre><code>{`import { defineView, eventType, html, type ElementOf } from '@statebloom/view';
+
+const ColorField = defineView({
+  tag: 'my-color-field',
+  props: { value: '' },
+  events: { 'value-change': eventType<{ value: string }>() },
+  state: () => ({}),
+  template: (_state, { value }) => html\`<input .value=\${value()} />\`,
+});
+
+/**
+ * @fires {CustomEvent<{ value: string }>} value-change - The user committed a new value.
+ */
+export interface ColorFieldElement extends ElementOf<typeof ColorField> {}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'my-color-field': ColorFieldElement;
+  }
+}`}</code></pre>
+
+  <p>
+    The element's members come from the definition, so there is no second copy of them to keep in
+    step. Elements you register from <code>@statebloom/view</code> or <code>@statebloom/ui</code>
+    need a declaration too: their factories take the tag as an argument (see "A recorded tag is the
+    default, not a guarantee" above), so only your code knows which tags exist. Declare the ones you
+    register.
+  </p>
+
+  <h3>What each layer catches</h3>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Layer</th>
+        <th>Catches</th>
+        <th>Does not catch</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>TypeScript (<code>tsc</code>)</td>
+        <td>
+          Your <code>.ts</code> code, including <code>defineView</code>'s <code>props</code>,
+          <code>properties</code>, <code>events</code> and <code>state()</code> types, and
+          <code>host.emit()</code> details checked against the declared event.
+        </td>
+        <td>Anything inside an <code>html`…`</code> template.</td>
+      </tr>
+      <tr>
+        <td>Template diagnostics (<code>lit-analyzer</code>, <code>ts-lit-plugin</code>)</td>
+        <td>
+          Inside templates: unknown tags, a tag whose declaring module the file does not import,
+          unknown attributes, properties and events, and values bound to a property of an
+          incompatible type.
+        </td>
+        <td>
+          Values that only exist at runtime, and the <code>detail</code> type of a custom event — the
+          event's name is checked, its payload is not.
+        </td>
+      </tr>
+      <tr>
+        <td>Runtime checks (in the browser)</td>
+        <td>
+          <code>defineView</code> definition errors (two inputs sharing a name or attribute),
+          attribute values that cannot be parsed, <code>host.emit()</code> of an undeclared event,
+          and, in development only, a <code>&lt;sb-…&gt;</code> element in the page that nothing
+          registered (<code>installUnregisteredElementCheck()</code>) and a signal converted to
+          text (<code>$&#123;count&#125;</code> where <code>$&#123;count()&#125;</code> was meant).
+        </td>
+        <td>Mistakes on code paths that never run.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    The runtime checks throw during development. In a production build the attribute and
+    <code>emit</code> checks log a warning and keep the page running instead.
+  </p>
+
+  <p>
+    See also the <a href="/components/">Component Gallery</a> for every primitive rendered live, and
+    <a href="/getting-started/">Getting Started</a> for the current install status.
+  </p>
+</DocsLayout>

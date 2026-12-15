@@ -1,0 +1,101 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Theming & Tokens. Hand-authored framing page, the same shape as
+// api-reference.astro/getting-started.astro: a short intro plus links out, with the actual token
+// grammar sourced from (never re-transcribed from) guides/design_system_tokens.md via the
+// generated /tokens/ page (site/scripts/gen-designer-docs.mjs). The "theme switcher as the live
+// demo" framing below is this page's own words (not copied from any contributor doc), so it is fine
+// to hand-author; the full token grammar itself is only named at a high level here, since /tokens/
+// covers it in full, verbatim.
+---
+<DocsLayout title="Theming & Tokens">
+  <h1>Theming & Tokens</h1>
+
+  <p>
+    Every StateBloom primitive draws its color, spacing, typography, and elevation from one shared
+    token grammar — never a hand-picked hex value or a magic-number pixel count. Because the
+    runtime is <strong>light DOM</strong> (no Shadow DOM walls, ADR-0006), a consumer's own CSS or
+    Tailwind config reaches every primitive directly, and switching a theme is nothing more than
+    rewriting a handful of CSS custom properties on <code>&lt;html&gt;</code> — no re-render, no
+    JS-side re-computation of styles.
+  </p>
+
+  <h2>See it live: the theme switcher</h2>
+
+  <p>
+    The <a href="/components/">Component Gallery</a>'s theme switcher is the live demonstration of
+    this system, not a separate mechanism from it: it toggles between <code>default</code> (light),
+    the four <a href="https://catppuccin.com/">Catppuccin</a> flavors —
+    <code>latte</code> (light), <code>frappe</code>, <code>macchiato</code>, and <code>mocha</code>
+    (dark) — and <code>high-contrast</code> (light, with stronger text and border contrast), by calling the same <code>applyTheme()</code> every real application surface uses, which
+    just sets a <code>data-theme</code> attribute on <code>&lt;html&gt;</code>. Open the
+    gallery, flip through the six buttons, and watch every primitive on the page — buttons, badges,
+    cards, form controls — repaint from the same token names resolving to different values. Nothing
+    in the gallery page itself has theme-specific markup; the primitives are theme-agnostic by
+    construction.
+  </p>
+
+  <h2>Two token homes, by whether they vary per theme</h2>
+
+  <p>
+    Color and radius tokens are <strong>runtime-swapped</strong>: each theme is a plain JS object
+    (<code>ThemeVariables</code>), compiled at build time into a generated stylesheet with one
+    <code>:root[data-theme='&lt;id&gt;']</code> rule per theme; switching themes only changes the
+    <code>data-theme</code> attribute on <code>&lt;html&gt;</code>, and the <code>system</code> choice
+    is resolved by <code>prefers-color-scheme</code> / <code>prefers-contrast</code> media queries,
+    tracking OS changes live. Typography and spacing
+    tokens do <strong>not</strong> vary per theme, so they're declared once, statically, in a
+    Tailwind v4 <code>@theme</code> block — the <strong>token↔utility bridge</strong> that makes the
+    token name <em>be</em> the utility name (<code>--color-success-soft</code> →
+    <code>bg-success-soft</code>, <code>--text-lg</code> → <code>text-lg</code>). All color tokens
+    are authored in <strong>OKLCH</strong> across all six themes, and the industry-norm tone set
+    (<code>neutral</code>/<code>info</code>/<code>success</code>/<code>warning</code>/<code>destructive</code>)
+    is what every primitive's <code>tone</code> prop resolves against. The tone, size and variant
+    values a primitive accepts are in its TypeScript types.
+  </p>
+
+  <h2>Light / dark handling</h2>
+
+  <p>
+    Light and dark aren't a separate axis from the theme matrix — they're properties of its members:
+    <code>default</code>, <code>latte</code> and <code>high-contrast</code> are light, <code>frappe</code>/<code>macchiato</code>/<code>mocha</code>
+    are dark. There's no independent "dark mode" toggle layered on top; picking a dark-flavored theme
+    <em>is</em> picking dark mode, and every token resolves to a value with sufficient contrast in
+    that theme (WCAG AA, verified per-theme for every tone family). This docs site's own chrome
+    (this page included) follows the reader's OS-level <code>prefers-color-scheme</code> the same
+    way, independently of the gallery's app-level theme state.
+  </p>
+
+  <h2>Density axis (compact / comfortable)</h2>
+
+  <p>
+    Density is a second, orthogonal axis to the theme color matrix — it changes <em>spacing</em>,
+    not color. A single root attribute, <code>data-density</code> on <code>&lt;html&gt;</code>, is the
+    whole mechanism: because Tailwind v4 emits every spacing <em>and</em> size utility as
+    <code>calc(var(--spacing) * n)</code> — padding, gap, and control <strong>heights</strong> like
+    an input's <code>h-10</code> — re-pointing the one <code>--spacing</code> token rescales the
+    entire UI's density from a single place, with <strong>no per-primitive props</strong>. Comfortable
+    (the default) keeps the 4px base rhythm; <code>data-density="compact"</code> tightens it to 0.8×.
+    Type sizes, radii, and borders are separate tokens and deliberately stay put, so compact reads as
+    <em>denser</em>, not <em>smaller-everything</em>. Every primitive responds automatically —
+    none were edited. Preview it in the gallery with
+    <code>gallery.html?density=compact</code>, exactly like <code>?theme=</code>.
+  </p>
+
+  <h2>The full token grammar</h2>
+
+  <p>
+    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the complete,
+    generated reference: every color/typography/spacing/layer/motion token, its OKLCH values across
+    all six themes, the cascade-layer order, and the enforcement policy that keeps raw palette colors
+    out of the codebase. It's generated verbatim from
+    <code>guides/design_system_tokens.md</code> at build time
+    (<code>site/scripts/gen-designer-docs.mjs</code>) — this page frames it, it doesn't duplicate it.
+  </p>
+
+  <p>
+    See also <a href="/overrides/">Overriding & Extending Styles</a> for how to bend a primitive's
+    output at the call site once you know its tokens.
+  </p>
+</DocsLayout>

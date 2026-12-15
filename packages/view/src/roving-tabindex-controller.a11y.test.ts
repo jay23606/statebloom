@@ -1,0 +1,308 @@
+// @vitest-environment happy-dom
+// a11y coverage for the generic roving-tabindex listbox primitive. House style mirrors
+// virtual-list.a11y.test.ts / CommandPaletteElement.a11y.test.ts: direct ARIA-attribute + focus
+// assertions in happy-dom — "SR test" means asserting the ARIA state a screen reader consumes
+// (role/aria-selected/tabindex), not driving literal assistive-tech software. The chosen pattern is
+// listbox/option (rationale in the header of `roving-tabindex-controller.ts`).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MountHost } from './reactive-controller.js';
+import { RovingTabindexController } from './roving-tabindex-controller.js';
+
+let container: HTMLElement;
+let items: HTMLElement[];
+
+function scaffold(n: number): { container: HTMLElement; items: HTMLElement[] } {
+  container = document.createElement('div');
+  items = Array.from({ length: n }, (_, i) => {
+    const el = document.createElement('div');
+    el.textContent = `Option ${i}`;
+    container.append(el);
+    return el;
+  });
+  document.body.append(container);
+  return { container, items };
+}
+
+function mount(n: number): {
+  container: HTMLElement;
+  controller: RovingTabindexController;
+  host: MountHost;
+  items: HTMLElement[];
+} {
+  const s = scaffold(n);
+  const host = new MountHost(() => {});
+  const controller = new RovingTabindexController(host, {
+    container: () => s.container,
+    items: () => s.items,
+  });
+  host.connect();
+  return { ...s, host, controller };
+}
+
+const key = (target: HTMLElement, k: string): void =>
+  void target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+const tabindexes = (items: HTMLElement[]): (string | null)[] =>
+  items.map((el) => el.getAttribute('tabindex'));
+
+const selected = (items: HTMLElement[]): (string | null)[] =>
+  items.map((el) => el.getAttribute('aria-selected'));
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('RovingTabindexController — listbox roles + ARIA state', () => {
+  it('applies listbox/option roles to the container and its items', () => {
+    const { container, items } = mount(3);
+    expect(container.getAttribute('role')).toBe('listbox');
+    expect(items.map((el) => el.getAttribute('role'))).toEqual(['option', 'option', 'option']);
+  });
+
+  it('starts with exactly one active item: tabindex 0 on item 0, -1 on the rest', () => {
+    const { items } = mount(3);
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
+    expect(selected(items)).toEqual(['true', 'false', 'false']);
+  });
+});
+
+describe('RovingTabindexController — keyboard navigation', () => {
+  it('ArrowDown moves the active item forward, updating tabindex, aria-selected, and focus', () => {
+    const { container, items } = mount(3);
+    key(container, 'ArrowDown');
+
+    expect(tabindexes(items)).toEqual(['-1', '0', '-1']);
+    expect(selected(items)).toEqual(['false', 'true', 'false']);
+    expect(document.activeElement).toBe(items[1]); // focus actually moved, not just attributes
+  });
+
+  it('ArrowUp moves the active item backward and focuses it', () => {
+    const { container, items } = mount(3);
+    key(container, 'ArrowDown');
+    key(container, 'ArrowDown');
+    key(container, 'ArrowUp');
+
+    expect(tabindexes(items)).toEqual(['-1', '0', '-1']);
+    expect(document.activeElement).toBe(items[1]);
+  });
+
+  it('clamps at the ends — ArrowUp on the first item and ArrowDown on the last are no-ops', () => {
+    const { container, items } = mount(3);
+    key(container, 'ArrowUp'); // already first
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
+    expect(document.activeElement).toBe(items[0]);
+
+    key(container, 'End');
+    key(container, 'ArrowDown'); // already last
+    expect(tabindexes(items)).toEqual(['-1', '-1', '0']);
+    expect(document.activeElement).toBe(items[2]);
+  });
+
+  it('Home and End jump to the first and last item and focus them', () => {
+    const { container, items } = mount(4);
+    key(container, 'End');
+    expect(tabindexes(items)).toEqual(['-1', '-1', '-1', '0']);
+    expect(selected(items)).toEqual(['false', 'false', 'false', 'true']);
+    expect(document.activeElement).toBe(items[3]);
+
+    key(container, 'Home');
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1', '-1']);
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('ignores unrelated keys and does not preventDefault them', () => {
+    const { container, items } = mount(3);
+    const ev = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+    container.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
+  });
+
+  it('stops handling keys after hostDisconnected', () => {
+    const { container, items, host } = mount(3);
+    host.disconnect();
+    key(container, 'ArrowDown');
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']); // unchanged — listener detached
+  });
+});
+
+describe('RovingTabindexController — hostUpdated re-syncs to a re-rendered item set', () => {
+  it('applies role/tabindex to items added after connect, on the next host update', () => {
+    const { container, items, host } = mount(2);
+
+    // Simulate a re-render that appended two new items: real DOM nodes + the mutable array the
+    // `items()` accessor closes over both need to reflect the new set before `hostUpdated` fires.
+    const added = Array.from({ length: 2 }, (_, i) => {
+      const el = document.createElement('div');
+      el.textContent = `Option ${items.length + i}`;
+      container.append(el);
+      return el;
+    });
+    items.push(...added);
+
+    host.requestUpdate(); // synchronous scheduler → flushes now → fans hostUpdated
+
+    expect(items.map((el) => el.getAttribute('role'))).toEqual([
+      'option',
+      'option',
+      'option',
+      'option',
+    ]);
+    // Exactly one tabindex="0" — the new items must not become extra Tab stops.
+    expect(tabindexes(items).filter((t) => t === '0')).toHaveLength(1);
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1', '-1']);
+  });
+
+  it('re-clamps activeIndex when the item set shrinks below it, on the next host update', () => {
+    const { container, items, host, controller } = mount(4);
+    key(container, 'End'); // activeIndex -> 3 (last item)
+    expect(tabindexes(items)).toEqual(['-1', '-1', '-1', '0']);
+
+    // Simulate a re-render that dropped the two trailing items (the one that was active included).
+    const removed = items.splice(2, 2);
+    for (const el of removed) el.remove();
+
+    host.requestUpdate();
+
+    expect(items).toHaveLength(2);
+    expect(tabindexes(items).filter((t) => t === '0')).toHaveLength(1);
+    expect(controller.active).toBeLessThanOrEqual(1);
+  });
+
+  it('does not move focus or fire onActiveChange from a host update (only real key moves do)', () => {
+    const onActiveChange = vi.fn();
+    const s = scaffold(3);
+    const host = new MountHost(() => {});
+    new RovingTabindexController(host, {
+      container: () => s.container,
+      items: () => s.items,
+      onActiveChange,
+    });
+    host.connect();
+
+    s.items[0]?.focus();
+    expect(document.activeElement).toBe(s.items[0]);
+
+    host.requestUpdate();
+
+    expect(onActiveChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(s.items[0]); // unmoved by the update
+  });
+});
+
+// The tab stop follows the active item, not its index: after a reorder or filter it stays on the
+// item the user was on rather than moving to whichever item now sits at the old index.
+describe('RovingTabindexController — the active ITEM survives a reorder or filter', () => {
+  it('keeps the tab stop on the same item when it moves, and re-resolves its index', () => {
+    const { container, items, host, controller } = mount(3);
+    const [a, b, c] = items as [HTMLElement, HTMLElement, HTMLElement];
+    key(container, 'ArrowDown'); // b is active
+    expect(b.getAttribute('tabindex')).toBe('0');
+
+    items.splice(0, 3, c, a, b); // reorder: b moves to index 2
+    host.requestUpdate();
+    expect(tabindexes(items)).toEqual(['-1', '-1', '0']);
+    expect(b.getAttribute('aria-selected')).toBe('true');
+    expect(controller.active).toBe(2);
+
+    items.splice(0, 1); // filter c out: b moves to index 1
+    host.requestUpdate();
+    expect(controller.active).toBe(1);
+    expect(b.getAttribute('tabindex')).toBe('0');
+
+    key(container, 'ArrowUp'); // a keyboard move starts from b's current place
+    expect(a.getAttribute('tabindex')).toBe('0');
+  });
+});
+
+// Focus entering an item by pointer or `.focus()` must move the tab stop, not only keys.
+describe('RovingTabindexController — the active item follows focus', () => {
+  it('ArrowDown after focusing item 2 lands on item 3 and survives a re-render', async () => {
+    const { items, host } = mount(5);
+    items[2]?.focus();
+    key(items[2] as HTMLElement, 'ArrowDown');
+
+    expect(document.activeElement).toBe(items[3]);
+    expect(tabindexes(items)).toEqual(['-1', '-1', '-1', '0', '-1']);
+
+    host.requestUpdate();
+    await Promise.resolve();
+    expect(items[3]?.getAttribute('tabindex')).toBe('0');
+    expect(items[3]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('focus on an item descendant selects that item; a non-item inside the container changes nothing', () => {
+    const { container, items } = mount(4);
+    const child = document.createElement('button');
+    items[2]?.append(child);
+    child.focus();
+    expect(tabindexes(items)).toEqual(['-1', '-1', '0', '-1']);
+    expect(selected(items)).toEqual(['false', 'false', 'true', 'false']);
+
+    const stray = document.createElement('button');
+    container.append(stray);
+    stray.focus();
+    expect(document.activeElement).toBe(stray);
+    expect(tabindexes(items)).toEqual(['-1', '-1', '0', '-1']);
+  });
+
+  it('does not fire onActiveChange for focus-driven changes', () => {
+    const onActiveChange = vi.fn();
+    const s = scaffold(3);
+    const host = new MountHost(() => {});
+    new RovingTabindexController(host, {
+      container: () => s.container,
+      items: () => s.items,
+      onActiveChange,
+    });
+    host.connect();
+    s.items[1]?.focus();
+    expect(onActiveChange).not.toHaveBeenCalled();
+  });
+
+  it('removes the focusin listener on hostDisconnected', () => {
+    const { items, host } = mount(3);
+    host.disconnect();
+    items[2]?.focus();
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
+  });
+});
+
+describe('RovingTabindexController — replaced container', () => {
+  it('keyboard handling follows a replaced container; disconnect detaches from it', () => {
+    const make = (): { items: HTMLElement[]; list: HTMLElement } => {
+      const list = document.createElement('ul');
+      const items = [0, 1, 2].map(() => {
+        const li = document.createElement('li');
+        list.append(li);
+        return li;
+      });
+      document.body.append(list);
+      return { list, items };
+    };
+    let current = make();
+    const old = current;
+    const host = new MountHost(() => {});
+    new RovingTabindexController(host, {
+      container: () => current.list,
+      items: () => current.items,
+    });
+    host.connect();
+
+    old.list.remove();
+    current = make();
+    host.requestUpdate(); // hostUpdated sees the new container
+    key(current.items[0]!, 'ArrowDown');
+    expect(tabindexes(current.items)).toEqual(['-1', '0', '-1']);
+
+    const oldSpy = vi.spyOn(old.list, 'removeEventListener');
+    const newSpy = vi.spyOn(current.list, 'removeEventListener');
+    host.disconnect();
+    expect(oldSpy).not.toHaveBeenCalled();
+    expect(newSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+    key(current.items[1]!, 'ArrowDown');
+    expect(tabindexes(current.items)).toEqual(['-1', '0', '-1']);
+    key(old.items[0]!, 'ArrowDown');
+    expect(tabindexes(old.items)).toEqual(['0', '-1', '-1']);
+  });
+});

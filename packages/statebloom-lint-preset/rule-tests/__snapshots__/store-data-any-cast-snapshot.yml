@@ -1,0 +1,76 @@
+id: store-data-any-cast
+snapshots:
+  "const past: any = store.projectionAt(id, 2);\n":
+    labels:
+      - source: 'past: any = store.projectionAt(id, 2)'
+        style: primary
+        start: 6
+        end: 43
+      - source: any
+        style: secondary
+        start: 12
+        end: 15
+      - source: any
+        style: secondary
+        start: 12
+        end: 15
+      - source: projectionAt
+        style: secondary
+        start: 24
+        end: 36
+      - source: store.projectionAt
+        style: secondary
+        start: 18
+        end: 36
+      - source: store.projectionAt(id, 2)
+        style: secondary
+        start: 18
+        end: 43
+  "const title = (store.project(id)?.value as any).title;\n":
+    labels:
+      - source: store.project(id)?.value as any
+        style: primary
+        start: 15
+        end: 46
+      - source: any
+        style: secondary
+        start: 43
+        end: 46
+      - source: project
+        style: secondary
+        start: 21
+        end: 28
+      - source: store.project
+        style: secondary
+        start: 15
+        end: 28
+      - source: store.project(id)
+        style: secondary
+        start: 15
+        end: 32
+      - source: store.project(id)?.value
+        style: secondary
+        start: 15
+        end: 39
+  "const todo = store.project(id) as any;\n":
+    labels:
+      - source: store.project(id) as any
+        style: primary
+        start: 13
+        end: 37
+      - source: any
+        style: secondary
+        start: 34
+        end: 37
+      - source: project
+        style: secondary
+        start: 19
+        end: 26
+      - source: store.project
+        style: secondary
+        start: 13
+        end: 26
+      - source: store.project(id)
+        style: secondary
+        start: 13
+        end: 30

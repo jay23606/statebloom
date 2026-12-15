@@ -1,0 +1,184 @@
+// The headless dropdown / context-menu shell: an owned, headless menu, the reusable primitive behind
+// every "…" overflow button. Behavioral element over light-DOM children, same shape as
+// PopoverElement/TooltipElement; styling is the consumer's, keyed off the ADR-0008 `data-state` /
+// `data-highlighted` seams. No host app coupling: registration is the caller-invoked
+// {@link defineMenu} helper rather than a module-load side-effect, which would defeat tree-shaking.
+//
+// WAI-ARIA APG "Menu Button": the trigger carries `aria-haspopup="menu"` + `aria-expanded` +
+// `aria-controls`; the content is `role="menu"`; each item is `role="menuitem"`. Focus uses roving
+// tabindex (exactly one item tabbable, arrows move real focus). A menu owns invocation + dismiss
+// semantics, so it does not reuse the generic listbox RovingTabindexController (wrong roles) but
+// implements the menu-specific keyboard model:
+//   - Trigger: Click / Enter / Space / ArrowDown open to the first item; ArrowUp opens to the last.
+//   - Menu: ArrowUp/Down (clamped), Home/End move the highlight; Enter/Space activate; Escape closes
+//     and restores focus to the trigger; Tab closes; a click outside closes.
+//   - Activating an item runs its own click, then closes and restores focus to the trigger.
+//
+// Disabled items (`aria-disabled`, never the native `disabled` attribute) are enforced by the shared
+// level behavior in `menu-level.ts` (see its header): keyboard Enter/Space never activates a disabled
+// item, a pointer click on one is stopped in the capture phase, and it stays in the roving sequence,
+// like `command-element.ts`'s `CommandItem.disabled`.
+import { AnchorController, type Placement } from '../anchor-controller.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import type { Dispose } from '../signals.js';
+import { applyRovingHighlight, bindMenuContent } from './menu-level.js';
+import {
+  initPopoverContent,
+  listenOutsidePointer,
+  setPopoverVisible,
+} from './popover-visibility.js';
+
+/**
+ * Headless menu element. Light-DOM contract:
+ *
+ * ```html
+ * <sb-menu placement="bottom-start">
+ *   <button data-menu-trigger>Actions</button>
+ *   <div data-menu-content>
+ *     <button data-menu-item @click=…>Rename</button>
+ *     <button data-menu-item @click=…>Duplicate</button>
+ *     <button data-menu-item @click=…>Delete</button>
+ *     <button data-menu-item aria-disabled="true">Archive (unavailable)</button>
+ *   </div>
+ * </sb-menu>
+ * ```
+ */
+export class MenuElement extends HTMLElementBase {
+  private trigger: HTMLElement | null = null;
+  private content: HTMLElement | null = null;
+  private open = false;
+  private disposeOutside: Dispose | null = null;
+  private disposeContent: Dispose | null = null;
+  private placement: Placement = 'bottom-start';
+
+  private readonly anchor = new AnchorController(null, {
+    floating: () => this.content,
+    placement: () => this.placement,
+    reference: () => this.trigger,
+  });
+
+  public connectedCallback(): void {
+    this.trigger = this.querySelector<HTMLElement>('[data-menu-trigger]');
+    this.content = this.querySelector<HTMLElement>('[data-menu-content]');
+    if (!this.trigger || !this.content) {
+      return;
+    }
+    const placement = this.getAttribute('placement');
+    if (placement) {
+      this.placement = placement as Placement;
+    }
+    const id = initPopoverContent(this.content, 'sb-menu', { role: 'menu' });
+    // Reset `open` to match the closed DOM just re-initialized above. Otherwise a disconnect while
+    // open (including a lit-html reorder, which is a disconnect+reconnect) leaves `open` stale `true`
+    // against the freshly-closed DOM, so the first post-reconnect trigger click (`onTriggerClick`'s
+    // `if (this.open)` branch) runs `close()`, a visual no-op, instead of `openMenu()`.
+    this.open = false;
+
+    this.trigger.setAttribute('aria-haspopup', 'menu');
+    this.trigger.setAttribute('aria-controls', id);
+    this.trigger.setAttribute('aria-expanded', 'false');
+
+    for (const item of this.items()) {
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('tabindex', '-1');
+    }
+
+    this.trigger.addEventListener('click', this.onTriggerClick);
+    this.trigger.addEventListener('keydown', this.onTriggerKeydown);
+    this.disposeContent?.();
+    this.disposeContent = bindMenuContent(this.content, {
+      close: (restoreFocus) => this.close(restoreFocus),
+      focusTrigger: () => this.trigger?.focus(),
+      itemSelector: '[data-menu-item]',
+      items: () => this.items(),
+    });
+  }
+
+  public disconnectedCallback(): void {
+    this.trigger?.removeEventListener('click', this.onTriggerClick);
+    this.trigger?.removeEventListener('keydown', this.onTriggerKeydown);
+    this.disposeContent?.();
+    this.disposeContent = null;
+    this.disposeOutside?.();
+    this.disposeOutside = null;
+    this.anchor.stop();
+  }
+
+  private items(): HTMLElement[] {
+    return Array.from(this.content?.querySelectorAll<HTMLElement>('[data-menu-item]') ?? []);
+  }
+
+  private readonly onTriggerClick = (): void => {
+    if (this.open) {
+      this.close(true);
+    } else {
+      this.openMenu(0);
+    }
+  };
+
+  private readonly onTriggerKeydown = (event: KeyboardEvent): void => {
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        this.openMenu(0);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        this.openMenu(this.items().length - 1);
+        break;
+      default:
+        break;
+    }
+  };
+
+  private openMenu(focusIndex: number): void {
+    const { content, trigger } = this;
+    if (!content || !trigger || this.open) return;
+    this.open = true;
+    trigger.setAttribute('aria-expanded', 'true');
+    setPopoverVisible(content, true);
+    this.anchor.start();
+    this.disposeOutside ??= listenOutsidePointer(
+      (target) => content.contains(target) || trigger.contains(target),
+      () => this.close(false)
+    );
+    applyRovingHighlight(this.items(), focusIndex);
+  }
+
+  /** Restore focus to the trigger only for keyboard/explicit closes; an outside click should not
+   * yank focus back to the trigger (the user is interacting elsewhere). */
+  private close(restoreFocus: boolean): void {
+    const { content, trigger } = this;
+    if (!content || !trigger || !this.open) return;
+    this.open = false;
+    trigger.setAttribute('aria-expanded', 'false');
+    setPopoverVisible(content, false);
+    this.anchor.stop();
+    this.disposeOutside?.();
+    this.disposeOutside = null;
+    if (restoreFocus) trigger.focus();
+  }
+}
+
+/** StateBloom's default tag for the menu (the `sb-*` prefix, ADR-0006 G4). A host registers under
+ * another tag by passing it to {@link defineMenu}. */
+export const MENU_DEFAULT_TAG = 'sb-menu';
+
+/**
+ * Register {@link MenuElement} under `tag` (default {@link MENU_DEFAULT_TAG}). Caller-invoked, so
+ * importing the module has no registration side-effect and stays tree-shake-safe. Guarded +
+ * idempotent via `defineElement`.
+ */
+export function defineMenu(tag: `${string}-${string}` = resolveTag('menu')): void {
+  defineElement(tag, MenuElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-menu': MenuElement;
+  }
+}

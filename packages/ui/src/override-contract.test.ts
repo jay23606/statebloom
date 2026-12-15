@@ -1,0 +1,87 @@
+// The primitive override contract. Each generic primitive accepts a `class` passthrough merged last
+// through `tailwind-merge` (via `./cn.js`), so a conflicting consumer utility deterministically beats
+// the primitive's own default, with no `!important` and no reliance on generated-CSS source order.
+// This file covers the package-standalone part: the class-string merge result and a structural
+// assertion that the primitives ship no `!important`. The cascade-`@layer` order and the
+// design-token guardrail scope are asserted app-side, against the app's own `index.css` layer order
+// and `pnpm run check:design-tokens`.
+// `cn` merges Tailwind conflicts only once the merge entry is loaded (a host does so at boot).
+import './merge.js';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { badgeClass } from './badge.js';
+import { buttonClass } from './button.js';
+import { cardClass } from './card.js';
+import { emptyStateClass } from './emptyState.js';
+import { errorStateClass } from './errorState.js';
+import { skeletonClass } from './skeleton.js';
+import { spinnerClass } from './spinner.js';
+
+const has = (cls: string, c: string): boolean => cls.split(/\s+/).includes(c);
+
+const here = dirname(fileURLToPath(import.meta.url));
+const readSrc = (name: string): string => readFileSync(resolve(here, name), 'utf8');
+
+describe('override contract — a consumer utility deterministically beats a primitive default', () => {
+  // The tone/size default and the consumer override are the same Tailwind property group, so
+  // tailwind-merge keeps only the consumer's: the default is gone, not merely ordered before it.
+  it('button: consumer padding wins the size default', () => {
+    const cls = buttonClass({ size: 'md', class: 'px-8' });
+    expect(cls).toContain('px-8');
+    expect(cls).not.toContain('px-4');
+  });
+
+  it('card: consumer elevation wins the base default', () => {
+    const cls = cardClass({ class: 'shadow-none' });
+    expect(cls).toContain('shadow-none');
+    // — the real default (a custom `@theme` token), not a class card never emits.
+    expect(has(cls, 'shadow-raised')).toBe(false);
+    expect(has(cardClass({}), 'shadow-raised')).toBe(true);
+  });
+
+  it('skeleton: a smaller width/height override replaces the default', () => {
+    const cls = skeletonClass({ class: 'h-6 w-1/2' });
+    expect(has(cls, 'w-full')).toBe(false);
+    expect(has(cls, 'h-4')).toBe(false);
+    expect(has(cls, 'w-1/2')).toBe(true);
+  });
+
+  it('spinner: a size override drops the size default', () => {
+    const cls = spinnerClass({ class: 'h-4 w-4' });
+    expect(has(cls, 'h-8')).toBe(false);
+    expect(has(cls, 'w-8')).toBe(false);
+  });
+
+  it('emptyState: p-4 replaces the default p-12', () => {
+    const cls = emptyStateClass({ title: 'x', class: 'p-4' });
+    expect(has(cls, 'p-12')).toBe(false);
+    expect(has(cls, 'p-4')).toBe(true);
+  });
+
+  it('errorState: p-2 replaces the page default p-8', () => {
+    expect(has(errorStateClass({ message: 'x', variant: 'page', class: 'p-2' }), 'p-8')).toBe(
+      false
+    );
+  });
+
+  it('custom theme tokens merge: text-xs beats text-2xs, duration-200 beats duration-fast', () => {
+    expect(has(badgeClass({ class: 'text-xs' }), 'text-2xs')).toBe(false);
+    const btn = buttonClass({ class: 'duration-200 ease-in' });
+    expect(has(btn, 'duration-fast')).toBe(false);
+    expect(has(btn, 'ease-standard')).toBe(false);
+  });
+
+  it('badge: consumer radius wins the base default', () => {
+    const cls = badgeClass({ class: 'rounded-none' });
+    expect(cls).toContain('rounded-none');
+    expect(cls).not.toContain('rounded-full');
+  });
+
+  it('no primitive reaches for `!important` — the merge and @layer order do the work', () => {
+    for (const file of ['button.ts', 'card.ts', 'badge.ts', 'input.ts']) {
+      expect(readSrc(file)).not.toContain('!important');
+    }
+  });
+});

@@ -1,0 +1,120 @@
+// Attribute ⇄ prop conversion for `defineView`'s attribute-backed `props`. Pure functions of their
+// arguments: the element module calls them from `attributeChangedCallback` and the reflecting
+// property setter.
+import { DefineViewInvalidAttributeError } from './define-view-errors.js';
+import { INVALID_ATTRIBUTE_VALUE } from './diagnostic-registry.js';
+import { emitDiagnostic } from './diagnostics.js';
+import { isProductionEnvironment } from './environment.js';
+import type { ViewPropDeclaration, ViewPropEntry, ViewPropValue } from './define-view-types.js';
+
+/** Runtime discriminant for a `props` entry: a `ViewPropDeclaration` is always an object (`default` at
+ * minimum); a bare default is always a primitive (`ViewPropValue` never includes `object`), so
+ * `typeof` alone disambiguates with no ambiguity between the two union members. */
+export function isViewPropDeclaration(entry: ViewPropEntry): entry is ViewPropDeclaration {
+  return typeof entry === 'object' && entry !== null;
+}
+
+/** `maxCount` → `max-count`. Prop names are camelCase; their observed attributes are kebab-case. */
+export function camelToKebab(name: string): string {
+  return name.replaceAll(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+}
+
+/** Built-in raw→value conversion for a {@link ViewPropDeclaration} that omits `parse`, dispatching
+ * on `typeof default`: boolean is presence, number runs through `Number` and throws on a non-finite
+ * result, string passes through. Only ever called with `raw !== null` (the caller,
+ * `coerceDeclaredAttr`, handles attribute removal itself). */
+function builtinParseAttr(raw: string, defaultValue: ViewPropValue): ViewPropValue {
+  if (typeof defaultValue === 'boolean') return true; // presence-only: reached only when raw !== null
+  if (typeof defaultValue === 'number') {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`"${raw}" does not parse to a finite number`);
+    }
+    return parsed;
+  }
+  return raw;
+}
+
+/** Apply the malformed-input policy: dev/test throws {@link DefineViewInvalidAttributeError} naming
+ * the tag, attribute, prop key, and raw value; production logs through the diagnostics channel and
+ * returns `fallback` (the declared default) instead. Shared by the parse-throw and
+ * validate-rejection call sites in `coerceDeclaredAttr` below. */
+function handleInvalidAttr<T extends ViewPropValue>(
+  ctx: { readonly attribute: string; readonly key: string; readonly viewName: string },
+  raw: string,
+  fallback: T,
+  reason: string
+): T {
+  const message =
+    `defineView("${ctx.viewName}"): attribute "${ctx.attribute}" (prop "${ctx.key}") received an ` +
+    `invalid value ${JSON.stringify(raw)} — ${reason}.`;
+  const fix =
+    'Fix: pass a value the prop declaration accepts, or remove the attribute to use the declared ' +
+    `default. See: ${INVALID_ATTRIBUTE_VALUE.url}.`;
+  if (!isProductionEnvironment()) {
+    throw new DefineViewInvalidAttributeError(
+      `[${INVALID_ATTRIBUTE_VALUE.code}] ${message} ${fix}`
+    );
+  }
+  emitDiagnostic({
+    code: INVALID_ATTRIBUTE_VALUE.code,
+    message: `${message} Falling back to the declared default. ${fix}`,
+    nodeName: ctx.viewName,
+    severity: 'warn',
+  });
+  return fallback;
+}
+
+/** Resolve a raw attribute string (or `null` when absent) against a {@link ViewPropDeclaration}:
+ * the
+ * single attribute→prop coercion path; a bare-default `props` entry is normalized to `{ default }`
+ * first.
+ * Attribute removal (`raw === null`) restores `declaration.default` verbatim, unvalidated (see that
+ * field's own doc for why). Otherwise: convert via `declaration.parse` (or the built-in dispatch), then
+ * `declaration.validate` if present; either a thrown `parse` or a `false` `validate` result routes
+ * through `handleInvalidAttr`'s fail-loud-dev/fail-soft-prod policy. */
+export function coerceDeclaredAttr<T extends ViewPropValue>(
+  raw: string | null,
+  declaration: ViewPropDeclaration<T>,
+  ctx: { readonly attribute: string; readonly key: string; readonly viewName: string }
+): T {
+  if (raw === null) return declaration.default;
+
+  let parsed: T;
+  try {
+    parsed =
+      declaration.parse !== undefined
+        ? declaration.parse(raw)
+        : (builtinParseAttr(raw, declaration.default) as T);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return handleInvalidAttr(
+      ctx,
+      raw,
+      declaration.default,
+      `its parse() converter threw: ${detail}`
+    );
+  }
+
+  if (declaration.validate !== undefined && !declaration.validate(parsed)) {
+    return handleInvalidAttr(
+      ctx,
+      raw,
+      declaration.default,
+      `validate() rejected the parsed value ${JSON.stringify(parsed)}`
+    );
+  }
+
+  return parsed;
+}
+
+/** Stringify a value for property→attribute reflection (`reflect: true`). Boolean props never reach
+ * this: reflection for a boolean uses HTML's own presence convention directly (see the property
+ * setter and pre-upgrade replay in the constructor). Uses `declaration.stringify` when given, else
+ * `String(value)`. */
+export function stringifyAttr<T extends ViewPropValue>(
+  value: T,
+  declaration: ViewPropDeclaration<T> | undefined
+): string {
+  return declaration?.stringify !== undefined ? declaration.stringify(value) : String(value);
+}

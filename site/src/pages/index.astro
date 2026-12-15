@@ -1,0 +1,116 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// First-contact page: what StateBloom is and is not, its status, why it suits coding agents,
+// how it embeds in an existing framework app, and how to leave its high-level API. Every fact here
+// is stated in more depth elsewhere; keep the two in step. The interop test counts come from
+// examples/framework-interop-conformance (`pnpm test` there reports 128 tests: 16 happy-dom cases
+// times 8 hosts; the real-browser leg runs all 18 cases).
+const ADR_0017 =
+  'https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md';
+const EXAMPLES = 'https://github.com/statebloom/statebloom/tree/main/examples/';
+---
+<DocsLayout title="Home">
+  <h1>StateBloom</h1>
+  <p>
+    StateBloom is a standalone frontend runtime and component library. Components are standard
+    custom elements, written in TypeScript, rendered with <code>lit-html</code> templates and kept
+    up to date by signals.
+  </p>
+
+  <aside class="notice">
+    <strong>Status: pre-release, not published.</strong> Every package is versioned
+    <code>0.1.0</code> and marked private. On npm their names, including the
+    <code>create-statebloom</code> scaffolder, are reserved by empty <code>0.0.1</code> placeholders
+    that contain no code. <a href="/getting-started/">Getting Started</a> says what works from a
+    source checkout today.
+  </aside>
+
+  <h2>What it is not</h2>
+  <ul>
+    <li>Not a virtual-DOM framework: there is no diffing pass, no JSX and no compiler step.</li>
+    <li>
+      Not a server renderer: there is no SSR and no hydration. An element renders its own output in
+      the browser when it connects.
+    </li>
+    <li>
+      Not a Shadow DOM library by default: components render into light DOM, and Shadow DOM is an
+      explicit opt-in.
+    </li>
+    <li>Not a replacement you have to adopt all at once. One element can live inside an existing app.</li>
+  </ul>
+
+  <h2>Why not an existing framework?</h2>
+  <p>
+    StateBloom is built for code that coding agents write and humans review. It adds no language of
+    its own: TypeScript, <code>lit-html</code> tagged templates and signals all have a large body of
+    public code that an agent has already seen. What it adds is feedback an agent can act on without
+    a person in the loop:
+  </p>
+  <ul>
+    <li>strict TypeScript types across the public API;</li>
+    <li>
+      <code>statebloom-lint-preset</code>, an oxlint config plus ast-grep rules for StateBloom's
+      authoring patterns;
+    </li>
+    <li><code>@statebloom/testing</code>, fixtures and lifecycle helpers for testing custom elements;</li>
+    <li>
+      conformance suites that run real elements in Chromium, WebKit and Firefox, and inside other
+      frameworks;
+    </li>
+    <li>
+      <code>AGENT_GUIDE.md</code>, an authoring guide shipped inside <code>@statebloom/view</code>
+      that matches the installed version.
+    </li>
+  </ul>
+  <p>
+    <a href="/comparison/">Compared with Lit, Solid and Preact Signals</a> says where StateBloom
+    differs from its closest relatives, when each of them is the better choice, and what StateBloom
+    is not: not a CRDT library, not a database and not a full framework. If your team already has a
+    framework it is happy with, keep it. The next section shows how a StateBloom element fits inside
+    it.
+  </p>
+
+  <h2>Using it inside React or Vue</h2>
+  <p>
+    A StateBloom element is a custom element, so a React or Vue app renders it like any other tag.
+    <a href={ADR_0017}>ADR-0017</a> states which DOM regions the element writes and which the host
+    framework may rerender: each region has exactly one writer.
+    <a href={`${EXAMPLES}framework-interop-conformance`}><code>examples/framework-interop-conformance</code></a>
+    checks that contract with one shared specification of 18 cases against eight hosts (plain DOM,
+    React, Vue, Svelte, Solid, Angular, Lit and Preact). Its happy-dom leg runs 128 tests (16 cases on each host);
+    its real-browser leg runs all 18 cases on each host in all three browser engines.
+    <a href={`${EXAMPLES}react-kernel-demo`}><code>examples/react-kernel-demo</code></a> is a React
+    19 app that embeds one StateBloom element whose state lives in a local-first store.
+  </p>
+  <p>
+    One difference to know before you start: React, Svelte and Solid treat a prop named
+    <code>onSomething</code> as an event listener, and Angular rejects it, so pass a callback by
+    setting the property through a ref. <a href="/coming-from-react/">Coming from React</a> and
+    <a href="/coming-from-vue/">Coming from Vue</a> map each framework's idioms onto StateBloom's.
+  </p>
+
+  <h2>The escape hatch</h2>
+  <p>
+    You can leave StateBloom's high-level API one component at a time. The
+    <a href="/tutorial/">one-spectrum tutorial</a> takes a single component through three stages:
+    a <code>defineView()</code> call, the same call hosting a controller, and finally an ejected,
+    hand-written <code>HTMLElement</code> subclass that you own line by line. <code>signal</code>,
+    <code>html</code>, <code>render</code>, <code>effect</code> and the controller carry over to the
+    ejected element unchanged, and each stage passes the same render and filter tests.
+  </p>
+
+  <h2>Where to go next</h2>
+  <ul>
+    <li><a href="/getting-started/">Getting Started</a>: install and render your first element.</li>
+    <li><a href="/concepts/">StateBloom Concepts</a>: the mental model, framework-neutral.</li>
+    <li>
+      <a href="/tutorial/">Tutorial</a>: the one-spectrum path from <code>defineView()</code> to a
+      controller to an ejected, fully owned element.
+    </li>
+    <li><a href="/api-reference/">API Reference</a>: the runtime's public surface.</li>
+    <li>
+      <a href="/components/">Component Gallery</a>: the installable styled primitives (the live
+      gallery is not published yet).
+    </li>
+  </ul>
+</DocsLayout>

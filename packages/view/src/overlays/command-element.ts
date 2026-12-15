@@ -1,0 +1,392 @@
+// The generic command primitive: a filtered, keyboard-navigated command list (a query input plus a
+// results grid), shadcn's `Command`. The host app's `CommandPaletteElement` composes it. Rationale (why a
+// grid, why a local live region, why no `data-*` seam) is in packages/view/DESIGN.md.
+//
+// This module owns the behavior: query state, the active-row index, Arrow/Enter handling,
+// `aria-activedescendant` bookkeeping, scrolling the active row into view, the markup, and the
+// polite live region. It owns no domain concept (no i18n, command registry, shortcut parsing or
+// platform detection): a host supplies flat {@link CommandItem}s, resolved strings and, optionally,
+// its own match function.
+//
+// Pattern: WAI-ARIA APG Combobox with a grid popup (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/).
+//   - The input is `role="combobox"` (`aria-expanded="true"`, `aria-controls` → the results,
+//     `aria-activedescendant` → the active cell) named by `aria-label=${config.label}`.
+//   - The results are `role="grid"`, not `role="listbox"`, with `aria-rowcount`; each result is a
+//     `role="row"` with a 1-based `aria-rowindex` wrapping a `<button role="gridcell">` carrying
+//     `aria-selected`/`aria-disabled`. The app's `CommandPaletteElement.a11y.test.ts` pins this.
+//   - Focus never leaves the input (active-descendant, not roving tabindex).
+//
+// Rules:
+//   - Filtering is the {@link CommandConfiguration.filter} hook; {@link filterCommandItems}, a
+//     case-insensitive substring match over `label` + `keywords`, is the default.
+//   - The `role="status"` live region stays inside the element, not in the shared announcer.
+//   - Row state is expressed as classes, not `data-*` attributes; consumers rely on that output.
+import { html, nothing, type TemplateResult } from 'lit-html';
+import { ifDefined } from 'lit-html/directives/if-defined.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import { render } from '../render.js';
+import { visuallyHiddenClass } from '../visually-hidden.js';
+import { clampedStep, scrollActiveIntoView } from './list-active-index.js';
+
+/**
+ * One runnable row. Carries no domain concept: a display label, optional already-formatted trailing
+ * metadata, and the single device-agnostic effect to invoke. A host that needs platform-specific
+ * shortcut glyphs (`⌘K` vs `Ctrl+K`) formats them before building this — the primitive never parses
+ * a shortcut spec.
+ */
+export interface CommandItem {
+  /** When `true` the row is announced via `aria-disabled` and never runs. */
+  readonly disabled?: boolean;
+  /** Optional trailing secondary text (e.g. a section name), rendered after the shortcut. */
+  readonly group?: string;
+  /** Stable identity for the caller; the primitive only reads it for its own bookkeeping. */
+  readonly id: string;
+  /** Extra terms the default matcher searches in addition to `label`. */
+  readonly keywords?: ReadonlyArray<string>;
+  /** Pre-resolved, display-ready label. */
+  readonly label: string;
+  /** The device-agnostic effect, invoked on Enter or click unless `disabled`. */
+  readonly run: () => void;
+  /** Display-ready shortcut text, already formatted for the platform by the caller (e.g. `'⌘K'`). */
+  readonly shortcut?: string;
+}
+
+/** The configuration a host pushes into {@link command} / {@link CommandElement}. */
+export interface CommandConfiguration {
+  /** Text shown when the query matches nothing. Default {@link DEFAULT_EMPTY_LABEL}. */
+  readonly emptyLabel?: string;
+  /**
+   * The match function. Defaults to {@link filterCommandItems} (case-insensitive substring over
+   * `label` + `keywords`). Supplied as a hook rather than baked in so a host keeps its own matching
+   * semantics; see the module header.
+   */
+  readonly filter?: (
+    items: ReadonlyArray<CommandItem>,
+    query: string
+  ) => ReadonlyArray<CommandItem>;
+  /**
+   * Prefix for the generated `id`s (`<prefix>-grid`, `<prefix>-cell-<n>`). Defaults to a
+   * per-instance unique value. Must be a valid HTML id fragment.
+   */
+  readonly idPrefix?: string;
+  /** The rows, in display order. */
+  readonly items: ReadonlyArray<CommandItem>;
+  /** Required accessible name for the results grid (`aria-label`). */
+  readonly label: string;
+  /**
+   * Called with the raw query text on every keystroke. A host that wants this debounced (the host app
+   * does, so its registry does not recompute entity results per character) debounces in its own
+   * callback; the primitive stays synchronous and owns no timers.
+   */
+  readonly onQueryChange?: (query: string) => void;
+  readonly placeholder?: string;
+  /** Live-region copy for the current match count. Default {@link defaultResultsLabel}. */
+  readonly resultsLabel?: (count: number) => string;
+  /** `data-testid` on the query input. */
+  readonly testId?: string;
+}
+
+/** The imperative surface {@link command} returns to its host. */
+export interface CommandHandle {
+  /** Push a new configuration and re-render. The active row is clamped into the new result range. */
+  configure: (configuration: CommandConfiguration) => void;
+  /** Move keyboard focus into the query input, if it is rendered. */
+  focus: () => void;
+}
+
+/** Text rendered when the query matches nothing and no `emptyLabel` was supplied. */
+export const DEFAULT_EMPTY_LABEL = 'No matching commands';
+
+/** Default live-region copy: the bare match count. */
+export const defaultResultsLabel = (count: number): string => `${count} results`;
+
+const normalize = (value: string): string => value.trim().toLowerCase();
+
+/**
+ * The default matcher: case-insensitive substring over `label` + `keywords` joined into one
+ * haystack. An empty query matches everything. Pure, and returns the same item references, so a
+ * caller's `run` closures survive filtering.
+ */
+export function filterCommandItems(
+  items: ReadonlyArray<CommandItem>,
+  query: string
+): ReadonlyArray<CommandItem> {
+  const needle = normalize(query);
+  if (!needle) return items;
+  return items.filter((item) =>
+    normalize([item.label, ...(item.keywords ?? [])].join(' ')).includes(needle)
+  );
+}
+
+// Per-instance id fallback, so two commands on one page never collide on `aria-activedescendant`
+// targets. Same approach as `combobox.ts`'s `comboboxSeq`.
+let commandSeq = 0;
+
+/**
+ * The headless command view: owns query + active-row state and renders the combobox/grid markup
+ * directly into `host`. A controller (not a base class) so a host element can compose it without a
+ * wrapper node in the DOM, which is what lets the host app's `CommandPaletteElement` use it without
+ * changing its own DOM shape. {@link CommandElement} is the thin element form over it.
+ */
+class CommandView {
+  readonly #host: HTMLElement;
+  readonly #idPrefix: string;
+  #config: CommandConfiguration;
+  #query = '';
+  #activeIndex = 0;
+
+  public constructor(host: HTMLElement, configuration: CommandConfiguration) {
+    this.#host = host;
+    this.#config = configuration;
+    this.#idPrefix = configuration.idPrefix ?? `sb-command-${(commandSeq += 1)}`;
+    this.renderView();
+  }
+
+  public configure(configuration: CommandConfiguration): void {
+    this.#config = configuration;
+    // Keep the active index valid against the (possibly changed) filtered length.
+    if (this.#activeIndex >= this.#filtered().length) {
+      this.#activeIndex = 0;
+    }
+    this.renderView();
+  }
+
+  public focus(): void {
+    this.#input()?.focus();
+  }
+
+  public renderView(): void {
+    render(this.#template(), this.#host);
+  }
+
+  get #gridId(): string {
+    return `${this.#idPrefix}-grid`;
+  }
+
+  #cellId(index: number): string {
+    return `${this.#idPrefix}-cell-${index}`;
+  }
+
+  #input(): HTMLInputElement | null {
+    return this.#host.querySelector<HTMLInputElement>('input[role="combobox"]');
+  }
+
+  #filtered(): ReadonlyArray<CommandItem> {
+    return (this.#config.filter ?? filterCommandItems)(this.#config.items, this.#query);
+  }
+
+  #run(item: CommandItem): void {
+    if (item.disabled === true) return;
+    item.run();
+  }
+
+  readonly #onInput = (event: Event): void => {
+    this.#query = (event.target as HTMLInputElement).value;
+    this.#activeIndex = 0;
+    this.renderView();
+    this.#config.onQueryChange?.(this.#query);
+  };
+
+  readonly #onKeyDown = (event: KeyboardEvent): void => {
+    // The keydown that confirms an IME composition must not move or run the active command.
+    if (event.isComposing || event.keyCode === 229) return;
+    const count = this.#filtered().length;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.#activeIndex = clampedStep(this.#activeIndex, 1, count);
+      this.renderView();
+      this.#scrollActiveIntoView();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.#activeIndex = clampedStep(this.#activeIndex, -1, count);
+      this.renderView();
+      this.#scrollActiveIntoView();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const item = this.#filtered()[this.#activeIndex];
+      if (item) {
+        this.#run(item);
+      }
+    }
+  };
+
+  // Guard-and-call is shared with ComboboxElement via `scrollActiveIntoView`; resolving the active
+  // element by cell id is what stays widget-specific. An attribute selector (rather than `#id`) so a
+  // caller-supplied `idPrefix` can never produce an unparseable selector.
+  #scrollActiveIntoView(): void {
+    scrollActiveIntoView(this.#host.querySelector(`[id="${this.#cellId(this.#activeIndex)}"]`));
+  }
+
+  #template(): TemplateResult {
+    const config = this.#config;
+    const filtered = this.#filtered();
+    const activeId = filtered.length > 0 ? this.#cellId(this.#activeIndex) : undefined;
+    return html`
+      <div class="space-y-3">
+        <div aria-live="polite" class=${visuallyHiddenClass()} role="status">
+          ${(config.resultsLabel ?? defaultResultsLabel)(filtered.length)}
+        </div>
+        <input
+          aria-activedescendant=${activeId ?? nothing}
+          aria-controls=${this.#gridId}
+          aria-expanded="true"
+          aria-label=${config.label}
+          autocomplete="off"
+          class="w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]"
+          data-testid=${config.testId ?? nothing}
+          placeholder=${ifDefined(config.placeholder)}
+          role="combobox"
+          .value=${this.#query}
+          @input=${this.#onInput}
+          @keydown=${this.#onKeyDown}
+        />
+        <div
+          aria-label=${config.label}
+          aria-rowcount=${filtered.length}
+          class="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]"
+          id=${this.#gridId}
+          role="grid"
+        >
+          ${
+            filtered.length === 0
+              ? html`<div class="px-4 py-6 text-sm text-[color:var(--text-muted)]">
+                  ${config.emptyLabel ?? DEFAULT_EMPTY_LABEL}
+                </div>`
+              : filtered.map((item, index) => this.#renderRow(item, index))
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  // SC 1.4.12 Text Spacing: the row is sized by its own padding + line box (`px-4 py-2.5`), never a
+  // fixed `h-*`, so a user text-spacing override grows the line box and the row grows with it.
+  // Unavailability is `aria-disabled`, never the native `disabled` attribute, so the row stays
+  // reachable/announceable and axe still measures its contrast.
+  #renderRow(item: CommandItem, index: number): TemplateResult {
+    const isActive = index === this.#activeIndex;
+    const stateClass = isActive
+      ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent-soft-text)]'
+      : 'text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
+    const disabledClass = item.disabled === true ? 'cursor-not-allowed opacity-60' : '';
+    return html`
+      <div
+        aria-rowindex=${index + 1}
+        class="border-b border-[color:var(--border)] last:border-0"
+        role="row"
+      >
+        <button
+          aria-disabled=${item.disabled === true}
+          aria-selected=${isActive}
+          class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
+          id=${this.#cellId(index)}
+          role="gridcell"
+          type="button"
+          @click=${() => this.#run(item)}
+          @mousemove=${() => {
+            if (this.#activeIndex !== index) {
+              this.#activeIndex = index;
+              this.renderView();
+            }
+          }}
+        >
+          <span>${item.label}</span>
+          <span class="flex items-center gap-2 text-xs text-[color:var(--text-soft)]">
+            ${
+              item.shortcut
+                ? html`<kbd
+                    class="rounded border border-[color:var(--border)] px-1.5 py-0.5 font-mono"
+                  >
+                    ${item.shortcut}
+                  </kbd>`
+                : nothing
+            }
+            ${item.group ? html`<span>${item.group}</span>` : nothing}
+          </span>
+        </button>
+      </div>
+    `;
+  }
+}
+
+/**
+ * Render a generic command list into `host` and return its imperative handle. The primitive renders
+ * directly into `host` (no wrapper node), so a host custom element composes it without changing its
+ * own DOM shape; see {@link CommandElement} for the element form and the host app's
+ * `CommandPaletteElement` for the compose-into-an-existing-element form.
+ *
+ * ```ts
+ * const palette = command(hostElement, {
+ *   items: [{ id: 'go', label: 'Go to projects', run: () => navigate('/projects') }],
+ *   label: 'Command palette',
+ * });
+ * palette.focus();
+ * ```
+ */
+export function command(host: HTMLElement, configuration: CommandConfiguration): CommandHandle {
+  const view = new CommandView(host, configuration);
+  return {
+    configure: (next: CommandConfiguration): void => view.configure(next),
+    focus: (): void => view.focus(),
+  };
+}
+
+/**
+ * The element form of {@link command}: a custom element whose light DOM is the command list.
+ * Assign {@link CommandConfiguration} to `configuration`; call {@link CommandElement.focusInput} to
+ * move focus into the query field. Focus is not moved automatically: a host that opens this inside a
+ * modal owns focus timing, and an always-visible instance must never steal focus on page load.
+ */
+export class CommandElement extends HTMLElementBase {
+  #config: CommandConfiguration | null = null;
+  #handle: CommandHandle | null = null;
+
+  public set configuration(config: CommandConfiguration) {
+    this.#config = config;
+    if (this.#handle) {
+      this.#handle.configure(config);
+    } else {
+      this.#handle = command(this, config);
+    }
+  }
+
+  public get configuration(): CommandConfiguration | null {
+    return this.#config;
+  }
+
+  public connectedCallback(): void {
+    this.style.display = 'block';
+    if (this.#config) this.#handle?.configure(this.#config);
+  }
+
+  /** Move keyboard focus into the query input. Named `focusInput` so it never shadows `HTMLElement.focus`. */
+  public focusInput(): void {
+    this.#handle?.focus();
+  }
+}
+
+/** StateBloom's default tag for the command primitive (the `sb-*` prefix, ADR-0006 G4). */
+export const COMMAND_DEFAULT_TAG = 'sb-command';
+
+/**
+ * Register {@link CommandElement} under `tag` (default {@link COMMAND_DEFAULT_TAG}). Caller-invoked
+ * and tree-shake-safe (never a module-load side-effect, which would leave elements un-upgraded when
+ * the module is tree-shaken), guarded + idempotent via `defineElement`, like
+ * `defineCombobox`/`defineMenu`.
+ *
+ * `customElements.define` throws `NotSupportedError` when one constructor is registered under a
+ * second tag, and `defineElement`'s guard cannot absorb that. A consumer that wants this element
+ * under an app tag should pass `tag` here rather than calling `defineCommand()` twice with different
+ * names.
+ */
+export function defineCommand(tag: `${string}-${string}` = resolveTag('command')): void {
+  defineElement(tag, CommandElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-command': CommandElement;
+  }
+}

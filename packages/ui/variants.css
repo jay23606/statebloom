@@ -1,0 +1,55 @@
+/*
+ * @statebloom/ui — Tailwind custom variants for StateBloom's custom-state styling seam.
+ *
+ * Hand-authored. Unlike its neighbour `tokens.css`, this file has no counterpart in `tokens.json`
+ * (DTCG 2025.10), which describes the same tokens as `tokens.css`. A Tailwind variant is not a design token, so it has no
+ * DTCG representation and cannot live in that source, hence a second, separate stylesheet.
+ *
+ * Why this file exists. StateBloom's compound primitives expose their own UI state as custom states
+ * on `ElementInternals.states` rather than as `data-*` attributes (ADR-0008's "Amendment: the
+ * unforgeable state channel"), because an attribute is writable by anyone and a custom state is
+ * not. The styling seam is therefore `:state(name)`, and Tailwind 4.2.1 ships no built-in `state-*`
+ * variant, so every state name a primitive can set needs an `@custom-variant` declaration before a
+ * utility like `state-open:ring-2` will compile.
+ *
+ * Why here and not only in the app. `tokens.css` is what a standalone adopter imports; the equivalent
+ * for these variants is this file. Declaring them only in a consuming app's stylesheet would leave
+ * adopters of `@statebloom/ui`'s styled factories unable to style component state with utilities at
+ * all: `radio-card.ts` and `segmented-control.ts` emit `state-checked:`/`state-on:` strings that
+ * would silently compile to nothing. A consuming app imports this file to enable `:state()` styling
+ * utilities without importing `tokens.css`.
+ *
+ * No `data-*` fallback. `:state()` is Baseline `newly` (2024-05-17; `widely` 2026-11-17), which
+ * ADR-0011 §2 would normally require to ship behind a capability check with a fallback. It does not
+ * here, as a recorded exception: see ADR-0011's "Amendment: the one case where the fallback IS the
+ * defect". A `:is(:state(x), [data-x])` fallback would let a forged `data-x` attribute trigger the
+ * styling again, which is what the custom-state channel exists to prevent.
+ *
+ * The one-name rule. A `CSSStateSet` is presence-only; there is no `:state(x=y)`. So a two-valued
+ * state such as open/closed is one name here (`open`), and the "closed" case is the base rule with no
+ * state selector. Adding a `state-closed` variant would be a bug, not a convenience: both names could
+ * then be absent at once.
+ *
+ * Keep in sync: one variant per state name any primitive passes to `CustomStates.set()`
+ * (`packages/view/src/custom-states.ts`). The set below is exhaustive.
+ */
+
+/* `AccordionItemElement` / `AccordionTriggerElement` / `AccordionPanelElement` (accordion.ts),
+   `SelectTriggerElement` / `SelectContentElement` (overlays/select.ts). Absence = closed. */
+@custom-variant state-open (&:state(open));
+
+/* `ToggleElement` (toggle-group.ts), both its standalone and grouped sync paths. Absence = off. */
+@custom-variant state-on (&:state(on));
+
+/* `RadioElement` (radio-group.ts). */
+@custom-variant state-checked (&:state(checked));
+
+/* `SelectItemElement` (overlays/select.ts). */
+@custom-variant state-selected (&:state(selected));
+
+/* `RadioElement`, `ToggleElement`, `AccordionTriggerElement`, `SelectItemElement`. Distinct from
+   Tailwind's built-in `disabled:` (`&:disabled`), which matches only real form controls: these are
+   custom elements with no `disabled` IDL attribute, so the native pseudo-class never applies to them.
+   The ARIA channel for the same state is `aria-disabled`, which is not styled against (ADR-0008;
+   `pnpm run check:aria-invalid-styling` enforces the sibling rule for validity). */
+@custom-variant state-disabled (&:state(disabled));

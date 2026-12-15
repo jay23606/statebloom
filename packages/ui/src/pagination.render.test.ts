@@ -1,0 +1,65 @@
+/** @vitest-environment jsdom */
+// Pagination rendering: localisable visible Previous/Next text and the zero-page state.
+import { render } from '@statebloom/view';
+import { afterEach, describe, expect, it } from 'vitest';
+import { pagination, type PaginationOptions } from './pagination.js';
+
+afterEach(() => document.body.replaceChildren());
+
+const mount = (options: PaginationOptions): HTMLElement => {
+  const c = document.createElement('div');
+  document.body.append(c);
+  render(pagination(options), c);
+  return c;
+};
+const byName = (c: HTMLElement, name: string): HTMLButtonElement | undefined =>
+  [...c.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === name);
+
+describe('pagination — visible Previous/Next text', () => {
+  it('prevLabel/nextLabel are both the accessible name and the visible text', () => {
+    const c = mount({ page: 2, pageCount: 5, prevLabel: 'Précédent', nextLabel: 'Suivant' });
+    expect(byName(c, 'Précédent')?.textContent?.trim()).toBe('Précédent');
+    expect(byName(c, 'Suivant')?.textContent?.trim()).toBe('Suivant');
+  });
+
+  it('prevText/nextText set the visible text independently of the label', () => {
+    const c = mount({
+      page: 2,
+      pageCount: 5,
+      prevLabel: 'Page précédente',
+      prevText: 'Préc.',
+      nextLabel: 'Page suivante',
+      nextText: 'Suiv.',
+    });
+    expect(byName(c, 'Page précédente')?.textContent?.trim()).toBe('Préc.');
+    expect(byName(c, 'Page suivante')?.textContent?.trim()).toBe('Suiv.');
+  });
+
+  it('keeps the English defaults when nothing is passed', () => {
+    const c = mount({ page: 2, pageCount: 5 });
+    expect(byName(c, 'Previous page')?.textContent?.trim()).toBe('Previous');
+    expect(byName(c, 'Next page')?.textContent?.trim()).toBe('Next');
+  });
+});
+
+describe('pagination — zero pages', () => {
+  it('pageCount 0 renders no "of 0" and disables both controls', () => {
+    const c = mount({ page: 1, pageCount: 0 });
+    expect(c.textContent).not.toContain('of 0');
+    expect(c.querySelector('[data-pagination-compact]')).toBeNull();
+    expect(byName(c, 'Previous page')?.disabled).toBe(true);
+    expect(byName(c, 'Next page')?.disabled).toBe(true);
+  });
+
+  it('still shows "Page N of M" when there are pages', () => {
+    const c = mount({ page: 2, pageCount: 5 });
+    expect(c.querySelector('[data-pagination-compact]')?.textContent?.trim()).toBe('Page 2 of 5');
+  });
+
+  it('a stale page is clamped for display and onPageChange is not called to correct it', () => {
+    const calls: number[] = [];
+    const c = mount({ page: 9, pageCount: 3, onPageChange: (p) => calls.push(p) });
+    expect(c.querySelector('[data-pagination-compact]')?.textContent?.trim()).toBe('Page 3 of 3');
+    expect(calls).toEqual([]);
+  });
+});

@@ -1,0 +1,598 @@
+{
+  "$schema": "https://json.schemastore.org/web-types",
+  "name": "@statebloom/view",
+  "version": "0.1.0",
+  "js-types-syntax": "typescript",
+  "description-markup": "markdown",
+  "contributions": {
+    "html": {
+      "elements": [
+        {
+          "name": "sb-accordion",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "type",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "collapsible",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`).",
+                "type": "string"
+              },
+              {
+                "name": "values",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`).",
+                "type": "readonly string[]"
+              },
+              {
+                "name": "type",
+                "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+                "type": "'multiple' | 'single'",
+                "read-only": true
+              },
+              {
+                "name": "collapsible",
+                "description": "Public accessor — the class's own `get collapsible` (no matching setter: read-only).",
+                "type": "boolean",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<AccordionChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-accordion-item",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              },
+              {
+                "name": "disabled",
+                "description": "Public accessor — the class's own `get disabled` (no matching setter: read-only).",
+                "type": "boolean",
+                "read-only": true
+              },
+              {
+                "name": "triggerId",
+                "description": "Public accessor — the class's own `get triggerId` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              },
+              {
+                "name": "panelId",
+                "description": "Public accessor — the class's own `get panelId` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-accordion-panel",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-accordion-trigger",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ]
+        },
+        {
+          "name": "sb-combobox",
+          "description": "Default tag registered by `defineCombobox()`. The tag is configurable — pass a different value to the factory to override it.",
+          "js": {
+            "properties": [
+              {
+                "name": "configuration",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
+                "type": "ComboboxConfiguration"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-command",
+          "description": "Default tag registered by `defineCommand()`. The tag is configurable — pass a different value to the factory to override it.",
+          "js": {
+            "properties": [
+              {
+                "name": "configuration",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
+                "type": "CommandConfiguration"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-context-menu",
+          "description": "Default tag registered by `defineContextMenu()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-menu",
+          "description": "Default tag registered by `defineMenu()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-menubar",
+          "description": "Default tag registered by `defineMenubar()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-overlay",
+          "description": "Default tag registered by `defineOverlay()`. The tag is configurable — pass a different value to the factory to override it.",
+          "js": {
+            "properties": [
+              {
+                "name": "configuration",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
+                "type": "OverlayConfiguration"
+              }
+            ],
+            "events": [
+              {
+                "name": "overlay-close",
+                "description": "bubbles: true, cancelable: false, composed: true",
+                "type": "CustomEvent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-popover",
+          "description": "Default tag registered by `definePopover()`. The tag is configurable — pass a different value to the factory to override it.",
+          "js": {
+            "properties": [
+              {
+                "name": "align",
+                "type": "'center' | 'end' | 'start'"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-radio",
+          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-radio-group",
+          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`).",
+                "type": "string"
+              },
+              {
+                "name": "formValue",
+                "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+                "type": "string | null",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<RadioGroupChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-resizable",
+          "description": "Default tag registered by `defineResizable()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "min",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "max",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "step",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "orientation",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "decrease-label",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "increase-label",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`).",
+                "type": "number"
+              },
+              {
+                "name": "orientation",
+                "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
+                "type": "ResizableOrientation",
+                "read-only": true
+              },
+              {
+                "name": "min",
+                "description": "Public accessor — the class's own `get min` (no matching setter: read-only).",
+                "type": "number",
+                "read-only": true
+              },
+              {
+                "name": "max",
+                "description": "Public accessor — the class's own `get max` (no matching setter: read-only).",
+                "type": "number",
+                "read-only": true
+              },
+              {
+                "name": "step",
+                "description": "Public accessor — the class's own `get step` (no matching setter: read-only).",
+                "type": "number",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<ResizableChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-select",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "multiple",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`).",
+                "type": "string"
+              },
+              {
+                "name": "values",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`).",
+                "type": "readonly string[]"
+              },
+              {
+                "name": "multiple",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set multiple`).",
+                "type": "boolean"
+              },
+              {
+                "name": "formValue",
+                "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+                "type": "FormData | string | null",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<SelectChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-select-content",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-select-item",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-select-trigger",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-toaster",
+          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it."
+        },
+        {
+          "name": "sb-toggle",
+          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "pressed",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "pressed",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set pressed`).",
+                "type": "boolean"
+              },
+              {
+                "name": "value",
+                "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+                "type": "string",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<ToggleChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-toggle-group",
+          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "type",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "value",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "value",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`).",
+                "type": "string"
+              },
+              {
+                "name": "values",
+                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`).",
+                "type": "readonly string[]"
+              },
+              {
+                "name": "type",
+                "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+                "type": "'multiple' | 'single'",
+                "read-only": true
+              }
+            ],
+            "events": [
+              {
+                "name": "change",
+                "description": "bubbles: true, cancelable: false, composed: false",
+                "type": "CustomEvent<ToggleGroupChangeDetail>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-tooltip",
+          "description": "Default tag registered by `defineTooltip()`. The tag is configurable — pass a different value to the factory to override it.",
+          "js": {
+            "properties": [
+              {
+                "name": "placement",
+                "type": "Placement"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

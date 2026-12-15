@@ -1,0 +1,361 @@
+// How statebloom-verify reads each rung's tool. Every fixture is output captured from the real tool
+// against a scaffolded app with one planted mistake (the same mistakes create-statebloom-smoke
+// plants in its `verify` step); the ast-grep and axe captures keep only the fields the reader uses.
+import { describe, expect, it } from 'vitest';
+import { parseVerifyArgs } from './cli.js';
+import {
+  axeFindings,
+  bootFindings,
+  consoleFindings,
+  formatReport,
+  litAnalyzerCompleted,
+  parseAstGrepJson,
+  parseLitAnalyzerOutput,
+  parseOxlintUnix,
+  parseTscOutput,
+} from './report.js';
+import type { BootReport, HelpLookup, RungResult } from './report.js';
+
+/** `statebloom-help <code>`'s Rewrite line for the codes these fixtures use. */
+const REWRITES: Readonly<Record<string, string>> = {
+  SB101:
+    'Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.',
+  SB201: 'Write ${count()} instead of ${count}: call the signal to read its value.',
+  SB203:
+    'Read the signal inside computed(), effect(), template() or a returned closure, or wrap a deliberate snapshot in untrack() or .peek().',
+};
+const lookup: HelpLookup = (code) => REWRITES[code];
+
+describe('typecheck rung', () => {
+  it('names the file, line and the type fix for a tsc error', () => {
+    const output =
+      "src/verify-seed.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+    expect(parseTscOutput(output)).toEqual([
+      {
+        location: 'src/verify-seed.ts:1',
+        message: "TS2322: Type 'string' is not assignable to type 'number'.",
+        fix: 'Make the value and the declared type agree.',
+      },
+    ]);
+  });
+
+  it('reports an unlocated error, such as an unreadable tsconfig', () => {
+    const [finding] = parseTscOutput("error TS5083: Cannot read file '/app/tsconfig.json'.\n");
+    expect(finding?.location).toBeUndefined();
+    expect(finding?.message).toBe("TS5083: Cannot read file '/app/tsconfig.json'.");
+  });
+});
+
+describe('template rung', () => {
+  const report = [
+    'Analyzing 9 files...',
+    '',
+    './src/verify-seed.ts',
+    '',
+    '    Unknown tag <sb-not-registered>.',
+    '    2:  nst view = html`<sb-not-registered></sb-not-registe',
+    '    no-unknown-tag-name',
+    '',
+    '',
+    '  ✖ 1 problem in 1 file (1 error, 0 warnings)',
+    '',
+  ].join('\n');
+
+  it('names the template line, the rule and how to register or correct the tag', () => {
+    expect(litAnalyzerCompleted(report)).toBe(true);
+    const [finding] = parseLitAnalyzerOutput(report);
+    expect(finding).toEqual({
+      location: 'src/verify-seed.ts:2',
+      message: 'no-unknown-tag-name: Unknown tag <sb-not-registered>.',
+      fix: expect.stringContaining('register the element with defineView({ tag })'),
+    });
+  });
+
+  it('tells a crash from a report: no summary line means lit-analyzer did not finish', () => {
+    expect(
+      litAnalyzerCompleted("TypeError: Cannot read properties of undefined (reading 'ES2022')")
+    ).toBe(false);
+  });
+});
+
+describe('lint rung', () => {
+  it('gives an SB-coded ast-grep error the registered rewrite and the help command', () => {
+    const stdout = JSON.stringify([
+      {
+        file: 'src/verify-seed.ts',
+        range: { start: { line: 2, column: 30 } },
+        ruleId: 'bare-signal-read',
+        severity: 'error',
+        note: 'To hand the signal itself to an element, use a property binding (`.prop=${signal}`).',
+        message:
+          '[SB201] Bare signal `count` in an html`` template renders the signal function, not its value. Call it: `${count()}`. See: https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read',
+      },
+      {
+        file: 'src/clock.ts',
+        range: { start: { line: 4 } },
+        ruleId: 'signal-polling',
+        severity: 'warning',
+        message: '[SB204] setInterval polls signal `count`.',
+      },
+    ]);
+    const parsed = parseAstGrepJson(stdout, lookup);
+    expect(parsed?.errors).toHaveLength(1);
+    const [error] = parsed?.errors ?? [];
+    expect(error?.location).toBe('src/verify-seed.ts:3');
+    expect(error?.fix).toContain('Write ${count()} instead of ${count}');
+    expect(error?.fix).toContain('`npx statebloom-help SB201`');
+    expect(error?.fix).toContain('property binding');
+    expect(parsed?.warnings).toEqual(['src/clock.ts:5 [SB204] setInterval polls signal `count`.']);
+  });
+
+  it('names the rule id on a finding that has no SB code', () => {
+    const stdout = JSON.stringify([
+      {
+        file: 'src/a.ts',
+        message: 'Use the registry helper.',
+        range: { start: { line: 1 } },
+        ruleId: 'no-bare-custom-element-define',
+        severity: 'error',
+      },
+      {
+        file: 'src/b.ts',
+        message: 'Registers `app-x` as a global custom element.',
+        range: { start: { line: 4 } },
+        ruleId: 'custom-element-registration',
+        severity: 'info',
+      },
+      {
+        file: 'src/c.ts',
+        message: '[SB106] Exported mount function.',
+        range: { start: { line: 0 } },
+        ruleId: 'mount-host-compose',
+        severity: 'warning',
+      },
+    ]);
+    const parsed = parseAstGrepJson(stdout, lookup);
+    expect(parsed?.errors[0]?.message).toBe(
+      '[no-bare-custom-element-define] Use the registry helper.'
+    );
+    expect(parsed?.warnings).toEqual([
+      'src/b.ts:5 [custom-element-registration] Registers `app-x` as a global custom element.',
+      'src/c.ts:1 [SB106] Exported mount function.',
+    ]);
+  });
+
+  it('treats non-JSON output as a failed scan, not as a clean one', () => {
+    expect(parseAstGrepJson('Error: Cannot find sgconfig.yml', lookup)).toBeUndefined();
+    expect(parseAstGrepJson('', lookup)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('fails on an oxlint error and keeps a warning as a note', () => {
+    const output = [
+      'src/a.ts:2:3: `debugger` statement is not allowed [Error/eslint(no-debugger)]',
+      'src/b.ts:7:1: Unused variable [Warning/eslint(no-unused-vars)]',
+      '',
+      '2 problems',
+    ].join('\n');
+    const { errors, warnings } = parseOxlintUnix(output);
+    expect(errors).toEqual([
+      {
+        location: 'src/a.ts:2',
+        message: 'eslint(no-debugger): `debugger` statement is not allowed',
+        fix: expect.stringContaining('eslint(no-debugger)'),
+      },
+    ]);
+    expect(warnings).toEqual(['src/b.ts:7 Unused variable (eslint(no-unused-vars))']);
+  });
+});
+
+const EMPTY_BOOT: BootReport = {
+  axe: true,
+  console: [],
+  contrastUnchecked: false,
+  loadErrors: [],
+  runtimeErrors: [],
+  skippedScripts: [],
+  unregistered: [],
+  violations: [],
+};
+
+describe('boot rung', () => {
+  const SB203 =
+    '[SB203] <sb-verify-seed>: A signal or prop was read at the top level of state(), which runs once per element. See: https://statebloom-docs.pages.dev/diagnostics/#top-level-signal-read.';
+
+  it('fails on a coded dev diagnostic and names its rewrite, counting repeats once', () => {
+    const { findings, notes } = consoleFindings(
+      [
+        { level: 'warn', text: 'Lit is in dev mode. Not recommended for production!' },
+        { level: 'warn', text: SB203 },
+        { level: 'warn', text: SB203 },
+      ],
+      lookup
+    );
+    expect(notes).toEqual([]);
+    expect(findings).toEqual([
+      {
+        message: `${SB203} (2 times)`,
+        fix: `${REWRITES.SB203} \`npx statebloom-help SB203\` prints the details.`,
+      },
+    ]);
+  });
+
+  it('fails on console.error, notes an uncoded warning, and points at the help command without a rewrite', () => {
+    const { findings, notes } = consoleFindings(
+      [
+        { level: 'error', text: 'TypeError: x is undefined\n    at app.ts:3' },
+        { level: 'warn', text: 'deprecated option' },
+        { level: 'warn', text: '[SB999] future code' },
+      ],
+      lookup
+    );
+    expect(findings.map((finding) => finding.message)).toEqual([
+      'console.error while the app started: TypeError: x is undefined',
+      '[SB999] future code',
+    ]);
+    expect(findings[1]?.fix).toBe('`npx statebloom-help SB999` prints the details.');
+    expect(notes).toEqual(['console.warn: deprecated option']);
+  });
+
+  it('reports a module that threw while loading and an element nothing registered', () => {
+    const { findings, notExercised } = bootFindings(
+      {
+        ...EMPTY_BOOT,
+        loadErrors: [{ src: '/src/app.ts', error: 'Error: boom\n    at /src/app.ts:4:9' }],
+        skippedScripts: ['/legacy.js'],
+        unregistered: ['sb-todo-veiw'],
+      },
+      lookup
+    );
+    expect(findings.map((finding) => [finding.location, finding.message])).toEqual([
+      ['/src/app.ts', 'loading /src/app.ts threw: Error: boom'],
+      [
+        '<sb-todo-veiw>',
+        '[SB101] <sb-todo-veiw> is in the page, and no custom element is registered for it.',
+      ],
+    ]);
+    expect(findings[1]?.fix).toContain(REWRITES.SB101);
+    expect(notExercised).toEqual([
+      'boot: /legacy.js was not loaded (only module scripts with a src are)',
+    ]);
+  });
+
+  it('does not report an unregistered element twice when the app already logged SB101 for it', () => {
+    const { findings } = bootFindings(
+      {
+        ...EMPTY_BOOT,
+        console: [
+          { level: 'warn', text: '[SB101] <sb-x> is in the DOM but no element is defined for it.' },
+        ],
+        unregistered: ['sb-x'],
+      },
+      lookup
+    );
+    expect(findings).toHaveLength(1);
+  });
+});
+
+describe('a11y rung', () => {
+  it('turns an axe violation into the element, the rule and what to resolve', () => {
+    const [finding] = axeFindings([
+      {
+        id: 'label',
+        help: 'Form elements must have labels',
+        helpUrl: 'https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI',
+        nodes: [
+          {
+            target: 'input',
+            failureSummary:
+              'Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty',
+          },
+        ],
+      },
+    ]);
+    expect(finding).toEqual({
+      location: 'input',
+      message: 'axe label: Form elements must have labels',
+      fix:
+        'Resolve any one of: Element does not have an implicit (wrapped) <label>; Element does not have an explicit <label>; aria-label attribute does not exist or is empty. ' +
+        'See https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI',
+    });
+  });
+
+  it('keeps axe\'s "all of" and "any of" groups apart (the browser rung\'s contrast check)', () => {
+    const [finding] = axeFindings([
+      {
+        id: 'color-contrast',
+        help: 'Elements must meet minimum color contrast ratio thresholds',
+        helpUrl: 'https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI',
+        nodes: [
+          {
+            target: 'main > p',
+            failureSummary:
+              'Fix any of the following:\n  Element has insufficient color contrast of 1.26 (foreground color: #777777, background color: #888888). Expected contrast ratio of 4.5:1',
+          },
+        ],
+      },
+    ]);
+    expect(finding?.fix).toBe(
+      'Resolve any one of: Element has insufficient color contrast of 1.26 (foreground color: #777777, background color: #888888). Expected contrast ratio of 4.5:1. ' +
+        'See https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI'
+    );
+  });
+});
+
+describe('the report', () => {
+  const pass = (name: RungResult['name']): RungResult => ({
+    name,
+    rerun: `check ${name}`,
+    findings: [],
+    notes: [],
+    notExercised: [],
+    status: 'pass',
+  });
+
+  it('prints the failing rung with each fix, marks later rungs as not run, and lists what was not exercised', () => {
+    const lines = formatReport([
+      pass('typecheck'),
+      {
+        ...pass('lint'),
+        status: 'fail',
+        findings: [{ location: 'src/a.ts:3', message: '[SB201] bare signal', fix: 'Call it.' }],
+        notExercised: ['lint: oxlint is not installed'],
+      },
+      { ...pass('boot'), rerun: '', status: 'not-run' },
+    ]);
+    expect(lines).toEqual([
+      'statebloom-verify',
+      '  pass  typecheck  check typecheck',
+      '  FAIL  lint       1 problem  (check lint)',
+      '        src/a.ts:3  [SB201] bare signal',
+      '          Fix: Call it.',
+      '  ----  boot       not run: stopped at lint',
+      '',
+      'Not exercised:',
+      '  - lint: oxlint is not installed',
+      '',
+      'statebloom-verify: failed at lint',
+    ]);
+  });
+
+  it('ends with ok when nothing failed, skipped rungs included', () => {
+    const lines = formatReport([
+      pass('typecheck'),
+      { ...pass('browser'), status: 'skipped', notExercised: ['browser: not requested'] },
+    ]);
+    expect(lines.at(-1)).toBe('statebloom-verify: ok');
+    expect(lines).toContain('  skip  browser    check browser');
+  });
+});
+
+describe('arguments', () => {
+  it('reads --browser and --root, and rejects anything else', () => {
+    expect(parseVerifyArgs(['--browser', '--root', 'app'], '/work')).toEqual({
+      browser: true,
+      root: '/work/app',
+    });
+    expect(parseVerifyArgs([], '/work')).toEqual({ browser: false, root: '/work' });
+    expect(parseVerifyArgs(['--fast'], '/work')).toBe(
+      'statebloom-verify: unknown argument "--fast"'
+    );
+  });
+});

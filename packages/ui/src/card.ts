@@ -1,0 +1,81 @@
+// Card primitive. A stateless lit-html template function (D2, §3):
+// `card(opts, ...children) => TemplateResult`. A surface container (border + background + elevation)
+// carrying the industry-norm `tone`/`size` axes of the §1 naming spine (`size` on the 4px spacing
+// rhythm) and emitting `@theme`-bridged utilities. No domain concepts, no interactive state (so no
+// `data-*` per ADR-0008: a Card has no UI state of its own).
+//
+// Arbitrary attribute passthrough: unlike React's `{...rest}`, lit-html has no attribute spread at
+// the `@statebloom/view` boundary (only `html`/`nothing`/`render` are re-exported; a spread/`ref`
+// directive is not), so Card accepts the common typed passthroughs (`class`, `testId`) rather than an
+// arbitrary `data-*` map. A call site that needs extra domain data-attributes on the same node wraps
+// the card in a plain (visually transparent) element carrying them.
+import { html, nothing, type TemplateResult } from '@statebloom/view/view';
+import { cn } from './cn.js';
+import { TONE_FORCED_COLORS_CLASS } from './tone-forced-colors.js';
+
+/** Semantic intent: the industry-norm tone set (§1). */
+export type CardTone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive';
+/** One size scale everywhere (§1); same vocabulary as `ButtonSize` (button.ts). */
+export type CardSize = 'sm' | 'md' | 'lg';
+
+/** Options for `card()`. */
+export interface CardOptions {
+  /**
+   * Escape-hatch extra classes: **the override contract** (§2/§9). Merged last through `cn`. Once
+   * `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically beats the
+   * primitive's own default (`card({ class: 'shadow-none' })` drops the `shadow-raised` default;
+   * `card({ size: 'lg', class: 'p-0' })` drops the `size` default's padding the same way).
+   */
+  readonly class?: string;
+  readonly size?: CardSize;
+  readonly testId?: string;
+  readonly tone?: CardTone;
+}
+
+// `print:break-inside-avoid`: a card is never split across printed pages.
+const cardBase = 'rounded-[var(--radius-lg)] border shadow-raised print:break-inside-avoid';
+
+// size → padding, all on the existing 4px spacing rhythm (`--spacing: 0.25rem`, index.css).
+const cardSizes: Record<CardSize, string> = {
+  sm: 'p-3', // 12px
+  md: 'p-4', // 16px
+  lg: 'p-6', // 24px
+};
+
+// tone → border/background/text. `neutral` is the plain surface card: a card with no semantic
+// intent should look like plain surface, not a tinted one, so it has no dedicated colour family.
+// `info` and the status tones each use their own dedicated `-soft` family
+// (`info-soft`/`info-soft-border`/`info-soft-text`). No new tokens are defined here.
+// `TONE_FORCED_COLORS_CLASS` (see `tone-forced-colors.ts`) appends a `forced-colors:`
+// border-style/decoration combination per tone, the channel that still distinguishes tones once
+// forced-colors mode replaces every `-soft*`/`border`/`bg-surface` color above with system colors.
+// `neutral` keeps the plain `border-solid` baseline (no decoration), the same "no particular status"
+// stance the un-forced palette takes for it (see above).
+const cardTones: Record<CardTone, string> = {
+  neutral: `border-border bg-surface text-app-fg ${TONE_FORCED_COLORS_CLASS.neutral}`,
+  info: `border-info-soft-border bg-info-soft text-info-soft-text ${TONE_FORCED_COLORS_CLASS.info}`,
+  success: `border-success-soft-border bg-success-soft text-success-soft-text ${TONE_FORCED_COLORS_CLASS.success}`,
+  warning: `border-warning-soft-border bg-warning-soft text-warning-soft-text ${TONE_FORCED_COLORS_CLASS.warning}`,
+  destructive: `border-destructive-soft-border bg-destructive-soft text-destructive-soft-text ${TONE_FORCED_COLORS_CLASS.destructive}`,
+};
+
+/** Compose the resolved class string for a card (exported for callers and tests). */
+export function cardClass(options: CardOptions = {}): string {
+  const { tone = 'neutral', size = 'md', class: extra } = options;
+  // `extra` last so `cn` resolves conflicts for the consumer once `@statebloom/ui/merge`
+  // is loaded (override contract, §2/§9).
+  return cn(cardBase, cardSizes[size], cardTones[tone], extra);
+}
+
+/**
+ * The generic Card primitive. Options-first, content-last (§3):
+ *
+ * ```ts
+ * card({ tone: 'neutral' }, html`<h3 class="text-base font-semibold">Title</h3>`);
+ * card({ size: 'sm' }, 'Compact surface');
+ * ```
+ */
+export function card(options: CardOptions = {}, ...children: unknown[]): TemplateResult {
+  const { testId } = options;
+  return html`<div class=${cardClass(options)} data-testid=${testId ?? nothing}>${children}</div>`;
+}

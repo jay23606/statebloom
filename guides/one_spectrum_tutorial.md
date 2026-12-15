@@ -1,0 +1,554 @@
+# The one-spectrum tutorial: one component, `defineView` → controller → eject
+
+> **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md) and
+> `reactive_controller_authoring_poc.md` · **Source of
+> truth:** `examples/devtools-demo/src/member-picker-stage{1,2,3}.ts`
+>
+> - `member-data.ts` + `member-picker.test.ts` — every code block below is copied verbatim from those
+>   files, which are typechecked and unit-tested. Nothing here is freehand markdown.
+
+StateBloom is a frontend runtime and component library: components are standard custom elements,
+written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. It has no
+virtual DOM, no JSX, no compiler step and no SSR. It is pre-release: every package is versioned
+`0.1.0` and marked private, and nothing is on npm yet.
+
+This page is StateBloom's escape hatch. `defineView` is the high-level API, and you can leave it one
+component at a time: the last stage below is a hand-written `HTMLElement` subclass that you own line
+by line, still using StateBloom's signals and templates. Every stage produces a standard custom
+element, so a React or Vue app can render any of them as a plain tag.
+[ADR-0017](../adrs/0017-progressive-custom-element-ownership.md) states which DOM regions the element
+writes and which the host framework may rerender, and `examples/framework-interop-conformance`
+checks that contract against React, Vue, Svelte, Solid and Angular hosts.
+
+[`design_system_authoring.md` §5](./design_system_authoring.md#5-one-reactive-authoring-path-adr-0006)
+asserts that StateBloom's low-ceremony `defineView` path and its audited element + `mount*` + eject path
+are "two ends of **one** spectrum, not rival frameworks." The way to demonstrate that is to watch the
+**same component**, unmodified in its essentials, move along that spectrum with no paradigm switch.
+This page does that with one component: **a filterable member picker** (a list you type into, with
+keyboard navigation), taken through three stages:
+
+1. **`defineView`** — one file, one call, internal state. No controller, no class, no `mount*`.
+2. **`defineView` + a controller** — the exact same component hosts a real `RovingTabindexController`.
+   Nothing else changes.
+3. **Eject** — rewritten as the explicit element + `mount*` + configuration split for a surface that
+   needs an audited input boundary. `signal`, `html`, `render`, `effect`, and the controller all carry
+   over verbatim.
+
+All three stages share one data file, so "the same component" is a literal claim about the code:
+every stage imports the same `Member[]` and the same `filterMembers()` pure helper from
+`examples/devtools-demo/src/member-data.ts`.
+
+```ts
+// examples/devtools-demo/src/member-data.ts
+export interface Member {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+}
+
+export const MEMBERS: readonly Member[] = [
+  { id: 'member-ada', name: 'Ada Lovelace', role: 'Engineering' },
+  { id: 'member-grace', name: 'Grace Hopper', role: 'Engineering' },
+  { id: 'member-katherine', name: 'Katherine Johnson', role: 'Design' },
+  { id: 'member-margaret', name: 'Margaret Hamilton', role: 'Engineering' },
+  { id: 'member-radia', name: 'Radia Perlman', role: 'Product' },
+];
+
+export function filterMembers(members: readonly Member[], query: string): readonly Member[] {
+  const normalized = query.trim().toLowerCase();
+  if (normalized === '') {
+    return members;
+  }
+  return members.filter((member) => member.name.toLowerCase().includes(normalized));
+}
+```
+
+---
+
+## Stage 1 — `defineView`, internal state
+
+`examples/devtools-demo/src/member-picker-stage1.ts`, in full:
+
+```ts
+import { defineView, html, signal } from '@statebloom/view';
+import { filterMembers, MEMBERS } from './member-data';
+
+export const MEMBER_PICKER_STAGE1_TAG = 'sb-member-picker-stage1';
+
+export function defineMemberPickerStage1(
+  tag: string = MEMBER_PICKER_STAGE1_TAG
+): CustomElementConstructor {
+  return defineView({
+    tag,
+    state: () => ({ query: signal('') }),
+    template: ({ query }) => {
+      const filtered = filterMembers(MEMBERS, query());
+      return html`
+        <div data-testid="member-picker">
+          <input
+            data-testid="member-picker-input"
+            placeholder="Filter members…"
+            type="text"
+            .value=${query()}
+            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
+          />
+          <ul data-testid="member-picker-list">
+            ${filtered.map(
+              (member) => html`<li data-testid="member-picker-option">${member.name}</li>`
+            )}
+          </ul>
+        </div>
+      `;
+    },
+  });
+}
+```
+
+`query` is the **only** piece of state. The template reads it, re-derives the filtered list with the
+shared pure `filterMembers()` helper, and writes it back inline from the `<input>`'s `@input` handler —
+the Solid-style colocation `defineView` is built around (the signal **is** the write API; no separate
+`dispatch`/`api` object to thread through). One file, one call: no custom-element class body, no
+`connectedCallback`/`disconnectedCallback`, no `render()` call, no `customElements.define` guard, no
+`mount*` function.
+
+**Test** (`member-picker.test.ts`, "stage 1" describe block): mounts the element, asserts all five
+members render, types `"ada"` into the input, and asserts the list narrows to `Ada Lovelace`. A second
+case asserts stage 1 applies **no** `role="listbox"`/`role="option"` attributes — the negative
+control the stage 2 test below contrasts against, proving those roles come from the controller, not
+from anything already in this template.
+
+---
+
+## Stage 1 → Stage 2: attaching a real controller
+
+```diff
+--- member-picker-stage1.ts
++++ member-picker-stage2.ts
+@@ -1,22 +1,40 @@
+-// Stage 1 of the "one spectrum" tutorial ...
+-import { defineView, html, signal } from '@statebloom/view';
++// Stage 2 of the "one spectrum" tutorial ...
++import { defineView, html, RovingTabindexController, signal } from '@statebloom/view';
+ import { filterMembers, MEMBERS } from './member-data';
+
+-export const MEMBER_PICKER_STAGE1_TAG = 'sb-member-picker-stage1';
++export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
+
+-export function defineMemberPickerStage1(
+-  tag: string = MEMBER_PICKER_STAGE1_TAG
++export function defineMemberPickerStage2(
++  tag: string = MEMBER_PICKER_STAGE2_TAG
+ ): CustomElementConstructor {
+   return defineView({
+     tag,
+-    state: () => ({ query: signal('') }),
++    state: (_props, host) => {
++      const query = signal('');
++      new RovingTabindexController(host, {
++        container: () => host.querySelector('[data-list]'),
++        items: () => [...host.querySelectorAll<HTMLElement>('[data-option]')],
++      });
++      return { query };
++    },
+     template: ({ query }) => {
+       const filtered = filterMembers(MEMBERS, query());
+       return html`
+@@ -28,9 +46,10 @@
+             .value=${query()}
+             @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
+           />
+-          <ul data-testid="member-picker-list">
++          <ul data-list data-testid="member-picker-list">
+             ${filtered.map(
+-              (member) => html`<li data-testid="member-picker-option">${member.name}</li>`
++              (member) =>
++                html`<li data-option data-testid="member-picker-option">${member.name}</li>`
+             )}
+           </ul>
+         </div>
+```
+
+That is the **entire** functional diff (file-header prose aside): the `state` factory grows a second
+parameter, `host` (the element itself, typed `ReactiveControllerHost & HTMLElement`), and constructs
+`new RovingTabindexController(host, {...})` right there. `defineView`'s generated element
+**implements `ReactiveControllerHost`**, so a primitive can self-attach its own controller from
+inside `state()`, with **no external wiring at the call site** that constructs the element
+(`document.createElement(tag)` is unchanged between stages 1 and 2; see `define-view.ts`'s
+"SELF-ATTACHMENT" design note and `define-view.test.ts`'s "lets state() self-attach a controller"
+case, which this component mirrors).
+
+The template's only change is two attribute hooks — `data-list` on the `<ul>`, `data-option` on each
+`<li>` — for the controller's injected `container`/`items` accessors to find. The controller then
+applies `role="listbox"`/`role="option"` and manages `tabindex`/`aria-selected` **itself**; nothing in
+this file sets those attributes by hand. Filtering, the input binding, and the rendered markup are
+otherwise byte-identical to stage 1.
+
+**Test** (`member-picker.test.ts`, "stage 2" describe block): the same render/filter assertions as
+stage 1 (the visible behavior is unchanged), plus two controller-specific assertions that stage 1's
+test does **not** make: the list carries `role="listbox"`, every option carries `role="option"` with
+`tabindex="0"`/`aria-selected="true"` on the first item and `tabindex="-1"`/`aria-selected="false"`
+on the rest (the roving-tabindex initial state), and an `ArrowDown` `keydown` on the list moves the
+active `tabindex` to the second option. That is the same behavior
+`roving-tabindex-controller.a11y.test.ts` asserts on the controller in isolation, exercised here
+through a real consumer.
+
+---
+
+## Stage 2 → Stage 3: the eject
+
+```diff
+--- member-picker-stage2.ts
++++ member-picker-stage3.ts
+@@ -1,59 +1,125 @@
+-// Stage 2 of the "one spectrum" tutorial ...
+-import { defineView, html, RovingTabindexController, signal } from '@statebloom/view';
+-import { filterMembers, MEMBERS } from './member-data';
++import {
++  effect,
++  html,
++  MountHost,
++  render,
++  RovingTabindexController,
++  signal,
++  type Dispose,
++} from '@statebloom/view';
++import { filterMembers, type Member } from './member-data';
+
+-export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
++export const MEMBER_PICKER_STAGE3_TAG = 'app-member-picker';
+
+-export function defineMemberPickerStage2(
+-  tag: string = MEMBER_PICKER_STAGE2_TAG
+-): CustomElementConstructor {
+-  return defineView({
+-    tag,
+-    state: (_props, host) => {
+-      const query = signal('');
+-      new RovingTabindexController(host, {
+-        container: () => host.querySelector('[data-list]'),
+-        items: () => [...host.querySelectorAll<HTMLElement>('[data-option]')],
+-      });
+-      return { query };
+-    },
+-    template: ({ query }) => {
+-      const filtered = filterMembers(MEMBERS, query());
+-      return html`
++export interface MemberPickerConfig {
++  readonly members: readonly Member[];
++  readonly onSelect: (member: Member) => void;
++}
++
++// Unit 1 — the explicit custom-element class.
++export class MemberPickerElement extends HTMLElement {
++  private readonly query = signal(''); // SAME primitive as stages 1-2
++  private config: MemberPickerConfig | undefined;
++  private dispose: Dispose | undefined;
++  private readonly host = new MountHost(() => {});
++
++  set configuration(config: MemberPickerConfig) {
++    this.config = config;
++    this.requestRender();
++  }
++
++  connectedCallback(): void {
++    this.host.connect();
++    this.dispose = effect(() => this.requestRender());
++    new RovingTabindexController(this.host, {
++      container: () => this.querySelector('[data-list]'),
++      items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
++    });
++  }
++
++  disconnectedCallback(): void {
++    this.dispose?.();
++    this.dispose = undefined;
++    this.host.disconnect();
++  }
++
++  private readonly requestRender = (): void => {
++    const config = this.config;
++    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
++    render(
++      html`
+         <div data-testid="member-picker">
+           <input
+             data-testid="member-picker-input"
+             placeholder="Filter members…"
+             type="text"
+-            .value=${query()}
+-            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
++            .value=${this.query()}
++            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+           />
+           <ul data-list data-testid="member-picker-list">
+             ${filtered.map(
+               (member) =>
+-                html`<li data-option data-testid="member-picker-option">${member.name}</li>`
++                html`<li
++                  data-option
++                  data-testid="member-picker-option"
++                  @click=${() => config?.onSelect(member)}
++                >
++                  ${member.name}
++                </li>`
+             )}
+           </ul>
+         </div>
+-      `;
+-    },
+-  });
++      `,
++      this
++    );
++  };
+ }
++
++if (!customElements.get(MEMBER_PICKER_STAGE3_TAG)) {
++  customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
++}
++
++// Unit 2 — the mount* façade.
++export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
++  const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
++  el.configuration = config;
++  container.append(el);
++  return () => {
++    el.remove();
++  };
++}
+```
+
+(elided above: the file-header comments — see `member-picker-stage3.ts` directly for the full prose.)
+
+Full file, `examples/devtools-demo/src/member-picker-stage3.ts`:
+
+```ts
+export interface MemberPickerConfig {
+  readonly members: readonly Member[];
+  readonly onSelect: (member: Member) => void;
+}
+
+// Unit 1 — the explicit custom-element class.
+export class MemberPickerElement extends HTMLElement {
+  private readonly query = signal(''); // SAME primitive as stages 1-2
+  private config: MemberPickerConfig | undefined;
+  private dispose: Dispose | undefined;
+  private readonly host = new MountHost(() => {});
+
+  /** The configuration setter (Unit 3, the audited input handshake). */
+  set configuration(config: MemberPickerConfig) {
+    this.config = config;
+    this.requestRender();
+  }
+
+  connectedCallback(): void {
+    this.host.connect();
+    this.dispose = effect(() => this.requestRender());
+    new RovingTabindexController(this.host, {
+      container: () => this.querySelector('[data-list]'),
+      items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.dispose?.();
+    this.dispose = undefined;
+    this.host.disconnect();
+  }
+
+  private readonly requestRender = (): void => {
+    const config = this.config;
+    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
+    render(
+      html`
+        <div data-testid="member-picker">
+          <input
+            data-testid="member-picker-input"
+            placeholder="Filter members…"
+            type="text"
+            .value=${this.query()}
+            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+          />
+          <ul data-list data-testid="member-picker-list">
+            ${filtered.map(
+              (member) =>
+                html`<li
+                  data-option
+                  data-testid="member-picker-option"
+                  @click=${() => config?.onSelect(member)}
+                >
+                  ${member.name}
+                </li>`
+            )}
+          </ul>
+        </div>
+      `,
+      this
+    );
+  };
+}
+
+if (!customElements.get(MEMBER_PICKER_STAGE3_TAG)) {
+  customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
+}
+
+// Unit 2 — the mount* façade.
+export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
+  const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
+  el.configuration = config;
+  container.append(el);
+  return () => {
+    el.remove();
+  };
+}
+```
+
+### What carries over verbatim (the no-paradigm-switch proof, AC2)
+
+- `signal('')` — the exact same reactive primitive, still the write API for the query text.
+- The `` html`...` `` template body: the `<input>`/`<ul>`/`<li>` markup and its `.value`/`@input`
+  bindings are unchanged from stage 2 (only `query()` becomes `this.query()`, and each option gains an
+  `@click` for the audited `onSelect`).
+- `render(...)` targeting `this` — the light-DOM, no-shadow-root rendering model is identical.
+- `effect(() => this.requestRender())` — the same "read a signal inside a re-render callback"
+  subscription idiom `defineView`'s own internals use, hand-written here instead of generated.
+- **`new RovingTabindexController(this.host, { container: () => this.querySelector('[data-list]'),
+  items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')] })`** — byte-identical
+  `container`/`items` accessors to stage 2's (`host.querySelector(...)` there is now
+  `this.querySelector(...)` here, because `this` — the element — plays the same structural role
+  `host` did in stage 2's `state()`). Nothing about the controller itself, or how it is configured,
+  changed.
+
+### What's genuinely new (the honest part)
+
+Stage 3 adds two things that were not choices in stages 1-2. Both are real costs of the audited
+boundary:
+
+1. **The configuration handshake (Unit 3).** `defineView`'s internal-state path has no input
+   channel; ejecting for an audited surface means the caller hands in `{ members, onSelect }`
+   through an explicit `el.configuration = {...}` setter (Unit 3 in the
+   POC's own counting),
+   rather than the component owning fixed internal data.
+2. **Supplying the `ReactiveControllerHost`.** `RovingTabindexController`'s constructor calls
+   `host.addController(this)` unconditionally, so it requires a real `ReactiveControllerHost`. A
+   plain `HTMLElement` subclass is not one. `defineView` handles this by generating a
+   `ReactiveControllerHost` implementation as part of the element it builds (see `define-view.ts`'s
+   `DefinedView` class). Ejecting means this class must supply that host itself. Rather than
+   hand-writing a second `addController`/`hostConnected` fan-out (duplicating `defineView`'s own
+   internal one), `MemberPickerElement` composes the headless `MountHost`, the same
+   `ReactiveControllerHost` every `mount*` controller in the app uses (`reactive-controller.ts`),
+   purely to satisfy the controller's lifecycle hooks, while painting stays driven by this element's
+   own `effect`, matching `defineView`'s internal render effect. This is the one piece of lifecycle
+   wiring the spectrum's low-ceremony end hides and its audited end must show; it reuses `MountHost`
+   rather than reinventing it.
+
+**Test** (`member-picker.test.ts`, "stage 3" describe block): the same render/filter assertions as
+stages 1-2, the same `role="listbox"`/`role="option"`/`tabindex` assertions as stage 2
+(`RovingTabindexController` behaves identically through the composed `MountHost`), a click-driven
+assertion that `onSelect` fires with the clicked `Member` (the configuration handshake carries data
+across the boundary), and a teardown case asserting that `mountMemberPicker`'s returned disposer
+removes the element.
+
+---
+
+## When to use which stage (the §5.2 boundary)
+
+Per [`design_system_authoring.md` §5](./design_system_authoring.md#5-one-reactive-authoring-path-adr-0006),
+neither end is preferred in general. It is a spectrum with a decision point:
+
+- **Default to `defineView`** (stage 1, optionally + a controller as stage 2 shows) for a
+  self-contained unit whose state is entirely internal, or whose only external inputs are simple
+  `props` values. One file, one call, no lifecycle wiring to review.
+- **Eject to the explicit element + `mount*` + configuration split** (stage 3) once a component's
+  _inputs cross a boundary that needs auditing_ — a callback contract (`onSelect`), a data shape a
+  reviewer needs to see named and typed at a call site, or a surface complex enough that separating
+  "what this component needs" (`MemberPickerConfig`) from "how it renders" earns its own review
+  attention. The signal to look for is not line count but whether an `el.configuration = {...}`
+  boundary makes the component's contract easier to review than reading a closure.
+
+Both ends read, test, and behave the same way because they share the same runtime primitives; moving
+between them is a rewrite of lifecycle wiring, never a framework swap.
+
+### The full input spectrum
+
+The member-picker's stage 1/2/3 boundary above is one axis (internal state vs. audited eject). A
+second, orthogonal axis governs _how a value crosses into a component at all_ — five points, from
+lowest to highest ceremony:
+
+1. **Attributes (`props`)** — serializable, reflected, coercible primitives only
+   (`string | number | boolean`). Observed, kebab-cased in the DOM. Reach for this when the value is
+   simple enough to legitimately live in an HTML attribute (a count, a label, a flag).
+2. **Rich properties (`properties`)** — typed objects, arrays, callbacks, and
+   [`Renderable`](../packages/view/src/define-view.ts) content, declared beside `props` in
+   the same `defineView({...})` call. Property-only: never an observed attribute, never coerced or
+   stringified, and updates dedupe by `Object.is` (the signal default), so writing the same reference
+   is a no-op and a new reference re-renders. This is the channel for "a data shape too rich for an
+   attribute, but not rich enough to justify ejecting": many callback-contract and renderable-content
+   cases can stay on `defineView` instead of moving to stage 3. `BulkActionToolbarElement`
+   is the production
+   reference for this: six individually typed `properties` entries (`labels`, `members`,
+   `projects`, `selectedIds` as arrays/objects, and `onBulkUpdate`, `onClearSelection` as callbacks)
+   instead of a single `el.configuration = {...}` setter on a hand-written element.
+3. **Events (`CustomEvent`)** — the bubbling, composed DOM boundary a component uses to notify
+   ancestors it doesn't know about, as opposed to a `properties` callback aimed at the specific caller
+   that mounted it (see the callback-vs-event decision in
+   [`statebloom_runtime_authoring_contract.md`](./statebloom_runtime_authoring_contract.md)).
+4. **Controllers** — for cross-cutting _behavior_/lifecycle (stage 2's
+   `RovingTabindexController`), not input values at all; a controller is how a component acquires a
+   capability, not how a caller hands it data.
+5. **Eject cases** — with `properties` covering rich inputs, stage 3 is for: a contract complex
+   enough that a named `configuration` type reviewed at a call site is clearer than either a closure
+   or a flat set of `properties` entries; a component that must extend a specific base class, which
+   `defineView`'s generated element cannot do (it does not expose one); or SSR/declarative-shadow-DOM
+   needs that fall outside `defineView`'s light-DOM rendering model.
+
+**Referential stability.** Because rich `properties` dedupe by `Object.is`, pass _stable_ references
+for logically unchanged inputs (a memoized array/object, not a fresh literal recomputed every render)
+to avoid needless re-renders. A `configuration` blob, by contrast, is usually re-allocated on every
+parent update and cannot skip a re-render at all. Do not hand-roll deep equality or a custom `equals`
+to chase this: use the render profiler to find out whether a component is over-rendering before
+optimizing for it, and use `defineView`'s `schedule` option to coalesce commits on high-frequency
+surfaces. The feedback lever is the profiler, not the type system.
+
+**Authoring gotcha.** A `properties` (or `props`) name must not collide with a built-in `HTMLElement`
+member (`slot`, `id`, `title`, `hidden`, and similar), nor with `defineView`'s own reserved
+`inputs.content` field (the fixed, always-present slot for captured light-DOM children). This
+paragraph is the canonical description of the rule; `define-view.ts`'s `RESERVED_VIEW_FIELDS` guard
+and its `define-view.test.ts` coverage are its executable form. `defineView` rejects a colliding
+`props`/`properties` name at **definition time**, throwing an `Error` before the element is
+registered; it does not silently shadow the native property. Pick a distinct name (`label`, not
+`slot` or `content`).
+
+---
+
+## Honest-cost table
+
+Counted from the real files (imports through the closing brace; file-header comment blocks excluded,
+matching `reactive_controller_authoring_poc.md` §1c's
+convention). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once, not per
+stage.
+
+|                                      | Stage 1 — `defineView`                       | Stage 2 — `defineView` + controller                                                                                            | Stage 3 — eject                                                                                                                                                          |
+| ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| File                                 | `member-picker-stage1.ts`                    | `member-picker-stage2.ts`                                                                                                      | `member-picker-stage3.ts`                                                                                                                                                |
+| Files / units                        | 1                                            | 1                                                                                                                              | 3 (element class, `customElements.define` guard, `mount*` façade) — 1 file                                                                                               |
+| Authoring LOC                        | ~32                                          | ~42 (+10 over stage 1)                                                                                                         | ~108                                                                                                                                                                     |
+| Lifecycle wiring written by hand     | none                                         | none (controller self-attaches via `host`)                                                                                     | connect/disconnect, `MountHost` composition, render-effect wiring, `customElements.define` guard                                                                         |
+| New concepts vs. the prior stage     | `defineView`, `signal`, `html` (3, baseline) | `host` param + controller self-attach (2 new: "controller hosting," `RovingTabindexController`'s own container/items contract) | `ReactiveControllerHost` requirement + `MountHost` composition, `connectedCallback`/`disconnectedCallback`, `configuration` setter (Unit 3), `mount*` convention (4 new) |
+| Controller identical to prior stage? | n/a (none attached)                          | n/a (first attach)                                                                                                             | **yes** — same constructor call shape, same `container`/`items` accessors                                                                                                |
+
+The stage 1 → 2 delta is the smallest possible: **+10 LOC**, zero new lifecycle concepts, because
+`defineView` absorbs the controller-hosting machinery. The stage 2 → 3 delta is the real cost of
+ejecting: LOC roughly **2.6×**, and the author needs the full custom-element lifecycle plus
+`ReactiveControllerHost`/`MountHost`, while the state primitive, the template, the event wiring, and
+the controller usage are unchanged. That is the concrete shape of "one spectrum, not two frameworks":
+the cost that changes is lifecycle ceremony, not the mental model of state/rendering/behavior.
+
+---
+
+## Where this fits
+
+- [`design_system_authoring.md` §5](./design_system_authoring.md#5-one-reactive-authoring-path-adr-0006)
+  and [§9 "Coming from React"](./design_system_authoring.md#9-coming-from-react-the-reorientation-map)
+  link here as the worked proof of the spectrum claim.
+- The component gallery links here from its header.

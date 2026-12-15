@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StateBloom app</title>
+  </head>
+  <body>
+    <main>
+      <h1>StateBloom</h1>
+
+      <!--
+        The custom elements are declared here, unregistered. `src/app.ts` (loaded as a module below)
+        registers them via `defineHelloCounter()` / `defineTodoView()` / `defineRenameTitle()` — the
+        browser upgrades whatever is already in the DOM the moment `customElements.define` runs, so
+        load order doesn't matter.
+      -->
+      <section>
+        <h2>defineView + signal</h2>
+        <sb-hello-counter></sb-hello-counter>
+      </section>
+
+      <section>
+        <h2>defineView + createLocalStore + computed</h2>
+        <sb-todo-view></sb-todo-view>
+      </section>
+
+      <section>
+        <h2>Keyboard and focus</h2>
+        <sb-rename-title></sb-rename-title>
+      </section>
+    </main>
+
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

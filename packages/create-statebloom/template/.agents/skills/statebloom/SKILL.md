@@ -1,0 +1,105 @@
+---
+name: statebloom
+description: Build user interfaces with StateBloom (@statebloom/view, @statebloom/ui, @statebloom/router, @statebloom/local-first): standard custom elements rendered with lit-html templates and kept up to date by signals. Use when writing, reviewing or debugging StateBloom components, templates, signals, forms, routing or local-first data, or when a StateBloom diagnostic (SBnnn) appears.
+---
+
+# StateBloom
+
+StateBloom builds user interfaces from standard custom elements written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. It has no virtual DOM, JSX or compiler step, so habits from other frameworks often type-check and still do the wrong thing. This skill is generated from the StateBloom documentation and matches the installed version. Full documentation: https://statebloom-docs.pages.dev/
+
+Before guessing an export or a diagnostic, ask: `npx statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
+
+## Reading order
+
+1. Read these first, in order:
+
+   - [Getting Started](https://statebloom-docs.pages.dev/getting-started/): install path and the verbatim `defineView` hello-world walkthrough.
+   - [StateBloom Concepts](https://statebloom-docs.pages.dev/concepts/): the mental model — signals, controllers, the owned-element approach — framework-neutral.
+   - [The one-spectrum tutorial](https://statebloom-docs.pages.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
+
+2. If the user or the codebase already knows another framework, read its translation page next; it maps that framework onto the concepts above:
+
+   - [Coming from React](https://statebloom-docs.pages.dev/coming-from-react/)
+   - [Coming from Vue](https://statebloom-docs.pages.dev/coming-from-vue/)
+   - [Coming from Svelte](https://statebloom-docs.pages.dev/coming-from-svelte/)
+   - [Coming from Angular](https://statebloom-docs.pages.dev/coming-from-angular/)
+   - [Coming from Solid](https://statebloom-docs.pages.dev/coming-from-solid/)
+   - [Compared with Lit, Solid and Preact Signals](https://statebloom-docs.pages.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not (not a CRDT library, not a database, not a full framework).
+
+3. Open these when the work reaches them:
+
+   - [API Reference](https://statebloom-docs.pages.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->589 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/local-first` 125, `@statebloom/observe` 69, `@statebloom/view` 333)<!-- /generated:exports -->.
+   - [Design tokens](https://statebloom-docs.pages.dev/tokens.md): the full token grammar — color, typography, spacing, layers, motion.
+   - [Override contract](https://statebloom-docs.pages.dev/override-contract.md): the `class`/tailwind-merge override contract and the `data-*` state-styling contract.
+   - [Content & Slots](https://statebloom-docs.pages.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
+   - [Editor support](https://statebloom-docs.pages.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
+   - [Accessible components](https://statebloom-docs.pages.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
+   - [Diagnostics](https://statebloom-docs.pages.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
+   - [Where's context?](https://statebloom-docs.pages.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
+   - [Security model](https://statebloom-docs.pages.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly).
+   - [Sync and conflict policy](https://statebloom-docs.pages.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.
+
+## Plan first
+
+Before writing code, write a short plan and check it against the table below:
+
+1. Name each element you will define: its tag, the attributes and properties it accepts, and the events it emits.
+2. For each element, list its state as signals, what derives from that state (computed values), and which effects touch the outside world and how each is cleaned up.
+3. Say where data comes from: component state, an async resource, or a local-first store. Say which lists need stable identity and what the key is.
+4. Map every need to a row of the table, and use that row's exports and guide instead of inventing an equivalent. A need no row covers is a question for the docs or for `statebloom-help`, not a reason to reach for another framework.
+5. Name the test that will prove each behavior, keyboard and focus behavior included.
+
+## What the framework handles for you
+
+Each row is a need StateBloom already covers: read the guide, copy the shape of the example, use the export.
+
+| Need                                                                 | Guide                                                                                                                         | Example                                                                                                                                           | Export                                                  |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Local reactive state                                                 | [Signals](https://statebloom-docs.pages.dev/concepts/#signals)                                                                | [hello-counter.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/hello-counter.ts)                   | `signal` from `@statebloom/view`                        |
+| Values derived from other state                                      | [Computed values](https://statebloom-docs.pages.dev/concepts/#computed)                                                       | [todo-store.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/todo-store.ts)                         | `computed` from `@statebloom/view`                      |
+| Side effects and their cleanup                                       | [Effects & cleanup](https://statebloom-docs.pages.dev/concepts/#effects)                                                      | [member-picker-stage3.ts](https://github.com/statebloom/statebloom/blob/main/examples/devtools-demo/src/member-picker-stage3.ts)                  | `effect` from `@statebloom/view`                        |
+| A component with typed attributes, properties and events             | [Component inputs & outputs](https://statebloom-docs.pages.dev/concepts/#inputs)                                              | [hello-counter.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/hello-counter.ts)                   | `defineView` from `@statebloom/view`                    |
+| A list that keeps each row's identity                                | [Rendering lists: .map() vs. keyedRepeat](https://statebloom-docs.pages.dev/getting-started/#lists)                           | [In the guide](https://statebloom-docs.pages.dev/getting-started/#lists)                                                                          | `keyedRepeat` from `@statebloom/view`                   |
+| Conditional classes                                                  | [Dynamic classes: cx](https://statebloom-docs.pages.dev/getting-started/#classes)                                             | [In the guide](https://statebloom-docs.pages.dev/getting-started/#classes)                                                                        | `cx` from `@statebloom/view`                            |
+| A value shared with descendants                                      | [Context](https://statebloom-docs.pages.dev/concepts/#context)                                                                | [In the guide](https://statebloom-docs.pages.dev/concepts/#context)                                                                               | `createContext` from `@statebloom/view`                 |
+| Reusable behavior tied to an element lifecycle                       | [Lifecycle & controllers](https://statebloom-docs.pages.dev/concepts/#lifecycle)                                              | [member-picker-stage3.ts](https://github.com/statebloom/statebloom/blob/main/examples/devtools-demo/src/member-picker-stage3.ts)                  | `MountHost` from `@statebloom/view`                     |
+| Form fields with labels, validation and errors                       | [Forms](https://statebloom-docs.pages.dev/concepts/#forms)                                                                    | [In the guide](https://statebloom-docs.pages.dev/concepts/#forms)                                                                                 | `field` from `@statebloom/view/forms`                   |
+| Routing                                                              | [Routing boundaries](https://statebloom-docs.pages.dev/concepts/#routing)                                                     | [router-demo](https://github.com/statebloom/statebloom/tree/main/examples/router-demo)                                                            | `matchRoutes`, `currentMatch` from `@statebloom/router` |
+| Fetching data with cancellation                                      | [Async resources](https://statebloom-docs.pages.dev/concepts/#async)                                                          | [In the guide](https://statebloom-docs.pages.dev/concepts/#async)                                                                                 | `createAsyncResource` from `@statebloom/view`           |
+| Loading a component on demand                                        | [Async resources](https://statebloom-docs.pages.dev/concepts/#async)                                                          | [lazy-loading-demo](https://github.com/statebloom/statebloom/tree/main/examples/lazy-loading-demo)                                                | `createLazyComponent` from `@statebloom/view`           |
+| Announcing a transient message to screen readers                     | [Announcements](https://statebloom-docs.pages.dev/accessibility/#live-regions)                                                | [rename-title.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/rename-title.ts)                     | `announce` from `@statebloom/view`                      |
+| Arrow-key navigation in a list, listbox or toolbar (roving tabindex) | [Keyboard interaction](https://statebloom-docs.pages.dev/accessibility/#keyboard)                                             | [member-picker-stage2.ts](https://github.com/statebloom/statebloom/blob/main/examples/devtools-demo/src/member-picker-stage2.ts)                  | `RovingTabindexController` from `@statebloom/view`      |
+| Keyboard and focus behavior, proven by a test                        | [Focus entry and return](https://statebloom-docs.pages.dev/accessibility/#focus)                                              | [rename-title.a11y.test.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/rename-title.a11y.test.ts) | `mount` from `@statebloom/testing`                      |
+| Component tests                                                      | [Testing](https://statebloom-docs.pages.dev/concepts/#testing)                                                                | [Worked example (`defineView`)](https://github.com/statebloom/statebloom/blob/main/packages/testing/README.md#worked-example-defineview)          | `mount`, `settle`, `cleanup` from `@statebloom/testing` |
+| Local-first data with optimistic writes and surfaced conflicts       | [Conflict policy: the server decides, the client never merges](https://statebloom-docs.pages.dev/local-first-sync/#conflicts) | [todo-store.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/todo-store.ts)                         | `createLocalStore` from `@statebloom/local-first`       |
+| Escaping untrusted text in templates                                 | [What is escaped](https://statebloom-docs.pages.dev/security/#escaped)                                                        | [hello-counter.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/hello-counter.ts)                   | `html` from `@statebloom/view`                          |
+| Inspecting signals, renders and store history                        | [Debugging](https://statebloom-docs.pages.dev/concepts/#debugging)                                                            | [Setup (one call)](https://github.com/statebloom/statebloom/blob/main/packages/devtools/README.md#setup-one-call)                                 | `installStatebloomDevtools` from `@statebloom/devtools` |
+
+## Before you finish
+
+Each `No SBnnn` line is a diagnostic to clear; `npx statebloom-help SBnnn` prints its docs link.
+
+- [ ] Every export used was confirmed with `npx statebloom-help <export>` or the package's API reference.
+- [ ] Templates read signals by calling them, lists use `keyedRepeat`, and no template uses `key=`.
+- [ ] Every effect and listener added outside a template is cleaned up when its element disconnects.
+- [ ] Interactive elements are native HTML first, have an accessible name, and work from the keyboard.
+- [ ] The project's type check, lint and tests pass.
+- [ ] No SB101 (Unregistered custom element in the DOM): Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.
+- [ ] No SB102 (Custom-element registration safety): Give each component its own tag name, define a subclass for the second tag, or pass an onCollision option.
+- [ ] No SB103 (Duplicate runtime copies): Install one copy: declare @statebloom/view once in your app, let @statebloom/ui, router and devtools use it as a peer, and find the second copy with `pnpm why @statebloom/view`.
+- [ ] No SB104 (MountHost update loop): Make the controller request an update only in response to a state change, never unconditionally from hostUpdated().
+- [ ] No SB105 (defineView update loop): Make the controller request an update only in response to a state change, never unconditionally from hostUpdated().
+- [ ] No SB106 (mount function without a MountHost): Create the element your class defines and append it, or build a real new MountHost(render) and call host.connect() and host.disconnect(); an empty new MountHost(() => {}) satisfies nothing.
+- [ ] No SB201 (Bare signal read in a template interpolation): Write ${count()} instead of ${count}: call the signal to read its value.
+- [ ] No SB202 (Inert key= attribute in an html template): Replace key= with keyedRepeat(items, keyFn, itemTemplate) from @statebloom/view.
+- [ ] No SB203 (Signal read at the top level of state()): Read the signal inside computed(), effect(), template() or a returned closure, or wrap a deliberate snapshot in untrack() or .peek().
+- [ ] No SB204 (Polling a signal with setInterval): Read the signal in effect(() => ...) to act when it changes, or derive a value with computed(), instead of polling it with setInterval.
+- [ ] No SB205 (Reactive cycle): Break the loop: write to a signal an effect does not read, move the write out of the effect, or read it with .peek() or untrack().
+- [ ] No SB301 (Callback prop taken for an event listener): Assign the callback as a DOM property (a ref in React and Svelte, .onX= in Vue, prop:onX= in Solid) instead of an event binding.
+- [ ] No SB302 (Invalid attribute value): Pass a value the prop declaration accepts (its parse and validate), or remove the attribute to use the declared default.
+- [ ] No SB303 (Emitting an undeclared event): Declare the event in the definition's events option, or emit a name that is declared.
+- [ ] No SB401 (Virtual list without a row identity): Pass rowId: (row) => row.id to createVirtualList.
+- [ ] No SB402 (Unregistered icon name): Register the icon with registerIcons({ name: entry }) at boot, or correct the name.
+- [ ] No SB403 (Hand-built overlay): Use dialog(), alertDialog() or drawer() from @statebloom/ui, or sb-popover, sb-menu, sb-tooltip, sb-select or sb-combobox from @statebloom/view.
+- [ ] No SB501 (any on store data): Type the store (createLocalStore<Todo>(...)) and use the typed projection, or parse the value, instead of casting it to any.
+- [ ] No SB601 (Latency budget exceeded): Make the measured work faster, or raise the budget for that gate on purpose; lenient mode reports the overrun without throwing.

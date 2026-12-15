@@ -1,0 +1,515 @@
+// Headless compound RadioGroup, following ADR-0010's "native compound parts" convention in the same
+// shape as `overlays/select.ts`:
+//
+//   <sb-radio-group value=${v} name="plan" @change=${onChange}>
+//     <sb-radio value="a">Alpha</sb-radio>
+//     <sb-radio value="b">Beta</sb-radio>
+//   </sb-radio-group>
+//
+// Root-level, not an overlay: a radio group has no popover or anchoring, so it lives at the package
+// root and is exported from the main barrel.
+//
+// Parts and context (ADR-0010, design_system_authoring.md §5d): the Root (`RadioGroupElement`) owns
+// all state and provides it through one `ContextProvider` over `RADIO_GROUP_CONTEXT`, a stable handle
+// whose reactive fields are `ReadonlySignal`s. Each `RadioElement` registers once on connect and
+// re-syncs its `aria-checked`/`tabindex`/custom states through its own `effect()`.
+//
+// Pattern: WAI-ARIA APG "Radio Group". `role="radiogroup"` on the Root, `role="radio"` +
+// `aria-checked` on each radio. Roving tabindex: exactly one radio has `tabindex="0"` (the checked
+// one, or the first enabled one when nothing is checked); every other radio has `tabindex="-1"`.
+//
+// Keyboard (stated for LTR):
+//   ArrowDown / ArrowRight   focus and select the next enabled radio (wraps)
+//   ArrowUp / ArrowLeft      focus and select the previous enabled radio (wraps)
+//   Space                    select the focused radio
+// Under `dir=rtl` the horizontal pair inverts; the vertical pair and Space never do (see
+// `text-direction.ts` and design_system_authoring.md §5j). Disabled radios (their own `disabled` or
+// the group's) are skipped by arrows and reject click/Space.
+//
+// Keys reach the model only from a radio or its decorative content (an icon, a label span). A control
+// placed in the group outside the radios keeps its own keys, and so does an editable control nested
+// inside a radio (an `input`, `textarea`, `select`, `contenteditable` region or form-associated custom
+// element, see `editable-control.ts`): its keys and clicks neither select the radio nor move focus.
+//
+// The keyboard model is hand-rolled here: `RovingTabindexController` hardcodes `role="listbox"`/
+// `role="option"`/`aria-selected`, the wrong roles for a radiogroup.
+//
+// The Root is form-associated: the selected value is submitted under its `name` through
+// `ElementInternals.setFormValue`. It emits a `change` `CustomEvent` on every selection commit.
+//
+// Imports only sibling `@statebloom/view` modules and ships no human text (enforced by `just
+// statebloom-layering-check`). Rationale and trade-offs: packages/view/DESIGN.md, `radio-group.ts`.
+import { CompoundHostElement } from './compound-host-element.js';
+import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
+import { defineElement, getTagPrefix } from './define-element.js';
+import { isInsideEditableControl } from './editable-control.js';
+import {
+  effect,
+  readonly,
+  signal,
+  type Dispose,
+  type ReadonlySignal,
+  type Signal,
+} from './signals.js';
+import { resolveTextDirection } from './text-direction.js';
+
+/** A registered radio, as the Root sees it — its current value and disabled state, and the DOM node
+ * (for DOM-order sorting during arrow navigation). Supplied by `RadioElement` on registration. */
+export interface RadioItemHandle {
+  readonly disabled: () => boolean;
+  readonly element: HTMLElement;
+  readonly value: () => string;
+}
+
+/**
+ * The compound RadioGroup's shared state + callbacks, provided by the Root over
+ * {@link RADIO_GROUP_CONTEXT} and consumed by the `radio` part. The reactive fields are
+ * {@link ReadonlySignal}s so the part re-syncs by reading them inside its own `effect()`; the
+ * callbacks are stable, Root-bound methods a part invokes to drive state (registration, selection).
+ * This is the entire seam between the Root and its parts.
+ */
+export interface RadioGroupContext {
+  /** Whether the whole group is disabled (the Root's own `disabled` attribute). A radio combines this
+   * with its own `disabled` attribute. */
+  readonly disabled: ReadonlySignal<boolean>;
+  /** Whether `value` is currently selected (untracked point read — pair with `selectedValue` in an
+   * effect for reactivity). */
+  isSelected(value: string): boolean;
+  /** A registered radio's own `disabled` attribute changed; the Root recomputes the roving tab stop.
+   * Call from an attribute callback, never from inside an effect. */
+  itemDisabledChanged(): void;
+  /** Register a radio with the Root; returns an unregister to call on the radio's disconnect. */
+  registerItem(handle: RadioItemHandle): () => void;
+  /** Commit a selection. Emits `change`. */
+  select(value: string): void;
+  /** The currently selected value, or `null` when nothing is selected. */
+  readonly selectedValue: ReadonlySignal<string | null>;
+  /** The value of the radio that is the group's single roving tab stop (`tabindex="0"`): the selected
+   * value, or — when nothing is selected — the first enabled radio's value. `null` when there is no
+   * enabled radio yet. */
+  readonly tabStopValue: ReadonlySignal<string | null>;
+}
+
+/** The context key the `radio` part requests. A `Symbol` gives it unique identity; the phantom brand
+ * types the value both sides agree on (see `createContext`). */
+export const RADIO_GROUP_CONTEXT: Context<RadioGroupContext> = createContext<RadioGroupContext>(
+  Symbol('sb-radio-group-context')
+);
+
+/** Detail of the `change` `CustomEvent` the Root emits on every selection commit. */
+export interface RadioGroupChangeDetail {
+  readonly value: string;
+}
+
+/**
+ * The RadioGroup root. Owns state, provides {@link RADIO_GROUP_CONTEXT}, owns keyboard (roving
+ * tabindex; APG radiogroup arrow/Space model), and is form-associated. Renders nothing itself; its
+ * light-DOM children (the `radio` parts) are the view.
+ */
+export class RadioGroupElement extends CompoundHostElement {
+  public static readonly formAssociated = true;
+
+  // Reactive state (all mutations happen from user events or item registration, never from inside
+  // an effect, so no `ReactiveCycleError` is possible).
+  readonly #selectedSig: Signal<string | null> = signal<string | null>(null);
+  readonly #tabStopSig: Signal<string | null> = signal<string | null>(null);
+  readonly #disabledSig: Signal<boolean> = signal(false);
+  // Disabled state inherited from an ancestor `<fieldset disabled>` / disabled form, as reported by the
+  // browser's `formDisabledCallback`. Combined with the root's own `disabled` attribute in
+  // `#syncDisabled`, never derived from either alone, so enabling the fieldset cannot override an
+  // explicit root `disabled`.
+  #formDisabled = false;
+  // The authored default a native `form.reset()` restores: the `value` attribute, captured on first
+  // connect (covers a programmatic `.value` set before connection) and refreshed whenever the
+  // attribute changes. Later programmatic `.value` writes do not redefine it (native `defaultValue`).
+  #defaultValue: string | null | undefined = undefined;
+  /** The authored `value` attribute has been consumed (first connect). */
+  #initialised = false;
+
+  readonly #items = new Set<RadioItemHandle>();
+  #contextProvider: ContextProvider<RadioGroupContext> | null = null;
+
+  readonly #context: RadioGroupContext = {
+    disabled: readonly(this.#disabledSig),
+    isSelected: (value) => this.#selectedSig.peek() === value,
+    itemDisabledChanged: () => this.#recomputeTabStop(),
+    registerItem: (handle) => this.#registerItem(handle),
+    select: (value) => this.#select(value),
+    selectedValue: readonly(this.#selectedSig),
+    tabStopValue: readonly(this.#tabStopSig),
+  };
+
+  public static get observedAttributes(): readonly string[] {
+    return ['value', 'disabled'];
+  }
+
+  /** Controlled selected value (empty string ⇒ nothing selected). */
+  public get value(): string {
+    return this.#selectedSig.peek() ?? '';
+  }
+
+  public set value(next: string) {
+    this.#selectedSig.set(next === '' ? null : next);
+    this.#recomputeTabStop();
+    this.#syncFormValue();
+  }
+
+  /** The value the element contributes to a form under its `name` attribute: the selected value, or
+   * `null` when nothing is selected. Exposed for tests and introspection (as Select's `formValue`). */
+  public get formValue(): string | null {
+    return this.#selectedSig.peek();
+  }
+
+  public connectedCallback(): void {
+    // The authored `value` seeds the first connect only; a later re-insertion must keep a
+    // selection the user (or `value = ''`) cleared rather than resurrect the attribute.
+    if (!this.#initialised) {
+      this.#initialised = true;
+      this.upgradeProperties('value');
+      const attrValue = this.getAttribute('value');
+      if (attrValue !== null && attrValue !== '' && this.#selectedSig.peek() === null) {
+        this.#selectedSig.set(attrValue);
+      }
+    }
+    this.#defaultValue ??= this.#selectedSig.peek();
+    this.#syncDisabled();
+    this.ariaDefaults.set('role', 'radiogroup');
+    // Provide the context before children connect (they dispatch `context-request` from their own
+    // `connectedCallback`, which runs after this one in tree order; see context.ts's light-DOM note).
+    if (!this.#contextProvider) {
+      this.#contextProvider = new ContextProvider<RadioGroupContext>(
+        this,
+        () => this,
+        RADIO_GROUP_CONTEXT,
+        this.#context
+      );
+    }
+    this.addEventListener('keydown', this.#onKeydown);
+    this.connectHost();
+    this.#recomputeTabStop();
+    this.#syncFormValue();
+  }
+
+  public disconnectedCallback(): void {
+    this.removeEventListener('keydown', this.#onKeydown);
+    this.disconnectHost();
+  }
+
+  public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (name === 'value') {
+      this.#selectedSig.set(value === null || value === '' ? null : value);
+      this.#defaultValue = this.#selectedSig.peek();
+      this.#recomputeTabStop();
+      this.#syncFormValue();
+    } else if (name === 'disabled') {
+      this.#syncDisabled();
+    }
+  }
+
+  /** Native form lifecycle: the browser calls this when an ancestor `<fieldset disabled>` (or the
+   * form) toggles this control's inherited disabled state. */
+  public formDisabledCallback(disabled: boolean): void {
+    this.#formDisabled = disabled;
+    this.#syncDisabled();
+  }
+
+  /** Native form lifecycle: the browser calls this on `form.reset()`. Restores the authored
+   * default through the same selected/tab-stop/form-value paths a selection uses, without emitting a
+   * user `change` event. */
+  public formResetCallback(): void {
+    this.#selectedSig.set(this.#defaultValue ?? null);
+    this.#recomputeTabStop();
+    this.#syncFormValue();
+  }
+
+  /** Native form lifecycle: the browser calls this on history/session restore and autofill with
+   * the value `setFormValue` last stored (the selected radio's value, or `null` for none). Applied
+   * through the same selected/tab-stop/form-value paths as a reset, without a user `change` event. */
+  public formStateRestoreCallback(
+    state: File | FormData | string | null,
+    _mode: 'autocomplete' | 'restore'
+  ): void {
+    if (state !== null && typeof state !== 'string') {
+      return;
+    }
+    this.#selectedSig.set(state === null || state === '' ? null : state);
+    this.#recomputeTabStop();
+    this.#syncFormValue();
+  }
+
+  #syncDisabled(): void {
+    this.#disabledSig.set(this.hasAttribute('disabled') || this.#formDisabled);
+  }
+
+  /** Registered radios in DOM order (robust to registration order via `compareDocumentPosition`). */
+  #orderedItems(): RadioItemHandle[] {
+    return [...this.#items].sort((a, b) =>
+      // DOCUMENT_POSITION_FOLLOWING is set when `b` follows `a` in the document → `a` sorts first.
+      (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        ? -1
+        : 1
+    );
+  }
+
+  #enabledItems(): RadioItemHandle[] {
+    return this.#orderedItems().filter((item) => !item.disabled());
+  }
+
+  /** The registered handle whose element is `node`, or `undefined` when `node` is not one of ours
+   * (or not an element at all — e.g. `document.activeElement` is `null` before any focus). A node
+   * inside a radio (a label span, an icon) resolves to that radio; a node in an editable control
+   * nested in a radio does not, because the control owns its keys. */
+  #itemAt(node: EventTarget | null): RadioItemHandle | undefined {
+    const target = node as Node | null;
+    if (target === null || typeof target.nodeType !== 'number') return undefined;
+    for (const item of this.#items) {
+      if (item.element.contains(target)) {
+        return isInsideEditableControl(target, item.element) ? undefined : item;
+      }
+    }
+    return undefined;
+  }
+
+  #recomputeTabStop(): void {
+    const selected = this.#selectedSig.peek();
+    // Only a registered, enabled radio carrying the selected value can hold the tab stop. A value
+    // that matches no radio (stale, or its radio was removed) or a disabled match falls through to
+    // the first enabled radio; each registration recomputes, so first render converges.
+    const selectedItem = this.#orderedItems().find((item) => item.value() === selected);
+    if (selectedItem && !selectedItem.disabled()) {
+      this.#tabStopSig.set(selectedItem.value());
+      return;
+    }
+    this.#tabStopSig.set(this.#enabledItems()[0]?.value() ?? null);
+  }
+
+  #registerItem(handle: RadioItemHandle): () => void {
+    this.#items.add(handle);
+    this.#recomputeTabStop();
+    return () => {
+      this.#items.delete(handle);
+      this.#recomputeTabStop();
+    };
+  }
+
+  #select(value: string): void {
+    this.#selectedSig.set(value);
+    this.#recomputeTabStop();
+    this.#syncFormValue();
+    this.#emitChange(value);
+  }
+
+  #emitChange(value: string): void {
+    this.dispatchEvent(
+      new CustomEvent<RadioGroupChangeDetail>('change', {
+        bubbles: true,
+        detail: { value },
+      })
+    );
+  }
+
+  /** The index (into `items`, an enabled-only, DOM-ordered list) of the radio arrow navigation should
+   * move relative to: the currently DOM-focused radio if there is one, else the selected value, else
+   * the current tab stop. Returns -1 when none of those resolve to a member of `items`. */
+  #currentIndex(items: readonly RadioItemHandle[]): number {
+    const focused = this.#itemAt(document.activeElement);
+    const current = focused?.value() ?? this.#selectedSig.peek() ?? this.#tabStopSig.peek();
+    return items.findIndex((item) => item.value() === current);
+  }
+
+  /** Move by `delta` (±1) among the enabled radios, wrapping at the ends — selecting AND focusing the
+   * destination in one stroke, per APG radiogroup (checked state follows arrow focus). */
+  #moveSelection(delta: number): void {
+    const items = this.#enabledItems();
+    if (items.length === 0) return;
+    const currentIndex = this.#currentIndex(items);
+    const start = currentIndex < 0 ? 0 : currentIndex;
+    const next = (((start + delta) % items.length) + items.length) % items.length;
+    const item = items[next];
+    if (!item) return;
+    this.#select(item.value());
+    item.element.focus();
+  }
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    if (this.#disabledSig.peek()) return;
+    // Only keys on one of this root's own radios are handled; a nested input, textarea or button,
+    // and an editable control inside a radio, keep their own keys (typing, caret movement,
+    // activation).
+    const origin = this.#itemAt(event.target);
+    if (origin === undefined) return;
+    // The horizontal pair inverts under `dir=rtl` (the next radio is the visually-left one); the
+    // vertical pair never does, because `direction` mirrors the inline axis only. Resolved
+    // per-keystroke off the element; see `text-direction.ts`'s header.
+    const inline = resolveTextDirection(this) === 'rtl' ? -1 : 1;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        this.#moveSelection(1);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        this.#moveSelection(-1);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        this.#moveSelection(inline);
+        break;
+      case 'ArrowLeft':
+        event.preventDefault();
+        this.#moveSelection(-inline);
+        break;
+      case ' ': {
+        event.preventDefault();
+        if (!origin.disabled()) this.#select(origin.value());
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  #syncFormValue(): void {
+    // The element's single `ElementInternals` handle lives on `ariaDefaults`: `attachInternals()`
+    // may be called at most once per element, so form participation and the ARIA-default writer share
+    // it. It is `null` where the environment implements no `attachInternals()` at all (happy-dom), and
+    // jsdom exposes the handle but not always `setFormValue`; guard both so unit tests do not throw.
+    const internals = this.ariaDefaults.internals;
+    if (internals !== null && typeof internals.setFormValue === 'function') {
+      internals.setFormValue(this.#selectedSig.peek());
+    }
+  }
+}
+
+/**
+ * A single radio. `role="radio"` plus `aria-checked`; registers with the Root so the Root knows the
+ * radio set and order, and exposes `:state(checked)`/`:state(disabled)` custom states. Click and
+ * Space (bubbled to the Root, which owns keyboard) select; the Root's roving-tabindex model drives
+ * this radio's `tabindex`.
+ */
+export class RadioElement extends CompoundHostElement {
+  #groupContext: RadioGroupContext | null = null;
+  #disposeEffect: Dispose | undefined = undefined;
+  #unregister: (() => void) | undefined = undefined;
+  // The radio's own `disabled` attribute as a signal, so the sync effect re-runs when it flips.
+  readonly #ownDisabledSig: Signal<boolean> = signal(false);
+  // The radio's own `value` attribute as a signal, so the sync effect re-runs when it changes.
+  readonly #valueSig: Signal<string> = signal('');
+
+  constructor() {
+    super();
+    // One-shot read (subscribe:false): the provided handle is stable, so a subscription would never
+    // re-fire. The callback runs synchronously during `connectHost()` below (inside this element's
+    // own `connectedCallback`), or from a microtask once a Root defined later starts providing (see
+    // context.ts). Neither is inside an effect, so it is safe to mutate Root state there.
+    new ContextConsumer<RadioGroupContext>(
+      this,
+      () => this,
+      RADIO_GROUP_CONTEXT,
+      (value) => this.#receive(value),
+      { subscribe: false }
+    );
+  }
+
+  public static get observedAttributes(): readonly string[] {
+    return ['value', 'disabled'];
+  }
+
+  public get value(): string {
+    return this.getAttribute('value') ?? '';
+  }
+
+  public connectedCallback(): void {
+    this.connectHost();
+  }
+
+  public disconnectedCallback(): void {
+    this.#disposeEffect?.();
+    this.#disposeEffect = undefined;
+    this.removeEventListener('click', this.#onClick);
+    this.#unregister?.();
+    this.#unregister = undefined;
+    this.disconnectHost();
+  }
+
+  public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (name === 'value') {
+      this.#valueSig.set(value ?? '');
+    } else if (name === 'disabled') {
+      this.#ownDisabledSig.set(value !== null);
+    } else {
+      return;
+    }
+    this.#groupContext?.itemDisabledChanged();
+  }
+
+  #receive(context: RadioGroupContext): void {
+    this.#groupContext = context;
+    this.#ownDisabledSig.set(this.hasAttribute('disabled'));
+    this.#valueSig.set(this.value);
+    this.ariaDefaults.set('role', 'radio');
+    this.setAttribute('data-radio', '');
+    this.addEventListener('click', this.#onClick);
+    this.#unregister = context.registerItem({
+      disabled: () => this.hasAttribute('disabled'),
+      element: this,
+      value: () => this.value,
+    });
+    this.#disposeEffect = effect(() => this.#sync(context));
+  }
+
+  #sync(context: RadioGroupContext): void {
+    const value = this.#valueSig();
+    const checked = context.selectedValue() === value;
+    const isTabStop = context.tabStopValue() === value;
+    const groupDisabled = context.disabled();
+    const disabled = groupDisabled || this.#ownDisabledSig();
+    this.ariaDefaults.set('aria-checked', checked ? 'true' : 'false');
+    // `aria-disabled` (own or group), not just `:state(disabled)`: axe-core and assistive technology
+    // read the ARIA attribute to know an element is inactive, and neither can read a custom state.
+    // Always set explicitly to "true"/"false" (never removed) so a re-enabled radio has an
+    // unambiguous state.
+    this.ariaDefaults.set('aria-disabled', disabled ? 'true' : 'false');
+    // A disabled radio drops out of the tab order and arrow navigation, as `sb-tabs` does; see
+    // `accordion.ts`'s `AccordionTriggerElement.sync` for the tradeoff.
+    this.setAttribute('tabindex', isTabStop && !disabled ? '0' : '-1');
+    // Custom states, not `data-checked`/`data-disabled` attributes. A radio is a real custom
+    // element, so its state lives on the private `internals.states` handle and is styled
+    // `:state(checked)` / `:state(disabled)`, which page script cannot forge.
+    this.customStates.set('checked', checked);
+    this.customStates.set('disabled', disabled);
+  }
+
+  readonly #onClick = (event: Event): void => {
+    // A click in an editable control nested in this radio belongs to that control.
+    if (isInsideEditableControl(event.target, this)) return;
+    const context = this.#groupContext;
+    if (!context) return;
+    if (this.hasAttribute('disabled') || context.disabled.peek()) return;
+    context.select(this.value);
+    this.focus();
+  };
+}
+
+/** StateBloom's default tag for the RadioGroup root (the `sb-*` prefix, ADR-0006 §2). The `radio`
+ * part follows the same prefix (`sb-radio`). */
+export const RADIO_GROUP_DEFAULT_TAG = 'sb-radio-group';
+
+/**
+ * Register the RadioGroup family under `<prefix>-radio-group` and `<prefix>-radio` (default prefix
+ * `sb`). The compound analog of `defineSelect(prefix)`: a compound primitive registers a family
+ * of tags, so it takes a prefix rather than a single tag string. Guarded and idempotent via
+ * `defineElement`.
+ */
+export function defineRadioGroup(prefix: string = getTagPrefix()): void {
+  defineElement(`${prefix}-radio-group`, RadioGroupElement);
+  defineElement(`${prefix}-radio`, RadioElement);
+}
+
+// The default-prefix tags (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-radio': RadioElement;
+    'sb-radio-group': RadioGroupElement;
+  }
+}

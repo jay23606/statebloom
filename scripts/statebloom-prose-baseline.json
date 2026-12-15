@@ -1,0 +1,244 @@
+{
+  "files": {
+    "CONTRIBUTING.md": {
+      "emDashes": 1,
+      "per1000": 2,
+      "patterns": 0
+    },
+    "README.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "adrs/0006-reactive-controller-protocol-scoped-registry.md": {
+      "emDashes": 43,
+      "per1000": 15.72,
+      "patterns": 1
+    },
+    "adrs/0008-headless-state-exposure-styling-contract.md": {
+      "emDashes": 59,
+      "per1000": 16.83,
+      "patterns": 1
+    },
+    "adrs/0010-compound-parts.md": {
+      "emDashes": 27,
+      "per1000": 15.98,
+      "patterns": 0
+    },
+    "adrs/0011-baseline-support-floor.md": {
+      "emDashes": 40,
+      "per1000": 14.83,
+      "patterns": 2
+    },
+    "adrs/0017-progressive-custom-element-ownership.md": {
+      "emDashes": 60,
+      "per1000": 16.44,
+      "patterns": 0
+    },
+    "adrs/0040-statebloom-changelog-and-pre-1-0-breaking-changes.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "guides/design_system_authoring.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "guides/design_system_tokens.md": {
+      "emDashes": 68,
+      "per1000": 8.86,
+      "patterns": 1
+    },
+    "guides/one_spectrum_tutorial.md": {
+      "emDashes": 28,
+      "per1000": 14.87,
+      "patterns": 0
+    },
+    "guides/statebloom_runtime_authoring_contract.md": {
+      "emDashes": 3,
+      "per1000": 1.05,
+      "patterns": 0
+    },
+    "packages/boundaries/README.md": {
+      "emDashes": 12,
+      "per1000": 22.15,
+      "patterns": 0
+    },
+    "packages/core/README.md": {
+      "emDashes": 7,
+      "per1000": 14,
+      "patterns": 0
+    },
+    "packages/devtools/README.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "packages/local-first/README.md": {
+      "emDashes": 6,
+      "per1000": 3.9,
+      "patterns": 0
+    },
+    "packages/observe/README.md": {
+      "emDashes": 19,
+      "per1000": 14.68,
+      "patterns": 0
+    },
+    "packages/router/DESIGN.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "packages/router/README.md": {
+      "emDashes": 20,
+      "per1000": 10.94,
+      "patterns": 1
+    },
+    "packages/statebloom-lint-preset/README.md": {
+      "emDashes": 26,
+      "per1000": 14.9,
+      "patterns": 0
+    },
+    "packages/testing/DESIGN.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "packages/testing/README.md": {
+      "emDashes": 22,
+      "per1000": 24.13,
+      "patterns": 0
+    },
+    "packages/ui/DESIGN.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "packages/ui/README.md": {
+      "emDashes": 3,
+      "per1000": 0.65,
+      "patterns": 1
+    },
+    "packages/view/DESIGN.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "packages/view/README.md": {
+      "emDashes": 8,
+      "per1000": 1.31,
+      "patterns": 0
+    },
+    "packages/vite-hmr/README.md": {
+      "emDashes": 12,
+      "per1000": 17.2,
+      "patterns": 0
+    },
+    "site/README.md": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/accessibility.astro": {
+      "emDashes": 9,
+      "per1000": 6.33,
+      "patterns": 0
+    },
+    "site/src/pages/api-reference.astro": {
+      "emDashes": 3,
+      "per1000": 6,
+      "patterns": 0
+    },
+    "site/src/pages/coming-from-angular.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/coming-from-react.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/coming-from-solid.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/coming-from-svelte.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/coming-from-vue.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/comparison.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/components.astro": {
+      "emDashes": 1,
+      "per1000": 2,
+      "patterns": 0
+    },
+    "site/src/pages/concepts.astro": {
+      "emDashes": 78,
+      "per1000": 23.95,
+      "patterns": 0
+    },
+    "site/src/pages/content-projection.astro": {
+      "emDashes": 28,
+      "per1000": 28.4,
+      "patterns": 0
+    },
+    "site/src/pages/context.astro": {
+      "emDashes": 10,
+      "per1000": 20,
+      "patterns": 0
+    },
+    "site/src/pages/diagnostics.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/editor-support.astro": {
+      "emDashes": 12,
+      "per1000": 9.09,
+      "patterns": 1
+    },
+    "site/src/pages/getting-started.astro": {
+      "emDashes": 63,
+      "per1000": 22.36,
+      "patterns": 0
+    },
+    "site/src/pages/index.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/local-first-sync.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/overrides.astro": {
+      "emDashes": 12,
+      "per1000": 24,
+      "patterns": 1
+    },
+    "site/src/pages/security.astro": {
+      "emDashes": 0,
+      "per1000": 0,
+      "patterns": 0
+    },
+    "site/src/pages/theming.astro": {
+      "emDashes": 16,
+      "per1000": 25.44,
+      "patterns": 1
+    }
+  }
+}

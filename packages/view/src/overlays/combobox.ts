@@ -1,0 +1,411 @@
+// Headless Combobox / searchable-select shell. Like a form input it is stateful (query + open +
+// active option), so, per D2, it is a real custom element rather than a template function. It carries
+// no domain concept: it takes a flat `{ value, label }[]` and commits a selected `value` string.
+// Registration is the caller-invoked {@link defineCombobox} helper, never a module-load side-effect
+// (which would defeat tree-shaking).
+//
+// WAI-ARIA APG "Combobox" (list autocomplete, `aria-autocomplete="list"`): a text `<input
+// role="combobox">` owns focus throughout; the filtered options live in a sibling `role="listbox"`;
+// the active option is tracked with `aria-activedescendant` (not roving tabindex: focus never leaves
+// the input, which is what lets the user keep typing). Keyboard: ArrowDown/Up move the active option
+// (opening the list if closed), Home/End jump to the ends, Enter selects the active option, Escape
+// closes. Positioning is delegated to the owned AnchorController (D6, flip/shift/scroll-reposition);
+// state is exposed via the ADR-0008 seams (`data-state` on the listbox, `data-highlighted` /
+// `data-selected` on options) so the appearance is entirely the consumer's.
+import { html, nothing, type TemplateResult } from 'lit-html';
+import { ifDefined } from 'lit-html/directives/if-defined.js';
+import { cx } from '../cx.js';
+import { render } from '../render.js';
+import { AnchorController } from '../anchor-controller.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import { clampedStep, scrollActiveIntoView } from './list-active-index.js';
+import type { Dispose } from '../signals.js';
+import { listenOutsidePointer } from './popover-visibility.js';
+import { visuallyHiddenClass } from '../visually-hidden.js';
+
+/** One selectable option: the value committed on selection, and the label shown/matched against the query. */
+export interface ComboboxOption {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** The `configuration` object a caller assigns to {@link ComboboxElement}: its option list, current
+ * (controlled) value, label, and the `onChange` callback fired when the selection commits. */
+export interface ComboboxConfiguration {
+  /** Escape-hatch extra classes on the `<input>`, appended after the primitive's own. */
+  readonly class?: string;
+  readonly disabled?: boolean;
+  /** Visually hides the label (`sr-only`) while keeping it in the accessibility tree, for dense
+   * inline/toolbar layouts where a visible label would crowd the row. */
+  readonly hideLabel?: boolean;
+  /** Required accessible label, rendered as an associated `<label>`. */
+  readonly label: string;
+  /** Form field name. The committed option `value` (never the visible label or an in-progress query)
+   * is submitted under this name via a hidden input; nothing is submitted for the text input. */
+  readonly name?: string;
+  /** Text shown when nothing matches the query. Default `'No matches'`. */
+  readonly noMatchLabel?: string;
+  /** Called with the chosen option's `value` when the selection changes. */
+  readonly onChange?: (value: string) => void;
+  readonly options: readonly ComboboxOption[];
+  readonly placeholder?: string;
+  readonly testId?: string;
+  /** The currently-selected option value (controlled). */
+  readonly value?: string;
+}
+
+// SC 1.4.12 Text Spacing (AA): a fixed `h-10`, for the same reason as
+// `packages/view/src/forms/form-associated-element.ts`'s `formClasses.input` (same shared-class
+// family): this sizes a native `<input role="combobox">`, which never wraps its own value, so a
+// taller SC 1.4.12 line box has nothing to vertically clip.
+const inputBase =
+  'flex h-10 w-full rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+const listboxBase =
+  'z-overlay max-h-60 overflow-auto rounded-[var(--radius-md)] border border-border bg-surface py-1 text-sm shadow-overlay';
+const optionBase =
+  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium';
+
+// ── Scope compared with reference implementations ─────────────────────────────────────────────────
+// Compared against Base UI's, Zag.js's, and Ark UI's combobox implementations (all MIT-licensed;
+// only the interaction shape was studied, no source copied):
+//
+//   [1] Scroll-into-view for the active option: implemented (#scrollActiveIntoView, called from
+//       #openList). On a long filtered list keyboard nav could otherwise move the highlight off-screen
+//       with no visual feedback.
+//   [2] Blur / unmatched-query reconciliation: implemented (#onBlur → #reconcileQuery). On focus-out
+//       the query is restored to the selected option's label, or cleared when nothing is selected.
+//   [3] Multi-select (`multiple`/chips): not supported. Every consumer commits exactly one `value: string`.
+//   [4] Async/remote data source: not supported. Every consumer builds `options` synchronously.
+//   [5] Grouping/sections: not supported. Consumer option sets are flat.
+//   [6] Virtualization: not supported. These are tens-of-rows lists; `max-h-60 overflow-auto` suffices.
+//   [7] `allowCustomValue`/freeSolo: not supported. Every consumer picks from an existing set.
+//   [8] Explicit clear affordance: not supported; blur reconciliation restores a clean state.
+//   [9] `aria-autocomplete="list"` (manual selection) is deliberate. Typing filters and highlights the
+//       first match but never auto-commits until the user explicitly selects.
+
+let comboboxSeq = 0;
+
+/** The combobox element: a text input filtering a listbox of `ComboboxConfiguration.options`, which
+ * commits the chosen option's `value`. Register it with {@link defineCombobox}. */
+export class ComboboxElement extends HTMLElementBase {
+  readonly #baseId = `sb-combobox-${(comboboxSeq += 1)}`;
+  #config: ComboboxConfiguration | null = null;
+  #query = '';
+  #open = false;
+  #disposeOutside: Dispose | null = null;
+  /** Index into the *filtered* option list; -1 when nothing is active. */
+  #activeIndex = -1;
+  #value = '';
+
+  readonly #anchor = new AnchorController(null, {
+    floating: () => this.querySelector<HTMLElement>('[data-combobox-listbox]'),
+    offset: 4,
+    placement: 'bottom-start',
+    reference: () => this.querySelector<HTMLElement>('[data-combobox-input]'),
+  });
+
+  public set configuration(config: ComboboxConfiguration) {
+    const previous = this.#config;
+    const previousLabel = previous?.options.find((o) => o.value === this.#value)?.label ?? null;
+    const previousValue = this.#value;
+    this.#config = config;
+    this.#value = config.value ?? this.#value;
+    // A control disabled while its list is open must not keep an interactive list.
+    if (config.disabled === true) this.#closeList();
+    // Reflect the controlled selection into the query when it changes externally (including to
+    // empty/unmatched, or when the selected option disappears), but leave an in-progress search query
+    // alone on unrelated configuration updates.
+    const selected = config.options.find((option) => option.value === this.#value);
+    if (
+      previous === null ||
+      this.#value !== previousValue ||
+      (selected?.label ?? null) !== previousLabel
+    ) {
+      this.#query = selected ? selected.label : '';
+    }
+    this.#renderView();
+  }
+
+  public get configuration(): ComboboxConfiguration | null {
+    return this.#config;
+  }
+
+  public connectedCallback(): void {
+    this.style.display = 'block';
+    if (this.#config) this.#renderView();
+  }
+
+  public disconnectedCallback(): void {
+    // Come back closed, like the menus (which re-init closed on connect). Left `true`, `#open` would
+    // make the next `#openList` skip reinstalling the outside listener disposed below, so the list
+    // could no longer be dismissed by an outside press. `connectedCallback` re-renders closed.
+    this.#open = false;
+    this.#activeIndex = -1;
+    this.#disposeOutside?.();
+    this.#disposeOutside = null;
+    this.#anchor.stop();
+  }
+
+  /** Options whose label contains the current query (case-insensitive). An empty query shows all. */
+  #filtered(): ComboboxOption[] {
+    const config = this.#config;
+    if (!config) return [];
+    const query = this.#query.trim().toLowerCase();
+    if (query === '') return [...config.options];
+    return config.options.filter((option) => option.label.toLowerCase().includes(query));
+  }
+
+  #openList(activeIndex: number): void {
+    if (this.#config?.disabled === true) return;
+    if (!this.#open) {
+      this.#open = true;
+      this.#disposeOutside ??= listenOutsidePointer(
+        (target) => this.contains(target),
+        () => this.#closeList()
+      );
+      // Subscribe positioning once per closed→open transition, not on every highlight move.
+      this.#activeIndex = activeIndex;
+      this.#renderView();
+      // Out of flow before the first measurement, with no stylesheet needed: measured in flow, the
+      // listbox is as wide as its container and the first placement is computed from that width.
+      // CSSOM writes, never a `style` attribute, which a strict `style-src` CSP blocks.
+      const listbox = this.querySelector<HTMLElement>('[data-combobox-listbox]');
+      if (listbox) {
+        listbox.style.position = 'fixed';
+        listbox.style.margin = '0';
+      }
+      this.#anchor.start();
+      this.#scrollActiveIntoView();
+      return;
+    }
+    this.#activeIndex = activeIndex;
+    this.#renderView();
+    this.#scrollActiveIntoView();
+  }
+
+  /** Keep the keyboard-highlighted option within the scrollable listbox viewport as nav moves it
+   * (item [1] above). */
+  #scrollActiveIntoView(): void {
+    if (!this.#open || this.#activeIndex < 0) return;
+    scrollActiveIntoView(
+      this.querySelector<HTMLElement>('[data-combobox-listbox] [data-highlighted]')
+    );
+  }
+
+  #closeList(): void {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#activeIndex = -1;
+    this.#disposeOutside?.();
+    this.#disposeOutside = null;
+    this.#anchor.stop();
+    this.#renderView();
+  }
+
+  #selectOption(option: ComboboxOption): void {
+    if (this.#config?.disabled === true) return;
+    this.#value = option.value;
+    this.#query = option.label;
+    this.#closeList();
+    this.#renderView();
+    this.#config?.onChange?.(option.value);
+    this.querySelector<HTMLInputElement>('[data-combobox-input]')?.focus();
+  }
+
+  /** Restore the input text to a valid state: the selected option's label, or empty when nothing is
+   * selected (item [2] above). Called on focus-out so a dangling unmatched query never lingers. */
+  #reconcileQuery(): void {
+    const config = this.#config;
+    if (!config) return;
+    const selected = config.options.find((option) => option.value === this.#value);
+    const resolved = selected ? selected.label : '';
+    if (this.#query === resolved) return;
+    this.#query = resolved;
+    this.#renderView();
+  }
+
+  readonly #onBlur = (event: FocusEvent): void => {
+    // A blur that hands focus to a node still inside this element (e.g. interacting with the listbox)
+    // is not a real focus-out: leave the open list and in-progress query alone.
+    const next = event.relatedTarget as Node | null;
+    if (next && this.contains(next)) return;
+    this.#closeList();
+    this.#reconcileQuery();
+  };
+
+  readonly #onInput = (event: Event): void => {
+    this.#query = (event.currentTarget as HTMLInputElement).value;
+    // Typing (re)opens the list; highlight the first match, or nothing when there are none.
+    const hasMatches = this.#filtered().length > 0;
+    this.#openList(hasMatches ? 0 : -1);
+  };
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    // The Enter/Arrow keydown that drives an IME composition is not a command to the list.
+    if (event.isComposing || event.keyCode === 229) return;
+    const filtered = this.#filtered();
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        if (!this.#open) {
+          this.#openList(filtered.length > 0 ? 0 : -1);
+        } else {
+          this.#openList(clampedStep(this.#activeIndex, 1, filtered.length));
+        }
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        if (!this.#open) {
+          this.#openList(filtered.length - 1);
+        } else {
+          this.#openList(clampedStep(this.#activeIndex, -1, filtered.length));
+        }
+        break;
+      case 'Home':
+        if (this.#open) {
+          event.preventDefault();
+          this.#openList(0);
+        }
+        break;
+      case 'End':
+        if (this.#open) {
+          event.preventDefault();
+          this.#openList(filtered.length - 1);
+        }
+        break;
+      case 'Enter': {
+        const active = filtered[this.#activeIndex];
+        if (this.#open && active) {
+          event.preventDefault();
+          this.#selectOption(active);
+        }
+        break;
+      }
+      case 'Escape':
+        if (this.#open) {
+          event.preventDefault();
+          this.#closeList();
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
+  #template(): TemplateResult {
+    const config = this.#config;
+    if (!config) return html`${nothing}`;
+    const filtered = this.#filtered();
+    const listboxId = `${this.#baseId}-listbox`;
+    const activeId =
+      this.#open && this.#activeIndex >= 0 ? `${this.#baseId}-opt-${this.#activeIndex}` : nothing;
+    const disabled = config.disabled === true;
+
+    return html`
+      <label
+        class=${cx(config.hideLabel ? visuallyHiddenClass() : 'text-sm font-semibold text-app-fg')}
+        for=${this.#baseId}
+      >
+        ${config.label}
+      </label>
+      <input
+        aria-activedescendant=${activeId}
+        aria-autocomplete="list"
+        aria-controls=${listboxId}
+        aria-expanded=${this.#open ? 'true' : 'false'}
+        aria-haspopup="listbox"
+        autocomplete="off"
+        class=${cx(inputBase, config.class)}
+        data-combobox-input
+        data-testid=${config.testId ?? nothing}
+        ?disabled=${disabled}
+        id=${this.#baseId}
+        placeholder=${ifDefined(config.placeholder)}
+        role="combobox"
+        type="text"
+        .value=${this.#query}
+        @blur=${this.#onBlur}
+        @input=${this.#onInput}
+        @keydown=${this.#onKeydown}
+      />
+      ${
+        config.name === undefined
+          ? nothing
+          : html`<input
+              type="hidden"
+              name=${config.name}
+              ?disabled=${disabled}
+              .value=${this.#value}
+            />`
+      }
+      ${
+        this.#open
+          ? // Option `<li>`s are not focusable, so a `mousedown` on one would otherwise move focus
+            // away from the input (`relatedTarget: null`), and `#onBlur` treats that as a genuine
+            // focus-out: closing the list and reconciling the query synchronously, which tears this
+            // `<ul>` (and the clicked option's `@click` handler below) out of the DOM before
+            // `mouseup`/`click` fires. Calling `preventDefault()` on the listbox's `mousedown` stops
+            // the browser from moving focus at all, so no blur fires and the subsequent `click` still
+            // reaches `#selectOption` (`preventDefault` on `mousedown` does not suppress `click`).
+            // `mousedown` (not `pointerdown`) because its default action is what moves focus, and
+            // preventing it here doesn't interfere with touch-scrolling a long listbox.
+            html`<ul
+              class=${listboxBase}
+              data-combobox-listbox
+              data-state="open"
+              id=${listboxId}
+              role="listbox"
+              @mousedown=${(event: MouseEvent): void => event.preventDefault()}
+            >
+              ${
+                filtered.length === 0
+                  ? html`<li class="px-3 py-2 text-text-soft" role="presentation">
+                      ${config.noMatchLabel ?? 'No matches'}
+                    </li>`
+                  : filtered.map((option, index) => {
+                      const isActive = index === this.#activeIndex;
+                      const isSelected = option.value === this.#value;
+                      return html`<li
+                        aria-selected=${isSelected ? 'true' : 'false'}
+                        class=${optionBase}
+                        ?data-highlighted=${isActive}
+                        ?data-selected=${isSelected}
+                        id=${`${this.#baseId}-opt-${index}`}
+                        role="option"
+                        @click=${(): void => this.#selectOption(option)}
+                      >
+                        ${option.label}
+                      </li>`;
+                    })
+              }
+            </ul>`
+          : nothing
+      }
+    `;
+  }
+
+  #renderView(): void {
+    render(this.#template(), this);
+  }
+}
+
+/** StateBloom's default tag for the combobox (the `sb-*` prefix, ADR-0006 G4). A host registers
+ * under another tag by passing it to {@link defineCombobox}. */
+export const COMBOBOX_DEFAULT_TAG = 'sb-combobox';
+
+/**
+ * Register {@link ComboboxElement} under `tag` (default {@link COMBOBOX_DEFAULT_TAG}).
+ * Caller-invoked, so importing the module has no registration side-effect and stays
+ * tree-shake-safe. Guarded + idempotent via `defineElement`.
+ */
+export function defineCombobox(tag: `${string}-${string}` = resolveTag('combobox')): void {
+  defineElement(tag, ComboboxElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-combobox': ComboboxElement;
+  }
+}

@@ -1,0 +1,338 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// "Compared with Lit, Solid and Preact Signals": the three libraries closest to StateBloom, and the
+// question an evaluator asks first. Unlike the coming-from-* pages this is not a translation table;
+// it says where StateBloom differs, where it deliberately matches, and when to pick the other one.
+// The concept-by-concept mappings stay on /concepts/ and /coming-from-solid/.
+//
+// Sources for the peer claims (checked 2026-12-04):
+//   Lit 3: https://lit.dev/docs/components/shadow-dom/ (shadow root by default, createRenderRoot),
+//     https://lit.dev/docs/components/lifecycle/ (asynchronous, batched updates),
+//     https://lit.dev/docs/data/signals/ (@lit-labs/signals is a Labs package on the TC39 polyfill),
+//     https://lit.dev/docs/composition/controllers/, https://lit.dev/docs/data/context/.
+//   Solid 2.0 (stable 2026-11-16): https://www.solidjs.com/blog/solid-2-0-the-long-hold/ (async in
+//     the graph, Loading, isPending, server functions in core, SolidStart retired, removed APIs,
+//     STRICT_READ_UNTRACKED), https://v2.solidjs.com/migration/from-solid-1.
+//   Preact Signals: https://github.com/preactjs/signals (core exports signal, computed, effect, batch,
+//     untracked, action, createModel, asyncComputed; Preact and React adapters; a signal passed into
+//     Preact JSX binds to the Text node).
+// StateBloom claims: packages/view/src/signals.ts (push-pull, unwatched-computed release, TC39
+// get/set/equals shape), guides/statebloom_runtime_authoring_contract.md "Clock A"
+// (synchronous flush), packages/view/src/define-view.ts header (light DOM, synchronous render by
+// default, Lit's controller order), packages/view/src/context.ts (WCCG context-request),
+// packages/view/src/template-directives.ts (keyedRepeat delegates to lit-html's repeat),
+// packages/view/src/strict-read-check.ts, packages/local-first/src/intent/bindings.ts (409 conflict
+// surfaced, never silently applied), packages/local-first/README.md (PGlite optional peer, consumer
+// supplies schema and server).
+---
+<DocsLayout
+  title="Compared with Lit, Solid and Preact Signals"
+  description="Where StateBloom differs from Lit, Solid and Preact Signals, where it deliberately matches them, when to pick each, and what StateBloom is not."
+>
+  <h1>Compared with Lit, Solid and Preact Signals</h1>
+
+  <p>
+    StateBloom is closest to three projects. It renders with <code>lit-html</code>, Lit's template
+    engine. Its reactivity uses the same push-pull, glitch-free signal algorithm as Solid. Its signal
+    API sits between Preact Signals and the TC39 Signals proposal. This page says what it borrows from
+    each, what it does differently, and when one of the others is the better choice. For a
+    concept-by-concept translation, see <a href="/concepts/">StateBloom Concepts</a> and
+    <a href="/coming-from-solid/">Coming from Solid</a>.
+  </p>
+
+  <p>
+    One fact frames everything below: StateBloom is pre-release. Every package is a private
+    <code>0.1.0</code>, nothing is on npm, and it has one production consumer. Lit, Solid and Preact
+    Signals are published, versioned and used by many teams. Weigh the comparisons with that in mind.
+  </p>
+
+  <h2>At a glance</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th></th><th>StateBloom</th><th>Lit 3</th><th>Solid 2.0</th><th>Preact Signals</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Component model</td>
+          <td>Custom elements (<code>defineView</code> or a hand-written <code>HTMLElement</code>)</td>
+          <td>Custom elements (<code>LitElement</code>)</td>
+          <td>Functions that run once</td>
+          <td>None of its own; adapters for Preact and React components</td>
+        </tr>
+        <tr>
+          <td>Templates</td>
+          <td><code>lit-html</code> tagged templates</td>
+          <td><code>lit-html</code> tagged templates</td>
+          <td>JSX, compiled to DOM operations</td>
+          <td>The host's (Preact or React JSX)</td>
+        </tr>
+        <tr>
+          <td>Reactivity</td>
+          <td>Signals in the core</td>
+          <td>Reactive properties; signals in a Labs package</td>
+          <td>Signals in the core</td>
+          <td>Signals are the library</td>
+        </tr>
+        <tr>
+          <td>When a write reaches the DOM</td>
+          <td>Synchronously, inside <code>set()</code>, by default</td>
+          <td>Batched, on a later microtask</td>
+          <td>Batched, on a microtask, or at <code>flush()</code></td>
+          <td>Effects run synchronously after the write or batch</td>
+        </tr>
+        <tr>
+          <td>Default DOM</td>
+          <td>Light DOM</td>
+          <td>Shadow DOM</td>
+          <td>Light DOM</td>
+          <td>The host's</td>
+        </tr>
+        <tr>
+          <td>Server rendering</td>
+          <td>None</td>
+          <td>Labs package (<code>@lit-labs/ssr</code>)</td>
+          <td>Yes, with hydration and server functions</td>
+          <td>Through the host</td>
+        </tr>
+        <tr>
+          <td>Ships UI components</td>
+          <td>Yes (<code>@statebloom/ui</code>)</td>
+          <td>No</td>
+          <td>No</td>
+          <td>No</td>
+        </tr>
+        <tr>
+          <td>Ships a local data store</td>
+          <td>Yes (<code>@statebloom/local-first</code>)</td>
+          <td>No</td>
+          <td>No</td>
+          <td>No</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="same">Where StateBloom deliberately matches</h2>
+
+  <p>
+    Each of these was a choice to reuse an existing design instead of inventing one, so that code and
+    habits carry over in both directions.
+  </p>
+
+  <ul>
+    <li>
+      <strong>Templates are <code>lit-html</code>.</strong> The <code>html</code> tag, the binding
+      syntax (<code>@click</code>, <code>.prop</code>, <code>?attr</code>) and the update behaviour
+      are Lit's, because they are Lit's code. <code>keyedRepeat</code> delegates to Lit's
+      <code>repeat</code>; <code>ref</code> and <code>live</code> are Lit's directives re-exported.
+    </li>
+    <li>
+      <strong>Controllers are Lit's protocol.</strong> A reactive controller has
+      <code>hostConnected</code>, <code>hostDisconnected</code>, <code>hostUpdate</code> and
+      <code>hostUpdated</code>, called in Lit's order. A controller written for one host shape fits
+      the other.
+    </li>
+    <li>
+      <strong>Context is the Web Components Community Group protocol</strong>, the same
+      <code>context-request</code> event <code>@lit/context</code> uses, so a StateBloom provider
+      serves a Lit consumer and the reverse. See <a href="/context/">Where's context?</a>.
+    </li>
+    <li>
+      <strong>The signal graph works like Solid's and Preact's.</strong> A write marks dependents
+      instead of recomputing them, a computed recomputes only when read, and a diamond settles with
+      one recompute per node. A computed nothing observes is unlinked from its sources, as in Preact
+      Signals and the TC39 proposal.
+    </li>
+    <li>
+      <strong>The signal shape follows TC39.</strong> A signal has <code>get()</code>,
+      <code>set()</code> and an <code>equals</code> option with TC39's name and position. It is also
+      callable (<code>count()</code>), as in Solid. <code>batch</code> and <code>untrack</code> match
+      Preact's <code>batch</code> and <code>untracked</code>.
+    </li>
+    <li>
+      <strong>The common bug gets the same warning.</strong> Reading a signal once at the top of a
+      <code>defineView</code> <code>state()</code> body, so the value never updates, is reported in
+      development builds. Solid 2.0 reports the same bug class as <code>STRICT_READ_UNTRACKED</code>.
+    </li>
+  </ul>
+
+  <h2 id="lit">Compared with Lit</h2>
+
+  <p>
+    Lit is the nearest relative: both produce standard custom elements rendered by
+    <code>lit-html</code>. The differences are in what sits around the template.
+  </p>
+
+  <ul>
+    <li>
+      <strong>No base class or decorators.</strong> A Lit component extends <code>LitElement</code>
+      and declares reactive properties with <code>@property</code> or <code>static properties</code>.
+      A StateBloom component is one <code>defineView(&#123; state, template &#125;)</code> call, or a
+      plain <code>HTMLElement</code> subclass you write yourself. Inputs are signals the template
+      reads, not properties that schedule an update.
+    </li>
+    <li>
+      <strong>Signals are the reactivity model, not an add-on.</strong> Lit's
+      <code>@lit-labs/signals</code> is an experimental Labs package built on the TC39 polyfill. In
+      StateBloom a template reads signals directly and re-renders when one it read changes;
+      <code>lit-html</code> then writes only the bindings whose values changed, as it does in Lit.
+    </li>
+    <li>
+      <strong>Synchronous by default.</strong> Lit batches property changes and renders on a later
+      microtask (<code>updateComplete</code> tells you when). StateBloom renders inside the
+      <code>set()</code> call, so the DOM is current when the next line runs. A
+      <code>defineView</code> element can opt into a scheduler that defers and coalesces the DOM
+      commit instead.
+    </li>
+    <li>
+      <strong>Light DOM by default.</strong> <code>LitElement</code> renders into a shadow root unless
+      you override <code>createRenderRoot()</code>. <code>defineView</code> renders into the element
+      itself, so page styles apply to it, and content is passed through
+      <a href="/content-projection/"><code>inputs.content</code></a> rather than
+      <code>&lt;slot&gt;</code>. A hand-written element can still attach a shadow root.
+    </li>
+    <li>
+      <strong>More in the box.</strong> Lit's core ships the element base and the template engine;
+      components, routing and data come from elsewhere. StateBloom also ships a styled component
+      catalog, a router, a local-first store, a test kit and dev tools.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Choose Lit</strong> if you are publishing a design system to teams that use other
+    frameworks and want Shadow DOM style encapsulation, if you need server rendering, or if you want
+    a stable, widely used release today. Lit is under the OpenJS Foundation and has years of semver
+    history and a large ecosystem; StateBloom has neither yet. The Lit DevTools extension also does
+    not see StateBloom elements, because they are not <code>LitElement</code>s.
+  </p>
+
+  <h2 id="solid">Compared with Solid</h2>
+
+  <p>
+    Solid shares StateBloom's runtime model: no virtual DOM, a component body that runs once, and
+    fine-grained updates from signals. The differences are the component boundary, the timing and
+    the async story. <a href="/coming-from-solid/">Coming from Solid</a> maps the APIs one by one.
+  </p>
+
+  <ul>
+    <li>
+      <strong>Custom elements, not functions.</strong> A Solid component is a function that only
+      Solid can render. A StateBloom component is an element any page or framework can render; the
+      interop suite runs the same element inside React, Vue, Svelte, Solid, Angular, Lit and Preact.
+    </li>
+    <li>
+      <strong>No compiler.</strong> Solid compiles JSX into DOM operations. StateBloom's templates are
+      tagged template literals, so there is no build-time transform.
+    </li>
+    <li>
+      <strong>Synchronous writes.</strong> Solid 2.0 batches writes and applies them on a microtask
+      or at <code>flush()</code>. StateBloom applies each write before <code>set()</code> returns and
+      keeps <code>batch</code> for grouping.
+    </li>
+    <li>
+      <strong>Async is explicit.</strong> In Solid 2.0 a memo can return a Promise, and
+      <code>&lt;Loading&gt;</code> and <code>isPending</code> handle the pending state. StateBloom has
+      no async memo and no loading or error boundary: <code>createAsyncResource</code> exposes
+      <code>data</code>, <code>loading</code> and <code>error</code> signals and the template branches
+      on them.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Choose Solid</strong> if you want server rendering, hydration and server functions, async
+    data built into the reactive graph, JSX, or a mature ecosystem (TanStack Query and Router support
+    it). Solid 2.0 also ships diagnostics written for coding agents, so that is not a reason to pick
+    StateBloom over it.
+  </p>
+
+  <h2 id="preact-signals">Compared with Preact Signals</h2>
+
+  <p>
+    Preact Signals is a signal library, not a component system. Its core,
+    <code>@preact/signals-core</code>, works anywhere, and adapters make it render efficiently inside
+    Preact and React. StateBloom's signals are the base of its own renderer instead.
+  </p>
+
+  <ul>
+    <li>
+      <strong>Callable accessors instead of <code>.value</code>.</strong> A Preact signal is read and
+      written through <code>.value</code>. A StateBloom signal is read by calling it
+      (<code>count()</code> or <code>count.get()</code>) and written with <code>count.set(next)</code>.
+      Both have <code>peek()</code>.
+    </li>
+    <li>
+      <strong>Different helpers on top.</strong> Preact's core adds <code>action</code>,
+      <code>createModel</code> and <code>asyncComputed</code>. StateBloom adds
+      <code>reducerSignal</code>, <code>createAsyncResource</code> and <code>keyedMap</code>.
+    </li>
+    <li>
+      <strong>A renderer comes with it.</strong> Preact Signals updates a Preact or React component,
+      or binds a signal passed into Preact JSX straight to a text node. StateBloom signals drive
+      <code>lit-html</code> bindings in custom elements. <code>@statebloom/view/signals</code> is the
+      signal core alone, without <code>lit-html</code>, but it has no adapter for another framework.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Choose Preact Signals</strong> if you already have a Preact or React app and want signals
+    for state. It is small, framework-independent and published. Adopting StateBloom for that would
+    mean adopting a component model you do not need.
+  </p>
+
+  <h2 id="not">What StateBloom is not</h2>
+
+  <h3 id="not-crdt">Not a CRDT library</h3>
+  <p>
+    <code>@statebloom/local-first</code> keeps a local copy of your data and applies your writes to it
+    at once, before the server confirms them. The server stays the authority. A write carries the
+    revision it was based on; if the server's copy has moved on, the server answers with a conflict
+    and the current value, and the store surfaces that conflict for your app to resolve. It never
+    merges concurrent edits on its own. There is no peer-to-peer sync and no shared text editing. If
+    you need edits from several people to merge automatically, use a CRDT library such as Yjs or
+    Automerge.
+  </p>
+
+  <h3 id="not-database">Not a database</h3>
+  <p>
+    The local store runs on PGlite, a WebAssembly build of Postgres, which your app installs as a
+    peer dependency and opens in a worker. StateBloom supplies the write path around it: optimistic
+    overlays, the intent queue, conflict handling and the sync seam. You supply the schema, the
+    projections, the server that accepts writes and the transport that delivers changes back. The
+    server and its database are yours; StateBloom has no server side.
+  </p>
+
+  <h3 id="not-framework">Not a full framework</h3>
+  <p>
+    StateBloom is a set of browser-side packages you can adopt one at a time: you can use
+    <code>@statebloom/view</code> without the router, the store or the component catalog. It has no
+    server rendering or hydration, no compiler, no server functions and no meta-framework. The router
+    matches URLs and moves focus on navigation; it does not load data. The Vite plugin adds hot reload
+    and does nothing else. If you need a framework that owns the whole page from server to browser,
+    Solid, SvelteKit or a similar framework is the better fit, and a StateBloom element can still
+    live inside it.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

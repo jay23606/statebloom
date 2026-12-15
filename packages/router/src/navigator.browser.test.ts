@@ -1,0 +1,289 @@
+// @vitest-environment node
+//
+// Fragment navigation through `createHistoryNavigator`, observed in a real Chromium page
+// (geometry and scroll position, not `scrollTo` call counts). The router source is bundled by Vite
+// and served from a loopback HTTP origin together with a tall fixture document, so the History API,
+// the platform's fragment semantics, scroll restoration and the Navigation API are the real ones.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { scaledTimeout as scaled } from './timeout-scale.test.support.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const navigatorPath = resolve(here, 'navigator.ts');
+
+const entry = `
+import { createHistoryNavigator, createNavigationApiNavigator } from ${JSON.stringify(navigatorPath)};
+globalThis.routerUnderTest = { createHistoryNavigator, createNavigationApiNavigator };
+`;
+
+// Targets sit far below the fold. `ids` covers a plain id, a percent-encoded fragment whose decoded
+// form is the id (`%C3%BCber` -> `über`), and an id that literally contains a percent escape
+// (`a%20b`), which the platform matches verbatim before it tries decoding.
+const fixture = `<!doctype html><meta charset="utf-8"><title>router fragment fixture</title>
+<h1>Router fragment navigation</h1>
+<div style="height:1800px"></div><h2 id="target">Fragment target</h2>
+<div style="height:1800px"></div><h2 id="über">Encoded target</h2>
+<div style="height:1800px"></div><h2 id="a%20b">Literal percent target</h2>
+<div style="height:1800px"></div><a name="legacy">Named anchor</a>
+<div style="height:1800px"></div>
+<script type="module" src="/bundle.js"></script>`;
+
+async function bundle(): Promise<string> {
+  // `write: false` keeps the output in memory; the entry file is only read during `build`, so the
+  // directory is removed as soon as it returns or throws.
+  const dir = mkdtempSync(join(tmpdir(), 'sb-router-'));
+  let result: Awaited<ReturnType<typeof build>>;
+  try {
+    const entryFile = join(dir, 'entry.ts');
+    writeFileSync(entryFile, entry);
+    result = await build({
+      configFile: false,
+      envFile: false,
+      logLevel: 'silent',
+      root: here,
+      build: { write: false, target: 'esnext', minify: false, rollupOptions: { input: entryFile } },
+    });
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+  const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) =>
+    'output' in r ? r.output : []
+  );
+  const chunk = outputs.find((o) => o.type === 'chunk' && o.isEntry);
+  if (chunk?.type !== 'chunk') throw new Error('vite produced no chunk');
+  return chunk.code;
+}
+
+interface Observation {
+  readonly hash: string;
+  readonly historyLength: number;
+  readonly historyLengthBefore: number;
+  readonly pathname: string;
+  readonly routerHash: string;
+  readonly routerPathname: string;
+  readonly routerSearch: string;
+  readonly scrollY: number;
+  readonly search: string;
+  readonly state: unknown;
+  readonly targetTop: number | null;
+}
+
+interface Scenario {
+  readonly kind?: 'history' | 'navigation-api';
+  /** The element whose viewport offset is reported afterwards. */
+  readonly observe: string;
+  readonly replace?: boolean;
+  /** Where the page starts, as a path+search; the viewport starts scrolled to `startScroll`. */
+  readonly start?: string;
+  readonly startScroll?: number;
+  readonly state?: unknown;
+  readonly target: string;
+}
+
+let server: Server;
+let origin: string;
+let browser: Browser | undefined;
+// The browser launch is shared; every test gets its own context and page, so history entries,
+// scroll position, navigator listeners and URL never leak between tests.
+let context: BrowserContext | undefined;
+let page: Page;
+
+beforeAll(async () => {
+  const code = await bundle();
+  server = createServer((req, res) => {
+    if (req.url === '/bundle.js') {
+      res.setHeader('content-type', 'text/javascript');
+      res.end(code);
+    } else {
+      res.setHeader('content-type', 'text/html');
+      res.end(fixture);
+    }
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const { port } = server.address() as AddressInfo;
+  origin = `http://127.0.0.1:${port}`;
+  browser = await chromium.launch({ timeout: scaled(30_000) });
+}, scaled(60_000));
+
+beforeEach(async () => {
+  context = await browser?.newContext({ viewport: { width: 800, height: 600 } });
+  if (context === undefined) throw new Error('browser did not launch');
+  page = await context.newPage();
+  await page.goto(`${origin}/repro`, { timeout: scaled(30_000) });
+  await page.waitForFunction(() => 'routerUnderTest' in globalThis, undefined, {
+    timeout: scaled(30_000),
+  });
+}, scaled(60_000));
+
+// Closing the context closes its page. Each close is independent so one that throws cannot leave
+// the browser process running.
+afterEach(async () => {
+  await context?.close().catch(() => undefined);
+  context = undefined;
+}, scaled(30_000));
+
+afterAll(async () => {
+  await browser?.close().catch(() => undefined);
+  server?.close();
+}, scaled(30_000));
+
+/** Reset the page, navigate through the router, let two frames pass (as a user would see it). */
+async function navigateIn(scenario: Scenario): Promise<Observation> {
+  return page.evaluate(async (s) => {
+    const under = (
+      globalThis as unknown as {
+        routerUnderTest: {
+          createHistoryNavigator(): RouterLike;
+          createNavigationApiNavigator(): RouterLike;
+        };
+      }
+    ).routerUnderTest;
+    interface RouterLike {
+      getLocation(): { hash: string; pathname: string; search: string };
+      navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
+    }
+    history.replaceState(null, '', s.start ?? '/repro?q=1');
+    scrollTo(0, s.startScroll ?? 0);
+    const historyLengthBefore = history.length;
+    const nav =
+      s.kind === 'navigation-api'
+        ? under.createNavigationApiNavigator()
+        : under.createHistoryNavigator();
+    nav.navigate(s.target, {
+      replace: s.replace ?? false,
+      ...(s.state === undefined ? {} : { state: s.state }),
+    });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const here = nav.getLocation();
+    const el =
+      document.getElementById(s.observe) ?? document.querySelector(`[name="${s.observe}"]`);
+    return {
+      hash: location.hash,
+      historyLength: history.length,
+      historyLengthBefore,
+      pathname: location.pathname,
+      routerHash: here.hash,
+      routerPathname: here.pathname,
+      routerSearch: here.search,
+      scrollY,
+      search: location.search,
+      state: history.state,
+      targetTop: el === null ? null : el.getBoundingClientRect().top,
+    };
+  }, scenario);
+}
+
+/** The element's top edge sits in the viewport (native `scrollIntoView` start alignment). */
+function expectTargetReached(o: Observation): void {
+  expect(o.scrollY).toBeGreaterThan(0);
+  expect(o.targetTop).not.toBeNull();
+  expect(Math.abs(o.targetTop ?? Number.NaN)).toBeLessThan(2);
+}
+
+describe('createHistoryNavigator — fragment navigation in a real browser', () => {
+  it('navigate("#target") on a scrollable page brings the target into the viewport', async () => {
+    const o = await navigateIn({ observe: 'target', target: '#target' });
+    expectTargetReached(o);
+    expect(o.hash).toBe('#target');
+  });
+
+  it('push and replace of "#target" reach the target and keep pathname/search/history', async () => {
+    const pushed = await navigateIn({ observe: 'target', state: { n: 1 }, target: '#target' });
+    expectTargetReached(pushed);
+    expect(pushed.pathname).toBe('/repro');
+    expect(pushed.search).toBe('?q=1');
+    expect(pushed.routerPathname).toBe('/repro');
+    expect(pushed.routerSearch).toBe('?q=1');
+    expect(pushed.routerHash).toBe('#target');
+    expect(pushed.state).toEqual({ n: 1 });
+
+    const replaced = await navigateIn({ observe: 'target', replace: true, target: '#target' });
+    expectTargetReached(replaced);
+    expect(replaced.pathname).toBe('/repro');
+    expect(replaced.search).toBe('?q=1');
+    // A push adds exactly one entry; a replace adds none.
+    expect(pushed.historyLength).toBe(pushed.historyLengthBefore + 1);
+    expect(replaced.historyLength).toBe(replaced.historyLengthBefore);
+  });
+
+  it('a full same-path fragment URL, push and replace, reaches the target', async () => {
+    for (const replace of [false, true]) {
+      const o = await navigateIn({ observe: 'target', replace, target: '/repro?q=1#target' });
+      expectTargetReached(o);
+      expect(o.pathname).toBe('/repro');
+      expect(o.search).toBe('?q=1');
+      expect(o.hash).toBe('#target');
+    }
+  });
+
+  it('a percent-encoded fragment resolves to the decoded id, and a literal-percent id wins verbatim', async () => {
+    const decoded = await navigateIn({ observe: 'über', target: '#%C3%BCber' });
+    expectTargetReached(decoded);
+    const literal = await navigateIn({ observe: 'a%20b', replace: true, target: '#a%20b' });
+    expectTargetReached(literal);
+  });
+
+  it('a legacy <a name> anchor is a fragment target too', async () => {
+    const o = await navigateIn({ observe: 'legacy', target: '#legacy' });
+    expectTargetReached(o);
+  });
+
+  it('a fragment on another path jumps to the target in the destination view', async () => {
+    const o = await navigateIn({ observe: 'target', target: '/elsewhere#target' });
+    expectTargetReached(o);
+    expect(o.pathname).toBe('/elsewhere');
+    expect(o.search).toBe('');
+  });
+
+  it('a same-document fragment with no matching element leaves the scroll position alone', async () => {
+    const o = await navigateIn({ observe: 'target', startScroll: 400, target: '#nope' });
+    expect(o.hash).toBe('#nope');
+    expect(o.scrollY).toBe(400);
+  });
+
+  it('"#top" and an empty fragment return to the document start, as natively', async () => {
+    const top = await navigateIn({ observe: 'target', startScroll: 400, target: '#top' });
+    expect(top.scrollY).toBe(0);
+    const empty = await navigateIn({ observe: 'target', startScroll: 400, target: '#' });
+    expect(empty.scrollY).toBe(0);
+  });
+
+  it('a non-fragment push or replace still scrolls to the document start', async () => {
+    const pushed = await navigateIn({ observe: 'target', startScroll: 500, target: '/next' });
+    expect(pushed.pathname).toBe('/next');
+    expect(pushed.scrollY).toBe(0);
+    const replaced = await navigateIn({
+      observe: 'target',
+      replace: true,
+      startScroll: 500,
+      target: '/repro?q=2',
+    });
+    expect(replaced.scrollY).toBe(0);
+  });
+
+  it('back/forward traversal stays browser-owned: the saved position is restored', async () => {
+    await navigateIn({ observe: 'target', startScroll: 300, target: '#target' });
+    const restored = await page.evaluate(async () => {
+      const popped = new Promise((r) => addEventListener('popstate', r, { once: true }));
+      history.back();
+      await popped;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return scrollY;
+    });
+    expect(restored).toBe(300);
+  });
+
+  it('the Navigation API navigator keeps the platform fragment behavior', async () => {
+    const o = await navigateIn({ kind: 'navigation-api', observe: 'target', target: '#target' });
+    expectTargetReached(o);
+    expect(o.hash).toBe('#target');
+  });
+});

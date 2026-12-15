@@ -1,0 +1,362 @@
+// Multiline sibling of the Input primitive. `input.ts`'s file header documents `InputType` as
+// `email|password|search|tel|text|url`, none of which are meaningful once a control wraps text onto
+// multiple lines, so this is a separate element with its own configuration type, not a
+// `multiline: boolean` flag on `InputConfiguration`. A boolean flag would make
+// `{ multiline: true, type: 'password' }` representable but nonsensical; the TypeScript rules
+// ask for a discriminated union over a boolean to prevent that shape. `input.ts`'s `type` union
+// already is that discriminant, and a second, orthogonal one on the same config object would
+// re-create the problem. A native `<textarea>` also carries attributes an `<input>` does not (`rows`)
+// and is sized structurally differently (see `textareaBase`'s doc below), so there is no shared base
+// class that does not force one of the two to be wrong.
+//
+// What is shared with `input.ts`, and reused rather than re-derived, is `composeDescribedBy`
+// (`./aria.js`) and the `FormAssociatedElement` + `defineFormElement` machinery. The label/hint/error
+// markup block is not extracted into a shared "field chrome" helper: it is ~12 lines, and factoring
+// it out would couple two otherwise independent elements for a duplication small enough that the
+// coupling costs more than it saves.
+//
+// Registers through the same guarded `defineFormElement(...)` path (ADR-0006 §2) as `input.ts` and
+// every other form element in this package.
+import {
+  html,
+  ifDefined,
+  nothing,
+  tag as resolveTag,
+  visuallyHiddenClass,
+  type TemplateResult,
+} from '@statebloom/view/view';
+import { composeDescribedBy } from './aria.js';
+import { cn } from './cn.js';
+import {
+  defineFormElement,
+  FormAssociatedElement,
+  type FormSchemaResult,
+} from '@statebloom/view/forms';
+
+/** Configuration for `<sb-textarea>`. */
+export interface TextareaConfiguration {
+  /**
+   * Escape-hatch extra classes on the `<textarea>`: **the override contract** (§2/§9). Merged last
+   * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
+   * deterministically beats the primitive's own default (e.g. `class: 'resize-none'` drops the
+   * `resize-y` default; there is no dedicated config property for resize behavior, so `class` is
+   * the only override surface for it).
+   */
+  readonly class?: string;
+  /**
+   * Opt in to controlled mode (as in `input.ts`): {@link TextareaConfiguration.value}
+   * becomes authoritative on **every** configuration assignment, so an external write replaces what
+   * is displayed even after the user has typed into the control.
+   *
+   * **Omit it for an uncontrolled field.** The default (uncontrolled) is the right answer for an ordinary
+   * form field, where the draft is the user's in-progress content and a caller re-rendering for an
+   * unrelated reason must not clobber it. See `FormAssociatedElement.configurationIdentity()`'s doc
+   * for the content-shaped/state-shaped distinction this flag straddles, and
+   * {@link TextareaElement.configurationIdentity} for exactly what the flag does.
+   *
+   * Set it when the value has an external source of truth the user's typing is only one input to:
+   * an async-loaded description that arrives after the first render, or a draft rebuilt from a
+   * caller-owned array that reorders/removes entries out from under an index-positional control. A
+   * controlled host that round-trips each keystroke through its own state may safely re-push an
+   * unchanged value while later keystrokes are still arriving: an unchanged value is an unchanged
+   * identity, so the echo takes the in-place path and does not interrupt typing. Only a value that
+   * actually differs rebuilds the draft.
+   */
+  readonly controlled?: boolean;
+  readonly disabled?: boolean;
+  /**
+   * Message shown (and wired via `aria-describedby`) when `invalid` is true. **Always pass this
+   * alongside `invalid`** (the same rule as `input.ts`): the border's color+width change is not
+   * sufficient on its own.
+   */
+  readonly errorMessage?: string;
+  /**
+   * Visually hides the self-owned `label` (`sr-only`) while keeping it in the accessibility tree,
+   * like `input.ts`'s `hideLabel`, for dense/compact layouts where a visible label would crowd the
+   * row.
+   *
+   * Not a licence to drop the label: {@link TextareaConfiguration.label} stays required, stays
+   * `<label for>`-associated, and stays announced. A visible label is the default.
+   */
+  readonly hideLabel?: boolean;
+  /**
+   * Persistent help text, always visible (unlike `errorMessage`, which only shows while `invalid`).
+   * Rendered as its own `<p>` directly below the control, above any error message, and folded into
+   * `aria-describedby` alongside the error id, via {@link composeDescribedBy}, hint id first,
+   * as with `input.ts`'s `hint`.
+   */
+  readonly hint?: string;
+  /**
+   * Consumer-owned validity. Drives `aria-invalid` (a11y) and `data-invalid` (styling seam,
+   * ADR-0008), and thickens the border alongside its color swap (`border-2` vs the default 1px
+   * `border`) plus a `forced-colors:border-dashed` channel so the signal survives both
+   * color-blindness and forced-colors mode. Always pair with `errorMessage`.
+   */
+  readonly invalid?: boolean;
+  /** Required accessible label, rendered as an associated `<label>`. */
+  readonly label: string;
+  /**
+   * Forwarded verbatim to the native `maxlength` attribute: the browser **refuses** the keystroke
+   * past the limit. Like `input.ts`'s `maxLength`, native `maxlength` is a hard input truncation, not
+   * validation: the authoritative constraint lives in the consumer's schema and this attribute is the
+   * DOM's echo of it (e.g. a 20,000-code-point comment limit). Optional; omit it for no limit.
+   *
+   * **Authoring rule: always pair `maxLength` with a `hint` that states the limit**, as in
+   * `input.ts`: a silently swallowed keystroke needs the persistent, `aria-describedby`-wired hint.
+   */
+  readonly maxLength?: number;
+  readonly name?: string;
+  readonly onInput?: (value: string) => void;
+  readonly placeholder?: string;
+  readonly required?: boolean;
+  /**
+   * Forwarded verbatim to the native `rows` attribute, the number of visible text lines. Purely a
+   * starting-height hint (the control still grows taller via `resize-y`, see below); the browser
+   * default (2) applies when omitted.
+   */
+  readonly rows?: number;
+  readonly testId?: string;
+  readonly value?: string;
+}
+
+interface TextareaDraft {
+  value: string;
+}
+
+// SC 1.4.12 (Text Spacing, AA): `min-h-[110px]`, never a fixed `h-*`. This contrasts with
+// `input.ts`'s `inputBase`, which stays a fixed `h-10` because a native `<input>` never wraps its own
+// content. That reasoning does not transfer here: a `<textarea>` exists to hold multi-line, wrapping
+// content, so a fixed height is the failure mode SC 1.4.12 cares about (content clipped by a container
+// too short for its own wrapped text). The `min-h` floor matches
+// `packages/view/src/forms/form-associated-element.ts`'s `formClasses.textarea` (`min-h-[110px]`), so
+// this primitive's default starting height matches the hand-rolled textareas built on `formClasses`,
+// using this file's own bridged-utility naming (`bg-surface`, `text-app-fg`, …) rather than
+// `formClasses`' `[color:var(--…)]` form, as `input.ts` does.
+const textareaBase =
+  'flex min-h-[110px] w-full resize-y rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+
+let textareaSeq = 0;
+
+/** `<sb-textarea>`: a form-associated multi-line text input. */
+export class TextareaElement extends FormAssociatedElement<
+  TextareaConfiguration,
+  TextareaDraft,
+  string
+> {
+  /**
+   * Per-instance, monotonically unique id, like `input.ts`'s `#inputId`: internal
+   * wiring for `<label for>`/`aria-describedby`, with no caller-chosen override. The
+   * supported external hooks are `testId`, `name`, and the accessible name (`label`).
+   */
+  readonly #textareaId = `sb-textarea-${(textareaSeq += 1)}`;
+
+  /** Observed so a host `name` added or removed after the first render re-renders the inner
+   * control: it carries `configuration.name` only while the host has no `name`. */
+  public static readonly observedAttributes: readonly string[] = ['name'];
+
+  public attributeChangedCallback(): void {
+    this.requestRender();
+  }
+
+  public override connectedCallback(): void {
+    // Light-DOM custom elements are inline by default; a block host makes the `w-full` control size to
+    // its container, as in `input.ts`.
+    this.style.display = 'block';
+    super.connectedCallback();
+  }
+
+  /**
+   * Make the inherited `HTMLElement.focus()` actually do something, like `input.ts`'s
+   * `focus()`: this host is a light-DOM custom element with no `tabindex`, so a
+   * bare `focus()` on it silently no-ops without delegation. No `autofocus` configuration property is
+   * offered here either, for the same WCAG 3.2.1 "On Focus" reasoning `input.ts` documents.
+   */
+  public override focus(options?: FocusOptions): void {
+    const textarea = this.querySelector('textarea');
+    if (textarea === null) {
+      // Not rendered yet (no configuration assigned, or called pre-connect): fall back to the
+      // inherited behavior rather than throwing, so an early call is a harmless no-op.
+      super.focus(options);
+      return;
+    }
+    textarea.focus(options);
+  }
+
+  /**
+   * Native `form.reset()` empties this light-DOM `<textarea>` (its native default is empty) before
+   * the queued `formResetCallback` runs (custom-element reactions flush when `reset()` returns). When the
+   * draft already equals the baseline, lit's `.value=${draft}` binding sees the same last-committed value
+   * and skips the write, leaving the control empty (and natively submitted empty) while the draft keeps
+   * the seed. Write the restored draft back whenever the live DOM value disagrees with it. A differing
+   * edited value is already rewritten by the re-render, so this is a no-op there.
+   */
+  public override formResetCallback(): void {
+    super.formResetCallback();
+    const textarea = this.querySelector('textarea');
+    if (textarea !== null && textarea.value !== this.draft.value) {
+      textarea.value = this.draft.value;
+    }
+  }
+
+  protected createDraft(configuration: TextareaConfiguration): TextareaDraft {
+    return { value: configuration.value ?? '' };
+  }
+
+  /** The host submits the raw string, like a native textarea: an empty value is an empty entry, and
+   * a configuration-disabled control contributes nothing. */
+  protected override serializeFormValue(draft: TextareaDraft): string | null {
+    return this.currentConfiguration.disabled === true ? null : draft.value;
+  }
+
+  /** The restorable state is the serialised draft, the shape `restoreDraft` reads back (and the one
+   * older versions stored), not the raw submission value. */
+  protected override restorableState(draft: TextareaDraft): string | null {
+    return JSON.stringify(draft);
+  }
+
+  /**
+   * The `controlled` opt-in, with the same shape as `input.ts`'s `configurationIdentity()` and
+   * nothing else. Returns the base's `undefined` sentinel for every configuration that omits
+   * {@link TextareaConfiguration.controlled}, so the default path is the inherited behaviour: after
+   * the first assignment every `.configuration =` keeps the existing draft, and a re-render for an
+   * unrelated reason cannot clobber in-progress typing.
+   *
+   * The composite's shape (a fixed leading segment, not the bare value) has the same reason as
+   * `input.ts` uses one: `value` alone would return `undefined` for a controlled configuration that
+   * omits `value`, which is exactly the uncontrolled sentinel, so flipping uncontrolled ->
+   * controlled-with-no-value would compare equal, take the fast path, and silently ignore the
+   * caller's assertion of control. `controlled|…` is never `undefined`, so the two modes can never be
+   * confused for one another:
+   *   - uncontrolled -> controlled: `undefined` vs `controlled|…`, always unequal, so the draft is
+   *     rebuilt from `value`. Correct: the caller has just declared `value` authoritative.
+   *   - controlled -> uncontrolled: `controlled|…` vs `undefined`, also always unequal, so the flip
+   *     rebuilds once from the final configuration and the draft is preserved from then on.
+   * Absent `value` and `value: ''` collapse to the same key: `createDraft` maps both to `''`, so
+   * distinguishing them could only ever produce a spurious rebuild.
+   *
+   * A primitive, never an object: the base compares with `Object.is`, so a fresh object literal is
+   * reference-unequal on every call and would force an unconditional draft rebuild, the behaviour
+   * this override exists to avoid making the default.
+   */
+  protected override configurationIdentity(configuration: TextareaConfiguration): unknown {
+    return configuration.controlled === true
+      ? `controlled|${configuration.value ?? ''}`
+      : undefined;
+  }
+
+  protected fieldLabel(): string {
+    return this.currentConfiguration.label;
+  }
+
+  // A plain multiline text control has no internal domain rules; validity is consumer-owned
+  // (`invalid`). Parsing always succeeds; the committed value is the raw string.
+  protected parseDraft(draft: TextareaDraft): FormSchemaResult<string> {
+    return { data: draft.value, success: true };
+  }
+
+  protected commitValue(): void {
+    // No submit affordance of its own; the value flows to any associated form via ElementInternals
+    // (the base's `syncFormValue`). Nothing to do here.
+  }
+
+  /** The `name` for the inner native control. A host with a non-empty `name` is the only
+   * submitter, so the inner control carries none; an empty host `name` submits nothing, so it does
+   * not count. */
+  #controlName(configuration: TextareaConfiguration): string | undefined {
+    const hostName = this.getAttribute('name');
+    return hostName === null || hostName === '' ? configuration.name : undefined;
+  }
+
+  protected template(): TemplateResult {
+    const config = this.currentConfiguration;
+    const invalid = config.invalid === true;
+    // ADR-0008: mirror validity onto the host as a bare-presence data attribute (absent when valid).
+    this.toggleAttribute('data-invalid', invalid);
+
+    // The repo's disabled contract (`aria-disabled` on role-based/non-native controls) does not apply
+    // here: `disabled` drives the native `disabled` attribute on a real `<textarea>`.
+    const disabled = this.disabled || config.disabled === true;
+    const hintId = `${this.#textareaId}-hint`;
+    const errorId = `${this.#textareaId}-error`;
+    const showHint = Boolean(config.hint);
+    const showError = invalid && Boolean(config.errorMessage);
+    // Hint id before error id, the same convention as `input.ts` and `field.ts`'s `fieldA11y()`.
+    const describedBy = composeDescribedBy(
+      showHint ? hintId : undefined,
+      showError ? errorId : undefined
+    );
+    // As in `input.ts`, `visuallyHiddenClass()` (never `hidden`) keeps the label in the
+    // accessibility tree.
+    const labelClass =
+      config.hideLabel === true ? visuallyHiddenClass() : 'text-sm font-semibold text-app-fg';
+
+    return html`
+      <label class=${labelClass} for=${this.#textareaId}>${config.label}</label>
+      <textarea
+        aria-describedby=${describedBy ?? nothing}
+        aria-invalid=${invalid ? 'true' : 'false'}
+        class=${cn(
+          textareaBase,
+          // As in `input.ts`'s forced-colors channel: `border-style: dashed` is never
+          // color-adjusted, so it stays the invalid signal even when the color channel collapses.
+          invalid
+            ? 'border-2 border-destructive forced-colors:border-dashed'
+            : 'border-border-control',
+          config.class
+        )}
+        data-testid=${config.testId ?? nothing}
+        ?disabled=${disabled}
+        id=${this.#textareaId}
+        name=${ifDefined(this.#controlName(config))}
+        placeholder=${ifDefined(config.placeholder)}
+        ?required=${config.required === true}
+        maxlength=${ifDefined(config.maxLength)}
+        rows=${ifDefined(config.rows)}
+        .value=${this.draft.value}
+        @input=${this.#handleInput}
+      ></textarea>
+      ${
+        showHint
+          ? html`<p class="mt-1 text-xs text-text-muted" id=${hintId}>${config.hint}</p>`
+          : nothing
+      }
+      ${
+        showError
+          ? html`<p
+              class="mt-1 text-xs font-medium text-destructive-soft-text"
+              id=${errorId}
+              role="alert"
+            >
+              ${config.errorMessage}
+            </p>`
+          : nothing
+      }
+    `;
+  }
+
+  readonly #handleInput = (event: Event): void => {
+    const value = (event.currentTarget as HTMLTextAreaElement).value;
+    this.updateDraft({ value });
+    this.currentConfiguration.onInput?.(value);
+  };
+}
+
+/** StateBloom's default tag for the textarea (the `sb-*` prefix, ADR-0006 §2). Pass an explicit
+ * tag to {@link defineTextarea} to register under another. */
+export const TEXTAREA_DEFAULT_TAG = 'sb-textarea';
+
+/**
+ * Register {@link TextareaElement} under `tag` (default {@link TEXTAREA_DEFAULT_TAG}). Like
+ * `input.ts`'s `defineInput()`: caller-invoked and tree-shake-safe (guarded and idempotent via
+ * `defineFormElement`).
+ */
+export function defineTextarea(tag: `${string}-${string}` = resolveTag('textarea')): void {
+  defineFormElement(tag, TextareaElement);
+}
+
+// The default-prefix tag (see `avatar.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-textarea': TextareaElement;
+  }
+}

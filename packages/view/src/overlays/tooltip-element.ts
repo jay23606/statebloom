@@ -1,0 +1,212 @@
+// The headless tooltip shell: an owned, headless, accessible tooltip. Built as a behavioral custom
+// element over light-DOM children (same shape as PopoverElement): a consumer renders the trigger +
+// content declaratively and this element wires the behavior on connect. No styling of its own;
+// appearance is the consumer's, keyed off the ADR-0008 `data-state` seam. No host app coupling:
+// registration is the caller-invoked {@link defineTooltip} helper rather than a module-load
+// side-effect, which would defeat tree-shaking.
+//
+// WAI-ARIA APG "Tooltip": the content has `role="tooltip"`; the trigger is linked via
+// `aria-describedby`. It shows on both pointer hover and keyboard focus (a shortcut hint must be
+// reachable without a mouse), and hides on pointer-leave, blur, or Escape. A tooltip never takes
+// focus and never traps it (it is not a dialog), so there is no focus management beyond leaving the
+// trigger's focus untouched.
+import { AnchorController, type Placement } from '../anchor-controller.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import { initPopoverContent, setPopoverVisible } from './popover-visibility.js';
+
+/**
+ * Grace period (ms) between the pointer leaving the trigger or the content and the tooltip actually
+ * closing (WCAG 2.2 SC 1.4.13 Hoverable). The `AnchorController` below is constructed with
+ * `offset: 6`, i.e. a 6px gap the pointer must cross when travelling from the trigger onto the
+ * content; at ordinary cursor speeds that crossing takes single-digit milliseconds, so this constant
+ * is not "how long the pixel gap takes" but "how much slack to give a pointer that is slow,
+ * imprecise, or briefly overshoots": the population SC 1.4.13 exists to protect (screen
+ * magnification, large pointers, motor-control differences). 200ms sits mid-range of the ~100-300ms
+ * window other hoverable-tooltip implementations converge on: long enough to be forgiving, short
+ * enough that an intentional leave-and-look-elsewhere doesn't read as a stuck tooltip. Only the
+ * pointer path uses this delay; see the note on `hide` below for why focus/blur does not.
+ */
+const HOVER_CLOSE_GRACE_MS = 200;
+
+/**
+ * Headless tooltip element. Light-DOM contract:
+ *
+ * ```html
+ * <sb-tooltip placement="top">
+ *   <button data-tooltip-trigger aria-label="Save">💾</button>
+ *   <div data-tooltip-content>Save plan · ⌘S</div>
+ * </sb-tooltip>
+ * ```
+ *
+ * `placement` (`top` default, any floating-ui placement) sets the preferred side; the owned anchor
+ * engine flips/shifts it into view. The content is styled by the consumer off `[data-state='open']`.
+ *
+ * `placement` is consumed as an HTML *attribute* (read via `getAttribute('placement')` in
+ * `connectedCallback`), not a reactive property, so it is declared with an `@attr` JSDoc tag: that
+ * is what teaches `lit-analyzer`/`web-component-analyzer` the bare `placement="…"` template binding
+ * is a known attribute (a public class field is auto-detected only as a `.property`, never an
+ * attribute); `PopoverElement.align` documents the same reasoning.
+ *
+ * @attr {top|top-start|top-end|right|right-start|right-end|bottom|bottom-start|bottom-end|left|left-start|left-end} placement - The preferred side, per floating-ui's `Placement` union.
+ */
+export class TooltipElement extends HTMLElementBase {
+  private trigger: HTMLElement | null = null;
+  private content: HTMLElement | null = null;
+  private open = false;
+  /** The preferred side, per floating-ui's `Placement` union; see the `@attr` tag above. */
+  public placement: Placement = 'top';
+  // SC 1.4.13 Hoverable: pending close scheduled by a pointer leaving the trigger or content.
+  // Non-null exactly while a `hideFromPointer`-scheduled close is in flight.
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private readonly anchor = new AnchorController(null, {
+    floating: () => this.content,
+    // Tooltips sit closer to their trigger than menus/popovers do.
+    offset: 6,
+    placement: () => this.placement,
+    reference: () => this.trigger,
+  });
+
+  public connectedCallback(): void {
+    this.trigger = this.querySelector<HTMLElement>('[data-tooltip-trigger]');
+    this.content = this.querySelector<HTMLElement>('[data-tooltip-content]');
+    if (!this.trigger || !this.content) {
+      return;
+    }
+    const placement = this.getAttribute('placement');
+    if (placement) {
+      this.placement = placement as Placement;
+    }
+    const id = initPopoverContent(this.content, 'sb-tooltip', { role: 'tooltip' });
+    // Reset `open` to match the closed DOM just re-initialized above. Otherwise a disconnect while
+    // open (including a lit-html reorder, which is a disconnect+reconnect) leaves `open` stale `true`
+    // against the freshly-closed DOM, so the first post-reconnect show is a no-op (`setOpen`'s
+    // `next === this.open` guard trips because both sides read `true`).
+    this.open = false;
+    // Additive describedby: preserve any the consumer already set, appending this tooltip's id. Guard
+    // against re-adding our own id: on reconnect `id` is unchanged (`this.content.id` persists), so a
+    // naive append would duplicate it every disconnect/reconnect cycle.
+    const existing = this.trigger.getAttribute('aria-describedby');
+    const tokens = existing ? existing.split(/\s+/).filter(Boolean) : [];
+    if (!tokens.includes(id)) {
+      this.trigger.setAttribute('aria-describedby', existing ? `${existing} ${id}` : id);
+    }
+
+    this.trigger.addEventListener('pointerenter', this.showFromPointer);
+    this.trigger.addEventListener('pointerleave', this.hideFromPointer);
+    this.trigger.addEventListener('focus', this.show);
+    this.trigger.addEventListener('blur', this.hide);
+    this.trigger.addEventListener('keydown', this.onKeydown);
+    // The content itself also participates in the pointer contract: SC 1.4.13 requires the pointer
+    // to be movable onto the additional content without it disappearing, so re-entering the content
+    // cancels any pending close the trigger's `pointerleave` scheduled, and leaving the content
+    // (without having re-entered the trigger) schedules the same graced close.
+    this.content.addEventListener('pointerenter', this.showFromPointer);
+    this.content.addEventListener('pointerleave', this.hideFromPointer);
+  }
+
+  public disconnectedCallback(): void {
+    this.trigger?.removeEventListener('pointerenter', this.showFromPointer);
+    this.trigger?.removeEventListener('pointerleave', this.hideFromPointer);
+    this.trigger?.removeEventListener('focus', this.show);
+    this.trigger?.removeEventListener('blur', this.hide);
+    this.trigger?.removeEventListener('keydown', this.onKeydown);
+    this.content?.removeEventListener('pointerenter', this.showFromPointer);
+    this.content?.removeEventListener('pointerleave', this.hideFromPointer);
+    document.removeEventListener('keydown', this.onKeydown);
+    this.cancelClose();
+    this.anchor.stop();
+  }
+
+  // Discrete (focus/blur) path: no gap to traverse, so no grace period. Tab-away must close the
+  // tooltip immediately: delaying it would leave a stale tooltip open over unrelated content, and
+  // there's no analogous "travel onto the content" gesture for a keyboard user to protect (the
+  // content never receives focus; see the file header). Any timer a pointer interaction left
+  // pending is also cleared here so a stale scheduled close can't fire against a tooltip that focus
+  // has since reopened or kept open.
+  private readonly show = (): void => {
+    this.cancelClose();
+    this.setOpen(true);
+  };
+
+  private readonly hide = (): void => {
+    this.cancelClose();
+    this.setOpen(false);
+  };
+
+  // Pointer path: re-entering (trigger or content) cancels any pending close and (re)shows; leaving
+  // either schedules a graced close rather than closing immediately, so the pointer can travel across
+  // the anchor gap onto the content (SC 1.4.13 Hoverable).
+  private readonly showFromPointer = (): void => {
+    this.cancelClose();
+    this.setOpen(true);
+  };
+
+  private readonly hideFromPointer = (): void => {
+    this.cancelClose();
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      this.setOpen(false);
+    }, HOVER_CLOSE_GRACE_MS);
+  };
+
+  private readonly cancelClose = (): void => {
+    if (this.closeTimer !== null) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+  };
+
+  private readonly onKeydown = (event: KeyboardEvent): void => {
+    // Escape dismisses the tooltip without moving focus off the trigger (APG). Focus stays put so the
+    // user can immediately re-trigger or tab onward. Also cancel any pending pointer-driven close so a
+    // stale timer can't fire and close a tooltip that has since been reopened.
+    // `preventDefault` as well as `stopPropagation`: an enclosing modal `<dialog>`'s native close
+    // request keys off the un-prevented Escape keydown, so without it one Escape would dismiss the
+    // tooltip and also close the dialog, discarding its form.
+    if (event.key === 'Escape' && this.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelClose();
+      this.setOpen(false);
+    }
+  };
+
+  private setOpen(next: boolean): void {
+    const { content } = this;
+    if (!content || next === this.open) {
+      return;
+    }
+    this.open = next;
+    setPopoverVisible(content, next);
+    if (next) {
+      // Escape must dismiss a hover-opened tooltip even when focus is elsewhere (WCAG 1.4.13).
+      document.addEventListener('keydown', this.onKeydown);
+      this.anchor.start();
+    } else {
+      document.removeEventListener('keydown', this.onKeydown);
+      this.anchor.stop();
+    }
+  }
+}
+
+/** StateBloom's default tag for the tooltip (the `sb-*` prefix, ADR-0006 G4). A host registers under
+ * another tag by passing it to {@link defineTooltip}. */
+export const TOOLTIP_DEFAULT_TAG = 'sb-tooltip';
+
+/**
+ * Register {@link TooltipElement} under `tag` (default {@link TOOLTIP_DEFAULT_TAG}). Caller-invoked,
+ * so importing the module has no registration side-effect and stays tree-shake-safe. Guarded +
+ * idempotent via `defineElement`.
+ */
+export function defineTooltip(tag: `${string}-${string}` = resolveTag('tooltip')): void {
+  defineElement(tag, TooltipElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-tooltip': TooltipElement;
+  }
+}

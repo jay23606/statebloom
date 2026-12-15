@@ -1,0 +1,228 @@
+id: bare-signal-read
+snapshots:
+  "const count = signal(0);\nhtml`<p>Count: ${count}</p>`;\n":
+    labels:
+      - source: count
+        style: primary
+        start: 42
+        end: 47
+      - source: html
+        style: secondary
+        start: 25
+        end: 29
+      - source: 'html`<p>Count: ${count}</p>`'
+        style: secondary
+        start: 25
+        end: 53
+      - source: '`<p>Count: ${count}</p>`'
+        style: secondary
+        start: 29
+        end: 53
+      - source: ${count}
+        style: secondary
+        start: 40
+        end: 48
+      - source: count
+        style: secondary
+        start: 6
+        end: 11
+      - source: signal(0)
+        style: secondary
+        start: 14
+        end: 23
+      - source: count = signal(0)
+        style: secondary
+        start: 6
+        end: 23
+      - source: |
+          const count = signal(0);
+          html`<p>Count: ${count}</p>`;
+        style: secondary
+        start: 0
+        end: 55
+  "const name = signal('');\nraw`<ul>${items.map(() => html`<li>${name}</li>`)}</ul>`;\n":
+    labels:
+      - source: name
+        style: primary
+        start: 62
+        end: 66
+      - source: html
+        style: secondary
+        start: 51
+        end: 55
+      - source: html`<li>${name}</li>`
+        style: secondary
+        start: 51
+        end: 73
+      - source: '`<li>${name}</li>`'
+        style: secondary
+        start: 55
+        end: 73
+      - source: ${name}
+        style: secondary
+        start: 60
+        end: 67
+      - source: name
+        style: secondary
+        start: 6
+        end: 10
+      - source: signal('')
+        style: secondary
+        start: 13
+        end: 23
+      - source: name = signal('')
+        style: secondary
+        start: 6
+        end: 23
+      - source: |
+          const name = signal('');
+          raw`<ul>${items.map(() => html`<li>${name}</li>`)}</ul>`;
+        style: secondary
+        start: 0
+        end: 83
+  "const total = computed(() => 1);\nhtml`<p class=${total}></p>`;\n":
+    labels:
+      - source: total
+        style: primary
+        start: 49
+        end: 54
+      - source: html
+        style: secondary
+        start: 33
+        end: 37
+      - source: html`<p class=${total}></p>`
+        style: secondary
+        start: 33
+        end: 61
+      - source: '`<p class=${total}></p>`'
+        style: secondary
+        start: 37
+        end: 61
+      - source: ${total}
+        style: secondary
+        start: 47
+        end: 55
+      - source: total
+        style: secondary
+        start: 6
+        end: 11
+      - source: computed(() => 1)
+        style: secondary
+        start: 14
+        end: 31
+      - source: total = computed(() => 1)
+        style: secondary
+        start: 6
+        end: 31
+      - source: |
+          const total = computed(() => 1);
+          html`<p class=${total}></p>`;
+        style: secondary
+        start: 0
+        end: 63
+  "defineView({\n  tag: 'x-counter',\n  state: () => ({ count: signal(0) }),\n  template: (s) => html`<p>${s.count}</p>`,\n});\n":
+    labels:
+      - source: s.count
+        style: primary
+        start: 101
+        end: 108
+      - source: count
+        style: secondary
+        start: 103
+        end: 108
+      - source: html
+        style: secondary
+        start: 91
+        end: 95
+      - source: html`<p>${s.count}</p>`
+        style: secondary
+        start: 91
+        end: 114
+      - source: '`<p>${s.count}</p>`'
+        style: secondary
+        start: 95
+        end: 114
+      - source: ${s.count}
+        style: secondary
+        start: 99
+        end: 109
+      - source: state
+        style: secondary
+        start: 35
+        end: 40
+      - source: count
+        style: secondary
+        start: 51
+        end: 56
+      - source: signal(0)
+        style: secondary
+        start: 58
+        end: 67
+      - source: 'count: signal(0)'
+        style: secondary
+        start: 51
+        end: 67
+      - source: 'state: () => ({ count: signal(0) })'
+        style: secondary
+        start: 35
+        end: 70
+      - source: |-
+          {
+            tag: 'x-counter',
+            state: () => ({ count: signal(0) }),
+            template: (s) => html`<p>${s.count}</p>`,
+          }
+        style: secondary
+        start: 11
+        end: 117
+  "defineView({\n  tag: 'x-counter',\n  state: () => ({ count: signal(0) }),\n  template: ({ count }) => html`<p>${count}</p>`,\n});\n":
+    labels:
+      - source: count
+        style: primary
+        start: 109
+        end: 114
+      - source: html
+        style: secondary
+        start: 99
+        end: 103
+      - source: html`<p>${count}</p>`
+        style: secondary
+        start: 99
+        end: 120
+      - source: '`<p>${count}</p>`'
+        style: secondary
+        start: 103
+        end: 120
+      - source: ${count}
+        style: secondary
+        start: 107
+        end: 115
+      - source: state
+        style: secondary
+        start: 35
+        end: 40
+      - source: count
+        style: secondary
+        start: 51
+        end: 56
+      - source: signal(0)
+        style: secondary
+        start: 58
+        end: 67
+      - source: 'count: signal(0)'
+        style: secondary
+        start: 51
+        end: 67
+      - source: 'state: () => ({ count: signal(0) })'
+        style: secondary
+        start: 35
+        end: 70
+      - source: |-
+          {
+            tag: 'x-counter',
+            state: () => ({ count: signal(0) }),
+            template: ({ count }) => html`<p>${count}</p>`,
+          }
+        style: secondary
+        start: 11
+        end: 123

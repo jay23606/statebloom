@@ -1,0 +1,71 @@
+// Radio Card: card-styled class strings for `@statebloom/view`'s headless `radio-group.ts`.
+// `radioGroupCardClass()` styles the Root and `radioCardClass()` each `<sb-radio>`; a consumer
+// applies them through `class`. The primitive ships no CSS by design, so this is a class-string
+// module rather than a `variant` option, and `radio-group.ts` does not change. Design reasoning:
+// packages/ui/DESIGN.md, "radio-card.ts".
+//
+// Rules:
+//   - Structure / focus: `<sb-radio>` is the one interactive element and is the card itself. There
+//     is no nesting, and `focus-visible:` applies to it directly.
+//   - Selectors are `state-checked:`/`state-disabled:` (`:state(…)` from `ElementInternals.states`),
+//     declared in packages/ui/variants.css; without that import these strings compile to nothing.
+//   - Forced colors: `border-2` plus `[border-color:Highlight]` marks the checked card.
+//   - Disabled: `state-disabled:text-text-muted`, never opacity.
+//   - No `h-*`. The Root grid has at most two columns and one below about `26rem`, without a
+//     container query (a container query never matches its own container).
+//   - There is no `--color-accent` token, so never `border-accent`; use
+//     `border-[color:var(--accent-strong)]`.
+import { cn } from './cn.js';
+
+/** Options for `radioGroupCard()`. */
+export interface RadioGroupCardOptions {
+  /**
+   * Escape-hatch extra classes on the group's layout wrapper: the override contract (§2/§9). Merged
+   * last through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
+   * deterministically wins.
+   */
+  readonly class?: string;
+}
+
+/** Options for `radioCard()`. */
+export interface RadioCardOptions {
+  /**
+   * Escape-hatch extra classes on each card: the override contract (§2/§9). Merged last through
+   * `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically
+   * wins.
+   */
+  readonly class?: string;
+}
+
+/**
+ * Layout classes for the `<sb-radio-group>` Root when its children use {@link radioCardClass}.
+ * An intrinsically reflowing grid: one column by default, two once the group has room for two cards
+ * of at least `12rem` (≈ the `26rem` threshold `data-list.ts`/`pagination.ts` use), so a row of cards
+ * reflows instead of overflowing at narrow widths (SC 1.4.10). No container query: the group
+ * element is the class target, and a container query never matches its own container.
+ */
+export function radioGroupCardClass(options: RadioGroupCardOptions = {}): string {
+  return cn(
+    'grid grid-cols-[repeat(auto-fit,minmax(max(12rem,calc((100%-0.75rem)/2)),1fr))] gap-3',
+    options.class
+  );
+}
+
+/**
+ * Card-look classes for a single `<sb-radio>`. Purely visual: it only selects off
+ * `radio-group.ts`'s `:state(checked)`/`:state(disabled)` custom states and adds no attribute, no
+ * listener, no focusable element. See this file's header for why the primitive needs no change.
+ *
+ * ```ts
+ * html`<sb-radio-group class=${radioGroupCardClass()} name="plan">
+ *   <sb-radio class=${radioCardClass()} value="free">Free</sb-radio>
+ *   <sb-radio class=${radioCardClass()} value="pro">Pro</sb-radio>
+ * </sb-radio-group>`
+ * ```
+ */
+export function radioCardClass(options: RadioCardOptions = {}): string {
+  return cn(
+    'inline-flex w-full min-w-0 cursor-pointer items-start rounded-[var(--radius-lg)] border border-border bg-surface p-3 text-start text-sm text-app-fg transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface state-checked:border-[color:var(--accent-strong)] state-checked:bg-accent-soft state-checked:font-medium state-disabled:cursor-not-allowed state-disabled:text-text-muted forced-colors:state-checked:border-2 forced-colors:state-checked:[border-color:Highlight] forced-colors:state-disabled:[color:GrayText]',
+    options.class
+  );
+}

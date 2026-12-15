@@ -1,0 +1,929 @@
+// Headless compound Select (listbox-in-a-popover): a family of coordinated custom elements the
+// consumer authors declaratively, built on the context protocol (`context.ts`). It is the reference
+// implementation of ADR-0010's "native compound parts" convention. Rationale (the parts + context
+// convention, why no `asChild`) is in packages/view/DESIGN.md.
+//
+//   <sb-select value=${v} @change=${onChange}>
+//     <sb-select-trigger>Choose…</sb-select-trigger>
+//     <sb-select-content>
+//       <sb-select-item value="a">Alpha</sb-select-item>
+//       <sb-select-item value="b">Beta</sb-select-item>
+//     </sb-select-content>
+//   </sb-select>
+//
+// Pattern: WAI-ARIA APG listbox + Select-Only Combobox
+// (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/). The trigger has
+// `aria-haspopup="listbox"` / `aria-expanded` / `aria-controls`; the content is `role="listbox"`
+// (+ `aria-multiselectable` in multiple mode); each item is `role="option"` + `aria-selected`.
+// Keys: type-ahead, ArrowUp/Down, Home/End, Enter/Space select, Escape close.
+//
+// Invariants:
+//   - The root (`SelectElement`) owns all state and provides it through one `ContextProvider` over
+//     `SELECT_CONTEXT`: a stable handle whose reactive fields are `ReadonlySignal`s.
+//   - Parts own only their own DOM (role, aria-*, `:state()`). A part never reaches into a sibling;
+//     the root never reaches into a part's private state; the context handle is the only seam.
+//   - The root owns keyboard and focus. DOM focus stays on the trigger and the active option is
+//     tracked with `aria-activedescendant`, not roving tabindex. Positioning goes through the owned
+//     `AnchorController` only.
+//   - Form-associated: a single select submits its value under `name`; a multiple select appends one
+//     `FormData` entry per selected value (requires a non-empty `name`). Renaming or removing `name`,
+//     or toggling `multiple`, updates the submitted entries at once.
+//   - A disabled root is inert (no typeahead, keys, pointer selection or highlight); disabling an
+//     open select closes it; the trigger gets `aria-disabled` and leaves the tab order, and
+//     re-enabling restores the authored tabindex.
+// - Imports only sibling `@statebloom/view` modules (`statebloom-layering-check`) and ships no
+//     human text: the placeholder and item labels are the consumer's light-DOM content.
+import { AnchorController } from '../anchor-controller.js';
+import { CompoundHostElement } from '../compound-host-element.js';
+import { ContextConsumer, ContextProvider, createContext, type Context } from '../context.js';
+import { defineElement, getTagPrefix } from '../define-element.js';
+import {
+  computed,
+  effect,
+  readonly,
+  signal,
+  type Computed,
+  type Dispose,
+  type ReadonlySignal,
+  type Signal,
+} from '../signals.js';
+import { scrollActiveIntoView } from './list-active-index.js';
+import { listenOutsidePointer } from './popover-visibility.js';
+
+/** A registered item, as the root sees it: its current value, resolved label, and DOM node (for
+ * scroll-into-view and DOM-order sorting). Supplied by `SelectItemElement` on registration. */
+export interface SelectItemHandle {
+  readonly disabled: () => boolean;
+  readonly element: HTMLElement;
+  readonly label: () => string;
+  readonly value: () => string;
+}
+
+/**
+ * The compound Select's shared state + callbacks, provided by the root over {@link SELECT_CONTEXT}
+ * and consumed by every part. The reactive fields are {@link ReadonlySignal}s so a part re-syncs by
+ * reading them inside its own `effect()`; the callbacks are stable, root-bound methods a part invokes
+ * to drive state (registration, selection, open/close, highlight). This is the entire seam between the
+ * root and its parts; nothing else crosses it.
+ */
+export interface SelectContext {
+  /** The content listbox's stable id (`aria-controls` target). */
+  readonly contentId: string; // parse-once-exempt: DOM element id (aria-controls target), not a domain identifier.
+  /** Whether the root is effectively disabled. While `true` the root refuses to open, select or
+   * highlight, so a part reads this to expose accurate disabled semantics. */
+  readonly disabled: ReadonlySignal<boolean>;
+  /** Move the keyboard highlight (does not select). */
+  highlight(value: string | null): void;
+  /** The keyboard-highlighted option's value, or `null` when nothing is highlighted. */
+  readonly highlighted: ReadonlySignal<string | null>;
+  /** Whether `value` is currently selected (untracked point read; pair with `selectedValues` in an
+   * effect for reactivity). */
+  isSelected(value: string): boolean;
+  /** Bumped whenever the registered item set changes, so a part deriving from labels/membership
+   * (e.g. the trigger's displayed label) re-runs once late-registering items arrive. */
+  readonly itemsVersion: ReadonlySignal<number>;
+  /** The resolved label for a selected value, from the registered item set (untracked point read). */
+  labelOf(value: string): string | undefined;
+  /** True in multiple-selection mode (`aria-multiselectable`, no auto-close on select). */
+  readonly multiple: boolean;
+  /** Whether the listbox popover is open. */
+  readonly open: ReadonlySignal<boolean>;
+  /** The stable DOM id for a given option value (for `aria-activedescendant` + the option's own id). */
+  optionId(value: string): string;
+  /** Register the content element (the anchored floating listbox); returns an unregister. */
+  registerContent(element: HTMLElement): () => void;
+  /** Register an item with the Root; returns an unregister to call on the item's disconnect. */
+  registerItem(handle: SelectItemHandle): () => void;
+  /** Register the trigger element (for anchoring + focus); returns an unregister. */
+  registerTrigger(element: HTMLElement): () => void;
+  /** Commit a selection (single: replace + close; multiple: toggle + stay open). Emits `change`. */
+  select(value: string): void;
+  /** The selected values, in selection order (single mode holds 0 or 1). */
+  readonly selectedValues: ReadonlySignal<readonly string[]>;
+  /** Open or close the listbox (the root orchestrates anchoring/focus/aria as a side effect). */
+  setOpen(next: boolean): void;
+  /** The trigger's stable id (target of labelling wiring). */
+  readonly triggerId: string; // parse-once-exempt: DOM element id (labelling-wiring target), not a domain identifier.
+}
+
+/** The context key parts request. A `Symbol` gives it unique identity; the phantom brand types the
+ * value both sides agree on (see `createContext`). */
+export const SELECT_CONTEXT: Context<SelectContext> = createContext<SelectContext>(
+  Symbol('sb-select-context')
+);
+
+/** Detail of the `change` `CustomEvent` the root emits on every selection commit. `value` is the
+ * primary selected value (the just-selected one in multiple mode, or `null` when a single select is
+ * cleared); `values` is the full selection set; both are provided so a single- or multiple-select
+ * consumer reads whichever it needs. */
+export interface SelectChangeDetail {
+  readonly value: string | null;
+  readonly values: readonly string[];
+}
+
+let selectSeq = 0;
+
+/**
+ * The Select root. Owns state, provides {@link SELECT_CONTEXT}, owns keyboard/focus, hosts the
+ * {@link AnchorController}, and is form-associated. Renders nothing itself: its light-DOM children
+ * (the parts) are the view.
+ */
+export class SelectElement extends CompoundHostElement {
+  public static readonly formAssociated = true;
+
+  readonly #baseId = `sb-select-${(selectSeq += 1)}`;
+
+  // Reactive state (all mutations happen from user events or item registration, never from inside an
+  // effect, so no `ReactiveCycleError` is possible).
+  readonly #openSig: Signal<boolean> = signal(false);
+  readonly #selectedSig: Signal<readonly string[]> = signal<readonly string[]>([]);
+  readonly #highlightedSig: Signal<string | null> = signal<string | null>(null);
+  readonly #itemsVersionSig: Signal<number> = signal(0);
+  // The root's effective disabled state: the single guard every interaction path reads.
+  readonly #disabledSig: Signal<boolean> = signal(false);
+  // Disabled state inherited from an ancestor `<fieldset disabled>` / disabled form, as reported by the
+  // browser's `formDisabledCallback`. Combined with the root's own `disabled` attribute in
+  // `#syncDisabled`, never derived from either alone, so enabling the fieldset cannot override an
+  // explicit root `disabled`.
+  #formDisabled = false;
+  // The authored default a native `form.reset()` restores: the `value` attribute, captured on first
+  // connect (covers `.value`/`.values` set before connection) and refreshed whenever the attribute
+  // changes. Later programmatic writes do not redefine it (native `defaultValue` semantics).
+  #defaultValues: readonly string[] | undefined = undefined;
+
+  #multiple = false;
+  readonly #items = new Set<SelectItemHandle>();
+  readonly #optionIds = new Map<string, string>();
+  #reconcilePending = false;
+  #trigger: HTMLElement | null = null;
+  #content: HTMLElement | null = null;
+  #typeahead = '';
+  #typeaheadTimer: ReturnType<typeof setTimeout> | undefined = undefined;
+  #contextProvider: ContextProvider<SelectContext> | null = null;
+
+  readonly #context: SelectContext = {
+    multiple: false, // updated to the resolved value in connectedCallback
+    open: readonly(this.#openSig),
+    selectedValues: readonly(this.#selectedSig),
+    highlighted: readonly(this.#highlightedSig),
+    itemsVersion: readonly(this.#itemsVersionSig),
+    triggerId: `${this.#baseId}-trigger`,
+    contentId: `${this.#baseId}-content`,
+    disabled: readonly(this.#disabledSig),
+    optionId: (value) => this.#optionId(value),
+    isSelected: (value) => this.#selectedSig.peek().includes(value),
+    labelOf: (value) => this.#labelOf(value),
+    registerItem: (handle) => this.#registerItem(handle),
+    registerTrigger: (element) => this.#registerTrigger(element),
+    registerContent: (element) => this.#registerContent(element),
+    setOpen: (next) => this.#setOpen(next),
+    select: (value) => this.#select(value),
+    highlight: (value) => {
+      if (!this.#disabledSig.peek()) this.#highlightedSig.set(value);
+    },
+  };
+
+  #disposeOutside: Dispose | null = null;
+  readonly #anchor = new AnchorController(this, {
+    floating: () => this.#content,
+    offset: 4,
+    placement: 'bottom-start',
+    reference: () => this.#trigger,
+  });
+
+  public static get observedAttributes(): readonly string[] {
+    return ['value', 'multiple', 'disabled', 'name'];
+  }
+
+  /** Controlled single value (empty string ⇒ nothing selected). In multiple mode use {@link values}. */
+  public get value(): string {
+    return this.#selectedSig.peek()[0] ?? '';
+  }
+
+  public set value(next: string) {
+    this.#selectedSig.set(next === '' ? [] : [next]);
+    this.#syncFormValue();
+  }
+
+  /** Controlled selection set: the multiple-mode analog of {@link value}. */
+  public get values(): readonly string[] {
+    return this.#selectedSig.peek();
+  }
+
+  public set values(next: readonly string[]) {
+    this.#selectedSig.set([...next]);
+    this.#syncFormValue();
+  }
+
+  public get multiple(): boolean {
+    return this.#multiple;
+  }
+
+  public set multiple(next: boolean) {
+    this.#multiple = next;
+    (this.#context as { multiple: boolean }).multiple = next;
+    // The mode decides the submitted shape (one value, or one entry per value).
+    this.#syncFormValue();
+  }
+
+  /** The value the element contributes to a form: the single value (or `null`), or a `FormData` of
+   * `name=value` entries in multiple mode. Exposed for tests + introspection. */
+  public get formValue(): FormData | string | null {
+    return this.#computeFormValue();
+  }
+
+  public connectedCallback(): void {
+    this.#multiple = this.hasAttribute('multiple');
+    (this.#context as { multiple: boolean }).multiple = this.#multiple;
+    this.#syncDisabled();
+    const attrValue = this.getAttribute('value');
+    // Seed from the attribute on first connect only: a later reconnect (a move) must not resurrect an
+    // attribute value the selection was explicitly cleared from.
+    if (
+      this.#defaultValues === undefined &&
+      attrValue !== null &&
+      attrValue !== '' &&
+      this.#selectedSig.peek().length === 0
+    ) {
+      this.#selectedSig.set([attrValue]);
+    }
+    this.#defaultValues ??= [...this.#selectedSig.peek()];
+    // Provide the context before children connect (they dispatch `context-request` from their own
+    // `connectedCallback`, which runs after this one in tree order; see context.ts's light-DOM note).
+    if (!this.#contextProvider) {
+      this.#contextProvider = new ContextProvider<SelectContext>(
+        this,
+        () => this,
+        SELECT_CONTEXT,
+        this.#context
+      );
+    }
+    this.addEventListener('keydown', this.#onKeydown);
+    this.addEventListener('focusout', this.#onFocusout);
+    this.connectHost();
+    this.#syncFormValue();
+  }
+
+  public disconnectedCallback(): void {
+    this.removeEventListener('keydown', this.#onKeydown);
+    this.removeEventListener('focusout', this.#onFocusout);
+    // Come back closed, like the combobox. Left `true`, `#openSig` would make the next
+    // `#setOpen(true)` early-return without reinstalling the outside listener disposed below. Reset
+    // directly rather than via `#setOpen(false)`, which would move focus to the trigger.
+    this.#openSig.set(false);
+    this.#highlightedSig.set(null);
+    this.#disposeOutside?.();
+    this.#disposeOutside = null;
+    if (this.#typeaheadTimer !== undefined) clearTimeout(this.#typeaheadTimer);
+    this.disconnectHost();
+  }
+
+  public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (name === 'value') {
+      this.#selectedSig.set(value === null || value === '' ? [] : [value]);
+      this.#defaultValues = [...this.#selectedSig.peek()];
+      this.#syncFormValue();
+    } else if (name === 'multiple') {
+      this.multiple = value !== null;
+    } else if (name === 'disabled') {
+      this.#syncDisabled();
+    } else if (name === 'name') {
+      // A multiple select names its own entries, so they are rebuilt under the new name.
+      this.#syncFormValue();
+    }
+  }
+
+  /** Native form lifecycle: the browser calls this when an ancestor `<fieldset disabled>` (or the
+   * form) toggles this control's inherited disabled state. */
+  public formDisabledCallback(disabled: boolean): void {
+    this.#formDisabled = disabled;
+    this.#syncDisabled();
+  }
+
+  /** Native form lifecycle: the browser calls this on `form.reset()`. Restores the authored default
+   * selection through the same selected/form-value paths a selection uses, without emitting a user
+   * `change` event. */
+  public formResetCallback(): void {
+    this.#selectedSig.set([...(this.#defaultValues ?? [])]);
+    this.#syncFormValue();
+  }
+
+  /** Recompute the effective disabled state (own attribute or inherited form-disabled). Becoming
+   * disabled while open makes the root inert at once: the listbox closes and its open-state resources
+   * (outside listener, anchor, highlight, typeahead buffer) are released without moving focus; the
+   * user did not ask to leave the trigger. */
+  #syncDisabled(): void {
+    const disabled = this.hasAttribute('disabled') || this.#formDisabled;
+    this.#disabledSig.set(disabled);
+    if (!disabled) return;
+    this.#openSig.set(false);
+    this.#highlightedSig.set(null);
+    this.#disposeOutside?.();
+    this.#disposeOutside = null;
+    this.#anchor.stop();
+    this.#typeahead = '';
+    if (this.#typeaheadTimer !== undefined) clearTimeout(this.#typeaheadTimer);
+    this.#typeaheadTimer = undefined;
+  }
+
+  #optionId(value: string): string {
+    let id = this.#optionIds.get(value);
+    if (id === undefined) {
+      id = `${this.#baseId}-opt-${this.#optionIds.size}`;
+      this.#optionIds.set(value, id);
+    }
+    return id;
+  }
+
+  #labelOf(value: string): string | undefined {
+    for (const item of this.#items) if (item.value() === value) return item.label();
+    return undefined;
+  }
+
+  /** Registered items in DOM order (robust to registration order via `compareDocumentPosition`). */
+  #orderedItems(): SelectItemHandle[] {
+    return [...this.#items].sort((a, b) =>
+      // DOCUMENT_POSITION_FOLLOWING is set when `b` follows `a` in the document → `a` sorts first.
+      (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        ? -1
+        : 1
+    );
+  }
+
+  #enabledItems(): SelectItemHandle[] {
+    return this.#orderedItems().filter((item) => !item.disabled());
+  }
+
+  #registerItem(handle: SelectItemHandle): () => void {
+    this.#items.add(handle);
+    // Bump so a part deriving from the item set (the trigger's label) re-syncs. Safe: registration
+    // runs in the item's `connectedCallback` (its one-shot context callback), never inside an effect.
+    this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+    return () => {
+      this.#items.delete(handle);
+      this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+      this.#scheduleReconcile();
+    };
+  }
+
+  /** After an item leaves, drop any selected value no registered item carries any more, so the form
+   * value and the trigger label cannot disagree (the trigger shows the placeholder for an
+   * unresolvable value). Deferred to a microtask because a keyed re-order or a move of the
+   * whole select unregisters and re-registers its items synchronously within the same task; only a
+   * value still unmatched afterwards is really gone. No `change` event: this is not a user commit. */
+  #scheduleReconcile(): void {
+    if (this.#reconcilePending) return;
+    this.#reconcilePending = true;
+    queueMicrotask(() => {
+      this.#reconcilePending = false;
+      if (!this.isConnected) return;
+      const selected = this.#selectedSig.peek();
+      const present = new Set<string>();
+      for (const item of this.#items) present.add(item.value());
+      const kept = selected.filter((value) => present.has(value));
+      if (kept.length === selected.length) return;
+      this.#selectedSig.set(kept);
+      this.#syncFormValue();
+    });
+  }
+
+  #registerTrigger(element: HTMLElement): () => void {
+    this.#trigger = element;
+    return () => {
+      if (this.#trigger === element) this.#trigger = null;
+    };
+  }
+
+  #registerContent(element: HTMLElement): () => void {
+    this.#content = element;
+    return () => {
+      if (this.#content === element) this.#content = null;
+    };
+  }
+
+  #setOpen(next: boolean): void {
+    if (next && this.#disabledSig.peek()) return;
+    if (this.#openSig.peek() === next) return;
+    // Set the signal first: the content part's own effect makes it visible synchronously (signal
+    // writes flush effects eagerly outside `batch`), so the AnchorController below measures a visible
+    // element; `ComboboxElement.#openList` uses the same render-then-anchor order.
+    this.#openSig.set(next);
+    if (next) {
+      // Highlight the first enabled selected item (or the first enabled item) so the keyboard has a
+      // start point; a disabled value is never highlighted.
+      const enabled = this.#enabledItems();
+      const selected = this.#selectedSig
+        .peek()
+        .find((value) => enabled.some((item) => item.value() === value));
+      const start = selected ?? enabled[0]?.value() ?? null;
+      this.#highlightedSig.set(start);
+      this.#disposeOutside ??= listenOutsidePointer(
+        (target) => this.contains(target),
+        () => this.#setOpen(false)
+      );
+      this.#anchor.start();
+      this.#scrollHighlightedIntoView();
+    } else {
+      this.#highlightedSig.set(null);
+      this.#disposeOutside?.();
+      this.#disposeOutside = null;
+      this.#anchor.stop();
+      this.#trigger?.focus();
+    }
+  }
+
+  #select(value: string): void {
+    if (this.#disabledSig.peek()) return;
+    // A disabled (or no longer registered) item is inert for every caller, like the pointer path.
+    const item = [...this.#items].find((candidate) => candidate.value() === value);
+    if (item === undefined || item.disabled()) return;
+    const current = this.#selectedSig.peek();
+    if (this.#multiple) {
+      const nextValues = current.includes(value)
+        ? current.filter((v) => v !== value)
+        : [...current, value];
+      this.#selectedSig.set(nextValues);
+      this.#highlightedSig.set(value);
+      this.#emitChange(value);
+      // Multiple keeps the listbox open (APG multi-select); anchor stays live.
+    } else {
+      // Re-picking the already-selected value only closes: a native `<select>` emits no second
+      // `change` for it.
+      const unchanged = current.length === 1 && current[0] === value;
+      if (!unchanged) {
+        this.#selectedSig.set([value]);
+        this.#emitChange(value);
+      }
+      this.#setOpen(false);
+      if (unchanged) return;
+    }
+    this.#syncFormValue();
+  }
+
+  #emitChange(value: string | null): void {
+    this.dispatchEvent(
+      new CustomEvent<SelectChangeDetail>('change', {
+        bubbles: true,
+        detail: { value, values: this.#selectedSig.peek() },
+      })
+    );
+  }
+
+  #scrollHighlightedIntoView(): void {
+    const value = this.#highlightedSig.peek();
+    if (value === null) return;
+    const item = [...this.#items].find((candidate) => candidate.value() === value);
+    scrollActiveIntoView(item?.element ?? null);
+  }
+
+  #moveHighlight(delta: number): void {
+    const items = this.#enabledItems();
+    if (items.length === 0) return;
+    const current = this.#highlightedSig.peek();
+    const index = items.findIndex((item) => item.value() === current);
+    // A highlight that is not an enabled item (e.g. a selected-but-disabled value) has no position:
+    // ArrowDown starts from before the first enabled item so it lands on it.
+    const from = index < 0 ? (delta > 0 ? -1 : 0) : index;
+    const nextIndex = Math.max(0, Math.min(from + delta, items.length - 1));
+    this.#highlightedSig.set(items[nextIndex]?.value() ?? null);
+    this.#scrollHighlightedIntoView();
+  }
+
+  #highlightEdge(edge: 'first' | 'last'): void {
+    const items = this.#enabledItems();
+    if (items.length === 0) return;
+    const item = edge === 'first' ? items[0] : items.at(-1);
+    this.#highlightedSig.set(item?.value() ?? null);
+    this.#scrollHighlightedIntoView();
+  }
+
+  #typeaheadMatch(char: string): void {
+    if (this.#disabledSig.peek()) return;
+    this.#typeahead += char.toLowerCase();
+    if (this.#typeaheadTimer !== undefined) clearTimeout(this.#typeaheadTimer);
+    this.#typeaheadTimer = setTimeout(() => {
+      this.#typeahead = '';
+    }, 500);
+    const match = this.#enabledItems().find((item) =>
+      item.label().toLowerCase().startsWith(this.#typeahead)
+    );
+    if (!match) return;
+    if (this.#openSig.peek()) {
+      this.#highlightedSig.set(match.value());
+      this.#scrollHighlightedIntoView();
+    } else if (this.#multiple) {
+      this.#setOpen(true);
+      this.#highlightedSig.set(match.value());
+    } else {
+      this.#select(match.value());
+    }
+  }
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    // A disabled root is inert to the keyboard: no open, navigate, select or typeahead.
+    if (this.#disabledSig.peek()) return;
+    const open = this.#openSig.peek();
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        if (!open) this.#setOpen(true);
+        else this.#moveHighlight(1);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        if (!open) this.#setOpen(true);
+        else this.#moveHighlight(-1);
+        break;
+      case 'Home':
+        if (open) {
+          event.preventDefault();
+          this.#highlightEdge('first');
+        }
+        break;
+      case 'End':
+        if (open) {
+          event.preventDefault();
+          this.#highlightEdge('last');
+        }
+        break;
+      case 'Enter':
+      case ' ': {
+        // Space with an active type-ahead buffer is a search character, not a select (APG note).
+        if (event.key === ' ' && this.#typeahead !== '') {
+          event.preventDefault();
+          this.#typeaheadMatch(' ');
+          break;
+        }
+        event.preventDefault();
+        if (!open) {
+          this.#setOpen(true);
+          break;
+        }
+        const highlighted = this.#highlightedSig.peek();
+        if (highlighted !== null) this.#select(highlighted);
+        break;
+      }
+      case 'Escape':
+        if (open) {
+          event.preventDefault();
+          this.#setOpen(false);
+        }
+        break;
+      case 'Tab':
+        // Let focus leave naturally; close the popover so it does not linger over the next control.
+        if (open) this.#setOpen(false);
+        break;
+      default:
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          this.#typeaheadMatch(event.key);
+        }
+        break;
+    }
+  };
+
+  readonly #onFocusout = (event: FocusEvent): void => {
+    const next = event.relatedTarget as Node | null;
+    if (next && this.contains(next)) return; // focus stayed inside the compound
+    if (this.#openSig.peek()) this.#setOpen(false);
+  };
+
+  /** A single select hands the platform its value, which it submits under the host `name` (none for
+   * an absent or empty `name`). A multiple select names its own entries, so it reads `name` here and,
+   * like the platform, submits nothing under an absent or empty one. */
+  #computeFormValue(): FormData | string | null {
+    const selected = this.#selectedSig.peek();
+    if (this.#multiple) {
+      const name = this.getAttribute('name');
+      if (name === null || name === '' || selected.length === 0) return null;
+      const data = new FormData();
+      for (const value of selected) data.append(name, value);
+      return data;
+    }
+    return selected[0] ?? null;
+  }
+
+  #syncFormValue(): void {
+    // The element's single `ElementInternals` handle lives on `ariaDefaults`: `attachInternals()` may
+    // be called at most once per element, so form participation and the ARIA-default writer share it.
+    // It is `null` where the environment implements no `attachInternals()` at all (happy-dom), and
+    // jsdom exposes the handle but not always `setFormValue`; guard both so unit tests don't throw.
+    const internals = this.ariaDefaults.internals;
+    if (internals !== null && typeof internals.setFormValue === 'function') {
+      internals.setFormValue(this.#computeFormValue());
+    }
+  }
+}
+
+/**
+ * A part base: a {@link CompoundHostElement} that grabs {@link SELECT_CONTEXT} once on connect and,
+ * when a root answered, runs a subclass `sync(context)` inside an `effect()` so it re-syncs whenever
+ * the signals it reads change. Registration + one-time wiring go in `onContext(context)`.
+ */
+abstract class SelectPartElement extends CompoundHostElement {
+  #partContext: SelectContext | null = null;
+  #disposeEffect: Dispose | undefined = undefined;
+  #cleanup: (() => void) | undefined = undefined;
+
+  constructor() {
+    super();
+    // One-shot read (subscribe:false): the provided handle is stable, so a subscription would never
+    // re-fire. The callback runs synchronously during `connectHost()` below (inside this element's
+    // own `connectedCallback`), or from a microtask once a root defined later starts providing (see
+    // context.ts). Neither is inside an effect, so it is safe to mutate root state there.
+    new ContextConsumer<SelectContext>(
+      this,
+      () => this,
+      SELECT_CONTEXT,
+      (value) => this.#receive(value),
+      { subscribe: false }
+    );
+  }
+
+  public connectedCallback(): void {
+    this.connectHost();
+  }
+
+  public disconnectedCallback(): void {
+    this.#disposeEffect?.();
+    this.#disposeEffect = undefined;
+    this.#cleanup?.();
+    this.#cleanup = undefined;
+    this.disconnectHost();
+  }
+
+  #receive(value: SelectContext): void {
+    this.#partContext = value;
+    this.#cleanup = this.onContext(value) ?? undefined;
+    this.#disposeEffect = effect(() => this.sync(value));
+  }
+
+  /** The consumed context, or `null` when this part has no Select root ancestor. */
+  protected get context(): SelectContext | null {
+    return this.#partContext;
+  }
+
+  /** One-time wiring when the context resolves (registration, static aria). Return an optional
+   * cleanup run on disconnect (e.g. an unregister). */
+  protected onContext(_context: SelectContext): (() => void) | void {}
+
+  /** Re-run inside an effect on every relevant signal change: set this part's reactive DOM state. */
+  protected abstract sync(context: SelectContext): void;
+}
+
+/**
+ * The trigger button. Opens/closes the listbox, shows the current selection's label (falling back to
+ * its authored light-DOM text as the placeholder), and carries the APG select-only-combobox aria
+ * wiring. DOM focus lives here the whole time.
+ */
+export class SelectTriggerElement extends SelectPartElement {
+  // Captured once: `sync` overwrites the label text node with the selected label, so re-reading it
+  // on a reconnect (a move) would mistake that label for the authored placeholder.
+  #placeholder: string | null = null;
+  // The one text node `sync` writes the label into. Writing `textContent` instead would destroy
+  // author children (an icon, a chevron) on the first selection.
+  #labelNode: Text | null = null;
+  // The author's own `tabindex` (or `null`), restored when the root is re-enabled.
+  #authoredTabindex: string | null = null;
+
+  protected override onContext(context: SelectContext): () => void {
+    if (this.#placeholder === null) {
+      // The authored direct text forms the placeholder; it collapses into a single label node so
+      // element children stay untouched.
+      const texts = [...this.childNodes].filter((n): n is Text => n.nodeType === Node.TEXT_NODE);
+      this.#placeholder = texts
+        .map((t) => t.data)
+        .join('')
+        .trim();
+      let label = texts.find((t) => t.data.trim() !== '') ?? null;
+      for (const t of texts) if (t !== label) t.remove();
+      if (label === null) {
+        label = document.createTextNode('');
+        this.append(label);
+      }
+      this.#labelNode = label;
+    }
+    this.#authoredTabindex = this.getAttribute('tabindex');
+    // Static aria/role + focusability (APG "Select-Only Combobox": the trigger is the combobox).
+    this.ariaDefaults.set('role', 'combobox');
+    this.setAttribute('aria-haspopup', 'listbox');
+    this.setAttribute('aria-controls', context.contentId);
+    this.setAttribute('data-select-trigger', '');
+    this.id = context.triggerId;
+    this.addEventListener('click', this.#onClick);
+    const unregister = context.registerTrigger(this);
+    return () => {
+      this.removeEventListener('click', this.#onClick);
+      unregister();
+    };
+  }
+
+  protected override sync(context: SelectContext): void {
+    const open = context.open();
+    const selected = context.selectedValues();
+    context.itemsVersion(); // re-run when late-registering items resolve a label
+    const highlighted = context.highlighted();
+    this.ariaDefaults.set('aria-expanded', open ? 'true' : 'false');
+    // A disabled root is exposed as `aria-disabled` and leaves the tab order (the radio group's and a
+    // native `<select disabled>`'s policy); re-enabling restores the authored tabindex (or `0`).
+    const disabled = context.disabled();
+    this.ariaDefaults.set('aria-disabled', disabled ? 'true' : 'false');
+    this.setAttribute('tabindex', disabled ? '-1' : (this.#authoredTabindex ?? '0'));
+    // `:state(open)` instead of a `data-state` attribute; presence-only, so `closed` is the absence of
+    // `open` and is styled by the base rule.
+    this.customStates.set('open', open);
+    if (open && highlighted !== null) {
+      this.setAttribute('aria-activedescendant', context.optionId(highlighted));
+    } else {
+      this.removeAttribute('aria-activedescendant');
+    }
+    // Show the selected label(s), or the authored placeholder when nothing is selected. In multiple
+    // mode the trigger reflects every selected value, comma-joined in selection order, so it does not
+    // look frozen after the first pick while the selection keeps changing. Single mode holds 0-or-1
+    // values, so the same join renders the one selected label.
+    const labels = selected
+      .map((value) => context.labelOf(value))
+      .filter((label): label is string => label !== undefined);
+    const text = labels.length > 0 ? labels.join(', ') : (this.#placeholder ?? '');
+    // Skip the write (and its text-node churn) when the label is unchanged.
+    const node = this.#labelNode;
+    if (node && node.data !== text) node.data = text;
+  }
+
+  readonly #onClick = (): void => {
+    const context = this.context;
+    if (!context) return;
+    context.setOpen(!context.open.peek());
+  };
+}
+
+/**
+ * The listbox popover. `role="listbox"` (+ `aria-multiselectable` in multiple mode), positioned by
+ * the root's AnchorController, hidden when closed. Preventing the default on `mousedown` keeps DOM
+ * focus on the trigger when an option is clicked (same rationale as the combobox's listbox).
+ */
+export class SelectContentElement extends SelectPartElement {
+  protected override onContext(context: SelectContext): () => void {
+    this.ariaDefaults.set('role', 'listbox');
+    this.setAttribute('data-select-content', '');
+    this.id = context.contentId;
+    if (context.multiple) this.setAttribute('aria-multiselectable', 'true');
+    this.style.position = 'fixed';
+    this.style.margin = '0';
+    this.addEventListener('mousedown', this.#onMousedown);
+    const unregister = context.registerContent(this);
+    return () => {
+      this.removeEventListener('mousedown', this.#onMousedown);
+      unregister();
+    };
+  }
+
+  protected override sync(context: SelectContext): void {
+    const open = context.open();
+    this.hidden = !open;
+    // `:state(open)` instead of `data-state`. `hidden` stays the functional channel.
+    this.customStates.set('open', open);
+  }
+
+  // Keep focus on the trigger: a mousedown on the (non-focusable) listbox would otherwise blur the
+  // trigger and the root's focusout handler would close before the option's click lands.
+  readonly #onMousedown = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+}
+
+/**
+ * A single option. `role="option"` + `aria-selected`, registers with the root so the root knows the
+ * option set/order, and exposes `:state(selected)`/`:state(disabled)` custom states plus the
+ * ADR-0008 `data-highlighted` attribute (see `sync` for why that one stays an attribute). Click
+ * selects; pointer-enter highlights.
+ */
+export class SelectItemElement extends SelectPartElement {
+  // The item's own `disabled` attribute as a signal, so `sync` re-runs when it flips.
+  readonly #ownDisabledSig: Signal<boolean> = signal(false);
+  // The item's own `value` attribute as a signal, so `id`/`aria-selected` follow an in-place change
+  // (a non-keyed lit `map()` reuses the node for a different option).
+  readonly #valueSig: Signal<string> = signal('');
+  // Per-item derived booleans: the shared `selectedValues`/`highlighted` signals change on every
+  // move, but each item only cares whether its own value is (de)selected/highlighted, so a highlight
+  // move re-runs `sync` for the two rows that flip rather than for all N.
+  #isSelected: Computed<boolean> | undefined = undefined;
+  #isHighlighted: Computed<boolean> | undefined = undefined;
+  #reregister: (() => void) | undefined = undefined;
+
+  public static get observedAttributes(): readonly string[] {
+    return ['value', 'disabled'];
+  }
+
+  public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (name === 'disabled') {
+      this.#ownDisabledSig.set(value !== null);
+    } else if (name === 'value') {
+      this.#valueSig.set(value ?? '');
+      // The root resolves labels by registered value: re-register so its label/selection view follows.
+      this.#reregister?.();
+    }
+  }
+
+  public get value(): string {
+    return this.getAttribute('value') ?? '';
+  }
+
+  #label(): string {
+    return (this.textContent ?? '').trim();
+  }
+
+  protected override onContext(context: SelectContext): () => void {
+    this.ariaDefaults.set('role', 'option');
+    this.#ownDisabledSig.set(this.hasAttribute('disabled'));
+    this.#valueSig.set(this.value);
+    this.setAttribute('data-select-item', '');
+    this.addEventListener('click', this.#onClick);
+    this.addEventListener('pointerenter', this.#onPointerEnter);
+    const handle: SelectItemHandle = {
+      disabled: () => this.hasAttribute('disabled'),
+      element: this,
+      label: () => this.#label(),
+      value: () => this.value,
+    };
+    let unregister = context.registerItem(handle);
+    this.#reregister = (): void => {
+      unregister();
+      unregister = context.registerItem(handle);
+    };
+    const isSelected = computed(() => context.selectedValues().includes(this.#valueSig()));
+    const isHighlighted = computed(() => context.highlighted() === this.#valueSig());
+    this.#isSelected = isSelected;
+    this.#isHighlighted = isHighlighted;
+    return () => {
+      this.removeEventListener('click', this.#onClick);
+      this.removeEventListener('pointerenter', this.#onPointerEnter);
+      this.#reregister = undefined;
+      this.#isSelected = undefined;
+      this.#isHighlighted = undefined;
+      isSelected.dispose();
+      isHighlighted.dispose();
+      unregister();
+    };
+  }
+
+  protected override sync(context: SelectContext): void {
+    const selected = this.#isSelected?.() ?? false;
+    const highlighted = this.#isHighlighted?.() ?? false;
+    const id = context.optionId(this.#valueSig());
+    if (this.id !== id) this.id = id;
+    this.ariaDefaults.set('aria-selected', selected ? 'true' : 'false');
+    // `:state(selected)`/`:state(disabled)` instead of `data-selected`/`data-disabled` attributes.
+    //
+    // `data-highlighted` stays an attribute on purpose. It is not this element's own state: it is the
+    // root's roving highlight projected onto whichever option currently holds it, and the same
+    // `data-[highlighted]:` selector is used by the menu/combobox/command families, whose items are
+    // plain templated `<button>` children that cannot carry a custom state (`attachInternals()`
+    // throws on a non-custom element). Changing it here alone would fork one styling vocabulary into
+    // two. If those families become custom elements, `data-highlighted` moves with them.
+    this.customStates.set('selected', selected);
+    this.toggleAttribute('data-highlighted', highlighted);
+    this.customStates.set('disabled', this.#ownDisabledSig());
+    this.ariaDefaults.set('aria-disabled', this.#ownDisabledSig() ? 'true' : 'false');
+  }
+
+  readonly #onClick = (): void => {
+    const context = this.context;
+    if (!context || this.hasAttribute('disabled')) return;
+    context.select(this.value);
+  };
+
+  readonly #onPointerEnter = (): void => {
+    const context = this.context;
+    if (!context || this.hasAttribute('disabled')) return;
+    context.highlight(this.value);
+  };
+}
+
+/** StateBloom's default tag for the Select root (the `sb-*` prefix, ADR-0006 §2). The parts follow
+ * the same prefix (`sb-select-trigger`, …). */
+export const SELECT_DEFAULT_TAG = 'sb-select';
+
+/**
+ * Register the Select family under `<prefix>-select`, `<prefix>-select-trigger`,
+ * `<prefix>-select-content`, `<prefix>-select-item` (default prefix `sb`). The compound analog of
+ * `defineCombobox`: a compound primitive registers a family of tags, so it takes a prefix rather than
+ * a single tag string. Prefix-neutral by construction; equivalent to registering each `tag('select…')`
+ * when the global prefix (`configureTagPrefix`) matches. Guarded + idempotent via `defineElement`.
+ */
+export function defineSelect(prefix: string = getTagPrefix()): void {
+  defineElement(`${prefix}-select`, SelectElement);
+  defineElement(`${prefix}-select-trigger`, SelectTriggerElement);
+  defineElement(`${prefix}-select-content`, SelectContentElement);
+  defineElement(`${prefix}-select-item`, SelectItemElement);
+}
+
+// The default-prefix tags (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-select': SelectElement;
+    'sb-select-content': SelectContentElement;
+    'sb-select-item': SelectItemElement;
+    'sb-select-trigger': SelectTriggerElement;
+  }
+}

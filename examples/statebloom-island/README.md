@@ -1,0 +1,60 @@
+# StateBloom island: no-build adoption path
+
+A single, styled `@statebloom/ui` element (`<sb-input>`) mounted inside a plain HTML page with
+**no bundler and no framework**: the adoption path for a server-rendered app (Django, Rails,
+Laravel, Go templates, HTMX) that wants one dynamic element without adopting a build toolchain.
+
+## What this demonstrates
+
+- **Server-rendered initial state.** `index.html`'s mount point carries a `data-initial-value`
+  attribute standing in for a value a real server template would interpolate. The inline
+  `<script type="module">` reads it and hydrates `<sb-input>` from it.
+- **Real styling with one `<link>`.** `@statebloom/ui/styles.css` (see the package's own README
+  for how it is built) ships every utility class this element needs, pre-resolved, so the
+  consumer needs no Tailwind pipeline.
+- **The real a11y validity channel.** Leaving the field empty and blurring it flips
+  `data-invalid`/`aria-invalid` and the visible border/error-message state, driven by the
+  `invalid`/`errorMessage` fields on `<sb-input>`'s `.configuration`.
+
+## What it does not ship
+
+The local store, sync engine, and router are not part of this path — those require the
+`create-statebloom` app-scaffold path, which owns the whole page and the whole build. This example
+is a single element, nothing more.
+
+## Running it
+
+The import map in `index.html` points at published CDN versions for convenience. That is the
+**unverified, dev-only path**, not the proof that the island works. The authoritative proof is
+`scripts/check-statebloom-island-conformance.mjs` (`pnpm check:island` from
+the repo root), which serves this exact file against a real `pnpm pack`ed tarball of
+`@statebloom/ui` plus its runtime dependencies, vendored locally, and drives it with a real
+headless browser.
+
+## The import map
+
+`index.html` has one `<script type="importmap">`, which is the page's whole module resolution. The
+browser resolves a bare specifier (`@statebloom/ui`, `lit-html`, …) only through this map, so every
+package the page imports must have an entry, and every entry must be a package the page needs.
+
+It lists `@statebloom/ui` and the third-party packages in its dependency closure (`lit-html`,
+`tailwind-merge`, `tslib`, `motion` and its `framer-motion`/`motion-dom`/`motion-utils` parts,
+`@floating-ui/*`), plus `@statebloom/view`, which the `@statebloom/ui` root entry reaches through its
+overlays. The page does **not** list `@statebloom/observe` or `@statebloom/core`. `@statebloom/view`
+loads `@statebloom/observe` only where `process.env.NODE_ENV` exists, and a page without a bundler
+has no `process`, so those packages are never fetched and an entry for them would be unused. Add a
+package to the map only when a module the page loads imports it.
+
+The CDN URLs in the map are for local development. They point at `@statebloom/*@0.1.0`, which is not
+published yet, so they are not verified to resolve.
+
+To check the map, run `pnpm run check:island` from the repo root. That script packs `@statebloom/ui`,
+builds its dependency closure from the workspace, and fails, naming each specifier to add or remove,
+when the keys of the shipped map differ from that closure. Keep the third-party pins inside the
+ranges their `package.json` files declare when you bump them.
+
+## No Tailwind, and don't want `styles.css` either?
+
+Drop the `<link>` and import `@statebloom/ui/tokens.css` instead for StateBloom's colour custom
+properties. `<sb-input>` still renders and functions correctly, just without the Tailwind utility
+styling. See `packages/ui/README.md`'s "No-build / island styling" section for the full tradeoff.

@@ -1,0 +1,29 @@
+// @ts-check
+import { defineConfig } from 'astro/config';
+import sitemap from '@astrojs/sitemap';
+import { SITE_URL } from './scripts/lib/site-url.mjs';
+
+// The StateBloom public docs site.
+// Plain SSG (`output: 'static'`, the default). No framework-renderer integration is added: the
+// component gallery is embedded via an <iframe> onto its own already-built, self-contained HTML
+// document (see src/pages/components.astro), not as an Astro/framework island, so there is nothing
+// here for a renderer adapter to do.
+//
+// `site` + the `sitemap()` integration: `site` is required for @astrojs/sitemap to emit absolute
+// <loc> URLs (and is good practice for any absolute URL Astro generates). The sitemap this
+// integration writes (`sitemap-index.xml` at the site root) is what `public/_headers`'
+// `Link: rel="sitemap"` entry advertises; see that file's comment.
+//
+// `compressHTML: true`: Astro 7 defaults to `'jsx'`, which applies React's whitespace rules
+// and drops a source line break between text and an inline element, so
+// `<code>@statebloom/view</code>` + newline + `are built` was served as `</code>are built` (the
+// llms-full.txt text taken from that HTML carried the same join). `true` still compresses, but
+// losslessly: it keeps the space a line break stands for. Compression stays on, so page size is
+// unchanged. scripts/check-docs-site-inline-code-joins.mjs fails the build when a page or Markdown
+// mirror joins a word to inline code again.
+export default defineConfig({
+  output: 'static',
+  compressHTML: true,
+  site: SITE_URL,
+  integrations: [sitemap()],
+});

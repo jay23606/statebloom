@@ -1,0 +1,87 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Overriding & Extending Styles. Hand-authored framing page, same shape as
+// api-reference.astro/theming.astro: a short intro plus links out. The override contract prose
+// (class passthrough / tailwind-merge precedence) and the data-* state contract (with the
+// Radix-equivalence note) are sourced from (not duplicated here) design_system_authoring.md §3–4 and
+// ADR-0008 via the generated /override-contract/ page (site/scripts/gen-designer-docs.mjs). The
+// shadcn→StateBloom axis translation is the one example below; no page here holds a full table.
+---
+<DocsLayout title="Overriding & Extending Styles">
+  <h1>Overriding & Extending Styles</h1>
+
+  <p>
+    Every StateBloom primitive ships an escape hatch, on purpose — a headless design system that can't
+    be bent at the call site just gets forked wholesale the first time it doesn't fit. There are
+    three sanctioned ways to extend a primitive's appearance or behavior, in order of how much of the
+    primitive you're replacing:
+  </p>
+
+  <ol>
+    <li>
+      <strong>The <code>class</code> passthrough (the override contract).</strong> Every
+      stateless primitive (and the stateful <code>input</code>) accepts a <code>class</code> option,
+      merged <em>last</em> through <a href="https://github.com/dcastil/tailwind-merge"><code>tailwind-merge</code></a>
+      (<code>src/lib/cn.ts</code>) — so a conflicting utility you pass deterministically wins over the
+      primitive's own default, without <code>!important</code> and without depending on fragile CSS
+      source order. <code>button({'{'} class: 'px-8' {'}'})</code> drops the built-in <code>px-4</code>
+      and keeps <code>px-8</code>; a non-conflicting extra class is simply appended.
+    </li>
+    <li>
+      <strong>Style off the <code>data-*</code> state contract (ADR-0008).</strong> A primitive with
+      real interactive UI state (selected, cursor, dragging, open/closed…) exposes each unit of that
+      state as a <code>data-*</code> attribute on the exact node that has it — never a hardcoded
+      look, never a class the primitive invented for its own private use. You style it with plain CSS
+      (<code>[data-selected] {'{'} … {'}'}</code>) or a Tailwind arbitrary variant
+      (<code>data-[selected]:bg-accent/10</code>). This is deliberately the same convention
+      <a href="https://www.radix-ui.com/primitives/docs/guides/styling#styling-states">Radix</a>
+      uses — bare presence attributes for booleans, a single valued <code>data-state</code> for
+      exclusive/enumerated state — so the contract is already familiar rather than a bespoke
+      StateBloom-ism to learn.
+    </li>
+    <li>
+      <strong>Fork the primitive.</strong> The last resort, not the first: every primitive is one
+      small template function (or one element file) — copy it and diverge. If you're reaching for
+      this before trying the <code>class</code> passthrough and the <code>data-*</code> seam, you
+      probably don't need to yet.
+    </li>
+  </ol>
+
+  <p>
+    This isn't just prose — it's enforced by tests:
+    The host app asserts the tailwind-merge
+    conflict resolution and the cascade <code>@layer</code> order (<code>tokens, base, primitives,
+    app, overrides</code> — consumer overrides always win, without <code>!important</code>), and
+    every primitive's own <code>*.a11y.test.ts</code> asserts the exact <code>data-*</code>
+    attributes it emits and when.
+  </p>
+
+  <h2>Translating from shadcn/cva</h2>
+
+  <p>
+    If you're coming from shadcn or another <code>cva</code>-based system, the biggest adjustment is
+    that StateBloom splits what shadcn folds into one <code>variant</code> enum into three orthogonal
+    props — <code>variant</code> (visual weight), <code>size</code>, and <code>tone</code> (semantic
+    intent). For example, <code>variant="destructive"</code> becomes
+    <code>variant:'primary', tone:'destructive'</code>. Each primitive's own props and variants are
+    in its TypeScript types.
+  </p>
+
+  <h2>The full contract, generated</h2>
+
+  <p>
+    <a href="/override-contract/">Overriding & Extending Styles — the Override Contract</a> is the
+    complete reference: the override-contract prose verbatim from
+    <code>design_system_authoring.md</code> §3–§4, followed by ADR-0008 in full (including its
+    "Rejected alternatives" — why bare-presence <code>data-*</code> beat valued
+    <code>data-selected="true"</code>, and why styling off <code>aria-*</code> directly was rejected).
+    Generated at build time (<code>site/scripts/gen-designer-docs.mjs</code>) from the actual
+    contributor docs, not re-typed here.
+  </p>
+
+  <p>
+    See also <a href="/theming/">Theming & Tokens</a> for the token grammar these overrides compose
+    with, and the <a href="/components/">Component Gallery</a> to see every primitive rendered live.
+  </p>
+</DocsLayout>

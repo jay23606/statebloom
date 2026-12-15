@@ -1,0 +1,108 @@
+// Shared popover show/hide and outside-pointer dismissal plumbing for the overlay primitives.
+// Internal: not re-exported from `overlays/index.ts` or the package barrel; it is implementation
+// detail of the overlay elements, not StateBloom public surface.
+
+import type { Dispose } from '../signals.js';
+
+type Showable = HTMLElement & { hidePopover: () => void; showPopover: () => void };
+
+function isShowable(el: HTMLElement): el is Showable {
+  return (
+    'showPopover' in el &&
+    typeof el.showPopover === 'function' &&
+    'hidePopover' in el &&
+    typeof el.hidePopover === 'function'
+  );
+}
+
+const seqByPrefix = new Map<string, number>();
+
+export interface InitPopoverContentOptions {
+  /** ARIA role written onto the content, when the primitive owns one (`menu`, `tooltip`). */
+  readonly role?: string;
+  /** Seed `data-state="closed"` (default `true`). The popover primitive writes `data-state` only once
+   * it first opens, so it opts out. */
+  readonly seedState?: boolean;
+}
+
+/**
+ * Put a popover content node into its closed initial state: an id (the caller's, or the next
+ * `${idPrefix}-${n}`), the optional role, `popover="manual"` unless the caller chose a mode (the
+ * primitives own dismissal, so the browser must not light-dismiss behind their back), `hidden`, and
+ * `data-state="closed"`. Returns the id. Callers reset their own `open` flag alongside this so a
+ * disconnect while open cannot leave it stale against the freshly-closed DOM.
+ */
+export function initPopoverContent(
+  content: HTMLElement,
+  idPrefix: string,
+  options: InitPopoverContentOptions = {}
+): string {
+  if (!content.id) {
+    const seq = (seqByPrefix.get(idPrefix) ?? 0) + 1;
+    seqByPrefix.set(idPrefix, seq);
+    content.id = `${idPrefix}-${seq}`;
+  }
+  if (options.role !== undefined) {
+    content.setAttribute('role', options.role);
+  }
+  if (!content.hasAttribute('popover')) {
+    content.setAttribute('popover', 'manual');
+  }
+  content.hidden = true;
+  if (options.seedState ?? true) {
+    content.setAttribute('data-state', 'closed');
+  }
+  return content.id;
+}
+
+/**
+ * Call the platform `showPopover`/`hidePopover` where it exists. Throws (already-open/closed,
+ * unsupported state) are swallowed: callers keep visibility correct via `hidden` regardless, and
+ * jsdom has no Popover API at all.
+ */
+export function togglePlatformPopover(content: HTMLElement, open: boolean): void {
+  if (!isShowable(content)) return;
+  try {
+    if (open) content.showPopover();
+    else content.hidePopover();
+  } catch {
+    // `hidden` (set by the caller) keeps the visible state right regardless.
+  }
+}
+
+/** Open or close a popover content node: `data-state`, `hidden`, and the guarded platform call. */
+export function setPopoverVisible(content: HTMLElement, open: boolean): void {
+  content.setAttribute('data-state', open ? 'open' : 'closed');
+  if (open) {
+    content.hidden = false;
+    togglePlatformPopover(content, true);
+  } else {
+    togglePlatformPopover(content, false);
+    content.hidden = true;
+  }
+}
+
+export interface OutsidePointerOptions {
+  /** Listen in the capture phase (default `true`). */
+  readonly capture?: boolean;
+  /** Document event to watch (default `pointerdown`). */
+  readonly event?: 'mousedown' | 'pointerdown';
+}
+
+/**
+ * Open-scoped outside-pointer dismissal: calls `onOutside` for every document `event` whose target
+ * `isInside` rejects. Install on open, call the returned {@link Dispose} on close/disconnect.
+ */
+export function listenOutsidePointer(
+  isInside: (target: Node) => boolean,
+  onOutside: () => void,
+  { capture = true, event = 'pointerdown' }: OutsidePointerOptions = {}
+): Dispose {
+  const listener = (e: Event): void => {
+    if (!isInside(e.target as Node)) onOutside();
+  };
+  document.addEventListener(event, listener, capture);
+  return () => {
+    document.removeEventListener(event, listener, capture);
+  };
+}

@@ -1,0 +1,87 @@
+/** @vitest-environment jsdom */
+// Coverage for the skip-to-content link (WCAG 2.4.1 Bypass Blocks).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { skipLink } from './skip-link.js';
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('skipLink', () => {
+  it('renders an anchor pointed at the given fragment with the given label', () => {
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    expect(link.tagName).toBe('A');
+    expect(link.getAttribute('href')).toBe('#main-content');
+    expect(link.textContent).toBe('Skip to content');
+  });
+
+  it('is hidden until focused (visuallyHiddenClass focusable mode)', () => {
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    expect(link.className).toContain('sr-only');
+    expect(link.className).toContain('focus:not-sr-only');
+  });
+
+  it('exposes the same focus-indicator contract as other StateBloom controls', () => {
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    expect(link.className).toContain('focus-visible:ring-2');
+    expect(link.className).toContain('focus-visible:ring-focus-ring');
+  });
+
+  it('appends a consumer `class` override last (§2522 override contract)', () => {
+    const link = skipLink({ class: 'extra-class', href: '#main-content', label: 'Skip' });
+    expect(link.className.endsWith('extra-class')).toBe(true);
+  });
+
+  it('moves focus directly into the target landmark on activation, without navigating', () => {
+    const main = document.createElement('main');
+    main.id = 'main-content';
+    main.setAttribute('tabindex', '-1');
+    document.body.append(main);
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    document.body.append(link);
+
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    expect(document.activeElement).toBe(main);
+  });
+
+  it('preventDefaults the click so the browser does not also perform its own fragment navigation', () => {
+    const main = document.createElement('main');
+    main.id = 'main-content';
+    main.setAttribute('tabindex', '-1');
+    document.body.append(main);
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    document.body.append(link);
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const preventDefault = vi.spyOn(event, 'preventDefault');
+    link.dispatchEvent(event);
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it('is a no-op — never a throw — when the target does not exist in the document', () => {
+    const link = skipLink({ href: '#nonexistent', label: 'Skip to content' });
+    document.body.append(link);
+    expect(() =>
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    ).not.toThrow();
+  });
+
+  it('does not call target.focus a second time or throw when clicked repeatedly', () => {
+    const main = document.createElement('main');
+    main.id = 'main-content';
+    main.setAttribute('tabindex', '-1');
+    document.body.append(main);
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    document.body.append(link);
+
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(main);
+  });
+});

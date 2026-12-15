@@ -1,0 +1,125 @@
+// Stage 3 of the "one spectrum" tutorial: the eject. Rewritten as the explicit element + `mount*` +
+// configuration split (the shape `ToasterElement.ts` + `mountToaster.ts` use), for a surface whose
+// input (which members to show, what selecting one means) needs to cross an audited boundary
+// instead of staying internal state.
+//
+// `signal`, `html`, `render`, `effect`, and `RovingTabindexController`, with the same `container`/
+// `items` accessors as `member-picker-stage2.ts`, carry over verbatim; that identity is the point
+// of the stage. The one thing stage 2 got for free that this class must supply by hand:
+// `RovingTabindexController`'s constructor requires a real `ReactiveControllerHost` (it calls
+// `host.addController(this)` unconditionally), and a plain `HTMLElement` subclass is not one.
+// `defineView` generates a `ReactiveControllerHost` implementation as part of the element it
+// builds; ejecting means this class must provide that host itself. Rather than hand-writing a
+// second `addController`/`hostConnected` fan-out (duplicating `defineView`'s internal one), this
+// composes the headless `MountHost` (the same `ReactiveControllerHost` every owned `mount*`
+// controller in the app uses) purely to satisfy the controller's lifecycle hooks; painting stays
+// driven by this element's own `effect`, like `defineView`'s internal render effect.
+import {
+  effect,
+  html,
+  MountHost,
+  render,
+  RovingTabindexController,
+  signal,
+  type Dispose,
+} from '@statebloom/view';
+import { filterMembers, type Member } from './member-data';
+
+export const MEMBER_PICKER_STAGE3_TAG = 'app-member-picker';
+
+/**
+ * The audited input this ejected element takes: which members to show, and what a selection means.
+ * Crossing this handshake (`el.configuration = {...}`) is the one new concept stage 3 introduces:
+ * `defineView`'s internal-state path (stages 1-2) never needed an input channel at all.
+ */
+export interface MemberPickerConfig {
+  readonly members: readonly Member[];
+  readonly onSelect: (member: Member) => void;
+}
+
+// Unit 1 — the explicit custom-element class.
+export class MemberPickerElement extends HTMLElement {
+  private readonly query = signal(''); // same primitive as stages 1-2
+  private config: MemberPickerConfig | undefined;
+  private dispose: Dispose | undefined;
+  private readonly host = new MountHost(() => {});
+
+  /** The configuration setter (Unit 3, the audited input handshake). */
+  set configuration(config: MemberPickerConfig) {
+    this.config = config;
+    this.requestRender();
+  }
+
+  connectedCallback(): void {
+    // Connect the host before anything is attached to it. With zero controllers this fans out to
+    // nothing, but it flips `connected`, so a controller added after this point gets its
+    // `hostConnected` acquire edge immediately from `addController`, once real DOM exists (see the
+    // ordering note below).
+    this.host.connect();
+    // The same effect→render wiring as `defineView`'s internal render effect: reads `this.query()`
+    // (subscribing) and repaints whenever it or `configuration` changes. Runs synchronously here,
+    // so real light-DOM children exist by the time the controller below reads them.
+    this.dispose = effect(() => this.requestRender());
+    // The same controller and the same container/items accessors as stage 2; only the host it
+    // attaches to differs (the composed `MountHost` above, not a `defineView`-generated element).
+    // Constructed after the render above (unlike stage 2's self-attach in `state()`) because this
+    // class's `hostConnected` fan-out is driven by `addController`, not a framework-managed order,
+    // and the roles/tabindex `RovingTabindexController` applies on acquire need the `[data-list]`/
+    // `[data-option]` nodes to be in the DOM already.
+    new RovingTabindexController(this.host, {
+      container: () => this.querySelector('[data-list]'),
+      items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.dispose?.();
+    this.dispose = undefined;
+    this.host.disconnect();
+  }
+
+  private readonly requestRender = (): void => {
+    const config = this.config;
+    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
+    render(
+      html`
+        <div data-testid="member-picker">
+          <input
+            data-testid="member-picker-input"
+            placeholder="Filter members…"
+            type="text"
+            .value=${this.query()}
+            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+          />
+          <ul data-list data-testid="member-picker-list">
+            ${filtered.map(
+              (member) =>
+                html`<li
+                  data-option
+                  data-testid="member-picker-option"
+                  @click=${() => config?.onSelect(member)}
+                >
+                  ${member.name}
+                </li>`
+            )}
+          </ul>
+        </div>
+      `,
+      this
+    );
+  };
+}
+
+if (!customElements.get(MEMBER_PICKER_STAGE3_TAG)) {
+  customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
+}
+
+// Unit 2 — the mount* façade.
+export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
+  const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
+  el.configuration = config;
+  container.append(el);
+  return () => {
+    el.remove();
+  };
+}

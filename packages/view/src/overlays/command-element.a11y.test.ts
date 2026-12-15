@@ -1,0 +1,350 @@
+/** @vitest-environment jsdom */
+// a11y coverage for the command primitive, modelled on `combobox.a11y.test.ts` (the closest analogue:
+// a filtered, keyboard-navigated, combobox-semantics overlay), with one difference: the popup is a
+// `role="grid"`, not a `role="listbox"`. See packages/view/DESIGN.md, `overlays/command-element.ts`, for why.
+//
+// Covers the generic primitive standalone (no i18n, no command registry, no domain types).
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  CommandElement,
+  COMMAND_DEFAULT_TAG,
+  defineCommand,
+  type CommandConfiguration,
+  type CommandItem,
+} from './command-element.js';
+
+beforeAll(() => {
+  defineCommand();
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const makeItem = (
+  id: string,
+  label: string,
+  overrides: Partial<CommandItem> = {}
+): CommandItem => ({
+  id,
+  label,
+  run: vi.fn(),
+  ...overrides,
+});
+
+interface Mounted {
+  el: CommandElement;
+  input: HTMLInputElement;
+  items: readonly CommandItem[];
+}
+
+function mount(overrides: Partial<CommandConfiguration> = {}): Mounted {
+  const items = [
+    makeItem('projects', 'Go to projects', { keywords: ['navigate'], shortcut: 'Ctrl+P' }),
+    makeItem('portfolio', 'Go to portfolio', { group: 'Navigate' }),
+    makeItem('members', 'Go to members'),
+  ];
+  const el = document.createElement(COMMAND_DEFAULT_TAG) as CommandElement;
+  document.body.append(el);
+  el.configuration = { idPrefix: 'test-command', items, label: 'Command palette', ...overrides };
+  const input = el.querySelector<HTMLInputElement>('input[role="combobox"]');
+  if (!input) throw new Error('command input not rendered');
+  return { el, input, items: (overrides.items ?? items) as readonly CommandItem[] };
+}
+
+const key = (target: HTMLElement, k: string): void =>
+  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+
+const type = (input: HTMLInputElement, value: string): void => {
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+const rows = (el: CommandElement): HTMLElement[] =>
+  Array.from(el.querySelectorAll<HTMLElement>('[role="row"]'));
+const cells = (el: CommandElement): HTMLElement[] =>
+  Array.from(el.querySelectorAll<HTMLElement>('[role="gridcell"]'));
+const grid = (el: CommandElement): HTMLElement => {
+  const found = el.querySelector<HTMLElement>('[role="grid"]');
+  if (!found) throw new Error('command grid not rendered');
+  return found;
+};
+
+describe('command primitive — combobox ↔ grid wiring', () => {
+  it('renders an input role="combobox" that owns focus and controls the grid', () => {
+    const { el, input } = mount();
+    expect(input.getAttribute('role')).toBe('combobox');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('autocomplete')).toBe('off');
+    expect(input.getAttribute('aria-controls')).toBe(grid(el).id);
+    expect(grid(el).id).toBe('test-command-grid');
+  });
+
+  // The popup is a grid, not a listbox: each row carries two independent pieces of content (a label
+  // and a shortcut), which is the APG condition for choosing `grid` over `listbox` as the
+  // combobox popup type.
+  it('renders the results as role="grid" / role="row" / role="gridcell", not a listbox', () => {
+    const { el } = mount();
+    expect(grid(el).getAttribute('role')).toBe('grid');
+    expect(grid(el).getAttribute('aria-label')).toBe('Command palette');
+    expect(el.querySelector('[role="listbox"]')).toBeNull();
+    expect(el.querySelector('[role="option"]')).toBeNull();
+    expect(rows(el)).toHaveLength(3);
+    expect(cells(el)).toHaveLength(3);
+  });
+
+  it('exposes a 1-based aria-rowcount / aria-rowindex pair', () => {
+    const { el } = mount();
+    expect(grid(el).getAttribute('aria-rowcount')).toBe('3');
+    expect(rows(el).map((row) => row.getAttribute('aria-rowindex'))).toEqual(['1', '2', '3']);
+  });
+
+  it('tracks the active cell with aria-activedescendant + aria-selected', () => {
+    const { el, input } = mount();
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-0');
+    expect(cells(el)[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(cells(el)[1]!.getAttribute('aria-selected')).toBe('false');
+
+    key(input, 'ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-1');
+    expect(cells(el)[1]!.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('drops aria-activedescendant entirely when nothing matches', () => {
+    const { el, input } = mount();
+    type(input, 'zzz-nope');
+    expect(rows(el)).toHaveLength(0);
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+});
+
+// The combobox input's own accessible name.
+//
+// `config.label` names both the input and the sibling `role="grid"` popup. `placeholder` alone is a
+// last-resort accname source per HTML-AAM (so axe passes an input named only by it, and the
+// conformance gate reports `input-missing-label` in its warn tier rather than as a spec violation),
+// but the placeholder stops contributing once the field has a value, so a screen-reader user would
+// lose the name for the rest of the interaction.
+//
+// So these assert with the field non-empty. An assertion on the empty field would pass against an
+// input named only by its placeholder and prove nothing.
+describe('command primitive — the input carries its own accessible name', () => {
+  it('names the input even when the field has a value and the placeholder is gone', () => {
+    const { input } = mount();
+    type(input, 'proj');
+    expect(input.value).not.toBe('');
+    expect(input.getAttribute('aria-label')).toBe('Command palette');
+  });
+
+  it('takes the name from `label`, so no new public config field is introduced', () => {
+    const { input } = mount({ label: 'Jump to anything' });
+    expect(input.getAttribute('aria-label')).toBe('Jump to anything');
+  });
+
+  it('leaves the grid popup its own name — the input did not steal it', () => {
+    const { el, input } = mount();
+    expect(grid(el).getAttribute('aria-label')).toBe('Command palette');
+    expect(input.getAttribute('aria-label')).toBe('Command palette');
+  });
+});
+
+describe('command primitive — keyboard navigation', () => {
+  // The behavior clamps at both ends (`clampedStep`); it does not wrap. Pinned here because "arrow
+  // keys wrap" is the more common convention and a future edit could drift into it, silently
+  // changing the palette's behavior.
+  it('moves the active index with ArrowDown/ArrowUp and clamps (does not wrap) at both ends', () => {
+    const { input } = mount();
+    key(input, 'ArrowUp'); // already at 0 — clamps, does not wrap to the last row
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-0');
+
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-2');
+    key(input, 'ArrowDown'); // at the last row — clamps, does not wrap to 0
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-2');
+
+    key(input, 'ArrowUp');
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-1');
+  });
+
+  it('preventDefaults arrow/Enter so the host dialog never scrolls or submits', () => {
+    const { input } = mount();
+    for (const k of ['ArrowDown', 'ArrowUp', 'Enter']) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+
+  it('scrolls the active row into view on keyboard navigation', () => {
+    const spy = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = spy;
+    try {
+      const { input } = mount();
+      key(input, 'ArrowDown');
+      expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  // Home/End are not handled, matching CommandPaletteElement, which composes this primitive. Pinned so
+  // adding them is a deliberate act.
+  it('leaves Home/End unhandled', () => {
+    const { input } = mount();
+    key(input, 'ArrowDown');
+    const home = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Home' });
+    input.dispatchEvent(home);
+    expect(home.defaultPrevented).toBe(false);
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-1');
+  });
+});
+
+describe('command primitive — running items', () => {
+  it('runs the active item on Enter', () => {
+    const { el, input, items } = mount();
+    key(input, 'ArrowDown');
+    key(input, 'Enter');
+    expect(items[1]!.run).toHaveBeenCalledTimes(1);
+    expect(items[0]!.run).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="grid"]')).not.toBeNull(); // the primitive never self-closes
+  });
+
+  it('runs an item on pointer click', () => {
+    const { el, items } = mount();
+    cells(el)[2]!.click();
+    expect(items[2]!.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs a disabled item, by keyboard or by click', () => {
+    const blocked = makeItem('blocked', 'Blocked action', { disabled: true });
+    const { el, input } = mount({ items: [blocked] });
+    cells(el)[0]!.click();
+    key(input, 'Enter');
+    expect(blocked.run).not.toHaveBeenCalled();
+  });
+
+  it('makes the hovered row active', () => {
+    const { el, input } = mount();
+    cells(el)[2]!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-2');
+  });
+});
+
+describe('command primitive — filtering', () => {
+  it('filters with the built-in substring matcher over label + keywords', () => {
+    const { el, input } = mount();
+    type(input, 'members');
+    expect(rows(el)).toHaveLength(1);
+    expect(cells(el)[0]!.textContent).toContain('Go to members');
+
+    type(input, 'NAVIGATE'); // matches `keywords`, case-insensitively
+    expect(rows(el)).toHaveLength(1);
+    expect(cells(el)[0]!.textContent).toContain('Go to projects');
+  });
+
+  it('delegates to a caller-supplied filter hook when one is given', () => {
+    const filter = vi.fn((items: readonly CommandItem[], query: string) =>
+      query === '' ? items : items.filter((item) => item.id === 'portfolio')
+    );
+    const { el, input } = mount({ filter });
+    type(input, 'anything at all');
+    expect(filter).toHaveBeenCalled();
+    expect(rows(el)).toHaveLength(1);
+    expect(cells(el)[0]!.textContent).toContain('Go to portfolio');
+  });
+
+  it('resets the active row to the top when the query changes', () => {
+    const { input } = mount();
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown');
+    type(input, 'go to');
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-0');
+  });
+
+  it('reports the typed query through onQueryChange', () => {
+    const onQueryChange = vi.fn();
+    const { input } = mount({ onQueryChange });
+    type(input, 'proj');
+    expect(onQueryChange).toHaveBeenCalledWith('proj');
+  });
+
+  it('renders the caller-supplied empty state when nothing matches', () => {
+    const { el, input } = mount({ emptyLabel: 'No commands match.' });
+    type(input, 'zzz-nope');
+    expect(rows(el)).toHaveLength(0);
+    expect(grid(el).getAttribute('aria-rowcount')).toBe('0');
+    expect(el.textContent).toContain('No commands match.');
+  });
+});
+
+describe('command primitive — announcements and rendered state', () => {
+  it('announces the result count in a visually-hidden polite live region', () => {
+    const { el, input } = mount({ resultsLabel: (count) => `Results: ${count}` });
+    const status = el.querySelector<HTMLElement>('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status!.getAttribute('aria-live')).toBe('polite');
+    expect(status!.className).toContain('sr-only');
+    expect(status!.textContent).toContain('Results: 3');
+
+    type(input, 'members');
+    expect(el.querySelector('[role="status"]')!.textContent).toContain('Results: 1');
+  });
+
+  // A role-based control must express unavailability with `aria-disabled`, never the native
+  // `disabled` attribute: a `disabled` <button> is removed from the tab order and from axe's contrast
+  // checks, and a gridcell's availability is state the AT reads, not a native form concern.
+  it('marks a disabled row with aria-disabled, never the disabled attribute', () => {
+    const { el } = mount({
+      items: [makeItem('ok', 'Runnable'), makeItem('blocked', 'Blocked', { disabled: true })],
+    });
+    expect(cells(el)[0]!.getAttribute('aria-disabled')).toBe('false');
+    expect(cells(el)[1]!.getAttribute('aria-disabled')).toBe('true');
+    expect(cells(el)[1]!.hasAttribute('disabled')).toBe(false);
+    expect((cells(el)[1] as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // SC 1.4.12 Text Spacing: a text-bearing row must be sized by its own padding + line box, never
+  // pinned to a fixed height that clips a taller line box under user text-spacing overrides.
+  it('never pins a text-bearing row to a fixed height', () => {
+    const { el } = mount();
+    for (const node of [...rows(el), ...cells(el)]) {
+      expect(node.className).not.toMatch(/(^|\s)h-\d/);
+      expect(node.className).not.toMatch(/(^|\s)h-\[/);
+    }
+  });
+
+  it('exposes focusInput() so a host can move focus into the query field', () => {
+    const { el, input } = mount();
+    el.focusInput();
+    expect(document.activeElement).toBe(input);
+  });
+});
+
+describe('command primitive — IME composition', () => {
+  const setup = (): { input: HTMLInputElement; run: ReturnType<typeof vi.fn> } => {
+    const run = vi.fn();
+    const { input } = mount({ items: [makeItem('del', 'Delete project', { run })] });
+    return { input, run };
+  };
+
+  it('Enter with isComposing does not run the active command', () => {
+    const { input, run } = setup();
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+        key: 'Enter',
+      })
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('Enter without composition still runs it', () => {
+    const { input, run } = setup();
+    key(input, 'Enter');
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

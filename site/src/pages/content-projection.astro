@@ -1,0 +1,318 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Content & Slots: the authoritative home for content-composition discoverability: the
+// captured-once/not-reactive contract for `inputs.content`, the "which mechanism when" map against
+// the ADR-0010 compound-parts convention, and the "coming from Lit: where's my <slot>?" answer.
+// Getting Started (getting-started.astro, "Declarative content" section) keeps its walkthrough + a
+// prominent callout that links here for the full story; this page is the one source of truth for
+// the depth, not a second copy of it. The framework migration guides cross-link this page rather
+// than restate it.
+//
+// This page is also the public-documentation home for "which ownership profile do I pick": the
+// "Choosing an ownership profile" section below teaches all four profiles from ADR-0017 with one
+// minimal example each and links to the ADR as the canonical, normative source. This page restates
+// nothing the ADR states normatively; it is the teaching layer above it.
+---
+<DocsLayout title="Content & Slots">
+  <h1>Content & Slots</h1>
+
+  <p>
+    Every JS framework lets a consumer author markup <em>between</em> your component's tags. This
+    page is the map for how StateBloom does it — including the one behavior most likely to surprise an
+    adopter coming from a live <code>&lt;slot&gt;</code>.
+  </p>
+
+  <h2>Coming from Lit / web components: where's my <code>&lt;slot&gt;</code>?</h2>
+
+  <p>
+    Short answer: there isn't one, on purpose. A native <code>&lt;slot&gt;</code> only has
+    projection behavior <strong>inside a shadow tree</strong> — in light DOM it's inert, plain
+    markup with no special meaning. <code>defineView</code> components are light DOM with
+    <strong>no shadow root at all</strong> (the same headless-light-DOM verdict
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">ADR-0010</a>
+    made for compound primitives: "Named slots additionally imply shadow DOM, which the headless
+    light-DOM verdict deliberately avoids"). So reintroducing <code>&lt;slot&gt;</code> would mean
+    reintroducing shadow DOM — off the table.
+  </p>
+
+  <p>
+    StateBloom's single-zone equivalent is <code>inputs.content</code>: the element's light-DOM
+    children, captured once at first connect and interpolated wherever the template chooses. For the
+    one-shot case it behaves like a slot — real DOM nodes are <em>moved</em> into the template, never
+    cloned, so listeners/ARIA/ids/already-upgraded custom elements survive completely intact. Where
+    it stops behaving like a live <code>&lt;slot&gt;</code> is reactivity — see below.
+  </p>
+
+  <p>
+    The template may render <code>inputs.content</code> conditionally — a collapsible panel that
+    only shows its body while open, a layout that switches between two wrappers. Every time the
+    template renders <code>${'{'}content{'}'}</code> again, the <em>same</em> nodes come back, with
+    whatever the user typed into them still there.
+  </p>
+
+  <aside class="notice" id="not-reactive">
+    <strong>Captured once at connect — not reactive.</strong> Unlike a live <code>&lt;slot&gt;</code>,
+    which reprojects automatically whenever a consumer's light-DOM children change,
+    <code>inputs.content</code> is a <strong>plain, non-signal value</strong> snapshotted at the
+    element's first real connect. A later <code>el.appendChild(...)</code>, <code>el.innerHTML =
+    ...</code>, or any other mutation of the host's children after that point is <em>not</em>
+    observed — <code>inputs.content</code> stays the original one-time snapshot. This is the #1
+    surprise adopters hit: "I passed new children and nothing updated."
+    <br /><br />
+    <strong>If your content needs to change after connect, don't use
+    <code>inputs.content</code> for it.</strong> Use a <code>properties</code> entry typed
+    <code>Renderable</code> instead — it's handed from JS, reactive, and interpolated into the
+    template exactly like <code>inputs.content</code> is:
+  </aside>
+
+  <pre><code>{`import { defineView, html } from '@statebloom/view';
+import type { Renderable } from '@statebloom/view';
+
+// Content that must change after connect -> a properties-typed Renderable, NOT inputs.content.
+// inputs.content is captured once and will never reproject.
+defineView({
+  tag: 'sb-status-banner',
+  properties: {
+    message: null as Renderable,
+  },
+  state: () => ({}),
+  template: (_state, { message }) => html\`
+    <div class="banner">\${message()}</div>
+  \`,
+});
+
+const banner = document.createElement('sb-status-banner');
+banner.message = html\`Saved\`;
+document.body.appendChild(banner);
+
+// Later, from anywhere with a reference to the element:
+banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
+// -> re-renders immediately. A properties write is reactive; a content mutation is not.`}</code></pre>
+
+  <p>
+    No reference to the element handy, or the change needs to originate from state a
+    <code>defineView</code> owns itself? The other escape hatch is simply re-rendering: replace the
+    element (or re-create it) with the new children already present at connect time, so the fresh
+    instance captures the fresh content. That's a coarser tool than a reactive <code>properties</code>
+    write, so reach for <code>Renderable</code> first.
+  </p>
+
+  <h2>Which composition mechanism, when</h2>
+
+  <p>
+    StateBloom has more than one composition mechanism because they solve different problems. This is
+    the map:
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>What you need</th>
+          <th>Mechanism</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            One opaque light-DOM zone a consumer authors declaratively between your tags
+            (<code>&lt;user-card&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/user-card&gt;</code>)
+          </td>
+          <td><code>inputs.content</code></td>
+          <td>
+            Exactly one unnamed zone, fixed on every generated element. Captured once at first
+            connect — <a href="#not-reactive">not reactive</a>. Content may itself be a compound
+            primitive; <code>defineView</code> only relocates it, never coordinates with it.
+          </td>
+        </tr>
+        <tr>
+          <td>Renderable content that must change after connect, handed from JS</td>
+          <td>a <code>properties</code> entry typed <code>Renderable</code></td>
+          <td>
+            Reactive — interpolated into the template like any other <code>properties</code> value.
+            See <a href="/getting-started/#inputs">Getting Started's Inputs section</a>.
+          </td>
+        </tr>
+        <tr>
+          <td>
+            Multiple coordinated regions on one primitive (a trigger, a panel, an item list — parts
+            that share state and know about each other)
+          </td>
+          <td>the ADR-0010 compound-parts convention</td>
+          <td>
+            Not a single <code>defineView</code> leaf at all: a <strong>family of custom
+            elements</strong> — a Root owning state over the
+            <a href="/context/">context protocol</a> plus coordinated child part-elements
+            (<code>&lt;sb-select&gt;</code>, <code>&lt;sb-select-trigger&gt;</code>, …).
+            See <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">ADR-0010</a>
+            and the <a href="/components/">Component Gallery</a>.
+          </td>
+        </tr>
+        <tr>
+          <td>Named projection zones (header/body/footer) on a single leaf component</td>
+          <td><strong>not yet supported</strong></td>
+          <td>
+            Compose <code>inputs.content</code> with one or more <code>properties</code> entries
+            to cover more than one projected region on a single component.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    Rule of thumb: reach for <code>inputs.content</code> when the consumer is authoring markup
+    declaratively and a one-time capture is fine; reach for a <code>Renderable</code>
+    <code>properties</code> entry the moment that content needs to change after connect; reach for
+    the ADR-0010 compound-parts convention the moment you're building more than one coordinated
+    element, not accepting opaque content into one.
+  </p>
+
+  <h2 id="ownership-profiles">Choosing an ownership profile</h2>
+
+  <p>
+    Everything above is one instance of a broader question: for a given DOM region, which side —
+    StateBloom or your own code — owns writing to it? StateBloom supports four answers, ratified as
+    the normative
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">
+      ADR-0017: Progressive custom-element ownership contract
+    </a>
+    . This section is the teaching layer over that contract — pick the profile that matches what
+    you're building, then read the ADR for the full lifecycle-by-lifecycle guarantees.
+  </p>
+
+  <h3 id="profile-1">
+    1. Self-rendering view — the default
+  </h3>
+  <p>
+    <code>defineView</code> owns everything <code>template()</code> produces inside the host element.
+    You own the host tag, its inputs, and where it's placed — never its rendered descendants. This is
+    every component that doesn't need one of the other three profiles.
+  </p>
+  <pre><code>{`defineView({
+  tag: 'sb-hello-counter',
+  state: () => ({ count: signal(0) }),
+  template: ({ count }) => html\`
+    <button @click=\${() => count.set(count() + 1)}>Clicked \${count()} times</button>
+  \`,
+});`}</code></pre>
+
+  <h3 id="profile-2">2. Content-projecting view</h3>
+  <p>
+    A special case of profile 1 that also accepts declaratively-authored children, captured once at
+    first connect. This is <code>inputs.content</code>, covered in full above — see
+    <a href="#not-reactive">"Captured once at connect — not reactive"</a>.
+  </p>
+
+  <h3 id="profile-3">3. Behavior enhancement / controller</h3>
+  <p>
+    A hand-authored DOM structure you construct and own; StateBloom only attaches behavior to it
+    through the <code>ReactiveController</code>/<code>MountHost</code> protocol
+    (<a href="https://github.com/statebloom/statebloom/blob/main/adrs/0006-reactive-controller-protocol-scoped-registry.md">ADR-0006</a>).
+    <code>MountHost</code> never creates or removes DOM — it only fans lifecycle hooks out to
+    controllers you attach. Reach for this when you need roving-tabindex, dismiss-on-outside,
+    anchoring, or animation behavior over markup you already control.
+  </p>
+  <pre><code>{`const listbox = document.querySelector('#my-listbox');
+const host = new MountHost(() => {}); // no-op render — this host never produces DOM
+new RovingTabindexController(host, {
+  container: () => listbox,
+  items: () => Array.from(listbox.querySelectorAll('[role="option"]')),
+});
+host.connect();
+// listbox and its children stay entirely yours; the controller only manages
+// focus/tabindex behavior over nodes it never created or relocated.`}</code></pre>
+
+  <h3 id="profile-4">4. Encapsulated exception</h3>
+  <p>
+    Shadow DOM, opt-in, for a component with a genuine encapsulation need — never the default.
+    No shipped StateBloom primitive uses it today; <code>defineView</code> itself only renders
+    light DOM. Reach for this only when style or DOM-structure isolation a light-DOM primitive
+    cannot get is the actual requirement, by hand-authoring the element yourself:
+  </p>
+  <pre><code>{`class EncapsulatedWidget extends HTMLElement {
+  connectedCallback() {
+    if (!this.shadowRoot) {
+      const root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = \`<style>:host{display:block}</style><slot></slot>\`;
+    }
+  }
+}
+customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`}</code></pre>
+
+  <p>
+    Full lifecycle-by-lifecycle detail for all four profiles — including exactly what happens on
+    disconnect, reconnect, and HMR, the one-writer rule that governs every profile, and which claims
+    are proven only in a real browser (not this doc site's examples) — lives in
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">
+      ADR-0017
+    </a>.
+  </p>
+
+  <h2>Where to next</h2>
+
+  <ul>
+    <li>
+      <a href="/getting-started/#inputs">Getting Started: Rich inputs</a> — the
+      <code>props</code> vs. <code>properties</code> vs. <code>inputs.content</code> table and the
+      first <code>&lt;user-card&gt;</code> walkthrough.
+    </li>
+    <li>
+      <a href="/context/">Where's context?</a> — the other "coming from React/Lit" mental-model
+      page, for cross-component state instead of composition.
+    </li>
+    <li>
+      <a href="/components/">Component Gallery</a> — the shipped compound primitives (Select,
+      Dialog, and friends) that use the ADR-0010 convention live.
+    </li>
+    <li>
+      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017</a>
+      — the full, normative ownership contract behind the
+      <a href="#ownership-profiles">four profiles</a> above.
+    </li>
+  </ul>
+
+  <style>
+    .notice {
+      display: block;
+      margin: 1rem 0 1.5rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--docs-border);
+      border-left: 3px solid var(--docs-accent);
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

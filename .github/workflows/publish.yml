@@ -1,0 +1,106 @@
+# Publishes the packages in PUBLIC_PACKAGES to npm with `pnpm release`
+# (scripts/statebloom-release.mjs), on a manual dispatch only. With the `dry-run` input ticked (the
+# default) the `dry-run` job runs `pnpm release --dry-run`: the pack check, the publish-closure
+# check, and `pnpm publish --dry-run` for each package, sending nothing to the registry. Unticked,
+# the `publish` job runs the real `pnpm release`: every package is published through npm trusted
+# publishing with a provenance attestation, or the job fails. The input selects one of the two
+# jobs, so exactly one runs per dispatch.
+#
+# The `publish` job runs in the `npm-publish` GitHub environment, whose required reviewer must
+# approve the run before the job starts. The `dry-run` job is outside that environment, so it
+# never waits for an approval, and it has neither `id-token: write` nor a provenance setting: it
+# makes no trusted-publishing token exchange. npm refuses an exchange from a job outside the
+# environment a trusted publisher names, so a dry run could not prove one anyway.
+#
+# No registry token and no secret: trusted publishing exchanges the `publish` job's GitHub OIDC
+# token (`id-token: write`) for a short-lived npm token per package
+# (https://docs.npmjs.com/trusted-publishers). npm accepts trusted publishing and provenance only
+# from a GitHub-hosted runner, and attaches provenance only when the source repository is public
+# and matches each manifest's `repository.url`
+# (https://docs.npmjs.com/generating-provenance-statements). No dependency cache either: a release
+# build restores nothing another workflow wrote.
+#
+# Set up on GitHub and npm first (CONTRIBUTING.md "Releasing"): the `npm-publish` environment with
+# a required reviewer, and on npm each package name exists on the registry and has a trusted
+# publisher for GitHub Actions naming repository statebloom/statebloom, workflow file
+# `publish.yml` and environment `npm-publish`, with `npm publish` allowed. No package is still
+# private.
+#
+# What a dry run still proves: the dispatch and checkout work, the pack check passes, the closure
+# check passes, and `pnpm publish --dry-run` packs each package as the publish would. What it can
+# no longer prove: that the trusted publisher matches this repository, workflow file and
+# environment, that the token exchange works, that the registry accepts the upload, and that a
+# provenance attestation is accepted. Only the approved real run tests those, and it fails at the
+# first package whose publisher is missing or names another repository, workflow file or
+# environment.
+#
+# Remedy when it refuses: "repository" means a real run outside statebloom/statebloom; run it
+# there, or tick `dry-run`. "publish-closure" lists the manifest fields to change. A publish that
+# fails with ENEEDAUTH or E404 after a "Skipped OIDC" warning means the package has no trusted
+# publisher, or one naming another repository, workflow file or environment: fix it on npmjs.com
+# and dispatch again (`changeset publish` skips the versions already on the registry).
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run: check and pack every package, publish nothing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    # Selected by the `dry-run` input. No `environment`, so no approval is awaited, and no
+    # `id-token: write`, so the job cannot attempt a trusted-publishing exchange; `contents: read`
+    # comes from the top-level permissions.
+    name: Dry run
+    if: inputs.dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release --dry-run
+
+  publish:
+    # Selected when `dry-run` is unticked. The `npm-publish` environment holds the job until its
+    # required reviewer approves, and the npm trusted publishers name it. Job permissions replace
+    # the top-level ones, so `contents: read` is repeated next to the one addition,
+    # `id-token: write`. A real run passes `--no-git-tag`: the job cannot push tags, so
+    # CONTRIBUTING.md has the maintainer tag the release commit afterwards.
+    name: Publish to npm
+    if: '!inputs.dry-run'
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm release
+        env:
+          # https://pnpm.io/cli/publish#--provenance: attach provenance or fail the publish.
+          PNPM_CONFIG_PROVENANCE: 'true'
+        run: pnpm release --no-git-tag

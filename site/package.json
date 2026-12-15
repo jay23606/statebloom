@@ -1,0 +1,48 @@
+{
+  "name": "statebloom-docs-site",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "StateBloom public docs site — standalone Astro 7 SSG project, intentionally outside the pnpm workspace.",
+  "comments": {
+    "typescript": "Pinned to ^6.0.2, not the repo default ^7.0.2. scripts/lib/ts-extract.mjs (used by gen:api) uses the classic TS compiler API (ts.createProgram, ts.createPrinter, ts.NewLineKind, ts.parseJsonConfigFileContent, checker.getExportsOfModule, checker.getAliasedSymbol, ts.SymbolFlags), which typescript@7's published package does not expose outside./unstable/* subpaths, so a ^7 pin breaks `docs-site-build` at the gen:api step. docs-site-build-check (path-gated in check-full) catches that. Lift this once ts-extract.mjs no longer needs the classic compiler API, or typescript@7 ships an equivalent.",
+    "zod": "Overridden to 4.6.6 for GHSA-mrhx-c7xc-m3w5 (high; memory exhaustion validating oversized constrained collections; <4.6.6, first patched 4.6.6). astro 7.3.5 and @astrojs/sitemap declare zod ^4.5.4 and the lockfile held 4.5.4; this floor keeps the resolution patched. 4.6.6 published 2026-10-11, past the 7-day npm release-age cooldown. Drop it once astro itself declares zod >= 4.6.6.",
+    "devalue": "Overridden to ^5.9.3 for GHSA-j22f-vq7h-c4qm, GHSA-hx4r-w6wj-j8fg, GHSA-mcm9-63f2-9j32, GHSA-x5rw-q4pp-hg5g and GHSA-4q55-j62x-fr9h (all <= 5.9.2, first patched 5.9.3). astro 7.3.2 declares devalue ^5.8.1 and the lockfile held 5.9.2; this floor keeps the resolution patched. Drop it once astro itself declares devalue >= 5.9.3.",
+    "smol-toml": "Overridden to ^1.9.0 for GHSA-r4xh-jqrq-34v2 (moderate; quadratic-time parse() via parseKey rescanning to the end of the document on each key line; <= 1.8.0, first patched 1.9.0). astro 7.3.2 declares smol-toml ^1.6.0 and the lockfile held 1.8.0; this floor keeps the resolution patched. 1.9.0 published 2026-09-22, past the 7-day npm release-age cooldown. Drop it once astro itself declares smol-toml >= 1.9.0.",
+    "http-cache-semantics": "Overridden to 4.3.0 for GHSA-ch52-4w7c-c8xp (max-stale handling can serve one user's cached response to another; affects <= 4.2.0, and the advisory names no patched version, but 4.3.0 is outside its range). astro 7.3.5 declares ^4.2.0 and the lockfile held 4.2.0. 4.3.0 published 2026-10-04, past the 7-day npm release-age cooldown. Pinned exact, as site/ pins are. Discharges that row of scripts/audit-exceptions.tsv. Drop it once astro itself resolves >= 4.3.0.",
+    "css-what": "Overridden to 8.1.0 for GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff (moderate; selector-parser stack overflow and delimiter re-emission; >= 2.0.0 < 8.1.0, first patched 8.1.0). svgo 4.1.0 (under astro) declares css-what ^7.0.0 and css-select ^6.0.0, and the lockfile held 7.0.0. 8.0.0 only went ESM-only; svgo is ESM and the names it and css-select import (parse, isTraversal, SelectorType, AttributeAction) are unchanged. 8.1.0 published 2026-12-02, past the 7-day npm release-age cooldown. Pinned exact, as site/ pins are. Drop it once svgo itself declares css-what >= 8.1.0."
+  },
+  "scripts": {
+    "gen:api": "node ./scripts/gen-api-reference.mjs",
+    "gen:counts": "node ../scripts/gen-statebloom-counts.mjs",
+    "gen:designer-docs": "node ./scripts/gen-designer-docs.mjs",
+    "gen:md-mirrors": "node ./scripts/gen-markdown-mirrors.mjs",
+    "gen:llms-full": "node ./scripts/gen-llms-full.mjs",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.4.7",
+    "@astrojs/sitemap": "^3.7.4"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2"
+  },
+  "overrides": {
+    "postcss": "^8.5.18",
+    "js-yaml": "^4.3.2",
+    "nanoid": "3.3.18",
+    "sharp": "0.35.5",
+    "svgo": "4.1.0",
+    "undici": "8.12.2",
+    "zod": "4.6.6",
+    "devalue": "^5.9.3",
+    "smol-toml": "^1.9.0",
+    "source-map-js": "^1.2.2",
+    "vite": "8.1.6",
+    "http-cache-semantics": "4.3.0",
+    "css-what": "8.1.0"
+  }
+}

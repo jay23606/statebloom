@@ -1,0 +1,81 @@
+/** @vitest-environment jsdom */
+// `configureTagPrefix()` must rename every element `@statebloom/ui` registers when a `defineX()` is
+// called with no argument, and the elements `dialog()`/`drawer()`/`checkboxGroup()` compose. The
+// default tag names are derived from the configured prefix, never literal `sb-*` constants.
+import './test-setup.js';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { configureTagPrefix, DEFAULT_TAG_PREFIX } from '@statebloom/view';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { defineAvatar } from './avatar.js';
+import { checkboxGroup } from './checkbox-group.js';
+import { defineCheckbox } from './checkbox.js';
+import { defineDatePicker } from './date-picker.js';
+import { dialog } from './dialog.js';
+import { drawer } from './drawer.js';
+import { defineDeclarativeForm } from './forms/declarative-form-element.js';
+import { defineInputOtp } from './input-otp.js';
+import { defineInput } from './input.js';
+import { defineSlider } from './slider.js';
+import { defineSwitch } from './switch.js';
+import { defineTabs } from './tabs.js';
+import { defineTextarea } from './textarea.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** Every `defineX()` this package ships, with the local names it registers. */
+const FACTORIES: ReadonlyArray<readonly [() => void, readonly string[]]> = [
+  [defineAvatar, ['avatar']],
+  [defineCheckbox, ['checkbox']],
+  [defineDatePicker, ['date-picker']],
+  [defineDeclarativeForm, ['declarative-form', 'input', 'textarea']],
+  [defineInput, ['input']],
+  [defineInputOtp, ['input-otp']],
+  [defineSlider, ['slider']],
+  [defineSwitch, ['switch']],
+  [defineTabs, ['tabs']],
+  [defineTextarea, ['textarea']],
+];
+
+afterEach(() => document.body.replaceChildren());
+afterAll(() => configureTagPrefix(DEFAULT_TAG_PREFIX));
+
+describe('configureTagPrefix() before defineX()', () => {
+  it('registers every element under the configured prefix and no sb-* tag', () => {
+    configureTagPrefix('acme');
+    for (const [define] of FACTORIES) define();
+    const names = [...new Set(FACTORIES.flatMap(([, n]) => n))];
+    expect(names.filter((n) => customElements.get(`acme-${n}`) === undefined)).toEqual([]);
+    expect(names.filter((n) => customElements.get(`sb-${n}`) !== undefined)).toEqual([]);
+  });
+
+  it('covers exactly the elements the published manifest lists', () => {
+    const manifest = JSON.parse(readFileSync(resolve(here, '../custom-elements.json'), 'utf8')) as {
+      modules: Array<{ declarations?: Array<{ tagName?: string }> }>;
+    };
+    const shipped = manifest.modules
+      .flatMap((m) => m.declarations ?? [])
+      .flatMap((d) => (d.tagName === undefined ? [] : [d.tagName.replace(/^sb-/, '')]));
+    const factoryOwned = [...new Set(FACTORIES.flatMap(([, n]) => n))];
+    expect([...shipped].sort()).toEqual(factoryOwned.sort());
+  });
+
+  it('dialog(), drawer() and checkboxGroup() compose prefixed elements', () => {
+    configureTagPrefix('acme');
+    const d = dialog({ title: 'T', onClose: () => {} });
+    const w = drawer({ placement: 'inline-end', title: 'T', onClose: () => {} });
+    const g = checkboxGroup({
+      items: [{ checked: false, label: 'A', value: 'a' }],
+      label: 'L',
+      onChange: () => {},
+    });
+    document.body.append(g.element);
+    expect(customElements.get('acme-overlay')).toBeDefined();
+    expect(customElements.get('sb-overlay')).toBeUndefined();
+    expect(g.element.querySelector('acme-checkbox')).not.toBeNull();
+    expect(g.element.querySelector('sb-checkbox')).toBeNull();
+    d.destroy();
+    w.destroy();
+  });
+});

@@ -1,0 +1,714 @@
+# @statebloom/ui
+
+The **installable styled component layer**, providing 27 generic styled primitives (the table under
+"Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
+runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
+ships 27 generic, **domain-free** primitives that render with a real look.
+
+**No app-domain coupling crosses this boundary**: no host app, no i18n, no
+`scanForCoerciveLanguage`, no signals/experiment/notice domain type. What ships is generic; what is
+Application-specific components are not part of this package (see "Scope" below).
+
+## Quick start
+
+```bash
+npm install @statebloom/ui @statebloom/view
+```
+
+**1. Tailwind v4 entry (copy-paste).** Tailwind v4 does not scan `node_modules`, and every utility the
+components use is a string literal inside `dist/*.js`. Without the two `@source` lines the components
+render **unstyled, with no warning**. `@statebloom/view` needs one too: the overlay/dialog surface
+classes and the icon mirror utility live in its `dist`. Paths are relative to this CSS file:
+
+```css
+@import 'tailwindcss';
+@import '@statebloom/ui/variants.css'; /* :state() variants */
+@import '@statebloom/ui/tokens.css'; /* optional starting-point theme */
+@source '../node_modules/@statebloom/ui/dist';
+@source '../node_modules/@statebloom/view/dist';
+```
+
+A Tailwind build of this entry contains `.border-border-control` and `.bg-success-strong`; without the
+`@source` lines it contains neither. No Tailwind pipeline? Use `styles.css` instead (see "No-build /
+island styling" below), never both.
+
+**2. Register icons and elements.** The custom-element primitives are inert `HTMLElement`s until you
+register them: importing a module has no side effect, so call its `define*()` once at boot. Icons
+are named by string; your host supplies the glyphs with `registerIcons` (from `@statebloom/view`):
+
+```ts
+import { registerIcons, svg } from '@statebloom/view';
+import { defineTabs } from '@statebloom/ui';
+
+registerIcons({ User: svg`<path d="…" />` });
+defineTabs(); // registers <sb-tabs>; pass a tag, e.g. defineTabs('app-tabs'), to rename it
+
+const tabs = document.createElement('sb-tabs');
+tabs.configuration = {/* see TabsConfiguration */};
+document.body.append(tabs);
+```
+
+**3. Template-function primitives** return a lit `TemplateResult` (or a class string) and need no
+registration: `render(button({ tone: 'primary' }, 'Save'), host)`.
+
+### Components
+
+Kind: **element** = custom element, call the `define*` first, then set `.configuration`;
+**template** = function returning a `TemplateResult`; **class** = function returning a Tailwind class
+string for your own markup; **handle** = imperative function returning a handle (mounts its own element).
+Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/ui/<module>`.
+
+| Module / subpath    | Kind     | Entry point(s)                                | Default tag      |
+| ------------------- | -------- | --------------------------------------------- | ---------------- |
+| `avatar`            | element  | `defineAvatar`                                | `sb-avatar`      |
+| `checkbox`          | element  | `defineCheckbox`                              | `sb-checkbox`    |
+| `date-picker`       | element  | `defineDatePicker`                            | `sb-date-picker` |
+| `input`             | element  | `defineInput`                                 | `sb-input`       |
+| `input-otp`         | element  | `defineInputOtp`                              | `sb-input-otp`   |
+| `slider`            | element  | `defineSlider`                                | `sb-slider`      |
+| `switch`            | element  | `defineSwitch`                                | `sb-switch`      |
+| `tabs`              | element  | `defineTabs`                                  | `sb-tabs`        |
+| `textarea`          | element  | `defineTextarea`                              | `sb-textarea`    |
+| `badge`             | template | `badge`, `badgeClass`                         | n/a              |
+| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`               | n/a              |
+| `button`            | template | `button`, `buttonClass`                       | n/a              |
+| `card`              | template | `card`, `cardClass`                           | n/a              |
+| `data-list`         | template | `dataList`, `dataListClass`                   | n/a              |
+| `emptyState`        | template | `emptyState`, `emptyStateClass`               | n/a              |
+| `errorState`        | template | `errorState`, `errorStateClass`               | n/a              |
+| `item`              | template | `item`, `itemClass`                           | n/a              |
+| `pagination`        | template | `pagination`, `paginationRange`               | n/a              |
+| `progress`          | template | `progress`, `progressClass`                   | n/a              |
+| `skeleton`          | template | `skeleton`, `skeletonClass`                   | n/a              |
+| `sparkline`         | template | `sparkline`                                   | n/a              |
+| `spinner`           | template | `spinner`, `spinnerClass`                     | n/a              |
+| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`       | n/a              |
+| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass` | n/a              |
+| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`  | n/a              |
+| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`         | n/a              |
+| `drawer`            | handle   | `drawer`                                      | n/a              |
+
+`cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
+primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
+
+## Styling contract (ADR-0008)
+
+The factories follow the existing **light-DOM, state-attribute/`aria-*`, `@theme`-bridged-utility**
+model (`guides/design_system_authoring.md`):
+
+- Factories emit **Tailwind-v4 utility class strings** bridged to `@theme` design tokens (e.g.
+  `bg-success-strong`, `text-app-fg`, `data-[highlighted]:bg-accent-soft`, `border-border-control`).
+- Elements render into the **light DOM** (no shadow root) and expose state through **two channels,
+  chosen by what kind of node carries the state** (ADR-0008's custom-state amendment):
+  - **A real custom element** exposes its own state as a **custom state** on
+    `ElementInternals.states`, styled `:state(name)`. It cannot be forged from consumer code, because the
+    handle is private to the element. This covers `<sb-radio>`, `<sb-toggle>`, the
+    accordion parts and the select parts. Style them with the `state-*` variants below.
+  - **A plain templated child** (`<button>`, `<label>`, `<span>` inside a factory's lit template), a
+    consumer-authored node, or a generated row host keeps a **`data-*` attribute**: `attachInternals()`
+    throws on anything that is not a custom element, so `:state()` is unavailable there. This
+    covers `switch`, `tabs`, `checkbox`, `slider`, `date-picker` and `progress`.
+
+  ARIA attributes are emitted alongside both. Screen readers read those, and a custom state is
+  invisible to assistive tech and to axe-core, which is why the ARIA channel is always emitted.
+
+- A consumer themes via those tokens **and** via the `class` passthrough, which **wins on
+  conflict** (see "Class-merge" below). No new contract is invented here.
+
+### `variants.css` — required for `:state()` styling
+
+Tailwind 4 ships no built-in `state-*` variant, so **import `variants.css` alongside your Tailwind
+entry** or the `state-checked:`/`state-on:`/`state-open:`/`state-selected:`/`state-disabled:`
+utilities that `radioCardClass()` and `segmentedItemClass()` emit will compile to **nothing, silently**:
+
+```css
+@import 'tailwindcss';
+@import '@statebloom/ui/variants.css'; /* :state() variants */
+@import '@statebloom/ui/tokens.css'; /* optional starting-point theme */
+@source '../node_modules/@statebloom/ui/dist';
+@source '../node_modules/@statebloom/view/dist';
+```
+
+Unlike `tokens.css`, `variants.css` has no counterpart in `tokens.json` and is not a
+theme: importing it changes no colours, only which selectors compile. Note the states are
+**presence-only**: there is a `state-open` variant and no `state-closed`, because a `CSSStateSet` has
+no values; style the "closed" case as the base rule.
+
+This headless, zero-CSS, light-DOM posture is also why CSS `@scope` is on watch-only status rather
+than adopted as a scoping mechanism here: the descendant-bleed problem `@scope` solves does not arise
+when there is no authored CSS to bleed.
+
+## Class-merge (`cn`)
+
+`@statebloom/ui` ships its **own `cn`**: `cx` from `@statebloom/view` for conditional/array/object inputs, plus an **opt-in**
+`tailwind-merge` step (like shadcn/ui's `twMerge(cx(...))`). A factory composes its base classes with the
+consumer's optional `class` passed **last**; with the merge entry loaded, on a Tailwind conflict (`px-3` vs a
+consumer's `px-6`) the last value is kept, so the consumer's override wins.
+
+`tailwind-merge` is ~8.7 KB gzip, so it is **not** imported by `cn` or any component: a page that
+renders one `badge()` does not ship it, and without the merge entry `cn` is a plain join (both conflicting
+classes stay and CSS source order picks the winner). A host that wants overrides to win imports the entry
+once at boot:
+
+```ts
+import '@statebloom/ui/merge';
+```
+
+It registers `tailwind-merge` with `cn` (`setClassMerger`); `package.json` lists `dist/merge.js` in
+`sideEffects` so bundlers keep that registration. This is a hard dependency of **this styled package
+only**; the `@statebloom/view` core takes no `tailwind-merge` dependency (it ships the lighter
+`cx`). Consuming applications can re-consume this `cn`, so there is exactly one implementation across the app and package.
+
+**Per-component byte budget (gzip, `src/cn.test.ts`, ``).** Bundled with vite, minified ESM, browser:
+`skeleton` 3,798 → ≤ 4,400; `badge` 4,033 → ≤ 4,700; `card` 4,025 → ≤ 4,700; `button` 5,758 → ≤ 6,600;
+`dialog` 9,667 → ≤ 11,100; the merge entry alone is 9,904. The test also fails if any of these
+entries contains `tailwind-merge`.
+
+`cn` is configured with this package's own `@theme` tokens (`shadow-raised`/`shadow-overlay`,
+`text-2xs`, `duration-fast`, `ease-standard`), so a consumer `shadow-none`, `text-xs` or `duration-200`
+replaces the default instead of sitting beside it. Every factory with a `class` option, including
+`skeleton`, `spinner`, `emptyState` and `errorState`, merges through it.
+
+## Theming: the token companion
+
+The factories reference `@theme` tokens by name; a host must supply them for the utilities to exist
+and resolve. This package ships a **runnable starting-point theme**, `@statebloom/ui/tokens.css`:
+
+```css
+@import 'tailwindcss';
+@import '@statebloom/ui/tokens.css'; /* or provide equivalent @theme tokens of your own */
+@source '../node_modules/@statebloom/ui/dist';
+@source '../node_modules/@statebloom/view/dist';
+```
+
+`tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
+equivalents of the host app's calm-light palette (a coherent, accessible baseline), plus a dark and a
+high-contrast variant of the same token names. It is a **starting point, not a design system**: no
+density/motion/z-index scales, no 12-step ramps, no named brand themes. An adopter re-points a single
+`:root` custom property to re-theme every bridged utility. A consuming application can supply its own
+richer theme stylesheet (named themes, 12-step OKLCH ramps, a compact-density knob) as the source of
+truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
+(the `@source` lines in "Quick start"); the host app does this.
+
+### Switching themes: the `data-theme` attribute
+
+Themes are plain CSS, switched by an attribute. No script is required, and the package ships no
+runtime helper: setting the attribute is the whole API.
+
+```html
+<html data-theme="dark">
+  …
+  <section data-theme="light">this subtree is light</section>
+</html>
+```
+
+| `data-theme`         | Result                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| _absent_ on `<html>` | Same as `system`.                                                                                                                          |
+| `system`             | The OS preference: `prefers-contrast: more` → high-contrast, else `prefers-color-scheme: dark` → dark, else light. Tracks OS changes live. |
+| `light`              | The light theme (each token's `$value` in `tokens.json`).                                                                                  |
+| `dark`               | The dark theme.                                                                                                                            |
+| `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                                               |
+| _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.                                   |
+
+Every theme also sets `color-scheme`, so native controls and scrollbars follow it. The attribute
+works on any element, not only `<html>`: the tokens are literal custom properties, so a nested
+`data-theme` re-declares them for that subtree and every bridged utility inside it follows.
+
+**Overriding.** Every theme selector is wrapped in `:where()` (zero specificity), so your own
+`:root { --accent-strong: … }` beats the shipped value in **every** theme, whatever the load order.
+To override one theme only, target it where it is pinned (`[data-theme='dark'] { … }`) and where
+the OS picks it (the same declarations inside `@media (prefers-color-scheme: dark)` on
+`:root:not([data-theme]), [data-theme='system']`). To pin a page to one theme regardless of the OS
+(for example a light-only host page embedding the island stylesheet), set `data-theme="light"` on
+`<html>`.
+
+**Persisting a choice** is application policy, so it stays in your code. Render the attribute from
+the server when you can (no flash, no script); otherwise set it from a small synchronous script in
+`<head>`, before first paint:
+
+```js
+document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'system';
+```
+
+The values live in `tokens.json` as `$extensions["app.statebloom.themes"]` on each colour token
+(`dark`, `high-contrast`); `tokens.css` carries the same values, edited by hand with them.
+
+## No-build / island styling
+
+A consumer with no Tailwind pipeline of their own (mounting one `@statebloom/ui` element inside a
+server-rendered page, the no-build adoption path) gets real component styling from a single
+stylesheet:
+
+```html
+<link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
+```
+
+`styles.css` is generated (`pnpm --filter @statebloom/ui run gen:styles`, from
+`styles.entry.css`) and inlines `tokens.css` + `variants.css` + every utility class this
+package's factories and `@statebloom/view`'s styled form primitives can emit, so no separate
+`<link>`s are needed for those two. It is **reset-free**: it never imports Tailwind's
+`preflight.css`, so it only adds the classes it defines and never zeroes out the host page's
+existing styling.
+
+**Coverage caveat:** the `@source` scan covers `packages/ui/src` and `packages/view/src`
+completely, but is only independently verified against `tokens.css` for the tokens `<sb-input>`
+itself references. A utility whose `@theme` variable is not in `tokens.css` is not generated by
+Tailwind's JIT scanner regardless of consumption path; that is a question of `tokens.css` coverage,
+not of `styles.css`. The micro type step `text-2xs` and the `duration-fast` / `ease-standard` motion
+tokens that `badge()` and `button()` use are defined in `tokens.json` (and so in `tokens.css` and
+`styles.css`); `styles.test.ts` fails if a slice factory emits a class with no rule.
+
+An app running its own Tailwind build uses `@source` as documented above in "Quick start" **instead
+of** also loading `styles.css`; `styles.css` is not additive for that case. Its two theme
+custom-property blocks publish as `@layer theme { :where(:root), :where(:host) { ... } }`, so an
+adopter's own theme value wins in every load order (see `styles.entry.css`'s header comment for the
+measured cascade matrix behind that selector). Its utility classes, however, stay unlayered (same
+file, same comment) so they win against a reset-free host page's incidental element-level CSS, which
+is the wrong behaviour for an app whose utilities already come from `@source` and are themselves
+layered. `@source` is the supported, sufficient path for that case; `styles.css` exists only for the
+no-Tailwind-pipeline case documented above.
+
+**No Tailwind and do not want to add `styles.css`?** Import `tokens.css` alone for
+StateBloom's colour custom properties and author your own CSS against them — components render
+structurally correct but unstyled beyond whatever you write.
+
+## Content Security Policy
+
+`@statebloom/ui` works under `Content-Security-Policy: style-src 'self'` with no
+`style-src-attr 'unsafe-inline'`. No component writes a `style` attribute: the values that change
+at runtime (slider thumb and range positions, the progress fill width) are written through the
+CSSOM with `@statebloom/view`'s `styleProperties`, anchored popovers are placed through the CSSOM,
+and fixed positioning comes from utility classes. The package injects no `<style>` element.
+
+Serve `styles.css` (or your own Tailwind build) from an origin your `style-src` allows, such as
+`'self'`. Loading it from a CDN (the `esm.sh` link above) needs that origin in `style-src`.
+
+## Design tokens: source, structure, and generation
+
+### `tokens.json` and `tokens.css` are edited together
+
+The portable source of truth is **`@statebloom/ui/tokens.json`**, a [DTCG
+2025.10](https://www.designtokens.org/TR/2025.10/format/) token artifact (colours follow the
+companion [Colour Module](https://www.designtokens.org/tr/drafts/color/), which supports OKLCH
+natively). `tokens.css` carries the same tokens as CSS custom properties.
+
+Both files are maintained by hand. No generator writes `tokens.css` and no check compares the two,
+so a token change edits `tokens.json` and `tokens.css` in the same commit.
+
+Why a portable artifact at all: CSS cannot be read by design tools, documentation generators,
+native targets, or non-Tailwind consumers without bespoke parsing. It also cannot express that
+`--info-soft` in `:root` and `--color-info-soft` in the bridge are the _same_ token, so adding a
+token to one list and forgetting the other would silently produce a utility that never compiles.
+
+### Structure
+
+Raw semantic custom properties live in the light-theme block (`:where(:root, [data-theme='light'],
+[data-theme='system'])`), so arbitrary utilities like `bg-[color:var(--surface-muted)]` and
+`rounded-[var(--radius-md)]` resolve. The dark and high-contrast blocks re-declare the colour
+properties only, each twice: once pinned by `data-theme`, once inside its `prefers-*` media query
+for an element with no theme pinned. `@theme inline` then bridges each onto a first-class Tailwind
+utility, so `bg-success`, `text-app-fg`, `border-border-control` and
+`data-[highlighted]:bg-accent-soft` compile. `inline` is what keeps the utility pointing at the live
+custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
+Token name == utility name is the ADR-0008 convention.
+
+Elevation (`--shadow-raised`, `--shadow-overlay`) and the radii sit outside the theme columns: those
+are theme-independent literals.
+
+### Figma and Style Dictionary are optional
+
+They are **optional consumers** of `tokens.json`, not dependencies. StateBloom requires neither, ships
+neither, and Figma is **not** a source of truth. The artifact is plain DTCG, so any conforming tool
+(Style Dictionary, Terrazzo, Cobalt, a design tool's importer, or something you write) can read it
+without StateBloom's involvement. The generator here is ~200 lines with no dependencies so that
+adopting one of those tools stays a choice rather than a prerequisite.
+
+### Vendor metadata
+
+Tokens carry `$extensions` under two `app.statebloom.*` keys.
+
+`app.statebloom.tailwind` describes how a token maps to CSS. It appears **only on exceptions** to the
+default convention:
+
+| Field            | Meaning                               | Used by                                              |
+| ---------------- | ------------------------------------- | ---------------------------------------------------- |
+| `prefix: false`  | the group contributes no name segment | `structural` (`--app-bg`, not `--structural-app-bg`) |
+| `bridge: false`  | emit no `@theme inline` utility       | `radius` (consumed via `rounded-[var(--radius-md)]`) |
+| `rootVar: false` | emit no `:root` custom property       | `destructive` (a bridge-only alias of `danger`)      |
+
+`app.statebloom.themes` carries the colour token's `dark` and `high-contrast` values (`$value` is
+`light`). Every literal colour token must carry both (the generator fails otherwise), so a dark
+theme can never silently show a light colour. Aliases (`focus-ring`, `destructive`) carry none and
+follow their target into every theme.
+
+Other tools can ignore both safely: the DTCG spec requires implementations to _preserve_
+extensions they do not understand. A tool that ignores `app.statebloom.themes` sees the light theme.
+
+## Icons: the host owns the catalog
+
+`avatar` and `date-picker` render icons through `@statebloom/view`'s generic **icon mechanism**
+(`icon('User')`, `icon('Calendar')`, etc.). This package names glyphs by string contract and
+ships **no icon catalog**; a host registers its own once at boot via `registerIcons`. The package's
+own a11y tests register a tiny fixture catalog for the names its factories use. `ArrowLeft` and
+`ArrowRight` must be registered as directional entries (`{ fragment, directional: true }`), so the
+date-picker's month-nav chevrons mirror under right-to-left.
+
+## `date-picker`: direct text entry
+
+`date-picker` is picker-only by default. Passing **`textEntry: true`** adds a real
+`<input type="text">` beside an icon-only calendar trigger, for users who already know the date
+and should not have to navigate a calendar to enter it. This section describes single-date mode;
+range mode is described in the next section, and the parsing and rejection contract below applies
+to both.
+
+**Accepted format: one canonical, locale-independent form.** The field accepts **`YYYY-MM-DD`** and
+nothing else. That is the same string the control commits, so there is no formatting layer
+between what a user types and what `onChange` receives. The format is stated up front in an
+always-visible hint (`[data-dp-hint]`, overridable via `formatHint`) that is wired into the field's
+`aria-describedby`, alongside any error id, through
+[`composeDescribedBy`](./src/aria.ts), so a hint and an error are announced together and neither
+silently replaces the other.
+
+**Why not a locale-aware parser.** `03/04/2026` is March 4 in `en-US` and 4 March in `en-GB`. A
+control that picks one commits a date the user did not type. `Intl.DateTimeFormat` has no inverse, so
+locale-aware parsing would mean hand-maintained per-locale order tables, larger and _still_
+ambiguous for the `03/04` family. Accepting one unambiguous format and stating it before entry is
+smaller and safer. `new Date(someString)` is never called anywhere in this primitive: its
+handling of non-ISO strings is implementation-defined, so it produces silent wrong dates.
+
+**Rejection is calm and never lossy.** Unparseable, incomplete, ambiguous, impossible
+(`2026-02-30`, checked against the real days-in-month, never rolled forward to March 2), and
+out-of-`min`/`max` input all raise an inline `role="alert"` message (`[data-dp-error]`), set
+`aria-invalid="true"`, commit nothing, and **leave the typed text in the field** for the user to
+correct. The error is raised on commit (Enter, or leaving the field), never keystroke by keystroke,
+and is retracted as soon as the user resumes typing.
+
+**Typed text survives a re-render that did not change the value.** Re-assigning `configuration` with
+the same committed `value` (a store tick, a sibling field's edit, a locale refresh) keeps the
+in-flight typed text, and any rejection and its message, so the next blur or Enter still commits what
+the field shows. Only a _different_ `value` (the controlled round-trip) or a `mode` switch replaces
+the draft.
+
+**One value contract.** Typed entry and calendar selection funnel through the same internal commit,
+so `onChange` receives an identical `YYYY-MM-DD` string (or `''` on clear) and cannot tell the two
+routes apart.
+
+**Optional bounds.** `min`/`max` (both inclusive, both `YYYY-MM-DD`) are enforced on _both_ routes:
+typed entry rejects an out-of-window date inline, and out-of-window calendar days render
+`aria-disabled="true"` + `data-disabled` and refuse to commit. They are absent by default: this
+primitive imposes no window of its own. They apply in **range mode too** (decision 5, below):
+both endpoints must be in the window.
+
+**Opt-in.** `textEntry` is opt-in and every related field is optional; without it only the calendar
+trigger renders. Two things differ _only_ inside `textEntry: true`, because the trigger is not
+the value-bearing control there: `config.id` lands on the `<input>` (the control an error-summary anchor
+should focus) rather than on the trigger button, and `config.errorMessage` is rendered. Picker-only
+mode points at an external error node via `describedBy`.
+
+## `date-picker`: typed entry in range mode
+
+`textEntry` lives on the **shared** configuration, so `mode: 'range'` honours it. Everything above
+holds: one canonical `YYYY-MM-DD` format, no locale guessing, no `new Date(nonIsoString)`, calm
+rejection that never rewrites what the user typed. What follows is what range mode decides on top.
+
+**Decision 1: two fields, not one.** A single field needs a separator, and a separator is a
+_parsing_ rule: a second ambiguity stacked on the date format, which the one-format rule exists to
+prevent. Two `<input>`s (`startLabel` / `endLabel`, default "Start" / "End")
+reuse the same parser per endpoint and add **no** new parsing surface. They also give each endpoint
+its own `aria-describedby` and error slot, so a rejection names the endpoint at fault instead of
+leaving the user to work out which half of one string was wrong. The costs are accepted: two
+controls instead of one, and a "clear" that means both fields empty. The pair sits in a `role="group"`
+labelled by `config.label`, with one shared format hint (both endpoints take the same format).
+
+**Decision 2: no separator, by construction.** Each candidate fails on its own terms: `-` is already
+the intra-date separator, so `2026-06-20-2026-06-26` is ambiguous at the character level; `–` is
+typographically right but cannot be typed on an ordinary keyboard; `..` is unambiguous but obscure
+enough to need teaching; `to` is readable but locale-shaped, and a **parsing** token that must be
+localized is worse than a display string that must be (get the override wrong and input silently
+stops parsing), and this primitive owns no i18n.
+
+**Decision 3: a partial range never commits.** `onChange` keeps its `DateRange | null` shape: two
+dates or nothing, never an open-ended range. The two-click calendar flow cannot express an
+open-ended range at all, so a value shape only _one_ route can produce would break the shared commit
+path. A half-entered range gets no error: leaving the start field with the end still empty commits
+nothing **and says nothing**; an explicit commit (Enter) names the missing endpoint
+(`incompleteRangeMessage`). An endpoint that is present but unparseable is flagged either way, since
+it is wrong regardless of what the other field holds. The two routes interoperate: a
+typed-but-incomplete start **seeds the calendar's in-progress anchor**, so typing the start and
+clicking one day finishes the range; symmetrically, a first calendar click fills the start field.
+
+**Decision 4: a reversed typed range is rejected, not swapped.** The calendar swaps; typed text does
+not. A two-click pick carries no ordering intent: which day is clicked first is an artifact of hand
+movement, there is no text to rewrite, and the resulting range is shaded in front of the user as it
+commits. Typed text asserts an order: the user wrote one value into a box labelled "Start" and
+another into one labelled "End". Swapping them would rewrite visible text the user authored, the
+same silent substitution this primitive refuses everywhere else. So a reversed pair raises a
+pair-level `role="alert"` (`reversedRangeMessage`) that describes both fields, commits nothing, and
+leaves both strings exactly as typed. The rule, **the swap follows the gesture that supplies the
+second endpoint**, also settles the mixed case: a typed start completed by a calendar click swaps,
+because a click is a click. Accept-and-normalize with a live announcement is not used: it still
+rewrites the user's text, and spends an interruption on a one-keystroke fix.
+
+**Decision 5: `min`/`max` apply in range mode.** Both endpoints must be in bounds, on both routes,
+and the calendar's `aria-disabled` day rendering applies as in single mode. A range config that sets
+neither is unaffected. Presets follow the same rule: a preset whose start or end is outside
+`min`/`max` renders `aria-disabled="true"` + `data-disabled` and commits nothing.
+
+**A cancelled re-pick changes nothing.** The first calendar click of a new range only sets the
+pending anchor; the committed range stays on the trigger, in the typed fields and in the form value
+until the second click replaces it. Escape or an outside click discards the anchor and the committed
+range is exactly as it was. While the anchor is pending the start field shows it and the end field
+is empty.
+
+**Opt-in.** A `mode: 'range'` config without `textEntry` renders only the calendar trigger. Inside
+`textEntry: true`, `config.id` lands on the **start** field (the control an error-summary anchor
+should focus). Form naming belongs to the picker itself; see the next section.
+
+## `date-picker` and `slider`: native form participation
+
+Both elements are form-associated (`static formAssociated = true`): the host element submits the
+control's value through `ElementInternals`, so it reaches `new FormData(form)` and a native
+`<form method=post>` submission, like `switch`, `checkbox` and `input`. The value is the raw string
+the native counterpart submits (`<input type="date">`, `<input type="range">`), never JSON.
+
+- **The name.** A non-empty `name` attribute on the host (`<sb-slider name="volume">`) names the
+  entries. Without one, `configuration.name` does, and is reflected onto the host as its `name`.
+  With both set, the host's `name` wins and `configuration.name` is not submitted, so a form never
+  holds the value twice. An empty `name=""` counts as no host name. Adding, changing or removing the
+  host's `name` later renames the entries at once. With neither, the control contributes nothing.
+- **A range** has no single native counterpart, so it submits two entries, as two native fields
+  would: `{name}-start` and `{name}-end` for a date range, `{name}-lower` and `{name}-upper` for a
+  range slider.
+
+What each control submits. For `date-picker` and `slider`, `name` is resolved as above; `select` and
+`radio-group` have no configuration object, so it is the host's `name`; the text controls follow the
+same host-first rule (see below). A control disabled through `configuration.disabled`, its
+`disabled` attribute or a `<fieldset disabled>` submits nothing.
+
+| Control                                | Configuration           | Entries in `new FormData(form)`                                   |
+| -------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
+| `date-picker`                          | single                  | `name` = the committed `YYYY-MM-DD`, or `''` while empty          |
+| `date-picker`                          | `mode: 'range'`         | `name-start` and `name-end` = `YYYY-MM-DD`, each `''` while unset |
+| `slider`                               | single                  | `name` = the value as a number string (`20`, `0.5`)               |
+| `slider`                               | `value: [lower, upper]` | `name-lower` and `name-upper` = number strings                    |
+| `select` (`@statebloom/view/overlays`) | single                  | `name` = the selected value; none while nothing is selected       |
+| `select` (`@statebloom/view/overlays`) | `multiple`              | one `name` entry per selected value                               |
+| `radio-group` (`@statebloom/view`)     | (none)                  | `name` = the checked radio's value; none while nothing is checked |
+| `input`, `textarea`, `input-otp`       | (any)                   | `name` = the typed string, `''` when empty (see below)            |
+
+- **Committed value only.** With `textEntry: true` the typed fields carry no `name`; the host
+  submits the committed value, so text the picker rejected (`2026-02-30`) is never posted. A rejected
+  entry also marks the element invalid through `setValidity` (a custom error carrying the same inline
+  message, anchored on the field), so native constraint validation blocks the submit until the field is
+  corrected.
+- **Reset.** `form.reset()` restores the value the control was **first configured with**: the
+  committed value, any typed draft and its error, a pending range anchor and an open calendar. When
+  that differs from the current value `onChange` is called with the restored value, so a controlled
+  host stays in step.
+- **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
+  `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
+
+## `input`: max length, focus, and ids
+
+Three API questions for this primitive, two of them settled by **not** adding API.
+
+**`maxLength` is supported**. `@statebloom/view`'s sibling form primitive `DeclarativeField`
+(`kind: 'input'`) carries `maxLength` as a plain presentational affordance too. Native `maxlength` is
+a **hard input truncation** (the browser refuses the keystroke), which prevents an impossible value
+from being typed. It emits no message, sets no `:invalid`, and produces no submit-time feedback, so
+it is not validation in the contract-first sense; the authoritative constraint belongs in the
+consumer's schema, and this attribute is the DOM's echo of it. **Authoring rule: always pair
+`maxLength` with a `hint` naming the limit**: a silently swallowed keystroke with no explanation is a
+known accessibility complaint, and `hint` is the persistent `aria-describedby`-wired channel that
+answers it. Documented, not enforced, matching the `invalid` + `errorMessage` pairing.
+
+**There is no `autofocus` property; `focus()` works instead.** The host is a light-DOM element with
+no `tabindex`, so a bare `autofocus` attribute on it could never focus the inner control anyway (the
+platform's autofocus algorithm needs the attribute-carrying element to be focusable, and there is no
+shadow root for `delegatesFocus`). The deciding argument is not mechanical: focus-on-load steals
+the caret and pushes a screen-reader's cursor past the headings and errors that explain the form,
+the classic WCAG 3.2.1 "On Focus" complaint. So the primitive overrides the inherited
+`HTMLElement.focus()` to delegate to its native `<input>` and leaves the _timing_ with the consumer,
+which is where a legitimate focus move (after a failed submit, on a deliberate step change)
+belongs.
+
+**There is no id override, and callers should not need one.** The generated `sb-input-{n}` id is
+internal wiring for `<label for>` and `aria-describedby`. Pinning a caller-chosen id turns into a
+duplicate-id defect the moment one configuration renders twice, which breaks the very association
+the id exists to make correct. The supported external hooks are `testId`, `name`, and the accessible
+name; "focus this field", the one real reason to want an id, is served by `focus()`.
+
+## `input`: `controlled` mode
+
+By default `configuration.value` seeds the draft **once** and the user's typing wins from then on.
+That is the `FormAssociatedElement` default (`configurationIdentity()` returns `undefined`, i.e.
+"always the same entity"), and for a text control it is the right default: the draft is in-progress
+user content, and a caller re-rendering for an unrelated reason must not clobber it. This package's
+own gallery demonstrates the case: a show/hide-password toggle flips `type` on a live element while
+the typed password stays put.
+
+Some callers need the opposite: a search box whose value has an external source of truth (a
+URL), where "Clear filters" and the browser Back button both have to be able to put text back into
+the control. `controlled: true` serves exactly that. It makes `value` authoritative on **every**
+configuration assignment, so an external write replaces what is displayed even after the user has
+typed.
+
+**It is opt-in.** Folding `value` into the identity _unconditionally_ would make the password toggle
+above wipe the password on every reveal, because a changed `type` would be a changed configuration
+and would rebuild the draft. Omit the flag and `value` only seeds the draft.
+
+Two properties worth knowing before wiring it:
+
+- **An unchanged value does not interrupt typing.** A controlled host usually round-trips each
+  keystroke through its own state, so it re-pushes the _previous_ value while later keystrokes are
+  still arriving. Identity is a composite of the value, so an echo of the same value is the same
+  identity and takes the cheap in-place path. Only a value that actually _differs_ rebuilds.
+- **Flipping the flag rebuilds, in both directions.** The identity carries a fixed `controlled|`
+  segment rather than being the bare value, so a controlled configuration that omits `value` can
+  never be mistaken for an uncontrolled one (otherwise `uncontrolled -> controlled-with-no-value`
+  would compare equal and the caller's assertion of control would be silently ignored). The cost is
+  that `controlled -> uncontrolled` also rebuilds once, from the new (final) configuration.
+
+## `input-otp`: `controlled` mode and `length`
+
+`input-otp` takes the same `controlled` flag as `input`, with the same semantics: a controlled host
+that round-trips `onInput` into its own state can push `value: ''` to clear the code, for example
+after a failed verification. Without the flag the typed code is kept across re-renders. Lowering
+`length` trims a code that no longer fits, in both modes, so the element never holds or submits more
+digits than it has boxes.
+
+## `input`, `input-otp` and `textarea`: what a form submits
+
+These elements put the raw string in `new FormData(form)`, like a native text control: the typed text
+for `input` and `textarea`, the code for `input-otp`. An empty value is an entry with an empty
+string, not a missing entry. A control disabled through `configuration.disabled` contributes
+nothing.
+
+- **A `name` attribute on the host element** (`<sb-input name="email">`) makes the host the only
+  submitter: it submits the raw string under that name, through `ElementInternals`, and the inner
+  native control is rendered without a `name`. `serializedFormValue` holds that string too, not the
+  JSON of the draft. Adding or removing the attribute later updates the inner control at once.
+  An empty `name=""` counts as no host name: the platform submits nothing for a form-associated
+  custom element with an empty name, so the inner control keeps `configuration.name`.
+- **`configuration.name`** is set on the inner native `<input>` (`<textarea>` for `textarea`) when
+  the host has no `name`, and that control submits the string under it. This is the usual way to
+  name the control.
+- **Both set** gives one entry, under the host's `name`. `configuration.name` is not submitted, even
+  when it differs from the host's `name`, so `FormData.getAll(name)` returns one value.
+
+The restorable state is a separate value (next section). For `input` and `textarea` it stays the
+serialised draft, so a state stored by an earlier version still restores.
+
+## Passwords and one-time codes are not restored
+
+A form-associated control hands the browser two things through `ElementInternals.setFormValue`: the
+value a form submits, and a restorable state that the browser keeps with the session-history entry
+and gives back on Back, tab reopen or session restore. A native `<input type="password">` is never
+restored that way, and these controls follow the same rule:
+
+- `input` with `type: 'password'`, or with `autocomplete` set to `current-password`, `new-password`
+  or `one-time-code`;
+- `input-otp`, always;
+- a `DeclarativeFormElement` field of `kind: 'input'` with one of those `autocomplete` tokens. The
+  other fields of the same form are still restored.
+
+The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
+never refills such a field, including one stored before the field became a secret: the check reads
+the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
+once. A field behind a show/hide-password toggle is `type: 'text'` while revealed, so give it
+`autocomplete: 'current-password'` or `'new-password'` to keep it secret in both states.
+
+A subclass of `FormAssociatedElement` chooses its own restorable state by overriding the protected
+`restorableState(draft)` hook (it defaults to `serializeFormValue(draft)`; return `null` to store
+nothing) and reads it back in `restoreDraft(draft, state)`. `input`, `input-otp` and `textarea`
+submit the raw string, so they do not use that default: `input` and `textarea` store the serialised
+draft as their state, and `input-otp` stores none.
+
+## `checkboxGroup`: form participation
+
+Pass `name` and every item checkbox submits under it: inside a `<form>`, each checked, enabled item
+contributes `name=item.value`, like a native set of same-named checkboxes. The "select all" summary
+never submits. Without `name` the group contributes nothing to a form.
+
+## Headings in `emptyState` and `item`
+
+`emptyState` renders its title as an `<h3>` unless you pass `headingLevel` (`2` to `6`), so it can
+follow the page outline without skipping a level. `item` renders no heading of its own. Its `title`
+and `description` take `string | TemplateResult`, as `emptyState`'s do: a string renders as a plain
+title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
+the outline needs.
+
+## Typed tags
+
+Every element in this package declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
+`document.createElement('sb-input')` returns `InputElement` without a cast and template tools know
+the tag. An element registered under another tag or prefix needs your own declaration.
+
+## Scope: what ships, what stays
+
+**Ships (27 generic primitives):** every module in the "Components" table under "Quick start".
+Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
+element registers its tag only when you call its `define*()`.
+
+**Stays in the application:** domain concepts, an icon catalog, custom-element registration glue and notices coupled to an app's i18n. They depend on an application's own types and modules, so they are not part of this package.
+
+The a11y suites live with their factories. The date-picker's coercive-language assertion
+(`scanForCoerciveLanguage`), a host app _ethic_, is not part of this package's suites, since baking
+it in would force an opinion on every adopter (`design_system_authoring.md`). Its generic a11y
+assertions (roles, keyboard, ARIA) are here; the ethics assertion lives in application-level tests.
+
+## Unproven surface — no product consumer
+
+**Read this before adopting anything in the list below.** Every primitive in this package renders in
+the gallery and passes its own a11y/unit suite. That is not the same as being _used_. The primitives
+named here have **no consumer in the host app's product code**, only their own tests and the gallery
+entry, so their API has been shaped by a test rather than by a caller, and no real mount/unmount
+cycle in a real view has exercised them.
+
+That distinction matters: a first real consumer is where lifecycle defects surface that a gallery
+entry cannot show, such as an attribute set on mount but not removed on teardown, or a listener pair
+leaked per instance.
+
+- `@statebloom/ui::pagination`: unproven **here specifically**. It is _offset_ pagination
+  (`page`/`pageCount`, a numbered window with ellipses), while every list surface in this repo is
+  either virtualized (where page controls are not used) or cursor-paginated, where `pageCount`
+  cannot be computed from an opaque cursor at all. So the host app cannot exercise it without reversing a
+  UX decision or pointing offset controls at a cursor API. That is a fact about a local-first,
+  sync-based app, **not** a doubt about the primitive: if your backend pages by offset and returns a
+  total count, this is the ordinary case it was built for, and you will be its first real caller.
+- `@statebloom/ui::drawer`
+- `@statebloom/ui::breadcrumb`
+- `@statebloom/ui::data-list`
+- `@statebloom/ui::radio-card`
+- `@statebloom/ui::segmented-control`
+- `@statebloom/ui::progress`
+- `@statebloom/ui::switch`
+- `@statebloom/ui::input-otp`
+
+The per-primitive reasoning (what was checked, what the nearest candidate home was, and what would
+change the verdict) is in `scripts/primitive-consumer-dispositions.tsv`, and
+`primitive-consumer-check` keeps this list and that ledger in sync in both directions.
+
+Nothing here is deprecated and nothing here is known-broken. The claim is narrower and more useful:
+these have less evidence behind them than the rest of the package, and you should be the one who
+decides whether that matters to you.
+
+## Maturity
+
+Pre-release. Version `0.1.0`. The package is exercised by comprehensive a11y and unit test suites.
+
+`tokens.css` is a **starting-point** theme, not a stable design-token API. There is no external
+adopter yet and the shape has not been through a public breaking-change cycle: treat every export as
+subject to change without a deprecation window until the package is published under
+`@statebloom/*`. Token _names_ are the stable contract; token _values_ are illustrative and may
+change in any `0.x` release. How a release records and ships a breaking change is decided in
+[ADR-0040, the StateBloom changelog and breaking-change policy](../../adrs/0040-statebloom-changelog-and-pre-1-0-breaking-changes.md).
+The site's generated api-reference covers published packages only, so
+`@statebloom/ui` is not in it until it is published.
+
+## Dependencies
+
+- **`@statebloom/view`** (dependency): `html`/`render`/`defineElement`/`defineFormElement`, the
+  forms base classes, and the generic `icon` mechanism. The core UI runtime.
+- **`tailwind-merge`** (dependency): backs `cn`'s last-wins class merge; loads only through `@statebloom/ui/merge`. `cn`'s join is `cx` from `@statebloom/view`.

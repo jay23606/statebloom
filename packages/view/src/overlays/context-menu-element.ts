@@ -1,0 +1,250 @@
+// The right-click-triggered sibling of `menu-element.ts`: a `ContextMenu` next to the click-triggered
+// dropdown `MenuElement`, as in Radix Themes and shadcn. Rationale for each section below is in
+// packages/view/DESIGN.md.
+//
+// Pattern: WAI-ARIA APG Menu Button (https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/), as in
+// `MenuElement`. The in-level keyboard model, roving highlight, disabled-item guard and content
+// listeners come from the shared `menu-level.ts`; this element owns its trigger wiring.
+//
+// Light-DOM contract (attribute names differ from `<sb-menu>` so one page can host both):
+//
+// ```html
+// <sb-context-menu>
+//   <div data-context-menu-trigger>Right-click this row</div>
+//   <div data-context-menu-content>
+//     <button data-context-menu-item>Rename</button>
+//     <button data-context-menu-item>Duplicate</button>
+//     <button data-context-menu-item aria-disabled="true">Archive (unavailable)</button>
+//   </div>
+// </sb-context-menu>
+// ```
+//
+// Keyboard access. Right-click, the ContextMenu key and Shift+F10 all open the menu. `onContextMenu`
+// must tolerate being called while open (close, then reopen at the new reference), because browsers
+// also synthesize `contextmenu` for those keys; `onTriggerKeydown` is still required.
+//
+// Anchoring. Position only through `AnchorController`: the right-click path anchors to a floating-ui
+// virtual element at the pointer (`pointerReference(x, y, trigger)`), the keyboard paths to the
+// trigger's own box.
+//
+// Trigger focusability. `connectedCallback` adds `tabindex="0"` only when the trigger's `.tabIndex`
+// is `< 0`. `aria-haspopup`/`aria-expanded` go on that same element, never a wrapper.
+//
+// Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-level.ts` (see its header).
+// No live region: moving focus into the menu is the announcement.
+import { AnchorController, type Placement, type VirtualElement } from '../anchor-controller.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import type { Dispose } from '../signals.js';
+import { applyRovingHighlight, bindMenuContent } from './menu-level.js';
+import {
+  initPopoverContent,
+  listenOutsidePointer,
+  setPopoverVisible,
+} from './popover-visibility.js';
+
+/** A floating-ui virtual element pinned at a fixed viewport point: the right-click anchor. `x`/`y`
+ * are `MouseEvent.clientX`/`clientY` (already viewport-relative, matching `AnchorController`'s default
+ * `strategy: 'fixed'`). `contextElement` (the real trigger, when known) is passed through so floating-ui
+ * can resolve the correct document/frame context for a virtual reference, as floating-ui's
+ * virtual-element docs recommend; it is optional and harmless to omit when no trigger is available. */
+function pointerReference(x: number, y: number, contextElement?: Element): VirtualElement {
+  const rect = { bottom: y, height: 0, left: x, right: x, top: y, width: 0, x, y };
+  return contextElement
+    ? { contextElement, getBoundingClientRect: () => rect }
+    : { getBoundingClientRect: () => rect };
+}
+
+/**
+ * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
+ * packages/view/DESIGN.md; light-DOM contract example: the module header.
+ */
+export class ContextMenuElement extends HTMLElementBase {
+  private trigger: HTMLElement | null = null;
+  private content: HTMLElement | null = null;
+  private open = false;
+  private disposeOutside: Dispose | null = null;
+  private disposeContent: Dispose | null = null;
+  private placement: Placement = 'bottom-start';
+  // Set immediately before a right-click-invoked open, cleared (null) before a keyboard-invoked one.
+  // The anchor's `reference` below reads it to pick pointer-point vs. trigger-box anchoring for this
+  // open. See the module header's "Anchoring" section.
+  private pointerRef: VirtualElement | null = null;
+
+  private readonly anchor = new AnchorController(null, {
+    floating: () => this.content,
+    placement: () => this.placement,
+    reference: () => this.pointerRef ?? this.trigger,
+  });
+
+  public connectedCallback(): void {
+    this.trigger = this.querySelector<HTMLElement>('[data-context-menu-trigger]');
+    this.content = this.querySelector<HTMLElement>('[data-context-menu-content]');
+    if (!this.trigger || !this.content) {
+      return;
+    }
+    const placement = this.getAttribute('placement');
+    if (placement) {
+      this.placement = placement as Placement;
+    }
+    const id = initPopoverContent(this.content, 'sb-context-menu', { role: 'menu' });
+    // Same reconnect resync as `MenuElement`: a disconnect while open (including a lit-html reorder,
+    // which is a disconnect+reconnect) must not leave `open` stale `true` against the freshly-closed
+    // DOM just re-initialized above.
+    this.open = false;
+
+    // The trigger is "the target area", not necessarily a native interactive element (a table row, a
+    // card, a canvas): make it keyboard-reachable only if it is not already (see module header
+    // "Trigger focusability").
+    if (this.trigger.tabIndex < 0) {
+      this.trigger.setAttribute('tabindex', '0');
+    }
+    // A role that supports `aria-haspopup`/`aria-expanded` is required. A bare `<div>` has the
+    // implicit role `generic`, and neither `aria-expanded` nor `aria-haspopup` is a global ARIA
+    // attribute, so neither is permitted there: axe reports `aria-allowed-attr` (impact critical,
+    // "ARIA attribute is not allowed: aria-expanded=true"), and to a screen reader the state is
+    // invalid markup to be ignored.
+    //
+    // `button` is the right role, not merely the one that satisfies the linter: this element is an
+    // affordance whose purpose is "activate me and a menu appears", which is what `button` +
+    // `aria-haspopup="menu"` means. It is the same pairing `MenuElement`'s real `<button>` trigger
+    // uses, and the APG Menu Button pattern this primitive follows.
+    //
+    // Applied only when the trigger has no role of its own, so a caller who supplies a real
+    // `<button>` (implicit role `button`) or picks another supporting role keeps it; the same
+    // "don't clobber what the caller chose" posture as the `tabindex` line above.
+    //
+    // Taking the `button` role means honoring button semantics, so Enter/Space open the menu too (see
+    // `onTriggerKeydown`). Shift+F10 / the ContextMenu key are real but obscure; Enter/Space is what a
+    // keyboard user will try first on something announced as a button.
+    if (!this.trigger.hasAttribute('role') && this.trigger.tagName !== 'BUTTON') {
+      this.trigger.setAttribute('role', 'button');
+    }
+    this.trigger.setAttribute('aria-haspopup', 'menu');
+    this.trigger.setAttribute('aria-controls', id);
+    this.trigger.setAttribute('aria-expanded', 'false');
+
+    for (const item of this.items()) {
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('tabindex', '-1');
+    }
+
+    this.trigger.addEventListener('contextmenu', this.onContextMenu);
+    this.trigger.addEventListener('keydown', this.onTriggerKeydown);
+    this.disposeContent?.();
+    this.disposeContent = bindMenuContent(this.content, {
+      close: (restoreFocus) => this.close(restoreFocus),
+      focusTrigger: () => this.trigger?.focus(),
+      itemSelector: '[data-context-menu-item]',
+      items: () => this.items(),
+    });
+  }
+
+  public disconnectedCallback(): void {
+    this.trigger?.removeEventListener('contextmenu', this.onContextMenu);
+    this.trigger?.removeEventListener('keydown', this.onTriggerKeydown);
+    this.disposeContent?.();
+    this.disposeContent = null;
+    this.disposeOutside?.();
+    this.disposeOutside = null;
+    this.anchor.stop();
+  }
+
+  private items(): HTMLElement[] {
+    return Array.from(
+      this.content?.querySelectorAll<HTMLElement>('[data-context-menu-item]') ?? []
+    );
+  }
+
+  // Suppress the native context menu only on this trigger (never document-wide: a right-click
+  // anywhere else on the page must keep behaving natively). Re-invokable while already open: closes
+  // the current menu first, so a second right-click repositions rather than leaving a stale menu open
+  // at the old coordinates underneath a duplicate anchor subscription.
+  private readonly onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (this.open) this.close(false);
+    this.pointerRef = pointerReference(event.clientX, event.clientY, this.trigger ?? undefined);
+    this.openMenu(0);
+  };
+
+  // The keyboard equivalents (module header "Keyboard access"). Anchors to the trigger's own box
+  // (`pointerRef = null`) since no key press carries a pointer position.
+  private readonly onTriggerKeydown = (event: KeyboardEvent): void => {
+    // The two platform context-menu affordances: the dedicated ContextMenu key (Windows/Linux) and
+    // Shift+F10 (near-universal). Plain F10 must not open: it is the browser's own menu-bar key.
+    const isContextMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+    // Enter/Space, because the trigger takes `role="button"` (see `connectedCallback`) and a control
+    // announced as a button must behave like one. Right-click alone is a WCAG 2.1.1 keyboard failure,
+    // and while Shift+F10 and the ContextMenu key are the correct platform gestures, they are obscure
+    // and absent from most laptop keyboards; Enter/Space is what a keyboard user tries first.
+    // `event.key === ' '` is the space bar; guard modifiers so Shift+Enter etc. stay untouched.
+    const isButtonActivation =
+      (event.key === 'Enter' || event.key === ' ') &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey;
+    // Enter/Space only mean "the trigger was activated" when the trigger itself is the target. A
+    // keydown bubbling up from an `<input>`/`<button>` nested in the trigger belongs to that control
+    // (typing a space, activating the button) and must not be swallowed or open the menu.
+    // The ContextMenu key / Shift+F10 stay valid from any focused descendant.
+    if (isButtonActivation && event.target !== this.trigger) return;
+    if (!isContextMenuKey && !isButtonActivation) return;
+    // preventDefault matters for Space (page scroll) and Enter (implicit form submission if the
+    // trigger ever sits inside a form).
+    event.preventDefault();
+    if (this.open) this.close(false);
+    // No pointer position on any keyboard path: anchor on the trigger's own box.
+    this.pointerRef = null;
+    this.openMenu(0);
+  };
+
+  private openMenu(focusIndex: number): void {
+    const { content, trigger } = this;
+    if (!content || !trigger || this.open) return;
+    this.open = true;
+    trigger.setAttribute('aria-expanded', 'true');
+    setPopoverVisible(content, true);
+    this.anchor.start();
+    this.disposeOutside ??= listenOutsidePointer(
+      (target) => content.contains(target),
+      () => this.close(false)
+    );
+    applyRovingHighlight(this.items(), focusIndex);
+  }
+
+  /** Restore focus to the trigger only for keyboard/explicit closes; an outside click should not yank
+   * focus back to the trigger (the user is interacting elsewhere). */
+  private close(restoreFocus: boolean): void {
+    const { content, trigger } = this;
+    if (!content || !trigger || !this.open) return;
+    this.open = false;
+    trigger.setAttribute('aria-expanded', 'false');
+    setPopoverVisible(content, false);
+    this.anchor.stop();
+    this.disposeOutside?.();
+    this.disposeOutside = null;
+    this.pointerRef = null;
+    if (restoreFocus) trigger.focus();
+  }
+}
+
+/** StateBloom's default tag for the context-menu primitive (the `sb-*` prefix, ADR-0006 G4). */
+export const CONTEXT_MENU_DEFAULT_TAG = 'sb-context-menu';
+
+/**
+ * Register {@link ContextMenuElement} under `tag` (default {@link CONTEXT_MENU_DEFAULT_TAG}).
+ * Caller-invoked and tree-shake-safe (never a module-load side-effect, which would leave elements
+ * un-upgraded when the module is tree-shaken), guarded + idempotent via `defineElement`, like
+ * `defineMenu`/`defineCommand`.
+ */
+export function defineContextMenu(tag: `${string}-${string}` = resolveTag('context-menu')): void {
+  defineElement(tag, ContextMenuElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-context-menu': ContextMenuElement;
+  }
+}

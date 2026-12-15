@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+#
+# SB202: a React-style `key=` (or `.key=`, `?key=`) attribute in an `html`/`raw` template. In JSX it
+# matches list items by identity; in lit-html it only sets a plain attribute or property, so the list
+# is still updated by position and a reorder, filter or edit loses focus, element state and
+# transitions. `keyedRepeat(items, keyFn, itemTemplate)` from `@statebloom/view` is the keyed form.
+#
+# An ast-grep `pattern: key=$X` matches nothing here: the markup is template text, not parsed HTML.
+# The rule instead matches the template's literal text pieces (`string_fragment`, the text between
+# two `${...}`) with a regex. `key` must start an attribute name (whitespace before it, so `data-key=`
+# and `hotkey=` do not match) and stand inside an open tag: after a `<name` with no `>` in between,
+# or at the start of a piece that continues a tag across an interpolation
+# (`<li class=${c} key=${id}>`). A `key=` inside a quoted attribute value of the same piece
+# (`title="a key=b"`) is the one false positive; rewrite the text or put `// ast-grep-ignore` on the
+# line above.
+#
+# Error, not advisory: the attribute never does what it is written for.
+id: inert-key-attribute
+language: TypeScript
+severity: error
+message: >-
+  [SB202] `key=` in an html`` template is a plain attribute: it does not keep list items by identity.
+  Use keyedRepeat(items, keyFn, itemTemplate) from @statebloom/view; a static list needs no key. See:
+  https://statebloom-docs.pages.dev/diagnostics/#inert-key-attribute
+rule:
+  kind: string_fragment
+  regex: '(?:<[A-Za-z][^<>]*|^[^<>]*)\s[.?]?key\s*='
+  inside:
+    kind: template_string
+    inside:
+      kind: call_expression
+      has: { field: function, regex: ^(html|raw)$ }

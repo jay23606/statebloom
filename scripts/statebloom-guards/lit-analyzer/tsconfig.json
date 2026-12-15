@@ -1,0 +1,30 @@
+{
+  // The lit-analyzer configuration for StateBloom's published templates
+  // (scripts/statebloom-guards/lit-analyzer.mjs runs the CLI with this directory as its cwd, and the
+  // CLI reads the ts-lit-plugin entry from the nearest tsconfig.json). An editor can load the same
+  // plugin from here.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "incremental": false,
+    "plugins": [
+      {
+        "name": "ts-lit-plugin",
+        "strict": true,
+        "rules": {
+          "no-unknown-attribute": "error",
+          "no-incompatible-type-binding": "error",
+          "no-unknown-event": "error",
+          "no-missing-import": "error"
+        },
+        // Events and attribute values lit-analyzer's bundled HTML data omits: `cancel` (a standard
+        // HTMLDialogElement event), the bubbling `focusin`/`focusout`, the `one-time-code` autofill
+        // token and the WHATWG `enterkeyhint` global attribute. Extending the analyzer's data keeps
+        // the rule on; renaming the binding would change the authored contract to suit the tool.
+        "globalEvents": ["cancel", "focusin", "focusout"],
+        "customHtmlData": ["./custom-data.json"]
+      }
+    ]
+  },
+  "include": ["../../../packages/ui/src/**/*.ts", "../../../packages/view/src/**/*.ts"],
+  "exclude": ["../../../**/node_modules", "../../../**/dist", "../../../**/*.test.ts"]
+}

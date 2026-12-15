@@ -1,0 +1,22 @@
+# positive (invalid) and negative (valid) cases for rules/store-data-any-cast.yml.
+id: store-data-any-cast
+valid:
+  # Typed read.
+  - |
+    const todo = store.project(id)?.value;
+  # A cast to the real type.
+  - |
+    const todo = store.project(id) as ProjectedEntity<Todo> | undefined;
+  # `any` on something that is not a store read (the oxlint preset warns on it instead).
+  - |
+    const raw = JSON.parse(text) as any;
+invalid:
+  # Cast on the read.
+  - |
+    const todo = store.project(id) as any;
+  # Cast on a value inside the read.
+  - |
+    const title = (store.project(id)?.value as any).title;
+  # `: any` annotation on a time-travel read.
+  - |
+    const past: any = store.projectionAt(id, 2);

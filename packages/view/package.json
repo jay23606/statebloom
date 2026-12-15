@@ -1,0 +1,90 @@
+{
+  "name": "@statebloom/view",
+  "version": "0.1.0",
+  "files": [
+    "bin",
+    "dist",
+    "API.md",
+    "help-exports.json",
+    "README.md",
+    "AGENT_GUIDE.md",
+    "skills",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "custom-elements.json",
+    "web-types.json",
+    "!dist/**/*.test.*",
+    "!dist/**/*.d.ts.map",
+    "!dist/.tsbuildinfo"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statebloom/statebloom.git",
+    "directory": "packages/view"
+  },
+  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "bin": {
+    "statebloom-help": "./bin/statebloom-help.mjs"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "customElements": "custom-elements.json",
+  "web-types": "./web-types.json",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./signals": {
+      "types": "./dist/signals.d.ts",
+      "default": "./dist/signals.js"
+    },
+    "./view": {
+      "types": "./dist/view.d.ts",
+      "default": "./dist/view.js"
+    },
+    "./latency-budget": {
+      "types": "./dist/latency-budget.d.ts",
+      "default": "./dist/latency-budget.js"
+    },
+    "./forms": {
+      "types": "./dist/forms/index.d.ts",
+      "default": "./dist/forms/index.js"
+    },
+    "./overlays": {
+      "types": "./dist/overlays/index.d.ts",
+      "default": "./dist/overlays/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "clean-dist": "rm -rf dist",
+    "prepack": "pnpm run clean-dist && pnpm run build && node ../../scripts/statebloom-package-lifecycle.mjs stamp-web-types",
+    "prepublishOnly": "node ../../scripts/statebloom-package-lifecycle.mjs require-docs",
+    "dev": "tsc -w",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@floating-ui/dom": "^1.8.0",
+    "@statebloom/boundaries": "workspace:*",
+    "@statebloom/observe": "workspace:*",
+    "lit-html": "^3.2.0",
+    "motion": "^12.42.2"
+  },
+  "devDependencies": {
+    "@statebloom/testing": "workspace:*",
+    "@types/node": "^26.6.5",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2"
+  }
+}

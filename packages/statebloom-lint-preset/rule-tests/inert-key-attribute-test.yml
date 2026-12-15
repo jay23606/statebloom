@@ -1,0 +1,28 @@
+# positive (invalid) and negative (valid) cases for rules/inert-key-attribute.yml.
+id: inert-key-attribute
+valid:
+  # keyedRepeat is the keyed form.
+  - |
+    html`<ul>${keyedRepeat(todos(), (t) => t.id, (t) => html`<li>${t.title}</li>`)}</ul>`;
+  # Attribute names that only contain "key".
+  - |
+    html`<li data-key=${id} hotkey="k" aria-keyshortcuts="k">x</li>`;
+  # "key=" in text content, outside any tag.
+  - |
+    html`<p>Press key = to continue</p>`;
+  # Not an html``/raw`` template.
+  - |
+    const s = `<li key=${id}>`;
+invalid:
+  # The React habit.
+  - |
+    html`<ul>${todos().map((t) => html`<li key=${t.id}>${t.title}</li>`)}</ul>`;
+  # Property binding form.
+  - |
+    html`<li .key=${id}>x</li>`;
+  # After an earlier attribute interpolation in the same tag.
+  - |
+    html`<li class=${cls} key=${id}>x</li>`;
+  # Boolean binding form, raw``.
+  - |
+    raw`<li ?key=${flag}>x</li>`;

@@ -1,0 +1,415 @@
+{
+  "schemaVersion": "2.1.0",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "src/avatar.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AvatarElement",
+          "tagName": "sb-avatar",
+          "description": "Default tag registered by `defineAvatar()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "AvatarConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-avatar",
+          "declaration": {
+            "name": "AvatarElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/checkbox.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "CheckboxElement",
+          "tagName": "sb-checkbox",
+          "description": "Default tag registered by `defineCheckbox()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "CheckboxConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-checkbox",
+          "declaration": {
+            "name": "CheckboxElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/date-picker.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "DatePickerElement",
+          "tagName": "sb-date-picker",
+          "description": "Default tag registered by `defineDatePicker()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "DatePickerConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-date-picker",
+          "declaration": {
+            "name": "DatePickerElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/forms/declarative-form-element.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "DeclarativeFormElement",
+          "tagName": "sb-declarative-form",
+          "description": "Default tag registered by `defineDeclarativeForm()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "DeclarativeFormConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-declarative-form",
+          "declaration": {
+            "name": "DeclarativeFormElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/input-otp.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "InputOtpElement",
+          "tagName": "sb-input-otp",
+          "description": "Default tag registered by `defineInputOtp()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "InputOtpConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-input-otp",
+          "declaration": {
+            "name": "InputOtpElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/input.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "InputElement",
+          "tagName": "sb-input",
+          "description": "Default tag registered by `defineInput()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "InputConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-input",
+          "declaration": {
+            "name": "InputElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/slider.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SliderElement",
+          "tagName": "sb-slider",
+          "description": "Default tag registered by `defineSlider()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "SliderConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-slider",
+          "declaration": {
+            "name": "SliderElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/switch.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SwitchElement",
+          "tagName": "sb-switch",
+          "description": "Default tag registered by `defineSwitch()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "SwitchConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-switch",
+          "declaration": {
+            "name": "SwitchElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/tabs.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "TabsElement",
+          "tagName": "sb-tabs",
+          "description": "Default tag registered by `defineTabs()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "HTMLElementBase"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "TabsConfiguration"
+              },
+              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-tabs",
+          "declaration": {
+            "name": "TabsElement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/textarea.ts",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "TextareaElement",
+          "tagName": "sb-textarea",
+          "description": "Default tag registered by `defineTextarea()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "FormAssociatedElement"
+          },
+          "attributes": [],
+          "members": [
+            {
+              "kind": "field",
+              "name": "configuration",
+              "type": {
+                "text": "TextareaConfiguration"
+              },
+              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": []
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-textarea",
+          "declaration": {
+            "name": "TextareaElement"
+          }
+        }
+      ]
+    }
+  ]
+}

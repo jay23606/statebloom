@@ -1,0 +1,113 @@
+// EmptyState primitive. A stateless lit-html template function (D2, §3):
+// `emptyState(opts) => TemplateResult`. One dashed-border-box shape for "no data" renders. Two
+// `size`s: `lg` (icon + heading + body, for list views) and `sm` (a single compact line, for
+// settings-panel-style lists). No domain concepts: copy, icon and any action button are all
+// supplied by the caller (already translated at the call site), so this stays generic.
+import { html, nothing, type TemplateResult } from '@statebloom/view/view';
+import { cn } from './cn.js';
+
+/** Size axis of `emptyState()`. */
+export type EmptyStateSize = 'lg' | 'sm';
+
+/** The title's heading rank. Heading levels must not skip, so the caller picks the one
+ * that follows its own outline; `1` is excluded because an empty state is never the page title. */
+export type EmptyStateHeadingLevel = 2 | 3 | 4 | 5 | 6;
+
+/** Options for `emptyState()`. */
+export interface EmptyStateOptions {
+  /** An optional trailing control, e.g. `button({...}, 'Clear filters')`. */
+  readonly action?: TemplateResult;
+  /**
+   * Escape-hatch extra classes, merged last through `cn`; once `@statebloom/ui/merge` is loaded, a
+   * conflicting utility beats the primitive's own (§9).
+   */
+  readonly class?: string;
+  readonly description?: string | TemplateResult;
+  /** Heading rank of the title, default `3`. See {@link EmptyStateHeadingLevel}. */
+  readonly headingLevel?: EmptyStateHeadingLevel;
+  /** A rendered icon, e.g. `icon('Users', { size: 'lg' })`, shown dimmed above the title. */
+  readonly icon?: TemplateResult;
+  /** `lg` (icon + heading + body, default) or `sm` (one compact line). */
+  readonly size?: EmptyStateSize;
+  /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
+  readonly testId?: string;
+  readonly title: string | TemplateResult;
+}
+
+const emptyStateBase =
+  'flex flex-col items-center justify-center border border-dashed border-border rounded-[var(--radius-lg)] bg-surface text-center';
+
+const emptyStateSizes: Record<EmptyStateSize, string> = {
+  lg: 'p-12',
+  sm: 'p-6',
+};
+
+const titleClasses: Record<EmptyStateSize, string> = {
+  lg: 'text-lg font-semibold text-app-fg mb-2',
+  // Upright, in the muted (not soft) text tone: easier to scan than italic soft text, and
+  // consistent with `lg`'s upright title.
+  sm: 'text-sm text-text-muted',
+};
+
+/** Compose the resolved class string for an empty state (exported for callers and tests). */
+export function emptyStateClass(options: EmptyStateOptions): string {
+  const { size = 'lg', class: extra } = options;
+  return cn(emptyStateBase, emptyStateSizes[size], extra);
+}
+
+// lit-html cannot bind a tag name (`<h${level}>` is not a valid template), so each rank is its own
+// static template.
+function emptyStateHeading(
+  level: EmptyStateHeadingLevel,
+  className: string,
+  title: string | TemplateResult
+): TemplateResult {
+  switch (level) {
+    case 2:
+      return html`<h2 class=${className}>${title}</h2>`;
+    case 3:
+      return html`<h3 class=${className}>${title}</h3>`;
+    case 4:
+      return html`<h4 class=${className}>${title}</h4>`;
+    case 5:
+      return html`<h5 class=${className}>${title}</h5>`;
+    case 6:
+      return html`<h6 class=${className}>${title}</h6>`;
+  }
+}
+
+/**
+ * The generic EmptyState primitive. Options-first (§3):
+ *
+ * ```ts
+ * emptyState({
+ *   icon: icon('Users', { size: 'lg' }),
+ *   title: i18n.t('members.empty.title'),
+ *   description: i18n.t('members.empty.body'),
+ *   testId: 'member.empty',
+ * });
+ * emptyState({ size: 'sm', title: i18n.t('crews.empty'), testId: 'crews.empty' });
+ * ```
+ */
+export function emptyState(options: EmptyStateOptions): TemplateResult {
+  const { icon, title, description, action, testId, size = 'lg', headingLevel = 3 } = options;
+  return html`<div class=${emptyStateClass(options)} data-testid=${testId ?? nothing}>
+    ${icon ? html`<div class="mb-4 opacity-40">${icon}</div>` : nothing}
+    ${emptyStateHeading(headingLevel, titleClasses[size], title)}
+    ${
+      // The container keeps `text-center` (the title and action want it), but a description
+      // sentence, unlike a title or a button label, can run long (e.g. `capacity.empty.body`,
+      // 163 chars/22 words), and center-set text reads badly past a short label. `max-w-[60ch]`
+      // bounds it to a normal reading measure; the container's `flex items-center` centers it as a
+      // block at that bounded width, so no extra centering utility is needed here. `text-start`
+      // overrides the inherited center alignment so wrapped lines are ragged rather than centered.
+      // Applied unconditionally, not gated on `size`: `description` renders outside any size check,
+      // and `sm` call sites pass descriptions too, so there is no size for which an unbounded
+      // center-set description is the desired result.
+      description
+        ? html`<p class="text-sm text-text-muted max-w-[60ch] text-start">${description}</p>`
+        : nothing
+    }
+    ${action ? html`<div class="mt-4">${action}</div>` : nothing}
+  </div>`;
+}

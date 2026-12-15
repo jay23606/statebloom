@@ -1,0 +1,27 @@
+# Cloudflare Pages custom-headers file.
+# https://developers.cloudflare.com/pages/configuration/headers/
+#
+# Pages copies this verbatim from `public/` into `dist/` and reads it at serve time; it is not
+# processed by Astro. Each unindented line is a path pattern; every indented line under it is one
+# `Name: value` header applied to responses matching that pattern. Repeating the same header name
+# under one pattern (as the two `Link:` lines below do) makes Cloudflare Pages join the values with
+# a comma into a single response header (the standard RFC 8288 multi-link form) rather than
+# emitting two separate `Link` headers.
+#
+# Known limitation: this mechanism does not apply to Pages Functions responses, and this site has
+# none (`output: 'static'`, no adapter; see astro.config.mjs's comment), so every response on this
+# site is a static asset and the limitation does not apply. Content negotiation
+# (`Accept: text/markdown` -> a markdown body on the same canonical URL, the spec's "layer 2") is
+# not implemented: it requires branching on a request header, which needs a Pages Function/Worker.
+# The `.md`-suffix sibling URLs (layer 1; see scripts/gen-markdown-mirrors.mjs) are shipped
+# instead, following the spec's guidance: "ship the suffix at minimum."
+
+/*
+  Link: </llms.txt>; rel="describedby"; type="text/markdown"; title="StateBloom docs — agent index"
+  Link: </sitemap-index.xml>; rel="sitemap"; type="application/xml"; title="StateBloom docs sitemap"
+
+/llms.txt
+  Content-Type: text/markdown; charset=utf-8
+
+/*.md
+  Content-Type: text/markdown; charset=utf-8

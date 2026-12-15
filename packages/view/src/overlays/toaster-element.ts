@@ -1,0 +1,462 @@
+// The headless toaster shell: a plain `HTMLElement` + lit-html that renders a top-right stack of
+// transient notices pushed through the framework-free {@link subscribeToasts} bus. Rationale (the
+// persistent-toast speech routing, rejected alternatives, caveats) is in packages/view/DESIGN.md.
+//
+// Accessibility:
+//   - Error toasts are `role="alert"` (implicit assertive) and successes `role="status"` (implicit
+//     polite); each toast is its own live region.
+//   - The stack container has no `aria-live` of its own: a wrapper region would duplicate or race
+//     its children's announcements.
+//   - Every toast has a keyboard-focusable dismiss button, so notices never trap or need a pointer.
+//
+// Modal dialogs. While a modal `<dialog>` opened by `OverlayElement` is open, everything outside it
+// is inert and (Chromium, VoiceOver) outside the accessibility tree, so the toaster moves into the
+// topmost open modal dialog (`open-modals.ts`) and back to its original position once none is open:
+//   - A relocation keeps the toaster's state. Its callbacks do nothing during one, so every timer
+//     keeps running as it was (no restart, no extension) and no toast is dropped or shown twice.
+//     Hover and focus holds carry over, except that a DOM move drops focus from the moved subtree, so
+//     a toast that held focus resumes as if focus had left it.
+//   - It never calls `focus()`: the overlay places focus before the stack moves in, and restores it
+//     after the stack moves out.
+//   - While hosted, the stack is a `popover="manual"` shown in the top layer, so it is laid out
+//     against the viewport whatever the dialog's `transform` (a drawer's slide) or `overflow`.
+//     Without the Popover API it stays a fixed element inside the dialog (ADR-0011 ledger row
+//     `popover`).
+//   - Removed together with its hosting dialog, it goes back home; removed by the app, it stays
+//     removed. Moved by the app while hosted, its new place becomes its home.
+//
+// Persistent toasts and `announce()` (`toast.critical()` / `{ persistent: true }`):
+//   - A persistent toast keeps its role but sets `aria-live="off"`, and its message is spoken through
+//     `announce(..., 'assertive')` instead, so a paired durable surface announcing the same text
+//     within `ANNOUNCE_DEDUPE_WINDOW_MS` collapses to one announcement.
+//   - An ordinary toast keeps its role-based implicit announcement.
+//   - Change toast urgency for transient and persistent toasts together, never one alone.
+//   - Some assistive technology may still announce `role="alert"` on insertion despite
+//     `aria-live="off"`; the failure mode is a double announcement, not silence. This is asserted
+//     only at the DOM level (`toaster-element.persistence.test.ts`).
+//
+// Host coupling, the same seam OverlayElement uses: aria-labels resolve through
+// {@link resolveDefaultOverlayMessages}; locale re-render goes through the caller-invoked
+// {@link refreshMountedOverlays} fan-out this element registers with on connect; registration is the
+// caller-invoked {@link defineToaster} helper, not a module-load side-effect.
+import { html, nothing } from 'lit-html';
+import { ifDefined } from 'lit-html/directives/if-defined.js';
+import { repeat } from 'lit-html/directives/repeat.js';
+import { render } from '../render.js';
+import { defineElement, tag as resolveTag } from '../define-element.js';
+import { HTMLElementBase } from '../html-element-base.js';
+import { subscribeOpenModals, topmostOpenModal } from '../open-modals.js';
+import { subscribeToastRetractions, subscribeToasts, type ToastMessage } from './toast.js';
+import {
+  registerMountedOverlay,
+  resolveDefaultOverlayMessages,
+  unregisterMountedOverlay,
+} from './overlay-messages.js';
+import { togglePlatformPopover } from './popover-visibility.js';
+// Scoped to persistent toasts only (see the file header); `toast.ts` itself stays import-free.
+import { announce } from '../announcer.js';
+
+/** Auto-dismiss delay for a toast. */
+const AUTO_DISMISS_MS = 5000;
+
+// Inline declarations on the hosted stack that undo the UA `[popover]` rule (`inset: 0`,
+// `margin: auto`, a border and padding, `overflow: auto`, `Canvas` colors), so its classes lay it
+// out in the top layer exactly as at home. Inline rather than classes: they apply only while hosted.
+const TOP_LAYER_RESET: readonly (readonly [property: string, value: string])[] = [
+  ['background-color', 'transparent'],
+  ['border', '0'],
+  ['bottom', 'auto'],
+  ['color', 'inherit'],
+  ['inset-inline-start', 'auto'],
+  ['margin', '0'],
+  ['overflow', 'visible'],
+  ['padding', '0'],
+];
+
+// The success/error surface classes, kept with the element (like the forms subpath's `formClasses`).
+//
+// `forced-colors:` additions: the `role="alert"`/`role="status"` split (this file's `#template`,
+// below) gives error vs. success a channel independent of color, but that is an assistive-tech-only
+// signal. A sighted forced-colors user still needs a visual one, since both tones' `-soft*` colors
+// collapse to the same system colors. `border-style` is not color-adjusted; `dotted` (error, the more
+// severe case, paired with the `underline` on its action link so error stays visually "busier" than
+// success) vs `dashed` (success) survives forced-colors without touching `background-color`/`color`.
+const TYPE_CLASS: Record<ToastMessage['type'], string> = {
+  error:
+    'border-destructive-soft-border bg-destructive-soft text-destructive-soft-text forced-colors:border-dotted',
+  success:
+    'border-success-soft-border bg-success-soft text-success-soft-text forced-colors:border-dashed',
+};
+
+/**
+ * Headless toaster: a plain `HTMLElement` + lit-html that renders a stack of transient notices
+ * pushed through the framework-free {@link subscribeToasts} bus.
+ *
+ * At most one toast is rendered: `this.toasts[0]` is the visible one, everything behind it is
+ * a FIFO queue waiting its turn, except that a persistent front, which never expires, lets the first
+ * queued transient toast show alongside it (see `visibleToasts`). This cap bounds the stack's
+ * occludable footprint to the single-toast case (`--toast-stack-footprint-height`, `index.css`); a
+ * three-toast stack measures 230px against a 112px reserve, and no larger reserve fixes that without
+ * pushing scroll targets off the viewport's bottom edge (`design_system_authoring.md` §5e). A toast's
+ * timer/announcement starts only once it becomes visible (`activate`, via `syncVisible` from `add`,
+ * `dismiss` and reconnect), never while merely queued, so a duration doesn't run out before a toast
+ * is ever shown.
+ */
+export class ToasterElement extends HTMLElementBase {
+  private toasts: ToastMessage[] = [];
+  private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
+  /** Ids whose timer/announcement already started: `syncVisible` activates a toast the first time it
+   * is visible and never twice. Transient ids are dropped on disconnect. */
+  private readonly activated = new Set<number>();
+  private unsubscribe: (() => void) | null = null;
+  private unsubscribeRetract: (() => void) | null = null;
+  private unsubscribeOpenModals: (() => void) | null = null;
+  /** The open modal dialog the toaster was moved into; `null` while it is in none. */
+  private host: HTMLDialogElement | null = null;
+  /** Where the toaster was before the first open modal dialog took it; `null` while it is in none. */
+  private home: { readonly next: ChildNode | null; readonly parent: ParentNode } | null = null;
+  /** Set while {@link relocate} moves this element, so the callbacks the move runs leave its state
+   * alone. */
+  private relocating = false;
+
+  public connectedCallback(): void {
+    if (this.relocating) return;
+    this.unsubscribe = subscribeToasts(this.add);
+    // A persistent toast's underlying condition can resolve programmatically (e.g. a retry succeeds)
+    // without the user clicking dismiss: wire the retraction channel to the same `dismiss` path the
+    // dismiss button uses, so both routes stay in lockstep (clear timer, remove from the render list,
+    // re-render).
+    this.unsubscribeRetract = subscribeToastRetractions(this.dismiss);
+    // Register this instance's re-render so `refreshMountedOverlays()` (wired by the host to its
+    // locale-change signal) can re-run its template.
+    registerMountedOverlay(this.requestRender);
+    this.unsubscribeOpenModals = subscribeOpenModals(this.followOpenModal);
+    // `disconnectedCallback` clears every timer but keeps the queue, so a move by the app (disconnect
+    // + connect, unlike a relocation) must re-arm the visible transient toasts' timers or they stay
+    // forever and stall the queue. A persistent toast keeps its `activated` mark, so it is not
+    // announced a second time.
+    this.syncVisible();
+    this.requestRender();
+    // Connected while a modal is already open.
+    this.followOpenModal();
+  }
+
+  public disconnectedCallback(): void {
+    if (this.relocating) return;
+    // Still inside the dialog hosting it: that dialog left the document, not the toaster itself. It
+    // goes to the next open modal or home instead of being lost.
+    if (this.host !== null && this.parentNode === this.host) {
+      this.followOpenModal();
+      return;
+    }
+    // Removed or moved by the app: a reconnect while a modal is open records the new place as home.
+    this.host = null;
+    this.home = null;
+    this.teardown();
+  }
+
+  /** Drops what a connected toaster holds (subscriptions, timers); the queue stays for a reconnect. */
+  private teardown(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.unsubscribeRetract?.();
+    this.unsubscribeRetract = null;
+    this.unsubscribeOpenModals?.();
+    this.unsubscribeOpenModals = null;
+    unregisterMountedOverlay(this.requestRender);
+    for (const timer of this.timers.values()) {
+      clearTimeout(timer);
+    }
+    this.timers.clear();
+    for (const toast of this.toasts) {
+      if (!toast.persistent) this.activated.delete(toast.id);
+    }
+    // `host` is `null` on every path here, so this drops a top-layer promotion: a stack reconnected
+    // with no modal open would otherwise stay hidden as an unopened popover.
+    this.syncTopLayer();
+  }
+
+  /** Keeps the toaster inside the topmost open modal dialog while one is open, and puts it back where
+   * it was once none is. */
+  private readonly followOpenModal = (): void => {
+    const modal = topmostOpenModal();
+    if (modal) {
+      const parent = this.parentNode;
+      if (parent === modal) return;
+      if (this.home === null && parent !== null) this.home = { next: this.nextSibling, parent };
+      this.host = modal;
+      this.relocate(modal, null);
+    } else if (this.home) {
+      const { next, parent } = this.home;
+      this.host = null;
+      this.home = null;
+      this.relocate(parent, next?.parentNode === parent ? next : null);
+    }
+  };
+
+  /** Moves the toaster without the disconnect/connect work a move runs (see the file header). */
+  private relocate(parent: ParentNode, before: ChildNode | null): void {
+    const focusWasInside = this.contains(document.activeElement);
+    this.relocating = true;
+    parent.insertBefore(this, before);
+    this.relocating = false;
+    if (!this.isConnected) {
+      // Its home left the document while a modal hosted it: the end state of never having moved.
+      this.teardown();
+      return;
+    }
+    // The move dropped focus from a toast without a `focusout` in some engines; release its hold.
+    if (focusWasInside && !this.contains(document.activeElement)) {
+      for (const toast of this.visibleToasts()) {
+        if (this.focused.delete(toast.id)) this.resumeTimer(toast);
+      }
+    }
+    this.syncTopLayer();
+  }
+
+  /** While hosted, shows the stack in the top layer, laid out against the viewport rather than the
+   * dialog: a drawer's slide leaves a `transform` on its `<dialog>`, which would otherwise be the
+   * stack's containing block. At home it drops the popover again. `manual`: never light-dismissed,
+   * and showing it closes no other popover; no toast carries `autofocus`, so showing takes no focus.
+   * Without the Popover API the stack stays a fixed element inside the dialog (ADR-0011 ledger row
+   * `popover`, which deletes this check). */
+  private syncTopLayer(): void {
+    const stack = this.querySelector<HTMLElement>('[role="region"]');
+    if (stack === null || typeof stack.showPopover !== 'function') return;
+    if (this.host !== null) {
+      stack.setAttribute('popover', 'manual');
+      for (const [property, value] of TOP_LAYER_RESET) stack.style.setProperty(property, value);
+      // A move hides a showing popover, so it is shown again after every relocation.
+      togglePlatformPopover(stack, true);
+    } else if (stack.hasAttribute('popover')) {
+      togglePlatformPopover(stack, false);
+      stack.removeAttribute('popover');
+      stack.removeAttribute('style');
+    }
+  }
+
+  /**
+   * The toasts currently rendered, in queue order. Normally only the front. A persistent front never
+   * expires, so under strict FIFO it would starve every later toast of both visibility and
+   * announcement: while one heads the queue, the first queued transient toast is shown alongside it,
+   * at most one persistent + one transient. A persistent toast queued behind a transient one still
+   * waits its turn.
+   */
+  private visibleToasts(): readonly ToastMessage[] {
+    const front = this.toasts[0];
+    if (!front) return [];
+    if (!front.persistent) return [front];
+    const transient = this.toasts.find((toast) => !toast.persistent);
+    return transient ? [front, transient] : [front];
+  }
+
+  /** Activates (timer / announcement) every visible toast that has not been activated yet. */
+  private syncVisible(): void {
+    for (const toast of this.visibleToasts()) {
+      if (!this.activated.has(toast.id)) {
+        this.activated.add(toast.id);
+        this.activate(toast);
+      }
+    }
+  }
+
+  private readonly add = (toast: ToastMessage): void => {
+    this.toasts = [...this.toasts, toast];
+    // A toast queued behind the visible one activates later, once it becomes visible.
+    this.syncVisible();
+    this.requestRender();
+  };
+
+  /** Starts a just-exposed toast's timer/announcement: called once, exactly when a toast becomes
+   * visible, never while it is still queued behind another. */
+  private readonly activate = (toast: ToastMessage): void => {
+    if (toast.persistent) {
+      // A persistent toast never starts an auto-dismiss timer at all (not "a very long one"); see
+      // packages/view/DESIGN.md, `overlays/toast.ts`, for why. Its speech is routed through the shared `announce()` primitive
+      // instead of its role's implicit live announcement (the role stays, for type semantics); see
+      // this file's header.
+      announce(toast.message, { politeness: 'assertive' });
+    } else {
+      this.startTimer(toast);
+    }
+  };
+
+  private readonly dismiss = (id: number): void => {
+    this.toasts = this.toasts.filter((toast) => toast.id !== id);
+    this.clearTimer(id);
+    this.activated.delete(id);
+    this.hovered.delete(id);
+    this.focused.delete(id);
+    // Dismissing a visible toast exposes the next queued one (if any): activate it now, not when it
+    // was originally queued.
+    this.syncVisible();
+    this.requestRender();
+  };
+
+  /** Starts (or restarts) a toast's auto-dismiss timer using its own configured duration. */
+  private readonly startTimer = (toast: ToastMessage): void => {
+    const duration = toast.duration ?? AUTO_DISMISS_MS;
+    this.timers.set(
+      toast.id,
+      setTimeout(() => this.dismiss(toast.id), duration)
+    );
+  };
+
+  private readonly clearTimer = (id: number): void => {
+    const timer = this.timers.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.timers.delete(id);
+    }
+  };
+
+  // Pause on hover: hovering a toast clears its pending dismissal so a user reading (or reaching for
+  // an action button) isn't cut off; leaving restarts the full configured duration rather than
+  // tracking remaining time, the common toast UX pattern. Keyboard focus inside the toast (a user who
+  // tabbed to its action) holds it the same way (WCAG 2.2.1 Timing Adjustable); the timer restarts
+  // only once neither the pointer nor focus is on it.
+  private readonly hovered = new Set<number>();
+  private readonly focused = new Set<number>();
+
+  private readonly handlePointerEnter = (id: number): void => {
+    this.hovered.add(id);
+    this.clearTimer(id);
+  };
+
+  private readonly handlePointerLeave = (toast: ToastMessage): void => {
+    this.hovered.delete(toast.id);
+    this.resumeTimer(toast);
+  };
+
+  private readonly handleFocusIn = (id: number): void => {
+    this.focused.add(id);
+    this.clearTimer(id);
+  };
+
+  private readonly handleFocusOut = (toast: ToastMessage, event: FocusEvent): void => {
+    const toastHost = event.currentTarget as HTMLElement;
+    const next = event.relatedTarget as Node | null;
+    if (next !== null && toastHost.contains(next)) return;
+    this.focused.delete(toast.id);
+    this.resumeTimer(toast);
+  };
+
+  private resumeTimer(toast: ToastMessage): void {
+    if (this.hovered.has(toast.id) || this.focused.has(toast.id)) return;
+    // A persistent toast has no timer to pause (`activate()` never calls `startTimer` for one), so
+    // restarting one on pointer-leave would give it an auto-dismiss it must not have. Also guard a
+    // leave/focus-out event racing an already-completed dismissal: only visible toasts can fire this
+    // handler, but the event could land after the toast is no longer visible.
+    if (!toast.persistent && this.visibleToasts().some((visible) => visible.id === toast.id)) {
+      this.startTimer(toast);
+    }
+  }
+
+  private readonly requestRender = (): void => {
+    render(this.template(), this);
+  };
+
+  private template() {
+    // WCAG 2.2 SC 2.4.11 Focus Not Obscured: the stack anchors to the inline end with its width
+    // clamped to the viewport's gutters. `w-[calc(100%-2rem)]` (viewport width minus both 1rem
+    // gutters), capped by `max-w-sm`, keeps the box inside the viewport at every width; `w-full` with
+    // a single inline inset would resolve `width: 100%` against the viewport, so below `max-w-sm`
+    // (384px) the start edge runs off-screen (at a 320px viewport: x=-16 → 289).
+    //
+    // Do not "simplify" this to `inset-x-4`/`inset-inline-4`: with both inline insets set,
+    // `width: auto`, and a `max-width` cap, the box is over-constrained, and CSS resolves that by
+    // ignoring the inline-end inset, which moves the whole stack to the top inline-start on any
+    // viewport wider than 416px (`left:16 right:400` at a 1280px LTR viewport). One inline inset plus
+    // an explicit width is the whole trick.
+    //
+    // RTL: `end-4` (`inset-inline-end`) anchors the stack to the inline end of the document, visually
+    // right in LTR and visually left in RTL, which is where notifications conventionally sit in an RTL
+    // locale. In a real browser: LTR 1280px → `left:880 right:1264` (384px wide, inline-end
+    // anchored), LTR 320px → `left:16 right:304`, RTL 1280px → `left:16 right:400`, RTL 320px →
+    // `left:16 right:304`; every box is fully inside the viewport. `gallery-usability.spec.ts`
+    // asserts all four. See design_system_authoring.md's "Focus not obscured" section for the
+    // occlusion analysis behind choosing a layout change over a guard-only fix, and §5j for the RTL
+    // posture.
+    return html`
+      <div
+        class="pointer-events-none fixed end-4 top-4 z-toast flex print:hidden w-[calc(100%-2rem)] max-w-sm flex-col gap-2"
+        role="region"
+        aria-label=${resolveDefaultOverlayMessages().notifications}
+      >
+        ${repeat(
+          this.visibleToasts(),
+          (toast) => toast.id,
+          (toast) => this.toastTemplate(toast)
+        )}
+      </div>
+    `;
+  }
+
+  private toastTemplate(toast: ToastMessage) {
+    return html`
+      <div
+        class="pointer-events-auto flex items-start justify-between gap-3 rounded-[var(--radius-md)] border ${
+          TYPE_CLASS[toast.type]
+        } px-4 py-3 text-sm shadow-toast"
+        data-testid="toast"
+        data-toast-persistent=${toast.persistent ? 'true' : nothing}
+        data-toast-type=${toast.type}
+        role=${toast.type === 'error' ? 'alert' : 'status'}
+        aria-live=${ifDefined(toast.persistent ? 'off' : undefined)}
+        @mouseenter=${() => this.handlePointerEnter(toast.id)}
+        @mouseleave=${() => this.handlePointerLeave(toast)}
+        @focusin=${() => this.handleFocusIn(toast.id)}
+        @focusout=${(event: FocusEvent) => this.handleFocusOut(toast, event)}
+      >
+        <span>${toast.message}</span>
+        <span class="flex shrink-0 items-center gap-2">
+          ${
+            toast.action
+              ? html`<button
+                  class="font-medium underline underline-offset-2 hover:no-underline"
+                  type="button"
+                  @click=${() => this.runAction(toast)}
+                >
+                  ${toast.action.label}
+                </button>`
+              : nothing
+          }
+          <button
+            aria-label=${resolveDefaultOverlayMessages().dismiss}
+            class="text-current/70 hover:text-current"
+            type="button"
+            @click=${() => this.dismiss(toast.id)}
+          >
+            ✕
+          </button>
+        </span>
+      </div>
+    `;
+  }
+
+  // The action is one-shot: runs the callback then always dismisses the toast.
+  private runAction(toast: ToastMessage): void {
+    toast.action?.onClick();
+    this.dismiss(toast.id);
+  }
+}
+
+/** StateBloom's default tag for the toaster (the `sb-*` prefix, ADR-0006 G4). A host registers under
+ * another tag by passing it to {@link defineToaster}. */
+export const TOASTER_DEFAULT_TAG = 'sb-toaster';
+
+/**
+ * Register {@link ToasterElement} under `tag` (default {@link TOASTER_DEFAULT_TAG}). Caller-invoked,
+ * so importing the module has no registration side-effect and stays tree-shake-safe. Guarded +
+ * idempotent via `defineElement`.
+ */
+export function defineToaster(tag: `${string}-${string}` = resolveTag('toaster')): void {
+  defineElement(tag, ToasterElement);
+}
+
+// The default-prefix tag (see `accordion.ts`).
+declare global {
+  interface HTMLElementTagNameMap {
+    'sb-toaster': ToasterElement;
+  }
+}

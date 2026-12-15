@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "trailingComma": "es5",
+  "printWidth": 100,
+  "experimentalSortPackageJson": false,
+  "ignorePatterns": [
+    ".turbo/",
+    "dist/",
+    "node_modules/",
+    "pnpm-lock.yaml",
+    "playwright-report/",
+    "test-results/",
+    "coverage/",
+    "site/"
+  ]
+}

@@ -1,0 +1,283 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// "Coming from Solid": a concise translation from SolidJS onto the canonical concepts defined at
+// /concepts/. Solid is architecturally the closest sibling (no vdom, fine-grained push-pull
+// reactivity, component body runs once), and this page says that plainly rather than manufacturing
+// distance. Intentionally does not restate the depth living on /concepts/, /content-projection/,
+// /context/, /getting-started/; it maps and links.
+//
+// Solid version: written primarily against Solid 1.x. Solid 2.0 went stable on 2026-11-16 and
+// removed createResource and <Suspense>; both rows below name the 2.0 replacement alongside the
+// 1.x name a 1.x reader still carries, rather than dropping either. Sourced to
+// https://v2.solidjs.com/migration/from-solid-1 and
+// https://www.solidjs.com/blog/solid-2-0-the-long-hold/.
+---
+<DocsLayout title="Coming from Solid">
+  <h1>Coming from Solid</h1>
+
+  <p>
+    Of every framework this site maps from, Solid is the <strong>closest architectural sibling</strong>:
+    no virtual DOM, fine-grained push-pull reactivity, and a component function that runs
+    <strong>once</strong> rather than re-running on every update. If you already think in Solid,
+    most of what follows will feel like a naming exercise, not a new mental model: this page says
+    that plainly rather than manufacturing distance. It still maps to
+    <a href="/concepts/">StateBloom Concepts</a>, the canonical, framework-neutral source of truth, and
+    is still honest about the handful of places the two genuinely diverge.
+  </p>
+
+  <p>
+    This page is written primarily against <strong>Solid 1.x</strong>. Where Solid 2.0 (stable
+    since 2026-11-16) changed an API this page references, the row below names the 2.0 replacement
+    alongside the 1.x name, rather than dropping the 1.x name a reader coming from an existing 1.x
+    codebase would still recognize.
+  </p>
+
+  <h2>The mapping</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Solid</th><th>StateBloom concept</th><th>Note</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>const [n, setN] = createSignal(0)</code></td>
+          <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+          <td>Solid returns a <code>[getter, setter]</code> tuple; StateBloom returns one callable with
+            <code>.set()</code> attached (<code>n()</code> to read either way). Reading is
+            identical in spirit; call it to read, and to subscribe if inside a tracked scope.</td>
+        </tr>
+        <tr>
+          <td><code>const d = createMemo(() =&gt; …)</code></td>
+          <td><a href="/concepts/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
+          <td>Same laziness, same memoization, same glitch-free diamond-settling algorithm family.</td>
+        </tr>
+        <tr>
+          <td><code>createEffect(() =&gt; {'{'} … {'}'})</code> / <code>onCleanup(fn)</code></td>
+          <td><a href="/concepts/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code>
+            / <code>onCleanup(fn)</code></td>
+          <td>Solid has both a returned-value convention and a separate <code>onCleanup()</code> call;
+            StateBloom's <code>effect()</code> supports both too, and they compose (registered
+            cleanups run first, then the returned one).</td>
+        </tr>
+        <tr>
+          <td>a component function returning JSX (runs once)</td>
+          <td><a href="/concepts/#templates">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+          <td>Same "runs once, surgical updates" model. The template itself differs: StateBloom uses
+            <code>lit-html</code> tagged templates (<code>html`…`</code>), not JSX, so there's no
+            JSX transform in the build.</td>
+        </tr>
+        <tr>
+          <td>component props (never destructure: a well-known Solid gotcha)</td>
+          <td><a href="/concepts/#inputs">props / properties</a></td>
+          <td>Solid's "don't destructure props, you'll lose reactivity" caution has a loose parallel
+            here: a StateBloom input is a signal accessor you call (<code>heading()</code>), not a
+            plain value; the two runtimes independently arrived at "an input is a live accessor,
+            not a snapshot value."</td>
+        </tr>
+        <tr>
+          <td>a callback prop (<code>onSelect={'{'}fn{'}'}</code>)</td>
+          <td><a href="/concepts/#inputs">a callback <code>properties</code> entry</a></td>
+          <td>Same shape already: Solid has no separate emit/output channel either.</td>
+        </tr>
+        <tr>
+          <td><code>props.children</code> / <code>&lt;Dynamic&gt;</code></td>
+          <td><a href="/concepts/#content"><code>inputs.content</code></a></td>
+          <td>One unnamed, captured-once-at-connect zone; Solid's <code>children</code> stays
+            reactive to a parent's JSX; <code>inputs.content</code> deliberately doesn't (see "What
+            doesn't map" below).</td>
+        </tr>
+        <tr>
+          <td><code>createContext</code> / <code>useContext</code></td>
+          <td><a href="/concepts/#context">Context</a>: <code>createContext</code> / <code>ContextProvider</code> / <code>consume</code></td>
+          <td>Closely parallel already: nearest-provider-wins, values can be reactive. StateBloom's is
+            the Web Components CG protocol (a DOM event), not Solid's internal owner-tree lookup,
+            so it also works across a Lit provider/consumer with zero shared dependency.</td>
+        </tr>
+        <tr>
+          <td>a custom primitive built from Solid's primitives (a "hook")</td>
+          <td><a href="/concepts/#lifecycle">Reactive controller</a></td>
+          <td>Solid has no controller class convention: reusable behavior is usually just a
+            function. StateBloom formalizes it as a class with <code>hostConnected</code>/
+            <code>hostDisconnected</code> lifecycle edges, matching Lit's shape.</td>
+        </tr>
+        <tr>
+          <td><code>&lt;For each={'{'}items{'}'} &gt;</code></td>
+          <td><a href="/concepts/#templates"><code>keyedRepeat</code></a></td>
+          <td>Solid's <code>&lt;For&gt;</code> keys by referential identity already, same intent as
+            <code>keyedRepeat</code>'s explicit key function.</td>
+        </tr>
+        <tr>
+          <td>a controlled <code>&lt;input value={'{'}n(){'}'} onInput={'{'}…{'}'} /&gt;</code></td>
+          <td><a href="/concepts/#forms"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+          <td>Both are "value is a signal you write explicitly" already: <code>field()</code> adds
+            the label/aria wiring; <code>FormAssociatedElement</code> adds native form
+            participation and Zod-shaped draft validation on top.</td>
+        </tr>
+        <tr>
+          <td><code>createResource(fetcher)</code> <em>(Solid 1.x)</em> / an async-returning
+            <code>createMemo</code> <em>(Solid 2.0)</em></td>
+          <td><a href="/concepts/#async"><code>createAsyncResource</code></a></td>
+          <td>Solid 1.x's <code>createResource</code> is the closest match on this page: both give
+            you a loading/data/error-shaped async primitive with cancellation, and it drives
+            <code>&lt;Suspense&gt;</code> (now <code>&lt;Loading&gt;</code>, see below). Solid 2.0
+            removed <code>createResource</code>; a computation can simply return a Promise from an
+            ordinary <code>createMemo</code>, with no dedicated loading/error shape at all
+            (<code>isPending</code> answers "is a new value on the way," separately). StateBloom has
+            no promise-transparent memo, so <code>createAsyncResource</code>'s explicit
+            <code>{'{'} data, loading, error {'}'}</code> signals plus an explicit <code>run()</code>
+            call remain the nearest available primitive either way; it just maps less exactly onto
+            Solid 2.0's shape than it did onto 1.x's. StateBloom has no Suspense boundary in either
+            case, so the pending state is a plain signal a template branches on.</td>
+        </tr>
+        <tr>
+          <td>Solid Router</td>
+          <td><a href="/concepts/#routing"><code>@statebloom/router</code></a></td>
+          <td>A Navigation-API SPA router with zero domain coupling: no nested-route data loaders.</td>
+        </tr>
+        <tr>
+          <td>@solidjs/testing-library</td>
+          <td><a href="/concepts/#testing"><code>@statebloom/testing</code></a></td>
+          <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
+        </tr>
+        <tr>
+          <td>Solid Devtools</td>
+          <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
+          <td>Plus intent-log time-travel, which has no Solid-devtools equivalent.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What doesn't map</h2>
+
+  <ul>
+    <li>
+      <strong>DOM ownership.</strong> Which side owns writing to a given DOM region once a StateBloom
+      element is mounted (self-rendered output, captured content, hand-authored enhancement targets,
+      or an opt-in shadow tree) is the same normative contract for every host,
+      whatever the framework. See
+      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017: Progressive custom-element ownership contract</a>
+      rather than this page restating it per-framework.
+    </li>
+    <li>
+      <strong>JSX.</strong> Solid keeps JSX (compiled away, no vdom) as its templating surface;
+      StateBloom uses <code>lit-html</code> tagged templates. The underlying "no diff pass, surgical
+      DOM update" story is the same; the syntax is not.
+    </li>
+    <li>
+      <strong>Reactive <code>children</code>.</strong> Solid's <code>props.children</code> stays
+      reactive to what the parent's JSX currently renders. <code>inputs.content</code> is a
+      one-time snapshot taken at first connect; a later change to the consumer's markup is not
+      observed. Reach for a <code>properties</code> entry typed <code>Renderable</code> for content
+      that must change after connect.
+    </li>
+    <li>
+      <strong><code>&lt;Suspense&gt;</code></strong> <em>(Solid 1.x)</em> /
+      <strong><code>&lt;Loading&gt;</code></strong> <em>(Solid 2.0; the migration guide's own
+      instruction is "Replace <code>Suspense</code> with <code>Loading</code>")</em>
+      <strong>/ <code>&lt;ErrorBoundary&gt;</code>.</strong> Solid's resource system integrates with
+      subtree-level suspense (now <code>Loading</code>) and error boundaries; StateBloom has neither: pending/error state is an explicit signal, and a thrown error surfaces at the point it
+      happened rather than being caught by an ancestor.
+    </li>
+  </ul>
+
+  <p>
+    <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; mount one inside
+    an existing Solid app with no wrapper, or keep Solid for a content-first shell while a StateBloom
+    island owns one interactive region. Neither runtime "takes over" the other; the boundary is the
+    DOM element itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and each
+    concept's honest non-equivalence note for where this reorientation costs something. Even
+    coming from the closest sibling architecture, it is still a reorientation, not a recompile.
+  </p>
+
+  <h2>Verified interoperability</h2>
+
+  <p>
+    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
+    StateBloom element: a host rerender that must not reset the element's own state, a keyed
+    replacement that is replacement rather than state loss, one-time content projection with node
+    identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
+    state → element input) asserted to converge inside an explicit bound. Sixteen of the eighteen
+    cases run on every push, and the same specification runs in chromium,
+    webkit and firefox on demand. The rules they test are
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Solid</td>
+          <td>1.9.17</td>
+          <td>Ordinary props for data; Solid writes any prop on a hyphenated tag as a DOM property;
+            <code>prop:onCountChange=&#123;handler&#125;</code> for an <code>on*</code>-named callback
+            prop</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
+    that are meant to be used from another framework declare a kebab-case custom event alongside
+    every callback prop that crosses the boundary. In Solid, subscribe with the <code>on:</code>
+    namespace, which takes the name verbatim:
+    <code>&lt;sb-count-button on:count-change=&#123;handler&#125; /&gt;</code>. Which events an
+    element declares is a fact you can look up rather than guess: they are listed in the package's
+    <code>custom-elements.json</code>.
+  </p>
+
+  <p>
+    <strong>Why the callback prop does not work, and what to do when there is no event.</strong>
+    Solid treats any <code>on*</code> prop as an event listener and <em>lowercases</em> the rest:
+    <code>onCountChange</code> becomes <code>addEventListener('countchange')</code> (a third spelling,
+    after React and Svelte's <code>CountChange</code> and Vue's <code>count-change</code>) so the
+    element's property never receives it; a development build warns about it in the console, naming
+    the element and the property. For a callback prop with no paired event, the
+    <code>prop:</code> namespace forces the DOM property:
+    <code>prop:onCountChange=&#123;handler&#125;</code>. If you write Solid through
+    <code>solid-js/h</code> instead of JSX, pass it as <code>'prop:onCountChange': () =&gt; handler</code>: <code>h</code> treats a function-valued prop as a reactive accessor and would otherwise call your
+    handler itself.
+  </p>
+
+  <p>
+    <strong>Intentional limits, all asserted rather than assumed.</strong> Solid is friendlier than
+    the vdom hosts before the element's tag is defined: it writes the property, not an attribute, so
+    a rich object becomes an own property StateBloom replays on upgrade instead of being stringified.
+    A <code>&lt;Show&gt;</code> that hides the element and shows it again <em>re-creates</em> it with
+    fresh state; a keyed <code>&lt;Show keyed&gt;</code> whose value changes is replacement, not state
+    loss. Solid never re-runs a component function, so "a host rerender" means an effect re-running
+    over the host state the element depends on: the matrix bounds exactly that. Content projection
+    is one-time: children you author between the tags are moved into the rendered region on first
+    connect and never re-captured. What was measured is Solid's runtime through
+    <code>solid-js/h</code>, which compiled JSX calls into; the JSX compiler itself is not part of the
+    suite. Nothing here ships an adapter or wrapper library.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

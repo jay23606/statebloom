@@ -1,0 +1,31 @@
+{
+  "name": "react-kernel-demo",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Demo: a React 19 app embedding one StateBloom element whose state flows through the kernel data layer (createLocalStore intent log — optimistic overlay, a server reject that surfaces without silent revert, and time-travel), things the host React app does not provide. The host app does not use React (AGENTS.md, the host app); this is a scoped interop example of a React consumer embedding a StateBloom element.",
+  "main": "./dist/TodoKernelField.js",
+  "types": "./dist/TodoKernelField.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "vite",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@statebloom/core": "workspace:*",
+    "@statebloom/local-first": "workspace:*",
+    "@statebloom/view": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.6"
+  }
+}

@@ -1,0 +1,109 @@
+// Form-level error summary primitive. A stateless lit-html template function (§3, the same shape as
+// field.ts) that renders every currently-invalid field as one navigable list: the second error channel
+// next to field()'s per-field inline error. The base `FormAssociatedElement`
+// (form-associated-element.ts) surfaces every Zod issue, not just the first: `applyValidationIssues`
+// maps every issue and `fieldError(field)`/`fieldErrorEntries()` return each of them. Without this
+// primitive a form can show them only through the single-message `validationSummary()` (generic
+// "Review the highlighted fields." once 2+ fields are invalid) or per-field styling.
+// `formErrorSummary()` gives a screen-reader or keyboard user one place that lists every invalid
+// field, each entry navigable straight to it.
+//
+// Three accessibility mechanisms this primitive relies on:
+//   - `role="alert"` on the container: the whole list is announced as one live-region update when it
+//     first appears (mirroring `validationSummary()`'s own `role="alert"`), rather than silently
+//     reflowing content a screen-reader user has to go looking for.
+//   - `tabindex="-1"` on the container: not in the natural tab order, but a valid `.focus()` target — a
+//     form's submit handler can call `summaryEl.focus()` after a failed submit so keyboard/AT focus
+//     lands on the summary immediately. This is the same "focus moves to the thing that needs
+//     attention" contract `internals.reportValidity()`'s native anchor argument gives a single field,
+//     generalized here to every invalid field at once.
+//   - Each entry is a plain `<a href="#fieldId">`: activating it (click or Enter, since it is a real
+//     anchor, not a synthetic click handler) is native browser fragment navigation, which moves focus to
+//     the element carrying that `id`, the same `id` `field()` (field.ts) assigns the control it wraps.
+//     The caller needs no JS click handler and no manual `.focus()` wiring.
+//
+// No app coupling (enforced by `statebloom-layering-check`): imports only `lit-html` and reuses
+// the sibling `formClasses.error` token string for error styling, so no new colors are defined here.
+// All copy (`title`, and every entry's `label`/`message`) is caller-supplied; the one built-in default
+// (`'Please review the following'`) is neutral, non-urgent, non-blaming phrasing, matching the
+// taxonomy's non-coercive-language guidance (the project taxonomy), rather than
+// "Fix these errors" / "You must…".
+import { html, nothing, type TemplateResult } from 'lit-html';
+import { ifDefined } from 'lit-html/directives/if-defined.js';
+import { cx } from '../cx.js';
+import { formClasses } from './form-associated-element.js';
+
+/** One invalid field's entry in a {@link formErrorSummary} list: its target `id`, label, and message. */
+export interface FormErrorSummaryEntry {
+  /** The invalid control's `id` — the `#fieldId` anchor target. Must match the `id` `field()` assigned
+   * the control (field.ts's `FieldOptions.id`), or fragment navigation has nothing to focus. */
+  readonly fieldId: string; // parse-once-exempt: DOM element id (HTML `id`/`#fragment` target), not a host app domain identifier — branded ID types don't apply.
+  /** The field's accessible label — normally the same string passed as `field()`'s own `label` option. */
+  readonly label: string;
+  /** The field's resolved error message, e.g. from `fieldError(field)` / `fieldErrorEntries()`. */
+  readonly message: string;
+}
+
+/** Options accepted by {@link formErrorSummary}. */
+export interface FormErrorSummaryOptions {
+  /** Escape-hatch extra classes on the container, appended after the primitive's own (§9). */
+  readonly class?: string | undefined;
+  /** Every currently-invalid field to list. Rendering `nothing` when this is empty is what lets a
+   * caller unconditionally include `formErrorSummary({ errors: this.fieldErrorEntries()... })` in a
+   * template without a separate presence check. */
+  readonly errors: ReadonlyArray<FormErrorSummaryEntry>;
+  /** The container's `id` — lets a form's submit handler `querySelector` + `.focus()` it directly. */
+  readonly id?: string | undefined;
+  /** Neutral heading above the list. Defaults to calm, non-urgent copy (see file header). */
+  readonly title?: string | undefined;
+}
+
+const DEFAULT_TITLE = 'Please review the following';
+
+/**
+ * The form-level error summary primitive: renders `nothing` when `errors` is empty, otherwise a
+ * `role="alert"` list of every currently-invalid field, each entry a focus-to-field link.
+ *
+ * ```ts
+ * formErrorSummary({
+ *   id: 'task-form-errors',
+ *   errors: this.fieldErrorEntries().map(({ field, message }) => ({
+ *     fieldId: field,
+ *     label: this.fieldLabel(field),
+ *     message,
+ *   })),
+ * });
+ * ```
+ */
+export function formErrorSummary(
+  options: FormErrorSummaryOptions
+): TemplateResult | typeof nothing {
+  const { class: extra, errors, id, title } = options;
+  if (errors.length === 0) {
+    return nothing;
+  }
+  return html`
+    <div
+      class=${cx(formClasses.error, 'space-y-2', extra)}
+      id=${ifDefined(id)}
+      role="alert"
+      tabindex="-1"
+    >
+      <p class="font-medium">${title ?? DEFAULT_TITLE}</p>
+      <ul class="list-disc space-y-1 ps-5">
+        ${errors.map(
+          (entry) => html`
+            <li>
+              <a
+                class="underline underline-offset-2 hover:no-underline"
+                href=${`#${entry.fieldId}`}
+              >
+                ${entry.label}: ${entry.message}
+              </a>
+            </li>
+          `
+        )}
+      </ul>
+    </div>
+  `;
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1.1,
+  "tags": [
+    {
+      "name": "dialog",
+      "attributes": [
+        {
+          "name": "onclose",
+          "description": "WHATWG `close` event, fired on a dialog after it closes (missing from lit-analyzer's built-in data)."
+        }
+      ]
+    }
+  ],
+  "globalAttributes": [
+    {
+      "name": "autocomplete",
+      "valueSet": "sb-autocomplete-gap"
+    },
+    {
+      "name": "enterkeyhint",
+      "description": "WHATWG global attribute hinting the on-screen keyboard's Enter-key label on touch devices.",
+      "valueSet": "sb-enterkeyhint"
+    }
+  ],
+  "valueSets": [
+    {
+      "name": "sb-autocomplete-gap",
+      "values": [{ "name": "one-time-code" }]
+    },
+    {
+      "name": "sb-enterkeyhint",
+      "values": [
+        { "name": "enter" },
+        { "name": "done" },
+        { "name": "go" },
+        { "name": "next" },
+        { "name": "previous" },
+        { "name": "search" },
+        { "name": "send" }
+      ]
+    }
+  ]
+}

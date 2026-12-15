@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": true,
+    "declarationMap": true,
+    "composite": true,
+    "noEmit": false,
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker"],
+    "types": []
+  },
+  "references": [
+    { "path": "../core" },
+    { "path": "../observe" },
+    { "path": "../boundaries" },
+    { "path": "../view" }
+  ],
+  "include": ["src/**/*"]
+}

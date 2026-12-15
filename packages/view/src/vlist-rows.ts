@@ -1,0 +1,351 @@
+// The recycled row pool of `createVirtualList`: the row and inline-editor templates, one
+// fine-grained render effect per pooled host, the window render that assigns rows to hosts, and the
+// re-rank slide over those hosts.
+import { html, nothing } from 'lit-html';
+import { ifDefined } from 'lit-html/directives/if-defined.js';
+import { MOTION_DURATION_BASE, MOTION_EASE_STANDARD } from './animation-controller.js';
+// The package's own batching `render()` wrapper, not lit-html's raw export, so each row's per-row
+// render effect gets the same auto-batched `@event=` handlers every consumer does.
+import { render } from './render.js';
+import { batch, computed, effect, signal, unowned } from './signals.js';
+import { cancelEdit, commitEdit, endEdit } from './vlist-editing.js';
+import { isSelectionEmpty, selectionHas } from './vlist-identity.js';
+import { computeRenderRange } from './vlist-layout.js';
+import { styleProperties } from './template-directives.js';
+import { CELL_STYLE, layoutGridRow } from './vlist-scaffold.js';
+import {
+  emitWindow,
+  isRendered,
+  rowAt,
+  viewportHeight,
+  type PoolEntry,
+  type VListState,
+} from './vlist-state.js';
+import type { Column } from './vlist-types.js';
+
+/** The base motion token (`--duration-base`, `--ease-standard`) as Web Animations timing. */
+const SLIDE_TIMING: KeyframeAnimationOptions = {
+  duration: MOTION_DURATION_BASE * 1000,
+  easing: `cubic-bezier(${MOTION_EASE_STANDARD.join(', ')})`,
+};
+
+/**
+ * Inline `<select>` editor for an editable cell; commits on Enter/blur, cancels on Escape.
+ * `change` is deliberately unhandled: on Windows/Linux a closed, focused `<select>` fires
+ * `change` per arrow keystroke (no popup involved), so treating it as a commit would close the
+ * editor after the very first arrow press. The browser already reflects the live
+ * selection on the element itself, so Enter/blur simply read `e.target.value` at commit time.
+ */
+function editorTemplate<Row>(
+  s: VListState<Row>,
+  c: Column<Row>,
+  row: Row,
+  rank: number,
+  colIndex: number
+) {
+  const editor = c.edit;
+  if (!editor) return nothing;
+  // A draft carried across an identity remap wins over the row's committed value.
+  const current = s.editDraft ?? editor.value(row);
+  // Guards blur so a blur fired by our own endEdit() (moving focus back to the grid on
+  // Enter/Escape) never re-commits a cell whose edit has already closed.
+  const isActiveEdit = (): boolean => {
+    const e = s.editing.peek();
+    return e !== null && e.rank === rank && e.columnKey === c.key;
+  };
+  const onBlur = (e: FocusEvent): void => {
+    if (!isActiveEdit()) return;
+    commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value);
+  };
+  const onEditorKeydown = (e: KeyboardEvent): void => {
+    // The editor owns its keys; stop them reaching the grid (no roving/selection while editing).
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEdit(s);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value);
+    }
+  };
+  return html`<span
+    role="gridcell"
+    class="cell ${c.key} editing"
+    ${styleProperties(CELL_STYLE)}
+    aria-readonly="false"
+    aria-colindex=${colIndex + 1}
+    ><select class="cell-editor" .value=${current} @blur=${onBlur} @keydown=${onEditorKeydown}>
+      ${editor.options.map(
+        (o) => html`<option value=${o.value} ?selected=${o.value === current}>${o.label}</option>`
+      )}
+    </select></span
+  >`;
+}
+
+function rowTemplate<Row>(s: VListState<Row>, row: Row, rank: number, editingKey: string | null) {
+  return html`${s.columns.map((c, colIndex) => {
+    if (editingKey === c.key && c.edit) {
+      return editorTemplate(s, c, row, rank, colIndex);
+    }
+    // Editable cells advertise `aria-readonly="false"`; read-only cells omit the attribute.
+    return html`<span
+      role="gridcell"
+      class="cell ${c.key}"
+      ${styleProperties(CELL_STYLE)}
+      aria-readonly=${ifDefined(c.edit ? 'false' : undefined)}
+      aria-colindex=${colIndex + 1}
+      >${c.cell(row)}</span
+    >`;
+  })}`;
+}
+
+function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
+  const { options, rowHeight } = s;
+  const host = document.createElement('div');
+  host.setAttribute('role', 'row');
+  host.style.position = 'absolute';
+  host.style.left = '0';
+  host.style.width = '100%';
+  host.style.height = `${rowHeight}px`;
+  layoutGridRow(host);
+  s.layer.append(host);
+  const entry: PoolEntry<Row> = { host, data: signal<Row | null>(null), pos: signal(-1) };
+  // This row's views of the list-wide cursor, selection and editing state. The row effect
+  // reads these rather than the list-wide signals, so a cursor move or a toggle re-renders only the
+  // rows whose own answer changed: every computed re-evaluates (a comparison), but its `Object.is`
+  // memoization stops the render effect of each row whose answer stayed the same.
+  const isCursor = computed(() => entry.pos() === s.selected());
+  // `aria-selected` tracks the explicit selection (by row id when `rowId` is set); with an empty
+  // selection it falls back to the roving cursor so a single-select grid (no multi-select gesture)
+  // still marks the focused row, unless a delta just emptied the explicit set.
+  const isSelected = computed(() => {
+    const sel = s.selection();
+    if (isSelectionEmpty(sel)) return isCursor() && s.cursorSelects();
+    const row = entry.data();
+    if (row === null) return false;
+    return selectionHas(sel, entry.pos(), s.options.rowId?.(row));
+  });
+  const editingKey = computed(() => {
+    const edit = s.editing();
+    return edit !== null && edit.rank === entry.pos() ? edit.columnKey : null;
+  });
+  s.disposers.push(isCursor.dispose, isSelected.dispose, editingKey.dispose);
+  // Keys this pooled host currently carries via rowAttrs, so they can be cleared when the host
+  // is reused for a different row or hidden.
+  let appliedRowAttrKeys: string[] = [];
+  // One effect per row: reruns only when this row's data/pos or its own cursor/selection/editing
+  // state changes.
+  s.disposers.push(
+    effect(() => {
+      const row = entry.data();
+      const pos = entry.pos();
+      if (row === null || pos < 0) {
+        host.style.display = 'none';
+        delete host.dataset.testid;
+        for (const key of appliedRowAttrKeys) host.removeAttribute(key);
+        appliedRowAttrKeys = [];
+        // A hidden pool host must shed the identity it carried while visible: its row `id` and
+        // `data-rowindex`. Otherwise a window shrink that reuses low pool indices for the new
+        // visible positions leaves high-index hosts hidden but still wearing their stale
+        // id/rowindex, duplicating the visible host's. A duplicate id is invalid HTML
+        // (axe-flagged) and `aria-activedescendant`/`getElementById`-based resolution can then
+        // land on the stale hidden host instead of the visible one.
+        host.removeAttribute('id');
+        delete host.dataset.rowindex;
+        return;
+      }
+      host.style.display = 'grid'; // the layout `layoutGridRow` gave it
+      host.style.transform = `translateY(${pos * rowHeight}px)`;
+      host.id = s.rowDomId(pos);
+      // Parallel test hook: the generated id stays the ARIA target (aria-activedescendant),
+      // while `data-rowindex` gives tests a stable selector decoupled from the id scheme: assert
+      // on `data-rowindex`, never on the id string.
+      host.dataset.rowindex = String(pos);
+      // 1-based, offset by 1 for the header row's own aria-rowindex="1".
+      host.setAttribute('aria-rowindex', String(pos + 2));
+      // Generic test seam: host gets data-testid when the caller provides rowTestId.
+      if (options.rowTestId) {
+        const tid = options.rowTestId(row);
+        if (tid !== undefined) host.dataset.testid = tid;
+        else delete host.dataset.testid;
+      }
+      // Generic test seam: host gets caller-derived attributes (e.g. data-task-id /
+      // data-task-title) when rowAttrs is provided. Keys dropped since the last render of this
+      // pooled host are removed first so attributes never leak across rows.
+      if (options.rowAttrs) {
+        const attrs = options.rowAttrs(row);
+        for (const key of appliedRowAttrKeys) {
+          if (attrs[key] === undefined) host.removeAttribute(key);
+        }
+        const nextKeys: string[] = [];
+        for (const [key, value] of Object.entries(attrs)) {
+          if (value === undefined) continue;
+          host.setAttribute(key, value);
+          nextKeys.push(key);
+        }
+        appliedRowAttrKeys = nextKeys;
+      }
+      const cursor = isCursor();
+      const selected = isSelected();
+      host.setAttribute('aria-selected', String(selected));
+      host.classList.toggle('selected', selected);
+      host.classList.toggle('cursor', cursor);
+      // Headless state-exposure contract (ADR-0008): bare boolean presence attributes a consumer
+      // styles via `[data-selected]` / `[data-cursor]`. Present when true, absent when false (no
+      // data-selected="false"). Permanent API, emitted alongside the `selected`/`cursor` classes
+      // above.
+      host.toggleAttribute('data-selected', selected);
+      host.toggleAttribute('data-cursor', cursor);
+      const editing = editingKey();
+      render(rowTemplate(s, row, pos, editing), host);
+      // When this row just entered edit mode, move focus to its <select> editor (keyboard
+      // activation). Guarded so subsequent re-renders during an edit don't steal focus back.
+      if (editing !== null) {
+        const sel = host.querySelector<HTMLSelectElement>('select.cell-editor');
+        if (sel && document.activeElement !== sel) sel.focus();
+      }
+    })
+  );
+  return entry;
+}
+
+function syncCount<Row>(s: VListState<Row>): void {
+  s.spacer.style.height = `${s.count * s.rowHeight}px`;
+  s.container.setAttribute('aria-rowcount', String(s.count + 1));
+}
+
+/** Re-render the window after a delta: the row count, then the rows (see {@link renderRows}). */
+export function renderWindow<Row>(s: VListState<Row>): void {
+  syncCount(s);
+  renderRows(s);
+}
+
+/**
+ * The viewport moved (a scroll, or a cursor move that scrolled): re-slice the rendered rows from
+ * the data the list already holds, then tell the host the window it now needs.
+ */
+export function followViewport<Row>(s: VListState<Row>): void {
+  renderRows(s);
+  emitWindow(s);
+}
+
+/**
+ * Assign the rows {@link computeRenderRange} picks from the data window to pooled hosts
+ * (growing the pool as needed), hide the rest, and keep the shown hosts in rank order in the DOM.
+ *
+ * A host is bound to a rank (`rank % pool.length`), not to an offset in the window. A window that
+ * shifts by one row therefore moves one host to the rank that entered; every other host
+ * keeps its rank and, when the source re-sends the same row object, its data, so its render effect
+ * does not run. A range never holds more contiguous ranks than the pool has hosts, so no two of
+ * them share one.
+ */
+function renderRows<Row>(s: VListState<Row>): void {
+  const { start, end } = computeRenderRange(
+    { start: s.windowStart, end: s.windowStart + s.rows.length },
+    s.container.scrollTop,
+    viewportHeight(s),
+    s.headerHeight,
+    s.rowHeight,
+    s.overscan
+  );
+  if (s.pool.length < end - start) {
+    // Growing the pool re-maps ranks to hosts, so a running slide would land on another row's host.
+    finishReorderAnimations(s);
+    // A pooled row's effect lives until `destroy()` (via `s.disposers`), not until whatever
+    // effect called `apply()` re-runs.
+    while (s.pool.length < end - start) s.pool.push(unowned(() => makeEntry(s)));
+  }
+  const size = s.pool.length;
+  const bound = new Array<boolean>(size).fill(false);
+  const moved = new Array<boolean>(size).fill(false);
+  // `pos` and `data` are two separate signal writes per entry; un-batched, a moved row's effect
+  // would flush twice, once with its new position and stale data and again with the new data, a
+  // torn intermediate render. batch() coalesces every entry's writes below into a single flush, so
+  // each row renders once, already at its new position with its new data.
+  batch(() => {
+    for (let rank = start; rank < end; rank++) {
+      const slot = rank % size;
+      const entry = s.pool[slot];
+      if (!entry) continue;
+      bound[slot] = true;
+      moved[slot] = entry.pos.peek() !== rank;
+      entry.pos.set(rank);
+      entry.data.set(rowAt(s, rank));
+    }
+    s.pool.forEach((entry, slot) => {
+      if (bound[slot]) return;
+      entry.pos.set(-1);
+      entry.data.set(null);
+    });
+  });
+  // Reading order follows rank (a screen reader's browse mode walks the DOM, not the transforms).
+  // Hosts that kept their rank are already in order relative to each other, so only a host that
+  // changed rank is moved: right after the host of the rank before it.
+  let previous: HTMLElement | null = null;
+  for (let rank = start; rank < end; rank++) {
+    const slot = rank % size;
+    const host = s.pool[slot]?.host;
+    if (!host) continue;
+    if (moved[slot]) {
+      if (previous === null) {
+        if (s.layer.firstElementChild !== host) s.layer.prepend(host);
+      } else if (host.previousElementSibling !== previous) {
+        previous.after(host);
+      }
+    }
+    previous = host;
+  }
+  // If the row being edited is no longer rendered (it left the data window, or the viewport moved
+  // past it), close the editor cleanly rather than leave the grid inert under an editor nobody sees.
+  const edit = s.editing.peek();
+  if (edit !== null && !isRendered(s, edit.rank)) endEdit(s);
+}
+
+/**
+ * Jump the slides the last re-rank started to their end (see {@link slideReorderedRows}). With no
+ * fill, an ended slide leaves its host at its committed slot; `finish()` rather than `cancel()`
+ * because a cancel rejects the animation's `finished` promise.
+ */
+export function finishReorderAnimations<Row>(s: VListState<Row>): void {
+  for (const animation of s.reorderAnimations) animation.finish();
+  s.reorderAnimations = [];
+}
+
+/**
+ * After `renderWindow` committed a re-rank, slide each moved row's host from the slot its row held in
+ * `prevRows` to the slot it holds now: a FLIP on the live hosts with the Web Animations API.
+ * A patch never moves the window, so `prevRows[i]` held rank `windowStart + i`.
+ *
+ * Not `document.startViewTransition`: while a view transition runs, its `::view-transition`
+ * overlay takes every click on the page, and named rows are not hit-testable while they take part
+ * in one, so a click on the list during the re-rank would be lost. A transform animation leaves the
+ * hosts live: the browser hit-tests each at the place it is drawn, and `handlePointerDown` takes the
+ * rank from the hit host.
+ */
+export function slideReorderedRows<Row>(
+  s: VListState<Row>,
+  prevRows: ReadonlyArray<Row | null>,
+  rowId: (row: Row) => string
+): void {
+  if (typeof s.layer.animate !== 'function') return;
+  const prevRank = new Map<string, number>();
+  prevRows.forEach((row, i) => {
+    if (row) prevRank.set(rowId(row), s.windowStart + i);
+  });
+  s.rows.forEach((row, i) => {
+    const to = s.windowStart + i;
+    const entry = s.pool[to % s.pool.length]; // the host bound to this rank (see renderWindow)
+    const host = entry?.pos.peek() === to ? entry.host : undefined;
+    const from = row ? prevRank.get(rowId(row)) : undefined;
+    if (!host || from === undefined || from === to) return;
+    s.reorderAnimations.push(
+      host.animate(
+        [
+          { transform: `translateY(${from * s.rowHeight}px)` },
+          { transform: `translateY(${to * s.rowHeight}px)` },
+        ],
+        SLIDE_TIMING
+      )
+    );
+  });
+}
