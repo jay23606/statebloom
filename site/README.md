@@ -18,6 +18,13 @@ npx astro preview          # serve dist/ locally
 
 The generated pages are gitignored; never edit them by hand.
 
+## Deploy
+
+The site is served by the Cloudflare Pages project `statebloom-docs` at
+`https://statebloom-docs.pages.dev`. Nothing deploys on a push. A maintainer dispatches the Deploy
+docs workflow (`.github/workflows/deploy-docs.yml`) from the Actions tab on `main`; it builds the
+site as CI does and uploads `dist/`. `CONTRIBUTING.md`, "Deploying the docs", lists what it needs.
+
 ## Not in this repository's site build
 
 The live component gallery and the generated component reference. Both are built from the host
