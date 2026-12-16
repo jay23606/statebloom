@@ -3,7 +3,8 @@
 // filters), the per-resource USE view of the buffered traces, the subscription registry, and the
 // mounted components. Dev-only; a consumer mounts it lazily behind their own dev gate (e.g.
 // `import.meta.env.DEV`) via `installStatebloomDevtools`, so the whole subtree is tree-shaken from
-// production. Pure consumer of the worker's redacted InspectionSnapshot — no PII, no React.
+// production (the call also installs nothing in a production build unless `allowInProduction` is
+// set). Pure consumer of the worker's redacted InspectionSnapshot — no PII, no React.
 //
 // Store coupling is inverted: the element imports no app store registry and reads the
 // consumer-supplied `StoreSource` seam through a public, per-instance `storeSource` property.

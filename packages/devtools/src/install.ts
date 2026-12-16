@@ -1,9 +1,11 @@
 // The one-call enable API. A consumer turns the whole devtools surface on with a single documented
 // call — the host app from its `import.meta.env.DEV` block in `main.ts`, a scaffolded adopter from
-// their own dev gate. Importing this module registers nothing: each owned element is registered by
-// the call itself, under `@statebloom/view`'s `tag()` resolver evaluated at that moment, so a prefix
-// configured after the import still names a registered tag. The call creates fresh host element
-// instances, wires the consumer's store/intent-log seams directly onto them, and appends them.
+// their own dev gate. In a production build (`NODE_ENV === 'production'`) the call warns once and
+// installs nothing unless `allowInProduction` is set. Importing this module registers nothing: each
+// owned element is registered by the call itself, under `@statebloom/view`'s `tag()` resolver
+// evaluated at that moment, so a prefix configured after the import still names a registered tag.
+// The call creates fresh host element instances, wires the consumer's store/intent-log seams
+// directly onto them, and appends them.
 //
 // Each host's `storeSource`/`source`/`label` property is set before the host is
 // appended to `target`, so `connectedCallback` reads an already-populated per-instance value rather
@@ -13,10 +15,13 @@
 // from under a still-active other installation. Multiple installations (including onto different
 // `target`s, or repeatedly onto the same one) can coexist and be torn down independently, in any order.
 //
-// Production cost is zero: the consumer only ever imports this behind their dev gate (a dynamic
-// `import('@statebloom/devtools')` inside `if (import.meta.env.DEV)`), so a production build tree-shakes
-// the entire package out. There is no mutable global registration that survives into prod.
+// Production cost is zero when the consumer imports this behind their dev gate (a dynamic
+// `import('@statebloom/devtools')` inside `if (import.meta.env.DEV)`): a production build tree-shakes
+// the entire package out. There is no mutable global registration that survives into prod. The
+// runtime check in `installStatebloomDevtools` is a second line for a build that imports it anyway;
+// it does not remove the code from the bundle.
 import { defineElement, installRuntimeProfiler, tag } from '@statebloom/view';
+import { isProductionEnvironment } from './environment.js';
 import type { StoreSource } from './store-source.js';
 import type { IntentLogSource } from './intent-log-source.js';
 import { InspectorElement } from './InspectorElement.js';
@@ -25,6 +30,11 @@ import { TimeTravelPanelElement } from './TimeTravelPanelElement.js';
 import { SignalGraphPanelElement } from './SignalGraphPanelElement.js';
 
 export interface InstallStatebloomDevtoolsOptions {
+  /**
+   * Install in a production build (`process.env.NODE_ENV === 'production'`) too. Without it, the
+   * call logs one warning there and installs nothing. Defaults to `false`.
+   */
+  allowInProduction?: boolean;
   /**
    * Distinguishes this installation's panels when more than one is mounted on the page at once,
    * surfaced in each panel's accessible name (`aria-label`) and, where the panel has one, its
@@ -54,14 +64,24 @@ export interface InstallStatebloomDevtoolsOptions {
 
 /**
  * Enable the StateBloom devtools overlays and return a teardown that removes exactly this installation's
- * hosts. Dev-only — call it behind your own dev gate. Safe to call more than once (including with
- * different `target`s) — each call owns its own store/intent-log wiring and host elements,
- * independently of any other installation. Also turns on the runtime render/inspection
+ * hosts. Dev-only. In a production build (`process.env.NODE_ENV === 'production'`) it logs one
+ * `console.warn`, installs nothing and returns a teardown that does nothing, unless
+ * `allowInProduction` is `true`. A page with no bundler and no `process` is not treated as
+ * production. The check does not remove the package from a bundle: import it behind your own dev
+ * gate (`import.meta.env.DEV`) to keep it out of production builds. Safe to call more than once
+ * (including with different `target`s) — each call owns its own store/intent-log wiring and host
+ * elements, independently of any other installation. Also turns on the runtime render/inspection
  * profilers (`installRuntimeProfiler()`), which only instrument views constructed after this call.
  */
 export function installStatebloomDevtools(
   options: InstallStatebloomDevtoolsOptions = {}
 ): () => void {
+  if (!options.allowInProduction && isProductionEnvironment()) {
+    console.warn(
+      'installStatebloomDevtools() did nothing: this is a production build. Pass `allowInProduction: true` to install the devtools anyway.'
+    );
+    return () => {};
+  }
   const target = options.target ?? document.body;
   const tools = options.tools ?? {};
   const enableInspector = tools.inspector ?? true;

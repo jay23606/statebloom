@@ -29,6 +29,62 @@ function fakeHandle(): StoreHandle {
 afterEach(() => {
   document.body.replaceChildren();
   resetRuntimeProfilers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('installStatebloomDevtools — production gate', () => {
+  it('installs nothing in production: no host, no window listener, one warning, inert teardown', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const addListener = vi.spyOn(window, 'addEventListener');
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const teardown = installStatebloomDevtools({ target });
+
+    expect(target.children).toHaveLength(0);
+    expect(addListener).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(() => teardown()).not.toThrow();
+  });
+
+  it('installs in production with allowInProduction: true, without a warning', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const teardown = installStatebloomDevtools({ target, allowInProduction: true });
+
+    expect(target.querySelector(INSPECTOR_TAG)).not.toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    teardown();
+    expect(target.children).toHaveLength(0);
+  });
+
+  it('installs outside production without the option', () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const teardown = installStatebloomDevtools({ target });
+
+    expect(target.querySelector(INSPECTOR_TAG)).not.toBeNull();
+    teardown();
+  });
+
+  it('installs on a page with no `process` global (no-build import map)', () => {
+    vi.stubGlobal('process', undefined);
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const teardown = installStatebloomDevtools({ target });
+
+    expect(target.querySelector(INSPECTOR_TAG)).not.toBeNull();
+    teardown();
+  });
 });
 
 describe('installStatebloomDevtools — multi-root isolation', () => {

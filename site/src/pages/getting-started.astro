@@ -631,8 +631,10 @@ export default defineConfig({
 }`}</code></pre>
 
   <p>
-    Keep the call behind your dev gate (<code>import.meta.env.DEV</code>) — the whole package
-    tree-shakes out of a production build, for zero shipped cost. Over a main-thread
+    Keep the import behind your dev gate (<code>import.meta.env.DEV</code>) — the whole package
+    tree-shakes out of a production build, for zero shipped cost. If the import is not gated, the call
+    itself warns once and installs nothing in a production build unless you pass
+    <code>allowInProduction: true</code>. Over a main-thread
     <code>createLocalStore</code> the scrubber reconstructs each entity's <em>actual</em> value at
     every step; over a worker-backed synced store it serves step-navigation and re-emit within the
     redaction boundary (PII never crosses the worker). The <code>@statebloom/devtools</code> README
