@@ -7,7 +7,7 @@ description: Build user interfaces with StateBloom (@statebloom/view, @statebloo
 
 StateBloom builds user interfaces from standard custom elements written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. It has no virtual DOM, JSX or compiler step, so habits from other frameworks often type-check and still do the wrong thing. This skill is generated from the StateBloom documentation and matches the installed version. Full documentation: https://docs.statebloom.dev/
 
-Before guessing an export or a diagnostic, ask: `npx statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
+Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
 
 ## Reading order
 
@@ -34,7 +34,7 @@ Before guessing an export or a diagnostic, ask: `npx statebloom-help <export|cod
    - [Content & Slots](https://docs.statebloom.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
    - [Editor support](https://docs.statebloom.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
    - [Accessible components](https://docs.statebloom.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
-   - [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
+   - [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx --no statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
    - [Where's context?](https://docs.statebloom.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
    - [Security model](https://docs.statebloom.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly).
    - [Sync and conflict policy](https://docs.statebloom.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.
@@ -77,9 +77,9 @@ Each row is a need StateBloom already covers: read the guide, copy the shape of 
 
 ## Before you finish
 
-Each `No SBnnn` line is a diagnostic to clear; `npx statebloom-help SBnnn` prints its docs link.
+Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` prints its docs link.
 
-- [ ] Every export used was confirmed with `npx statebloom-help <export>` or the package's API reference.
+- [ ] Every export used was confirmed with `npx --no statebloom-help <export>` or the package's API reference.
 - [ ] Templates read signals by calling them, lists use `keyedRepeat`, and no template uses `key=`.
 - [ ] Every effect and listener added outside a template is cleaned up when its element disconnects.
 - [ ] Interactive elements are native HTML first, have an accessible name, and work from the keyboard.
