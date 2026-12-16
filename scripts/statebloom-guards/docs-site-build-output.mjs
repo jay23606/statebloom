@@ -12,8 +12,8 @@
 // site/dist/ to check (build the site first).
 //
 // The Component Reference mirror (reference.md) is expected only where its generator,
-// site/scripts/gen-component-reference.mjs, is present: it reads a host application's UI layer, so a
-// checkout without that generator does not build the page.
+// site/scripts/gen-component-reference.mjs, is present. This repository does not ship that generator,
+// so here the page is not built or expected.
 
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';

@@ -178,7 +178,7 @@ export { render } from './render.js';
 // the CSSOM, which a strict `style-src 'self'` CSP allows, in place of lit-html's `styleMap`).
 // `classMap` is deliberately not curated; see `template-directives.ts`'s header for the directive
 // inventory and packages/view/DESIGN.md for the alternatives it points at: the `cx` helper
-// (`export { cx }` below) for class composition, and `cn` (`twMerge(clsx(...))`) app-side for
+// (`export { cx }` below) for class composition, and `cn` (`twMerge(clsx(...))`) in the consumer for
 // Tailwind-conflict resolution.
 export {
   createRef,
@@ -392,8 +392,8 @@ export { reducerSignal } from './reducer-signal.js';
 export { keyedMap, type KeyedEntry, type KeyedMap, type KeyedMapOptions } from './keyed-map.js';
 // The shared, `clsx`-shaped, dependency-free class-name composition helper, which
 // `template-directives.ts` points at in place of lit-html's `classMap`. It is not a re-export of the
-// `clsx` npm package (this package keeps its two external dependencies); the app-side `cn`
-// (`twMerge(clsx(...))`, Tailwind-conflict resolution) stays app-side. See `cx.ts`'s header.
+// `clsx` npm package (this package keeps its two external dependencies); a `cn`
+// (`twMerge(clsx(...))`, Tailwind-conflict resolution) stays outside this package. See `cx.ts`'s header.
 export { cx, type CxInput } from './cx.js';
 // The shared `sr-only`-equivalent class primitive, with an explicit `focusable` mode for a
 // hidden-until-focused control. See the module header for why it lives in `packages/view` rather

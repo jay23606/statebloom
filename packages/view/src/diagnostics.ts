@@ -3,7 +3,7 @@
 // structured event, hands it to active `capture()`s, and is the only place a check writes to the
 // console, so the structured record and the console output always agree.
 //
-// Not exported from any package entry point (ADR-0012): no public surface. The codes are a public
+// Not exported from any package entry point: no public surface. The codes are a public
 // contract nonetheless: each is registered in `diagnostic-registry.ts` and documented on the
 // diagnostics page, and never renumbered. Dev checks reach this module only through their own
 // `process.env.NODE_ENV !== 'production'` branches, so a production bundle drops them and the

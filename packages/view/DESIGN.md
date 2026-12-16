@@ -158,7 +158,7 @@ most once per element: the host's single handle is owned by `AriaDefaults.intern
 ## define-element.ts
 
 `customElements` is one global browser registry, a platform constraint rather than a StateBloom
-limitation. A host app that already owns a tag, or two StateBloom versions on one page, would throw
+limitation. A page that already owns a tag, or two StateBloom versions on one page, would throw
 `NotSupportedError` on a second `define`; `defineElement` does not let that error escape.
 
 The dev/test default throws because an unexpected collision there is always a real bug. The repo's
@@ -213,7 +213,7 @@ The blind spot is a listener registered before the tag is defined: it lands on t
 `HTMLElement`, and while the upgrade keeps the listener, the registration has already happened.
 
 A production bundle folds the guarded call away and `"sideEffects": false` drops the module, so the
-check adds no public surface (ADR-0012), only a console warning in development builds.
+check adds no public surface, only a console warning in development builds.
 
 ## define-view.ts
 
@@ -392,10 +392,9 @@ when the batched structural notification fires, every surviving key's value is c
 removed key's owner scope is torn down. `batch()` hides most of this from an ordinary subscriber, but
 not from a `peek()` or `get()` called synchronously from inside another effect mid-sync.
 
-The gallery's `mountKeyedMap()` uses the mapper form: every row prints how many times its own per-key
-effect has run, the list prints how many times the structural effect has run, and a value change on
-one key leaves every other counter unchanged. Why the export has no product caller is in the README's
-"Core by design: `reducerSignal` and `keyedMap`".
+`keyed-map.test.ts` exercises the mapper form: a value change on one key re-runs only that key's
+effect and leaves every other row's untouched. Why the export has no caller in this repository is in
+the README's "Core by design: `reducerSignal` and `keyedMap`".
 
 ## lazy-component.ts
 
@@ -503,9 +502,8 @@ module-private `nodeHandles` WeakMap, so `getNodeName(state)` cannot see `option
 still reaches the reducer's own `ReactiveCycleError` message and the underlying signal. Fixing the
 devtools seam would need new API surface in `signals.ts`, which a dev-only accessor does not justify.
 
-The gallery's `mountReducerSignal()` runs the test's A/B as three real user gestures, with the stale
-capture opened and closed by separate clicks rather than by a synthetic wake-up channel. Why the
-export has no product caller is in the README's "Core by design: `reducerSignal` and `keyedMap`".
+Why the export has no caller in this repository is in the README's "Core by design: `reducerSignal`
+and `keyedMap`".
 
 ## resizable.ts
 
@@ -754,7 +752,7 @@ The primitive reuses the sibling `formClasses.button`, `buttonOutline`, `buttonG
 
 ## overlays/command-element.ts
 
-The module is the generic half of the command palette. The host app's `CommandPaletteElement` keeps its command registry, its `formatShortcut(spec, isMac)` platform formatting, its i18n copy and its query debounce on the app side, and composes `command` for everything else. A host supplies each item as a label, already-formatted shortcut text and a `run` thunk.
+The module is the generic half of a command palette. An application keeps its command registry, its `formatShortcut(spec, isMac)` platform formatting, its i18n copy and its query debounce on its own side, and composes `command` for everything else. A host supplies each item as a label, already-formatted shortcut text and a `run` thunk.
 
 The input carries `aria-label=${config.label}`, the same string the results grid uses. A combobox and its popup sharing one accessible name is a normal ARIA pattern, and it avoids a separate config field. `placeholder` alone is not enough: HTML-AAM accepts it as a last-resort name, so axe passes it, but it stops contributing once the field has a value, which is the entire interaction after the first keystroke.
 
@@ -804,7 +802,7 @@ Styling. Like `MenuElement` and `ContextMenuElement`, the element renders no mar
 
 ## overlays/overlay-element.ts
 
-A published library cannot depend on the host app's i18n, which is why the close-button label and locale re-render go through the overlay-messages seams rather than a translation import.
+A published library cannot depend on an application's i18n, which is why the close-button label and locale re-render go through the overlay-messages seams rather than a translation import.
 
 Small-viewport containment. The height cap is a height constraint, so it is not gated on a width breakpoint: a viewport that is short but narrow (a phone, a zoomed desktop window, mobile landscape) needs it most, or long dialog content pushes past the bottom of the viewport with no way to reach it.
 

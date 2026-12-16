@@ -7,7 +7,7 @@
 //     gate checks the `url`),
 //   - the diagnostics page (site/src/pages/diagnostics.astro renders the code table and badges),
 //   - `statebloom-help <code>` (help-cli.ts), which prints an entry offline,
-//   - the doc-anchor gate (scripts/check-diagnostic-doc-anchors.ts derives its list from it).
+//   - the doc anchors on the diagnostics page, which this list is the source of.
 //
 // Public contract, like the anchors: a code is never renumbered, reused or removed, and an anchor is
 // never renamed, so a message copied from a log keeps resolving. `diagnostic-registry.test.ts` pins

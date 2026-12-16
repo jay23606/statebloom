@@ -9,7 +9,7 @@
 // `signals.ts` core layer: `@statebloom/local-first`'s projection/sync layer (streamed projections,
 // optimistic overlays) is the async-data answer for synced entities, and a second competing async
 // primitive there would blur the "server state comes from sync or API abstractions" boundary
-// (the host project's rules). This primitive covers the one narrow case that rejection leaves open: a one-off,
+// (a design boundary of the application layer). This primitive covers the one narrow case that rejection leaves open: a one-off,
 // non-kernel async call inside a view that wants `{data, loading, error}` without three
 // hand-written signals per call site. It is a userland helper built on `signal` +
 // `createAbortHandle`, not a new core reactive primitive and not a sync mechanism.

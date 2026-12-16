@@ -3,8 +3,8 @@
 // `TooltipElement` and `MenuElement` (WAI-ARIA APG behavior over light-DOM children), the
 // `ToasterElement` + its framework-free `toast` pub/sub bus, and the `ComboboxElement`
 // searchable-select. Positioning/motion go through `AnchorController` / `AnimationController`; no
-// primitive imports `@floating-ui/dom` or `motion` directly. No i18n, the host app or app coupling
-// (enforced by `statebloom-layering-check`): the aria-label strings on the overlay/toaster and
+// primitive imports `@floating-ui/dom` or `motion` directly. No i18n or application coupling: the
+// aria-label strings on the overlay/toaster and
 // their locale-change re-render are host-injected via `configureDefaultOverlayMessages` /
 // `refreshMountedOverlays`, and every element registers explicitly through a caller-invoked
 // `defineXxx()` helper (never a module-load side-effect). Also re-exported through the root barrel;

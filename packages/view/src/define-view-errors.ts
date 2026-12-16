@@ -33,7 +33,7 @@ export class DefineViewFlushLoopError extends Error {
 
 /**
  * Thrown in dev/test when an attribute-backed prop declared via {@link ViewPropDeclaration} receives a
- * value its `parse`/`validate` rejects. The fail-loud half of the host project's rules per-row-validation
+ * value its `parse`/`validate` rejects. The fail-loud half of the per-row-validation
  * posture, applied the same way as `define-element.ts`'s collision default and `icon.ts`'s
  * unregistered-icon-name default: dev/test surfaces the defect immediately and by name; production
  * (see `coerceDeclaredAttr`) falls back to the declared default and logs via `console.warn` instead

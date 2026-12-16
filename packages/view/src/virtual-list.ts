@@ -1,4 +1,4 @@
-// Owned keyed + virtualized list renderer (ADR-001): a recycled pool of row elements, one
+// Owned keyed + virtualized list renderer: a recycled pool of row elements, one
 // fine-grained effect per row (only changed rows re-render), positioned by transform over a
 // spacer for virtualization. lit-html provides the keyed row template; the signal core schedules.
 //

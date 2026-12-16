@@ -1,19 +1,19 @@
 // The form-associated custom-element base: an `attachInternals()` base with draft→commit semantics,
 // per-field Zod-issue surfacing, and ADR-0008 `data-*` state exposure.
 //
-// Host coupling: a published library cannot depend on the host app's i18n, so the base exposes two
+// Host coupling: a published library cannot depend on an application's i18n, so the base exposes two
 // seams instead:
 //
 //   1. Message text: {@link FormMessages}, surfaced through the overridable `protected messages()`
 //      method (the same abstract-with-default idiom this class uses for `fieldLabel`). The base
-//      default returns English, or, when the host app has called {@link configureDefaultFormMessages}
-// once at boot, whatever that provider returns. That is how the host app routes these strings through
+//      default returns English, or, when the application has called {@link configureDefaultFormMessages}
+// once at boot, whatever that provider returns. That is how an application routes these strings through
 //      i18n without this file importing i18n. A subclass with custom copy can override `messages()`
 //      directly.
 //
 //   2. Locale-change re-render: {@link refreshMountedForms}, a caller-invoked "re-render every mounted
 //      form now" function over a module-level registry of connected instances. The host wires it to its
-// own locale-change signal once at boot (the host app: `i18n.on('languageChanged', refreshMountedForms)`).
+// own locale-change signal once at boot (for example `i18n.on('languageChanged', refreshMountedForms)`).
 //      This follows `configureTagPrefix()` in `define-element.ts` (a single page-global, app-configured
 //      injection point) and keeps "re-render on locale change" a base-class cross-cutting concern
 //      rather than a subscription in every concrete subclass's lifecycle methods.
@@ -44,7 +44,7 @@ export type FormSchemaResult<Value> =
  * The three human-readable strings {@link FormAssociatedElement} needs but must not source from any
  * particular i18n library. `saveFailed`/`validationSummary` are resolved strings; `invalid` is a
  * function of the (already-resolved) field label so the "{field} is not valid." interpolation stays
- * with the message author. A host app's provider (see {@link configureDefaultFormMessages}) is invoked
+ * with the message author. An application's provider (see {@link configureDefaultFormMessages}) is invoked
  * fresh each time `messages()` is read, so it always reflects the current locale.
  */
 export interface FormMessages {
@@ -56,8 +56,8 @@ export interface FormMessages {
   validationSummary: string;
 }
 
-// The zero-config default: the host app's `en` copy (`i18n/en/ui.json` `forms.*`) verbatim, so a
-// consumer that never configures a provider gets working English text.
+// The zero-config default: plain English, so a consumer that never configures a provider gets
+// working text.
 const ENGLISH_FORM_MESSAGES: FormMessages = {
   invalid: (field) => `${field} is not valid.`,
   saveFailed: 'Changes were not saved. Review the form and try again.',
@@ -74,7 +74,7 @@ let defaultFormMessagesProvider: (() => FormMessages) | undefined;
 
 /**
  * Bootstrap-time override of the {@link FormMessages} the base `messages()` default resolves to. The
- * host app calls this once, early (the host app routes it through i18n). Pass `undefined` to clear it (e.g.
+ * application calls this once, early (routing it through its i18n). Pass `undefined` to clear it (e.g.
  * a test restoring the built-in English default). Process-/module-wide, like `configureTagPrefix`:
  * all forms sharing one loaded copy of this module share one provider, which is what a
  * single-locale-per-page app wants.
@@ -237,8 +237,8 @@ function serializeJson(value: unknown): string {
 const mountedFormRenderers = new Set<() => void>();
 
 /**
- * Re-render every currently-mounted {@link FormAssociatedElement}. The host app wires this to its own
- * locale-change signal (the host app: `i18n.on('languageChanged', refreshMountedForms)`) so a language
+ * Re-render every currently-mounted {@link FormAssociatedElement}. The application wires this to its own
+ * locale-change signal (for example `i18n.on('languageChanged', refreshMountedForms)`) so a language
  * switch re-runs each mounted form's template, with no i18n dependency in this package. A form not
  * currently connected is not in the registry and is untouched.
  */
@@ -364,8 +364,9 @@ export const formClasses = {
   // (step 9). `-strong` is a solid-action token: it is guaranteed readable only as a fill behind
   // `--danger-contrast` (guarantee G5) or as a border/shape (G4/G7), not as text on `--danger-soft`
   // (step 3), where it measures 4.21:1 in the default theme and also fails Catppuccin Latte. Step 11
-  // on step 3 is guaranteed >= 4.5:1 in every ramp by G2 (scripts/check-contrast-guarantees.ts) and
-  // measures 6.09:1 in the default theme; `field.ts` and `errorState.ts` use the same pairing. The
+  // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast and the four Catppuccin flavors by
+  // `packages/ui/src/catppuccin-contrast.test.ts` and measures 6.09:1 in the default theme;
+  // `field.ts` and `errorState.ts` use the same pairing. The
   // border stays `--danger-strong`: a non-text pairing, so it keeps the error's visual prominence
   // without touching the readability guarantee.
   error:

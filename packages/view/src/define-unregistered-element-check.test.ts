@@ -72,8 +72,7 @@ describe('installUnregisteredElementCheck', () => {
 
   // The diagnostic carries a stable doc anchor, so a coding agent reading this warning in a console
   // has a next step beyond "something is wrong". The substring check sits with this diagnostic's own
-  // coverage, so an edit that drops the anchor fails here too, not only in the separate
-  // scripts/check-diagnostic-doc-anchors.ts registry gate.
+  // coverage, so an edit that drops the anchor fails here too.
   it('names a public docs-site anchor pointing at its documentation', () => {
     expect(unregisteredElementMessage('sb-todo-view')).toContain(
       'https://docs.statebloom.dev/diagnostics/#'

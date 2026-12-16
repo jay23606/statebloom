@@ -83,52 +83,49 @@ interface SwitchDraft {
 // and its `[dir=rtl] *` arm also matches a switch inside a `dir="ltr"` island of an RTL page, whose
 // flexbox (rule 1) is LTR there. That switch would get the reverse and the flip with no mirroring
 // flexbox to cancel, and both thumbs would leave the track. `:dir(rtl)` follows the switch's own
-// directionality, so it flips exactly where flexbox mirrors (`gallery-rtl-island.spec.ts`).
+// directionality, so it flips exactly where flexbox mirrors (no automated check in this repository
+// renders the switch in a `dir="ltr"` island of an RTL page).
 //
-// Density exemption: the switch is the one primitive that does not participate in the density axis.
-// The criterion, mechanism and rejected alternatives are in design_system_authoring.md §5l; in short,
-// and why this single class is all of it:
+// Spacing pin: the switch keeps its own geometry when a consumer rescales `--spacing`, and this single
+// class is all of the mechanism:
 //
 // Tailwind v4 emits every spacing-derived utility as `calc(var(--spacing) * N)`, and custom
 // properties inherit, so re-pinning `--spacing` on the track restores the entire control's geometry
 // in one declaration: `h-6`, `w-11`, the thumb's `h-5 w-5`, and both `translate-x-*` steps below.
-// At compact with this class present, the control matches comfortable on every dimension (44×24
-// track, 20×20 thumb, 2px vertical gap, 1px "on" clearance), versus 35.19×24 / 16×16 / 4px / 0.59px
-// without it.
+// If a consumer's stylesheet rescales `--spacing` by 0.8 (`tokens.css` ships no such rescale), the
+// control with this class keeps every dimension (44×24 track, 20×20 thumb, 2px vertical gap, 1px
+// "on" clearance), versus 35.19×24 / 16×16 / 4px / 0.59px without it.
 //
 // Not used: stacking `min-w-[44px]` on the track plus floors on the thumb and on the travel. That
-// reaches the same rendering (compact is comfortable for this control), but only as an emergent
-// property of four separate floors, none of which says so. Stating it once is what a reader can
-// check; four floors are four things to keep in step.
+// reaches the same rendering, but only as an emergent property of four separate floors, none of
+// which says so. Stating it once is what a reader can check; four floors are four things to keep
+// in step.
 //
 // Literal `0.25rem`, not a named `var(--spacing-comfortable)`: `@statebloom/ui` reads only custom
 // properties it ships itself (`tokens.css`: `--surface-muted`, `--accent-strong`, …), and `--spacing`
-// is Tailwind-theme-owned and declared by the consuming app's stylesheet (`@theme`). Referencing an
-// app-only token would make the package depend on an app token, and its failure mode is not cosmetic
-// the way a missing colour is: an unresolvable `--spacing` makes every `calc(var(--spacing) * N)` in
-// the subtree invalid, so the control loses all of its dimensions. Drift (the app's base moving off
-// 0.25rem while this literal stays put) is caught: the exemption's gate compares compact against
-// comfortable at runtime (`gallery-usability.spec.ts`, "renders identically at both densities"), so a
-// moved base makes comfortable move, this pin not move, and the test fail. A shared constant would
-// make the two silently agree; the test makes them provably agree.
+// is Tailwind-theme-owned and declared by the consuming application's stylesheet (`@theme`).
+// Referencing an application token would make the package depend on it, and its failure mode is not
+// cosmetic the way a missing colour is: an unresolvable `--spacing` makes every
+// `calc(var(--spacing) * N)` in the subtree invalid, so the control loses all of its dimensions.
+// A consumer whose base `--spacing` is not 0.25rem gets this literal's geometry on the switch and
+// its own on the rest; no automated check in this repository compares the two.
 //
 // Scoped to the track, not the host: the `<label>` is the track's sibling, so its `me-2` gutter
-// follows the density axis. The exemption is about this control's own touch geometry, and `compact`
-// should still tighten the space around it.
+// follows the consumer's `--spacing`. The pin is about this control's own touch geometry.
 const DENSITY_EXEMPT_CLASS = '[--spacing:0.25rem]';
 // `h-6` and `min-h-[24px]`. `h-6` is the switch's visual identity: 24×44, the native-toggle
 // proportion this control matches, and it sits exactly on WCAG 2.2 SC 2.5.8's 24px floor. That
-// leaves no headroom for compact density's 0.8× rescale, which would take it to 19.19px. The px floor
-// is paired with `h-6` rather than replacing it, and is not a larger `h-*` step, so `comfortable`
-// stays 24px to the pixel: the silhouette does not move; only compact's floor does. Block axis only:
-// the track's 44px `w-11` measures 35.19px even under compact, well clear of 24.
+// leaves no headroom for a 0.8× `--spacing` rescale, which would take it to 19.19px. The px floor
+// is paired with `h-6` rather than replacing it, and is not a larger `h-*` step, so the default
+// stays 24px to the pixel: the silhouette does not move; only the rescaled case gains a floor. Block
+// axis only: the track's 44px `w-11` measures 35.19px when rescaled, well clear of 24.
 //
-// The exemption makes `min-h-[24px]` inert on the density axis (`h-6` resolves to 24px at every
-// density, so the floor never binds there). Keep it anyway: the exemption is the mechanism and the
+// With the pin, `min-h-[24px]` is inert (`h-6` resolves to 24px at every `--spacing`, so the floor
+// never binds there). Keep it anyway: the pin is the mechanism and the
 // floor is the guarantee, and they fail independently. Removing `[--spacing:0.25rem]` (a plausible
 // "why is this primitive re-declaring a theme token?" cleanup) would reintroduce a 19.19px pointer
 // target, and a WCAG 2.2 SC 2.5.8 violation with it, if the floor were gone too. With the floor, the
-// worst outcome of losing the exemption is an ugly control, never an inaccessible one. It is also not
+// worst outcome of losing the pin is an ugly control, never an inaccessible one. It is also not
 // inert on the other axis it guards: the override contract (§2/§9) lets a consumer's `class` beat
 // `h-6` through `tailwind-merge` once `@statebloom/ui/merge` is loaded, and `min-h-*` is a
 // different utility group that survives that merge, so the floor holds under a caller-supplied
@@ -147,7 +144,7 @@ const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARG
 // The travel is `translate-x-5.5`, not a literal `translate-x-[22px]`. Every other dimension in this
 // control is spacing-derived (`w-11`, `h-5 w-5`), so the travel must be too: a px travel would sit
 // outside the `--spacing` pin that holds the control's geometry, correct only while the pinned value
-// and the comfortable base happen to agree, and would push the "on" thumb outside the track whenever
+// and the consumer's base happen to agree, and would push the "on" thumb outside the track whenever
 // the spacing scale shrinks. `5.5` is 22px in spacing units (5.5 x 0.25rem = 22px). It stays a
 // `translate`, so the RTL posture above and `transition-transform`'s compositor-only path are
 // unaffected.

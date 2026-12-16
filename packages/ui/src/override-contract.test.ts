@@ -2,9 +2,9 @@
 // through `tailwind-merge` (via `./cn.js`), so a conflicting consumer utility deterministically beats
 // the primitive's own default, with no `!important` and no reliance on generated-CSS source order.
 // This file covers the package-standalone part: the class-string merge result and a structural
-// assertion that the primitives ship no `!important`. The cascade-`@layer` order and the
-// design-token guardrail scope are asserted app-side, against the app's own `index.css` layer order
-// and `pnpm run check:design-tokens`.
+// assertion that the primitives ship no `!important`. The design-token guardrail is
+// `pnpm run check:design-tokens`; the cascade-`@layer` order of a consumer's stylesheet is the
+// consumer's to verify.
 // `cn` merges Tailwind conflicts only once the merge entry is loaded (a host does so at boot).
 import './merge.js';
 import { readFileSync } from 'node:fs';

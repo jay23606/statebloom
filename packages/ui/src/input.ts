@@ -272,7 +272,7 @@ export interface InputConfiguration {
    * past the limit. `@statebloom/view`'s `DeclarativeField` (`kind: 'input'`) carries `maxLength` as
    * a presentational affordance too. Native `maxlength` is a *hard input truncation* that prevents an
    * impossible state from being typed: it produces no message, no `:invalid`, and no submit-time
-   * feedback, so it is not validation in the sense the host project's rules (contract-first) means. The
+   * feedback, so it is not validation in the contract-first sense. The
    * authoritative constraint lives in the consumer's schema (e.g. a six-digit login code pinned by
    * `/^[0-9]{6}$/`); this attribute is the DOM's *echo* of it, never its source of truth. Optional;
    * omit it for no limit.
@@ -317,10 +317,8 @@ interface InputDraft {
 // the control, the platform's standard single-line text-field behavior, not a WCAG clipping
 // failure), so unlike `date-picker.ts`'s trigger `<button>` (a text flow container that does wrap
 // under the SC 1.4.12 overrides at narrow widths), a taller line box here has nothing that can
-// vertically clip. `gallery-usability.spec.ts`'s "gallery text-spacing conformance"
-// suite measures `scrollHeight`/`scrollWidth` on every representative gallery entry (including this
-// one's `input` and `field`/`form-ergonomics` hosts) under the four overrides at 320/667/1024px and
-// finds no clipping here.
+// vertically clip. This was checked by hand under the four SC 1.4.12 overrides at 320/667/1024px;
+// no automated check in this repository applies them.
 const inputBase =
   'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -335,12 +333,12 @@ const inputBase =
 // itself is still fixed-height (see `inputBase`'s note); it just does not dictate the wrapper's
 // height.
 //
-// No `overflow-hidden`, and no `focus-within:ring`; both fail the rendered conformance gate:
+// No `overflow-hidden`, and no `focus-within:ring`; both fail a rendered focus-indicator check:
 //   - `focus-within:ring-2` on this wrapper would put the focus indicator on an element that is not
-//     the one receiving focus. `gallery-usability.spec.ts`'s "representative keyboard targets expose
-//     a visible focus indicator" reads the computed style of the focused element, and measures
-//     `{"boxShadow":"none","outlineStyle":"none","outlineWidth":0}` for the group's `<input>` in that
-//     case. The ring is on the input itself instead (see `inputGroupControlBase`), so the element that
+//     the one receiving focus. Reading the focused element's computed style, as a rendered focus
+//     check would, gives `{"boxShadow":"none","outlineStyle":"none","outlineWidth":0}` for the
+//     group's `<input>` in that case (no automated check in this repository reads it). The ring is
+//     on the input itself instead (see `inputGroupControlBase`), so the element that
 //     takes focus is the element that shows it, the most robust reading of SC 2.4.7, and the one the
 //     no-addon path satisfies via `inputBase`.
 //   - `overflow-hidden` would only clip addon backgrounds to this radius. The addons have no
@@ -357,7 +355,7 @@ const inputGroupWrapperBase =
 // `opacity-50` on the wrapper. A wrapper-level opacity also fades the addon `<span>`s, which are not
 // disabled elements, and axe-core's `color-contrast` rule skips a natively disabled control but
 // measures a faded sibling span: `kind: 'text'` addons measure **2.26:1** against `bg-surface` that
-// way and fail the axe sweep in all five themes. The same applies to radio-group/toggle-group/
+// way and fail an axe sweep (`pnpm check:gallery` runs one per theme). The same applies to radio-group/toggle-group/
 // accordion: express "disabled" with a muted color token rather than by fading real text with
 // opacity. The addons render at `text-text-muted`, which clears AA on `bg-surface` on every theme,
 // so they stay legible while the input itself dims.

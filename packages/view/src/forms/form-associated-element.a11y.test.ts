@@ -2,8 +2,8 @@
 // a11y/behavior coverage for the FormAssociatedElement base, through a self-contained probe subclass:
 // every invalid field marked simultaneously, the alert, and the data-loading / data-readonly
 // bare-presence attributes. Uses plain DOM and native events because `@testing-library/dom` is not a
-// dependency of this package. Concrete domain subclasses (and their i18n-routed message text) are
-// tested in the app.
+// dependency of this package. Concrete domain subclasses (and their i18n-routed message text) belong
+// to the consuming application's tests.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit-html';
 import {

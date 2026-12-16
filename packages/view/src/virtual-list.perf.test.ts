@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Render-apply complexity guard for the owned renderer (ADR-001 "render apply"). The
+// Render-apply complexity guard for the owned renderer ("render apply"). The
 // recycled pool + one-effect-per-row + signal dedupe (`Object.is` in ./signals) mean a coalesced
 // patch frame re-renders only the rows whose data actually changed — O(changed rows), not O(window)
 // or O(count). A regression to a full-window or full-count re-render storm (e.g. losing the dedupe,

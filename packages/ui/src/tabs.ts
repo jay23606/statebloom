@@ -144,8 +144,7 @@ let tabsSeq = 0;
 
 // No `@customElement` JSDoc tag here: this class is framework-neutral (the host supplies the tag
 // string at runtime via `defineTabs(tag)`, and a consumer can register it under any tag). A host
-// that wants lit-analyzer recognition annotates its own registration (as the host app's app-side
-// `ui/tabs.ts` shim does; see code_quality/frontend.md's "Owned-element import recognition").
+// that wants lit-analyzer recognition annotates its own registration.
 export class TabsElement extends HTMLElementBase {
   readonly #baseId = `sb-tabs-${(tabsSeq += 1)}`;
   #config: TabsConfiguration | null = null;

@@ -557,7 +557,7 @@ describe('DatePickerElement range mode — neutral presets', () => {
   const DEFAULT_PRESET_LABELS = ['Today', 'Last 7 days', 'Last 30 days', 'This month'];
 
   // The coercive-language check on the default preset labels (`scanForCoerciveLanguage`) lives in
-  // the application's tests, not here: a generic styled package should not impose the host app's
+  // a consuming application's tests, not here: a generic styled package should not impose a
   // calm/non-coercive copy policy on every adopter (design_system_authoring.md). The generic a11y
   // assertions (roles, keyboard, ARIA, native button semantics) live here.
 

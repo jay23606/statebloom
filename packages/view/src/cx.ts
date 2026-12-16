@@ -9,9 +9,10 @@
 // dependency to `@statebloom/view`. It matches clsx's semantics (see below), so the mental model
 // transfers unchanged for anyone coming from the React/Tailwind ecosystem.
 //
-// An app-side `cn` is a different job: an app-level `cn` (`twMerge(clsx(...))`) resolves
+// An application-level `cn` is a different job: `twMerge(clsx(...))` resolves
 // conflicting Tailwind utilities (`px-2` vs `px-4`, last wins) and legitimately depends on
-// `tailwind-merge`. That Tailwind-class-conflict concern is app-specific and stays app-side; `cx`
+// `tailwind-merge` (`@statebloom/ui` ships one, see its `merge` entry). That Tailwind-class-conflict
+// concern is styling-specific and stays out of this package; `cx`
 // here is the framework-level, Tailwind-agnostic string composer with no merge/dedupe behaviour.
 //
 // clsx semantics (matched exactly):

@@ -109,7 +109,7 @@ export interface ButtonOptions {
 // `min-h-[24px]`: WCAG 2.2 SC 2.5.8's 24px floor, on the base rather than on any one size recipe,
 // because the shortfall is a property of the content, not of the size (see `buttonSizes` below).
 // Block axis only: a button's inline size is `px-*` + its label, which clears 24px in every
-// size/density combination measured, and an explicit `min-width` would replace the flex
+// size recipe, and an explicit `min-width` would replace the flex
 // `min-width: auto` content floor that keeps a squeezed button from cutting into its own label (see
 // target-size.ts's header for that distinction).
 const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
@@ -131,7 +131,7 @@ const loadingSpinnerClass =
 // That is expected, not a defect in `sm`: a flex container with no inline text child establishes no
 // line box, so `text-sm`'s `line-height` has nothing to act on and the icon's own box is the whole
 // content height. "The sm recipe is 32px tall" holds for text only. The floor that makes the
-// icon-only case safe under compact density lives on `buttonBase` above rather than here: a
+// icon-only case safe when a consumer rescales `--spacing` lives on `buttonBase` above rather than here: a
 // `min-height` on the recipe would have to be repeated per size and would still miss any future one.
 const buttonSizes: Record<ButtonSize, string> = {
   sm: 'px-3 py-1.5 text-sm',

@@ -26,7 +26,7 @@ export function bindProjection<Params, Row>(
 ): Unsubscribe {
   const schedule = options.schedule ?? ((flush) => requestAnimationFrame(flush));
   // An eagerly coalesced running delta rather than an unbounded array of every arrival: browsers
-  // suspend rAF for hidden/backgrounded tabs, but this is a sync-driven app, so a backgrounded tab
+  // suspend rAF for hidden/backgrounded tabs, but a sync-driven application's backgrounded tab
   // keeps receiving deltas indefinitely. Folding each delta into `pending` as it arrives (instead
   // of buffering the whole burst for one `coalesce()` at flush) keeps memory O(1) however long the
   // tab stays hidden or however much sync traffic arrives before the next frame. `schedule` governs

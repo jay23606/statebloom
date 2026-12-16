@@ -14,7 +14,8 @@
 //     the same call, so they cannot drift. `has()` reads the record, which behaves the same where
 //     jsdom lacks `states` and happy-dom lacks `attachInternals()`.
 //   - The record is not a DOM attribute: no selector reaches it, so it is not a second styling
-// channel. Whether `:state()` matches is asserted in `gallery-usability.spec.ts`.
+// channel. Whether `:state()` matches needs a real browser engine; no automated check in this
+// repository asserts it.
 //
 // Design decisions and rejected alternatives: packages/view/DESIGN.md, `custom-states.ts`.
 

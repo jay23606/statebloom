@@ -32,7 +32,7 @@
 //   - No tone axis, no `h-*` on a text-bearing node, no `aria-live`.
 //
 // Imports the root barrel, not `/view`: `AnimationController` and the `motion` type
-// `DOMKeyframesDefinition` are not exported from `/view`. See scripts/check-ui-runtime-entry.ts.
+// `DOMKeyframesDefinition` are not exported from `/view`.
 import {
   AnimationController,
   render,
@@ -68,7 +68,7 @@ export interface DrawerOptions extends DialogOptions {
 
 /**
  * Imperative handle over an open drawer, structurally identical to `dialog.ts`'s `DialogHandle` (same
- * reasoning: not a reuse of the app's `OverlayHandle`, but compatible with it).
+ * reasoning: not a reuse of an application's `OverlayHandle`, but compatible with such a type).
  */
 export interface DrawerHandle {
   /** Close the drawer, restore focus, cancel any in-flight enter or exit animation, and remove the

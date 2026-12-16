@@ -1,5 +1,5 @@
-// Internal environment probes shared by this package's modules. Not on any `exports` entry
-// (ADR-0012): nothing here is part of the public surface.
+// Internal environment probes shared by this package's modules. Not on any `exports` entry:
+// nothing here is part of the public surface.
 //
 // NODE_ENV is read as the bare expression `process.env.NODE_ENV`. That exact text is what bundlers
 // statically replace (Vite's production build, webpack's `optimization.nodeEnv`), so a production
@@ -24,7 +24,7 @@ export function processEnv(): Record<string, string | undefined> | undefined {
 
 /**
  * `true` only when `NODE_ENV === 'production'`. Callers use it for the repo-wide fail-loud-dev /
- * fail-soft-prod split (the host project's rules): throw in dev and test, warn and degrade in production.
+ * fail-soft-prod split: throw in dev and test, warn and degrade in production.
  */
 export function isProductionEnvironment(): boolean {
   try {

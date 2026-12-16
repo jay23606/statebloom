@@ -1,7 +1,7 @@
 // The headless dropdown / context-menu shell: an owned, headless menu, the reusable primitive behind
 // every "…" overflow button. Behavioral element over light-DOM children, same shape as
 // PopoverElement/TooltipElement; styling is the consumer's, keyed off the ADR-0008 `data-state` /
-// `data-highlighted` seams. No host app coupling: registration is the caller-invoked
+// `data-highlighted` seams. No application coupling: registration is the caller-invoked
 // {@link defineMenu} helper rather than a module-load side-effect, which would defeat tree-shaking.
 //
 // WAI-ARIA APG "Menu Button": the trigger carries `aria-haspopup="menu"` + `aria-expanded` +

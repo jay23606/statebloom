@@ -2,8 +2,8 @@
 // The i18n seams for the overlay shells, like `form-associated-element.messages.test.ts`:
 // aria-labels resolve through the built-in English default or a host-configured provider
 // (`configureDefaultOverlayMessages`), and `refreshMountedOverlays()` re-renders every mounted
-// overlay/toaster. This suite covers the package side; the app-side check that a real element
-// re-renders on a live locale change lives in the web app's own overlay/toaster suites.
+// overlay/toaster. This suite covers the package side; that a real element re-renders on a live
+// locale change is for the consuming application to check.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OverlayElement } from './overlay-element.js';
 import { ToasterElement } from './toaster-element.js';
@@ -69,7 +69,7 @@ describe('overlay messages — default + provider', () => {
     expect(dismissLabel(toaster)).toBe('Dismiss');
   });
 
-  it('routes aria-labels through a host-configured provider (this is how the app injects i18n)', () => {
+  it('routes aria-labels through a host-configured provider (this is how an application injects i18n)', () => {
     configureDefaultOverlayMessages(() => ({
       closeDialog: 'Cerrar diálogo',
       dismiss: 'Descartar',

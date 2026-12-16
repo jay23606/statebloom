@@ -1,12 +1,12 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 31 generic styled primitives (the table under
+The **installable styled component layer**, providing 33 generic styled primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 31 generic, **domain-free** primitives that render with a real look.
+ships 33 generic, **domain-free** primitives that render with a real look.
 
-**No app-domain coupling crosses this boundary**: no host app, no i18n, no
-`scanForCoerciveLanguage`, no signals/experiment/notice domain type. What ships is generic; what is
+**No application-domain coupling crosses this boundary**: no i18n, no copy policy, no
+signals/experiment/notice domain type. What ships is generic; what is
 Application-specific components are not part of this package (see "Scope" below).
 
 ## Quick start
@@ -84,10 +84,12 @@ Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/u
 | `spinner`           | template | `spinner`, `spinnerClass`                                                                                                                                         | n/a              |
 | `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass`                                                   | n/a              |
 | `menu`              | class    | `menuTriggerClass`, `contextMenuTriggerClass`, `menubarClass`, `menubarTriggerClass`, `menuContentClass`, `menuItemClass`, `menuSeparatorClass`, `menuLabelClass` | n/a              |
+| `popover`           | class    | `popoverTriggerClass`, `popoverContentClass`                                                                                                                      | n/a              |
 | `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`                                                                                                                           | n/a              |
 | `resizable`         | class    | `resizableClass`, `resizablePaneClass`, `resizableGutterClass`, `resizableHandleClass`, `resizableStepClass`                                                      | n/a              |
 | `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass`                                                                                                                     | n/a              |
 | `select`            | class    | `selectClass`, `selectTriggerClass`, `selectContentClass`, `selectItemClass`                                                                                      | n/a              |
+| `tooltip`           | class    | `tooltipContentClass`                                                                                                                                             | n/a              |
 | `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`                                                                                                                      | n/a              |
 | `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`                                                                                                                             | n/a              |
 | `drawer`            | handle   | `drawer`                                                                                                                                                          | n/a              |
@@ -187,13 +189,13 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 ```
 
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
-equivalents of the host app's calm-light palette (a coherent, accessible baseline), plus a dark and a
+equivalents of a calm-light palette (a coherent, accessible baseline), plus a dark and a
 high-contrast variant of the same token names. It is a **starting point, not a design system**: no
 density/motion/z-index scales, no 12-step ramps, no named brand themes. An adopter re-points a single
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
-richer theme stylesheet (named themes, 12-step OKLCH ramps, a compact-density knob) as the source of
+richer theme stylesheet (named themes, 12-step OKLCH ramps, a density knob) as the source of
 truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
-(the `@source` lines in "Quick start"); the host app does this. The four Catppuccin flavors ship
+(the `@source` lines in "Quick start"). The four Catppuccin flavors ship
 beside `tokens.css` as a separate, optional stylesheet (see "Catppuccin themes" below).
 
 ### Switching themes: the `data-theme` attribute
@@ -778,6 +780,29 @@ three.
 
 The elements have no checkbox or radio items, so there are no classes for them.
 
+## `popover` and `tooltip`: the markup the class functions expect
+
+Both modules style elements of `@statebloom/view/overlays` that render nothing: `<sb-popover>`
+(`definePopover()`) and `<sb-tooltip>` (`defineTooltip()`). You register them and write their
+markup.
+
+- `popover`: put `popoverTriggerClass()` on the `[data-popover-trigger]` button and
+  `popoverContentClass()` on the `[data-popover-content]` panel. The element marks the trigger
+  `aria-haspopup="dialog"`, so give the panel `role="dialog"` and an `aria-labelledby` that points
+  at its title. The element closes the panel on Escape, on a press outside it and on a second click
+  of the trigger, and has no close method: a close button inside the panel clicks the trigger, then
+  focuses it. `align="start"`, `"center"` (the default) or `"end"` lines the panel up with the
+  trigger.
+- `tooltip`: put `tooltipContentClass()` on the `[data-tooltip-content]` bubble. The trigger keeps
+  its own look (a `button()` or `buttonClass()` button) and, when it shows only an icon, its own
+  `aria-label`: the element points the trigger's `aria-describedby` at the bubble, so the bubble
+  describes the trigger and does not name it. `placement` (`top` by default) picks the side.
+- Neither class sets a `display`: the elements hide the panel and the bubble with `hidden` and the
+  Popover API, which a `display` utility would override.
+
+The toaster (`<sb-toaster>` and `toast`) renders and classes every part of a toast itself, so there
+is no module for it.
+
 ## Typed tags
 
 Every element in this package declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
@@ -786,36 +811,37 @@ the tag. An element registered under another tag or prefix needs your own declar
 
 ## Scope: what ships, what stays
 
-**Ships (31 generic primitives):** every module in the "Components" table under "Quick start".
+**Ships (33 generic primitives):** every module in the "Components" table under "Quick start".
 Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
 element registers its tag only when you call its `define*()`.
 
 **Stays in the application:** domain concepts, an icon catalog, custom-element registration glue and notices coupled to an app's i18n. They depend on an application's own types and modules, so they are not part of this package.
 
-The a11y suites live with their factories. The date-picker's coercive-language assertion
-(`scanForCoerciveLanguage`), a host app _ethic_, is not part of this package's suites, since baking
-it in would force an opinion on every adopter (`design_system_authoring.md`). Its generic a11y
-assertions (roles, keyboard, ARIA) are here; the ethics assertion lives in application-level tests.
+The a11y suites live with their factories. A copy-policy assertion on the date-picker's default
+preset labels (for example a coercive-language scan) is not part of this package's suites, since
+baking it in would force an opinion on every adopter (`design_system_authoring.md`). Its generic
+a11y assertions (roles, keyboard, ARIA) are here; a copy policy belongs in the consuming
+application's own tests.
 
-## Unproven surface — no product consumer
+## Unproven surface: no application consumer
 
-**Read this before adopting anything in the list below.** Every primitive in this package renders in
-the gallery and passes its own a11y/unit suite. That is not the same as being _used_. The primitives
-named here have **no consumer in the host app's product code**, only their own tests and the gallery
-entry, so their API has been shaped by a test rather than by a caller, and no real mount/unmount
-cycle in a real view has exercised them.
+**Read this before adopting anything in the list below.** Every primitive in this package has unit
+and a11y tests and a section in the component gallery (`examples/gallery`, checked by
+`pnpm check:gallery`). That is not the same as being _used_. The primitives named here are not
+used by any application in this repository, only by their own tests and the gallery section, so
+their API has been shaped by a test rather than by a caller, and no real mount/unmount cycle in a
+real view has exercised them.
 
 That distinction matters: a first real consumer is where lifecycle defects surface that a gallery
 entry cannot show, such as an attribute set on mount but not removed on teardown, or a listener pair
 leaked per instance.
 
 - `@statebloom/ui::pagination`: unproven **here specifically**. It is _offset_ pagination
-  (`page`/`pageCount`, a numbered window with ellipses), while every list surface in this repo is
-  either virtualized (where page controls are not used) or cursor-paginated, where `pageCount`
-  cannot be computed from an opaque cursor at all. So the host app cannot exercise it without reversing a
-  UX decision or pointing offset controls at a cursor API. That is a fact about a local-first,
-  sync-based app, **not** a doubt about the primitive: if your backend pages by offset and returns a
-  total count, this is the ordinary case it was built for, and you will be its first real caller.
+  (`page`/`pageCount`, a numbered window with ellipses), which suits a backend that pages by offset
+  and returns a total count. It does not fit a cursor-paginated or virtualized list, where
+  `pageCount` cannot be computed from an opaque cursor at all. That is a fact about the data source,
+  **not** a doubt about the primitive: if your backend pages by offset and returns a total count,
+  this is the ordinary case it was built for, and you will be its first real caller.
 - `@statebloom/ui::drawer`
 - `@statebloom/ui::breadcrumb`
 - `@statebloom/ui::data-list`
@@ -824,13 +850,11 @@ leaked per instance.
 - `@statebloom/ui::accordion`
 - `@statebloom/ui::resizable`
 - `@statebloom/ui::select`
+- `@statebloom/ui::popover`
+- `@statebloom/ui::tooltip`
 - `@statebloom/ui::progress`
 - `@statebloom/ui::switch`
 - `@statebloom/ui::input-otp`
-
-The per-primitive reasoning (what was checked, what the nearest candidate home was, and what would
-change the verdict) is in `scripts/primitive-consumer-dispositions.tsv`, and
-`primitive-consumer-check` keeps this list and that ledger in sync in both directions.
 
 Nothing here is deprecated and nothing here is known-broken. The claim is narrower and more useful:
 these have less evidence behind them than the rest of the package, and you should be the one who

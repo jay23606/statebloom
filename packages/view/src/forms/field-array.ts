@@ -32,7 +32,7 @@
 //   - Derive each row's `field()` id from its current index so derived ids never collide.
 //   - Pass `key` when a row holds state its template does not rewrite on every render; without it
 //     rows match DOM by position and removing a row leaves that state on the next item.
-// - Imports only `lit-html` and `keyedRepeat` (`statebloom-layering-check`). Copy is
+// - Imports only `lit-html` and `keyedRepeat`. Copy is
 //     caller-supplied; the defaults ('Add' / `Remove item N`) stay calm and neutral.
 import { html, type TemplateResult } from 'lit-html';
 import { cx } from '../cx.js';

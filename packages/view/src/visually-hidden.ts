@@ -24,9 +24,9 @@
 // rather than a bare string constant or a template-returning wrapper, which would be off-grammar for
 // a class-only primitive.
 //
-// Tailwind scanning (`index.css`'s own `@source` comments document this trap): Tailwind v4's
+// Tailwind scanning: Tailwind v4's
 // automatic content detection does not reach outside the Vite root or into workspace packages; the
-// app stylesheet `@source`s both `packages/ui/src` and `packages/view/src` so utility strings
+// consumer's stylesheet `@source`s both `packages/ui/src` and `packages/view/src` so utility strings
 // authored inside those packages still get scanned. Because `focus:not-sr-only` is written here as a
 // literal string token (not built at runtime from separately-scanned fragments), the whole token
 // appears verbatim in this file's source text, so Tailwind's scanner sees it. Keep it literal.

@@ -75,9 +75,8 @@ tabindex widget), so there is no keyboard inversion either.
 Crumb links are inline text in a sequence of short labels, not standalone tap targets, so the
 "Inline" exception of WCAG 2.2 SC 2.5.8 covers them as it covers a link in a paragraph. Padding each
 crumb to `min-h-6 min-w-6` would fight the compact, text-like presentation GOV.UK, MDN and shadcn
-share, for a guarantee the criterion does not ask for here. The primitive is therefore absent from
-`gallery-usability.spec.ts`'s `TARGET_SELECTORS`, but it is in `FOCUS_TARGETS`: the
-focus ring's presence is not exempt, only its dimensions.
+share, for a guarantee the criterion does not ask for here. The focus ring's presence is not
+exempt, only the crumb's dimensions. No automated check in this repository measures either.
 
 There is no tone axis, so `TONE_FORCED_COLORS_CLASS` does not apply. The current crumb differs from
 the others by element (`<a>` against plain text) and by weight (`font-medium`), never by colour alone,
@@ -86,8 +85,8 @@ so the distinction survives forced colors and a colour-only WCAG 1.4.1 check.
 For reflow at 320px (SC 1.4.10) a breadcrumb trail has no compact form that keeps the same
 information: dropping middle crumbs deletes navigation. The trail therefore wraps (`flex-wrap`)
 unconditionally, the same answer `pagination.ts` gives for its numbered range, and needs no
-container query. The gallery's long-trail entry and the `gallery-usability.spec.ts` 320px sweep
-cover it.
+container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a page that
+scrolls horizontally at 320 CSS px in the light theme.
 
 ## button.ts
 
@@ -227,7 +226,8 @@ layout, and one shared threshold keeps reflow consistent instead of adding a bre
 The query is on a wrapper's `@container`, not the viewport, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
-narrow-container demo and the `gallery-usability.spec.ts` 320px sweep cover it.
+narrow-container demo shows it, and `pnpm check:gallery` fails a page that scrolls horizontally at
+320 CSS px in the light theme. No automated check in this repository applies text-spacing overrides.
 
 Several `<dd>`s per `<dt>` (several phone numbers for one contact) is the textbook `<dl>` case, and
 each value renders its own `<dd>` right after the shared `<dt>`, the shape the description-list
@@ -265,12 +265,12 @@ the body shape.
 
 There is no message provider for action labels. `OverlayElement` resolves its close button's label
 through `overlay-messages.ts` because the caller never sees or configures that button, and a
-published package cannot read the app's i18n. Action labels are the opposite case: "Delete project"
+published package cannot read an application's i18n. Action labels are the opposite case: "Delete project"
 or "Keep editing" is the decision the caller is making, never boilerplate, and a built-in "OK" or
 "Cancel" would be wrong more often than right. Extending the overlay's provider would also break
-every host that implements it, since all of `OverlayMessages`' fields are required, and an app's
-default such as `i18n.t('common.cancel')` is app policy, which the two-layer split keeps out of the
-generic layer. The app resolves the string and passes it down.
+every host that implements it, since all of `OverlayMessages`' fields are required, and an
+application's default such as `i18n.t('common.cancel')` is application policy, which the two-layer
+split keeps out of the generic layer. The application resolves the string and passes it down.
 
 `alertDialog()` does not force `dismissable: false`, unlike shadcn's AlertDialog:
 
@@ -415,8 +415,9 @@ The chosen shape is the one shadcn's `input-otp` library uses: one real `<input>
 and the boxes are a presentational readout drawn under it.
 
 The real input cannot be `opacity-0`: opacity hides everything an element paints, including its own
-focus ring, and `gallery-usability.spec.ts`'s `focusIndicator()` checks the indicator on the element
-that holds focus, not a sibling. The same SC 2.4.7 argument is why `input.ts`'s
+focus ring, and a rendered focus-indicator check reads the indicator on the element
+that holds focus, not a sibling (no automated check in this repository does so). The same SC 2.4.7
+argument is why `input.ts`'s
 `inputGroupWrapperBase` keeps its ring on the `<input>`: a `focus-within:` ring on another element
 measures as no indicator on the focused control. So the input's own paint is made transparent piece
 by piece, and box-shadow is unaffected by a transparent colour, background or border, so the
@@ -540,6 +541,31 @@ hide one with `display: none`. `visibility: hidden` is not used because `display
 the hidden group from the accessibility tree, so what is announced always matches what can be
 operated.
 
+## popover.ts
+
+`popover-element.ts` in `@statebloom/view` renders nothing and emits no classes: the trigger button
+and the panel are markup the consumer writes. So this module follows `radio-card.ts` and `menu.ts`,
+one class function per part, with no option on the element and no change to it. The toaster, by
+contrast, renders and classes every part of its toasts itself, so it gets no module.
+
+The trigger is `button.ts`'s small outline button, the same base as `menu.ts`'s dropdown trigger,
+because a popover trigger is an ordinary button that happens to own a panel. It has no chevron: a
+popover is not a list of choices, and a trigger such as "Share" or "Filters" reads as a button. The
+hook for its open look is `aria-expanded`, which the element writes; the trigger is a
+consumer-authored node, so there is no custom state (ADR-0008). While open it keeps the muted
+surface, so a pointer user sees which button the panel belongs to after focus has moved into the
+panel. Under forced colors that background is replaced, so an open trigger also gets an inset
+`Highlight` outline, as `menu.ts`'s menubar item does.
+
+The panel copies the package's other popups (`menu.ts`, `select.ts`, `date-picker.ts`'s calendar):
+surface, border, `--radius-md` and `shadow-overlay`, with `p-4` because a popover holds prose and
+controls rather than a list of rows. `w-72` (the calendar's width) gives text a predictable measure;
+`max-w-[calc(100vw-2rem)]` keeps it inside a 320 CSS px viewport. It has no `display` utility,
+because the element hides it with `hidden` and the Popover API and a display utility would override
+both, and `m-0` matches the margin `AnchorController` writes. The border survives forced colors, so
+the panel keeps its edge when the shadow is dropped. There is no class for a title or a close button:
+what goes inside is the consumer's, and the element has no close hook to style.
+
 ## radio-card.ts
 
 `radio-group.ts` ships no CSS by design: a consumer of the bare primitive writes the equivalent rules
@@ -624,9 +650,10 @@ own click and keyboard handling, so like `<sb-radio>` a segment needs no nesting
 
 The palette follows `tabs.ts`, not `radio-card.ts`: a segmented control and a tab strip are the same
 visual family (a muted track with a raised active pill), while a radio card is a full-bleed outlined
-card. The `--surface-muted` track with a `--surface` pill is verified contrast-clean across all five
-themes by the gallery's axe run (`gallery-a11y.spec.ts`'s `tabs` entry), while an accent-soft pill on
-the muted track is unverified. Contrast is checked by that rendered run, not by unit tests.
+card. The `--surface-muted` track with a `--surface` pill is covered by the axe run of the
+`segmented-control` gallery section in `pnpm check:gallery`, in all eight themes, while an
+accent-soft pill on the muted track is unverified. Contrast is checked by that rendered run, not by
+unit tests.
 
 Under forced colors the background swap disappears. `state-on:font-semibold` applies unconditionally,
 since it also helps low-vision users who keep their own colours (as `radio-card.ts`'s
@@ -790,3 +817,24 @@ Tailwind classes, tabs ships none: tab strips across consumers have incompatible
 icons, active and inactive colour pairs), and the shared part is the keyboard and ARIA behaviour.
 A consumer puts its active and inactive classes in one `tabClass` keyed off `data-[selected]:…`, the
 idiom of `slider.ts`'s `data-[dragging]:…`.
+
+## tooltip.ts
+
+`tooltip-element.ts` in `@statebloom/view` renders nothing: the trigger and the bubble are markup
+the consumer writes. The trigger is the consumer's own control, normally a `button()` or
+`buttonClass()` button, so it already has a look, and the module has one function, for the bubble.
+
+The bubble inverts the page's colours: `app-fg` behind `app-bg` text. Its text then has the contrast
+of the page's body text in every theme, including the Catppuccin flavors and the high-contrast
+theme, without a tooltip-specific token, and a dark bubble on a light page or a light one on a dark
+page stands apart without a shadow. Under forced colors the background and text become `Canvas` and
+`CanvasText`, which would leave the bubble with no edge, so it carries a one-pixel
+`border-transparent`: invisible otherwise, drawn in the forced text colour under forced colors. The
+text is `text-xs` with `font-medium` so the small size keeps its weight; `max-w-xs` makes long text
+wrap instead of running across the page.
+
+The bubble has no state selector and no `display` utility: the element hides it with `hidden` and
+the Popover API while closed, and `m-0` matches the margin `AnchorController` writes. It does not set
+`pointer-events-none`, because SC 1.4.13 asks that the pointer can move onto the bubble and the
+element keeps it open while the pointer is there. There is no arrow; the element writes
+`data-placement` on the bubble, so a consumer who wants one can draw it from that attribute.

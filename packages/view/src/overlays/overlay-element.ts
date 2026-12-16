@@ -134,9 +134,7 @@ export interface OverlayConfiguration {
    * open-function's returned handle's `destroy()` from inside this callback (e.g.
    * `onClose: () => { handle.destroy(); ... }`), or the `<sb-overlay>` element and its live
    * `registerMountedOverlay` locale subscription outlive the visual dismissal, invisibly, because the
-   * dialog itself looks closed. `openConfirmDialog.ts`, `openStepUpDialog.ts`, and every
-   * `elements/forms/open*.ts` factory in the app follow this pattern; copy one of them for a new call
-   * site.
+   * dialog itself looks closed. `dialog()` and `drawer()` in `@statebloom/ui` follow this pattern.
    *
    * The node is not auto-removed here because `OverlayElement` supports reopening the same instance
    * after a natural (non-`destroy()`) close: reassigning `configuration` on an element whose dialog
@@ -528,8 +526,8 @@ export class OverlayElement extends HTMLElementBase {
   // whether the press began inside the surface (a child, or the dialog's own padding); the click
   // consumes the flag and does not dismiss when it was set. A click with no preceding pointerdown
   // (programmatic/keyboard activation) keeps the coordinate-only behaviour.
-  // `TaskDetailPanelElement` is a plain HTMLElement, not an `OverlayElement`,
-  // so it carries its own copy of this logic; there is no shared export (ADR-0012 freeze).
+  // A consumer's own panel element that is a plain HTMLElement, not an `OverlayElement`,
+  // needs its own copy of this logic; there is no shared export (the public surface is frozen).
   private pressStartedInside = false;
 
   private isOutsideSurface(dialog: HTMLElement, event: MouseEvent): boolean {

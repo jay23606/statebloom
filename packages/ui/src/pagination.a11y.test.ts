@@ -190,8 +190,8 @@ describe('pagination — calm, non-coercive default copy', () => {
 // At a narrow container width the numbered page range is hidden (via CSS container query, never JS)
 // in favor of a compact "Page N of M" text, while Previous/Next stay unconditionally rendered. Both
 // the numbered-range group and the compact group are always present in the DOM (jsdom has no layout
-// engine, so real container-query visibility is asserted in Playwright, in
-// gallery-usability.spec.ts); this file asserts the markup/ARIA contract CSS switches between.
+// engine, so no automated check in this repository asserts real container-query visibility); this
+// file asserts the markup/ARIA contract CSS switches between.
 describe('pagination — compact current-page context at narrow container widths', () => {
   it('renders both a numbered-range group and a compact current-page group', () => {
     const el = mount(pagination({ page: 3, pageCount: 10 }));

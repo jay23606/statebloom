@@ -34,8 +34,7 @@
 // never commits; [D4] a reversed typed range is rejected, a reversed calendar pick is swapped;
 // [D5] `min`/`max` apply to both endpoints, on both routes.
 //
-// Imports the root barrel, not `/view`: `AnchorController` is not exported from `/view`. See
-// scripts/check-ui-runtime-entry.ts.
+// Imports the root barrel, not `/view`: `AnchorController` is not exported from `/view`.
 import {
   AnchorController,
   cx,
@@ -65,7 +64,7 @@ export interface DateRange {
 
 /** A neutral, non-coercive named range shortcut rendered as a button in the range dialog. Labels
  * must stay retrospective/relative (see "Range mode" in the file header), never deadline or urgency
- * framing; the default set is validated against `scanForCoerciveLanguage` in the a11y test. */
+ * framing; `date-picker.a11y.test.ts` pins the default labels. */
 export interface DatePickerPreset {
   readonly label: string;
   readonly range: DateRange;
@@ -387,7 +386,7 @@ function presetOutOfBounds(range: CivilRange | null, bounds: DateBounds): boolea
 }
 
 /** The default preset set (see "Range mode" in the file header): calm, retrospective/relative labels
- * only, validated against `scanForCoerciveLanguage` in the a11y test. Computed at render time (like
+ * only, pinned by `date-picker.a11y.test.ts`. Computed at render time (like
  * every other `todayCivil()` call in this file) so "today" is always current, never a stale value
  * captured once at module load. */
 function defaultDateRangePresets(): ReadonlyArray<DatePickerPreset> {
@@ -543,9 +542,9 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // flowed text: the formatted date, or for the range trigger a longer "Jun 20, 2026 – Jun 26, 2026"
 // string. At 320px with the four text-spacing overrides applied (1.5x line-height, 0.12em
 // letter-spacing, 0.16em word-spacing), the range trigger's text wraps to a second line, which a
-// fixed `h-10` clips (`scrollHeight: 40` vs. `clientHeight: 38`; `gallery-usability.spec.ts`
-// covers this). `min-h-10` keeps the usual single-line 40px height while letting the button grow to
-// fit a wrapped second line.
+// fixed `h-10` clips (`scrollHeight: 40` vs. `clientHeight: 38`, measured when this was written;
+// no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
+// usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
   'flex min-h-10 w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-sm text-app-fg focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
@@ -561,19 +560,20 @@ const triggerBase =
 // generated-CSS source order, while the attribute variant's higher specificity wins deterministically.
 // `min-w-0 flex-1` (not `w-full`) keeps the field shrinking inside its flex row instead of pushing
 // the trigger past the viewport at 320px: a flex item's default `min-width: auto` floors at its
-// content width, which fails the page-level reflow check in `gallery-usability.spec.ts`.
+// content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
+// scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
   'h-10 min-w-0 flex-1 rounded-[var(--radius-md)] border border-border-control bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is
 // the WRAPPER's `flex-1 min-w-0` that lets two fields plus the trigger shrink instead of pushing the
-// page past 320px (the reflow failure mode `gallery-usability.spec.ts` measures).
+// page past 320px (the reflow failure `pnpm check:gallery` checks for in the light theme).
 const rangeEntryInputBase = `${entryInputBase} w-full`;
 // The endpoint wrapper uses `grow basis-40` with `flex-wrap` on the row rather than `flex-1`. With
 // two fields sharing one row inside `max-w-sm`, a 320px viewport leaves each field ~96px, and under
 // the SC 1.4.12 overrides (0.12em letter-spacing, 0.16em word-spacing) a `YYYY-MM-DD` value needs
-// 115px, so it clips horizontally (`gallery-usability.spec.ts`'s text-spacing sweep covers this). A
+// 115px, so it clips horizontally (no automated check in this repository applies these overrides). A
 // 10rem basis with wrapping lets the pair reflow onto two lines when the row cannot hold them, so
 // each field gets most of the container instead of half of a too-small one. `grow`/`basis-*` are
 // separate CSS properties (unlike `flex-1`, which is the `flex` shorthand and would fight `basis-*`
@@ -598,15 +598,15 @@ const dialogBase =
 //   and no text content, so a text-spacing override has nothing to act on and a fixed `h-7 w-7`
 //   carries no clipping risk.
 //
-//   SC 2.5.8 (Target Size (Minimum), AA): applies. `h-7 w-7` is 28px in `comfortable` but 22.39px
-//   under compact density's 0.8× rescale (measured by the rendered target-size gate).
+//   SC 2.5.8 (Target Size (Minimum), AA): applies. `h-7 w-7` is 28px at the default `--spacing`, but
+//   22.39px if a consumer's stylesheet rescales `--spacing` by 0.8 (this package ships no such
+//   rescale, and no automated check here measures rendered target sizes).
 //
-// So the fixed size stays and a density-independent px floor is added underneath it, which leaves
-// `comfortable` at 28px. An `h-8 w-8`/`min-h-8 min-w-8` bump would also fix compact, but only by
-// enlarging `comfortable` from 28px to 32px, a visible change to the density every user gets by
-// default. `dayBase` below and `entryTriggerBase` above use `min-h-*`/`min-w-*` spacing steps because
-// their comfortable sizes (32px, 40px) are large enough to survive the rescale on their own; this one
-// is not.
+// So the fixed size stays and a spacing-independent px floor is added underneath it, which leaves
+// the default size at 28px. An `h-8 w-8`/`min-h-8 min-w-8` bump would also survive a rescale, but only
+// by enlarging the default from 28px to 32px, a visible change for every consumer. `dayBase` below
+// and `entryTriggerBase` above use `min-h-*`/`min-w-*` spacing steps because their default sizes
+// (32px, 40px) are large enough to survive a 0.8 rescale on their own; this one is not.
 // Both axes here: the chevrons are square icon-only shells, so neither dimension has a text label
 // whose content floor an explicit `min-*` could displace (see target-size.ts's header).
 // `bg-transparent` on every popup button below: without a CSS reset (the island stylesheet ships
@@ -614,7 +614,8 @@ const dialogBase =
 // `color-scheme` and puts the muted text below 4.5:1.
 const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-[var(--radius-md)] bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
-// across all 5 themes (see gallery-a11y.spec.ts's contrast notes). It is used via `var()`
+// in every theme `catppuccin-contrast.test.ts` covers (light, dark, high-contrast and the four
+// Catppuccin flavors). It is used via `var()`
 // arbitrary values because, unlike `accent-soft`/`app-fg`, those two are not registered as bare
 // Tailwind color utilities in this config (the same reason `slider.ts` uses
 // `bg-[color:var(--accent-strong)]`).
@@ -656,12 +657,12 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // while letting the cell grow if 0.12em letter-spacing/0.16em word-spacing widens a two-digit number
 // past 32px. The 42 cells sit in a `<table>`'s `<td>`s, not a manual grid, so growth in one cell does
 // not desync the others' width. At 320/667/1024px no digit wraps or clips
-// (`gallery-usability.spec.ts`'s SC 1.4.12 suite), so the floor is a guard rather than a fix
+// (checked by hand when this was written), so the floor is a guard rather than a fix
 // for an observed clip.
 //
 // `data-[disabled]`: a day outside an optional `min`/`max` window. It renders `text-text-muted` rather
 // than an `opacity-50` fade: an opacity-faded disabled control is a real contrast problem that
-// axe-core does not measure once `aria-disabled="true"` is present (see `gallery-a11y.spec.ts`). The
+// axe-core does not measure once `aria-disabled="true"` is present. The
 // cell also carries `aria-disabled="true"` (accessibility tree) alongside the `data-*` styling seam,
 // the ADR-0008 pairing the rest of this file uses.
 // `forced-colors:data-[disabled]:line-through`: `text-text-muted` is color-only and collapses under
@@ -1000,8 +1001,7 @@ export class DatePickerElement extends HTMLElementBase {
   }
 
   /** Factual, locale-formatted statement of the accepted window, free of "must"/"deadline"/urgency
-   * framing. The host app's calm-language guardrail (`scanForCoerciveLanguage`) is an app-side check, and
-   * the default copy StateBloom ships passes it without an exemption. */
+   * framing. */
   #defaultOutOfRangeMessage(config: DatePickerConfiguration): string {
     const { max, min } = resolveBounds(config);
     const locale = this.#locale();
@@ -1877,12 +1877,12 @@ export class DatePickerElement extends HTMLElementBase {
         ${isRange ? this.#presetsTemplate(config) : nothing}
         <div class="mt-2 flex justify-end border-t border-border pt-2">
           <!-- Clear has no height of its own: py-1 plus text-xs's 16px line box lands it on exactly
-               24px in comfortable and 22.38px under compact density's 0.8x rescale (measured by the
-               rendered target-size gate). A px block floor fixes compact and is inert in comfortable.
+               24px at the default --spacing and 22.38px if a consumer rescales it by 0.8. A px
+               block floor fixes the rescaled case and is inert at the default.
                The centering utilities come with it because a min-height alone would leave the label
                top-aligned in the taller box; display is already blockified to flex by the
                justify-end parent row, so this moves no layout, only where the label sits. No inline
-               floor: the label makes this 41.97px wide even under compact, and an explicit
+               floor: the label makes this 41.97px wide even when rescaled, and an explicit
                min-width would displace the flex content floor (see target-size.ts). -->
           <button
             class="inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center rounded-[var(--radius-md)] bg-transparent px-2 py-1 text-xs text-text-muted hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"

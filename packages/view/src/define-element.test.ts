@@ -45,7 +45,7 @@ describe('defineElement', () => {
 
   // A collision that only warns and silently keeps the first registration is a correctness trap an
   // embedder can miss entirely. The default follows the repo-wide fail-loud-dev/fail-soft-prod
-  // convention (the host project's rules, and the shared `isProductionEnvironment()` in environment.ts): throw
+  // convention (the shared `isProductionEnvironment()` in environment.ts): throw
   // in dev/test, where an unexpected collision is always a real bug (the ADR-0006 addendum records
   // why HMR needs no dev exception), and warn-and-keep-first in production, so a registration
   // collision never crashes a production render. `onCollision` is the explicit override for either
@@ -64,8 +64,7 @@ describe('defineElement', () => {
 
     // The dev-throw message carries a stable doc anchor, so a coding agent hitting this collision
     // has a next step beyond "this is a bug". The substring check sits with this diagnostic's own
-    // coverage, so an edit that drops the anchor fails here too, not only in the separate
-    // scripts/check-diagnostic-doc-anchors.ts registry gate.
+    // coverage, so an edit that drops the anchor fails here too.
     it('names a public docs-site anchor pointing at its documentation', () => {
       const name = freshName();
       class FirstCtor extends HTMLElement {}

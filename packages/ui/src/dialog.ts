@@ -142,10 +142,10 @@ export interface AlertDialogOptions extends Omit<DialogOptions, 'description'> {
 }
 
 /**
- * Imperative handle over an open dialog. Its own type rather than a reuse of an app's
- * `OverlayHandle` (declared app-side, so it cannot be imported here), but structurally compatible
- * with it, so an app helper may declare `OverlayHandle` as its return type and hand this back
- * unchanged.
+ * Imperative handle over an open dialog. Its own type rather than a reuse of an application's
+ * `OverlayHandle` (which this package cannot import), but structurally compatible with such a
+ * type, so an application helper may declare `OverlayHandle` as its return type and hand this
+ * back unchanged.
  */
 export interface DialogHandle {
   /** Close the dialog, restore focus, and remove the element. Does not fire `onClose`. Idempotent. */
@@ -164,7 +164,7 @@ const dialogMessageClass = 'text-sm text-text-muted';
 // The `.catch` is a safety net for a caller that does not catch its own `onSelect` rejection: without
 // it a rejecting promise would be an unhandled rejection with no signal anywhere. It only logs via
 // `console.error`, never a toast or other user-facing surface: this is the generic `@statebloom/ui`
-// layer, which cannot decide what "the action failed" should look like in the app (that is the
+// layer, which cannot decide what "the action failed" should look like in an application (that is the
 // caller's job, per `DialogAction.onSelect`'s docstring).
 //
 // `onSelect()` itself is called synchronously, on the same tick as the click; only the `.catch` is

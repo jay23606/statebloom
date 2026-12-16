@@ -10,7 +10,8 @@ import {
 
 // The slider's three-part direction-sensitive system, asserted as a unit:
 //   1. the inline inset that positions the range/thumbs/marks (`inset-inline-start`, which mirrors
-//      with the writing direction; asserted here structurally, and measured in the gallery E2E);
+//      with the writing direction; asserted here structurally, and not measured in a browser by any
+//      check in this repository);
 //   2. the pointer-to-value math (`clientX` to ratio), which must measure from the inline-start edge;
 //   3. the keyboard mapping's horizontal pair (`ArrowRight`/`ArrowLeft`).
 // Every inversion assertion below is paired with a guard that the block axis did not invert

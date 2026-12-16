@@ -1,26 +1,21 @@
 // Package-local test setup for @statebloom/ui's a11y/unit suites.
 //
-// It provides only what the suites depend on and nothing from the app's `src/test/setup.ts` (MSW
-// server, i18n bootstrap, app custom-element preloads): a generic styled primitive has no network,
-// no i18n, and no app element, and the package stays free of the host app coupling.
+// It provides only what the suites depend on: a generic styled primitive has no network, no i18n
+// and no application element, so none of those is set up here.
 //
 //   • jest-dom matchers  — the suites assert with `toHaveAttribute`, `toBeChecked`, etc.
 //   • jsdom polyfills    — jsdom omits `ResizeObserver` (slider track measurement), the
 //                          `contenteditable`→`isContentEditable` reflection, and
-//                          `HTMLDialogElement.showModal`/`close` (the date-picker popover). These
-//                          match the app's setup so behavior is identical.
-//   • lenient budget mode — as in the app suite: synthetic jsdom wall-clock timing has no relation
-//                          to real paint, so any incidental `measureBudget` call stays non-throwing
-//                          in the unit run (strict enforcement lives in the dev server / e2e).
+//                          `HTMLDialogElement.showModal`/`close` (the date-picker popover).
+//   • lenient budget mode — synthetic jsdom wall-clock timing has no relation to real paint, so any
+//                          incidental `measureBudget` call stays non-throwing in the unit run.
 //   • a fixture icon catalog — `avatar` and `date-picker` render `icon('User' | 'Calendar' |
 //                          'ArrowLeft' | 'ArrowRight')` through `@statebloom/view`'s generic icon
 //                          mechanism. A host registers its own catalog at boot; here a tiny
 //                          fixture registers exactly the names those two factories reference so the
-// a11y tests render an <svg> (in the real app, the host app's own catalog is
-//                          registered by `src/ui/icon.ts` at module load; see its header).
+// a11y tests render an <svg> (a consumer registers its own catalog at boot).
 // Registers jest-dom's matchers on vitest's `expect` and carries the `declare module 'vitest'` type
-// augmentation (so `toHaveAttribute`, `toBeChecked`, … type-check): the one-import form the app's
-// own setup uses.
+// augmentation (so `toHaveAttribute`, `toBeChecked`, … type-check).
 import '@testing-library/jest-dom/vitest';
 // `cn` is a plain join until the merge entry registers tailwind-merge; the suites assert the
 // consumer-override-wins contract, so load it the way a host does at boot.

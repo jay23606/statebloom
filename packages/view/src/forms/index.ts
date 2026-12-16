@@ -4,7 +4,7 @@
 // Zod-issue surfacing. The schema-driven `DeclarativeFormElement` lives in `@statebloom/ui/forms`
 // because it composes `@statebloom/ui` primitives, and the package graph runs `@statebloom/ui` ->
 // `@statebloom/view`, never the reverse (design_system_authoring.md §5k Rule 1).
-// No i18n, the host app or app coupling (enforced by `statebloom-layering-check`): the host
+// No i18n or application coupling: the host
 // injects message text and locale-change re-rendering via `configureDefaultFormMessages` /
 // `refreshMountedForms`, and validation is a plain `FormSchemaResult` discriminated union (no Zod
 // dependency). Also re-exported through the root barrel; this subpath is a tree-shakeable subset of

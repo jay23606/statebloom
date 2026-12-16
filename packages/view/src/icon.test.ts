@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Coverage for the icon-registry mechanism in `@statebloom/view`: registration, successful lookup,
 // sizing/aria wrapper behavior, and the unknown-name contract (fail loud in dev/test, fail soft in
-// production; the host project's rules). The host application's own icon catalog and the markup for its real
-// icon names are covered by the host application's test suite.
+// production). A consuming application's own icon catalog and the markup for its real
+// icon names are covered by that application's tests.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { svg, type TemplateResult } from 'lit-html';
 import { render } from './render.js';
@@ -46,8 +46,8 @@ describe('registerIcons + icon — registration and lookup', () => {
 
 // Directional entries. jsdom-class environments model neither `:dir()` nor layout, so this file
 // pins the markup contract only; whether the mirror happens under a right-to-left ancestor (and
-// does not inside an LTR island) is measured in a real browser by
-// `gallery-icon-rtl.spec.ts`.
+// does not inside an LTR island) needs a real browser, and no automated check in this repository
+// measures it.
 describe('registerIcons + icon — directional entries', () => {
   /** The rendered markup without lit's per-render marker comments, whose ids vary per render. */
   const markup = (el: Element): string => el.outerHTML.replaceAll(/<!--[^]*?-->/g, '');

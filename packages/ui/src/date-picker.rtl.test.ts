@@ -10,11 +10,10 @@ import { DatePickerElement, type SingleDatePickerConfiguration } from './date-pi
 //      on the user's visual left, while `ArrowUp`/`ArrowDown` (weeks), `Home`/`End` (reading
 //      order), and `PageUp`/`PageDown` (months) must not;
 //   3. the month-navigation chevrons must point the other way, because a "previous month" control
-//      at the inline start of a mirrored header is on the visual right. The host catalog's
+//      at the inline start of a mirrored header is on the visual right. The consumer catalog's
 //      directional `ArrowLeft`/`ArrowRight` entries mirror in CSS, so this file can only pin that
 //      the glyph names do not swap and that the mirror hook is present; jsdom has no `:dir()` or
-// layout. The mirror itself is measured in a real browser by `gallery-rtl.spec.ts`
-//      ("the calendar month-nav chevrons point the right way").
+// layout. No automated check in this repository measures the mirror in a real browser.
 // Every inversion assertion is paired with an explicit block-axis / reading-order guard: a suite
 // that only asserted the inversion would pass even if every key had been inverted.
 
