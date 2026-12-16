@@ -96,7 +96,7 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
   <iframe
     id="gallery-frame"
     title="StateBloom component gallery"
-    src={`/gallery/index.html?theme=${DEFAULT_THEME.id}`}
+    src={`/gallery/?theme=${DEFAULT_THEME.id}`}
     data-testid="gallery.iframe"
   />
 
@@ -109,7 +109,7 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
       if (!frame || !THEME_IDS.includes(themeId)) {
         return;
       }
-      frame.src = `/gallery/index.html?theme=${themeId}`;
+      frame.src = `/gallery/?theme=${themeId}`;
       for (const button of buttons) {
         const isActive = button.dataset.themeButton === themeId;
         button.setAttribute('aria-pressed', isActive ? 'true' : 'false');

@@ -28,8 +28,9 @@ The generated pages and `public/gallery/` are gitignored; never edit them by han
 `/components/` (`src/pages/components.astro`) embeds the component gallery in an iframe, with a
 theme switcher that reloads the iframe with `?theme=<id>`. The gallery is the workspace package
 `examples/gallery`; `scripts/sync-gallery.mjs` copies its build to `public/gallery/`, which Astro
-ships at `/gallery/index.html`. The page is at `/components/` because `/gallery/` is taken by the
-copied files.
+ships as `gallery/index.html`. The iframe points at `/gallery/`, the address the host serves that file
+from without a redirect. The page is at `/components/` because `/gallery/` is taken by the copied
+files.
 
 ## Deploy
 

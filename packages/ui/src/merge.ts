@@ -6,13 +6,15 @@ import { extendTailwindMerge } from 'tailwind-merge';
 import { setClassMerger } from './cn.js';
 
 // tailwind-merge only knows Tailwind's default scale. This package's own `@theme` tokens (tokens.json:
-// `shadow-raised`/`shadow-overlay`, `text-2xs`, `duration-fast`, `ease-standard`) must be registered
-// or a consumer `shadow-none`/`text-xs`/`duration-200` would sit beside the default instead of
+// `shadow-raised`/`shadow-overlay`/`shadow-toast`, `z-raised`/`z-overlay`/`z-toast`, `text-2xs`,
+// `duration-fast`, `ease-standard`) must be registered
+// or a consumer `shadow-none`/`text-xs`/`duration-200` or z-index class would sit beside the default instead of
 // replacing it. Keep this list in step with tokens.json.
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { shadow: ['raised', 'overlay'], text: ['2xs'] },
+    theme: { shadow: ['raised', 'overlay', 'toast'], text: ['2xs'] },
     classGroups: {
+      z: [{ z: ['raised', 'overlay', 'toast'] }],
       duration: [{ duration: ['fast'] }],
       ease: [{ ease: ['standard'] }],
     },
