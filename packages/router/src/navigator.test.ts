@@ -149,3 +149,61 @@ describe('createMemoryNavigator — URL resolution against the current entry', (
     expect(nav.getLocation().key).not.toBe(first);
   });
 });
+
+// The memory navigator's origin is `http://memory.invalid`. A target on any other origin throws the
+// same `TypeError` the History and Navigation API navigators throw, so a test sees what a browser
+// app does instead of a silently same-origin path.
+describe('createMemoryNavigator — targets on another origin', () => {
+  const rejected: ReadonlyArray<readonly [target: string, destination: string]> = [
+    ['//evil.example/x', 'http://evil.example'],
+    ['https://evil.example/x', 'https://evil.example'],
+    [String.raw`/\evil.example/x`, 'http://evil.example'],
+    [String.raw`\\evil.example/x`, 'http://evil.example'],
+    ['javascript:alert(1)', 'a javascript: URL'],
+    ['data:text/html,x', 'a data: URL'],
+  ];
+
+  for (const [target, destination] of rejected) {
+    for (const replace of [false, true]) {
+      it(`${replace ? 'replace' : 'push'} ${JSON.stringify(target)} throws and changes nothing`, () => {
+        const nav = createMemoryNavigator(['/a', '/b'], 0);
+        const listener = vi.fn();
+        nav.subscribe(listener);
+        const before = nav._entries().slice();
+        expect(() => nav.navigate(target, { replace })).toThrow(
+          new TypeError(
+            `Router navigation target resolves to ${destination}, not the current origin. The ` +
+              'router navigates within the app only; leave the site with location.assign() or a ' +
+              'plain link.'
+          )
+        );
+        expect(nav._entries()).toEqual(before);
+        expect(nav._index()).toBe(0);
+        expect(listener).not.toHaveBeenCalled();
+      });
+    }
+
+    it(`createHref and an initial entry reject ${JSON.stringify(target)}`, () => {
+      expect(() => createMemoryNavigator(['/a']).createHref(target)).toThrow(TypeError);
+      expect(() => createMemoryNavigator([target])).toThrow(TypeError);
+    });
+  }
+
+  it('names the origin without the credentials in the target', () => {
+    const nav = createMemoryNavigator(['/a']);
+    expect(() => nav.navigate('https://user:secret@evil.example/x')).toThrow(
+      /resolves to https:\/\/evil\.example, not/
+    );
+    expect(() => nav.navigate('https://user:secret@evil.example/x')).not.toThrow(/secret/);
+  });
+
+  it('accepts an absolute URL on its own origin and ordinary paths', () => {
+    const nav = createMemoryNavigator(['/a/b']);
+    nav.navigate('http://memory.invalid/same?q=1#h');
+    expect(nav.getLocation()).toMatchObject({ pathname: '/same', search: '?q=1', hash: '#h' });
+    for (const target of ['/abs', 'rel', '../up', '?q=2', '#frag']) {
+      expect(() => nav.navigate(target)).not.toThrow();
+    }
+    expect(nav.createHref('/x?y#z')).toBe('/x?y#z');
+  });
+});

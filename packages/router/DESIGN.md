@@ -46,3 +46,24 @@ auth-state change. A key comparison would call every such re-evaluation a naviga
 A page load is not a route change. Taking focus away from the start of the document on boot is
 hostile to the user, and announcing the view the user just opened is noise. A fresh document does
 need its title, so the first `apply()` writes only that.
+
+## sameOrigin.ts
+
+The consumer contract is in the README's
+[Resolving a navigation target](./README.md#resolving-a-navigation-target) section.
+
+A navigation target often comes from the URL itself, a `?next=` value after sign-in for example.
+Without a shared check, the three navigators would handle a target on another origin three ways: the
+Navigation API navigator would load the other site, the History navigator would throw the browser's
+`SecurityError` from `pushState`, and the memory navigator would drop the origin and keep the path,
+so a test of the sign-in flow would pass while production redirected off the site. One function,
+called by every navigator before it touches the platform, makes the three agree.
+
+The check throws instead of normalizing the target to a path. Turning `//evil.example/x` into
+`/evil.example/x` would navigate somewhere the caller did not ask for and hide the bug that let the
+value through; a throw surfaces it where the value is used. It is a `TypeError` because the
+argument has the wrong kind of value, the same class `new URL` throws for one it cannot parse.
+
+The target is resolved against `document.baseURI` and compared with `window.location.origin`,
+because that is what `pushState` and `navigation.navigate()` do: a relative target resolves against
+the document's base URL, and the result must be on the document's own origin.

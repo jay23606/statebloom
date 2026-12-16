@@ -51,4 +51,11 @@ describe('resolveTo', () => {
       '/workspaces/abc/projects/p/tasks'
     );
   });
+  it('throws for a result a browser would read as another host', () => {
+    expect(() => resolveTo('//evil.example/x', '/here')).toThrow(TypeError);
+    expect(() => resolveTo(String.raw`/\evil.example/x`, '/here')).toThrow(TypeError);
+    expect(() => resolveTo({ pathname: '//evil.example/x' }, '/here')).toThrow(TypeError);
+    expect(() => resolveTo(String.raw`\evil.example/x`, '/')).toThrow(TypeError);
+    expect(() => resolveTo('', '//evil.example/x')).toThrow(TypeError);
+  });
 });
