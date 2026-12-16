@@ -19,6 +19,20 @@ if (import.meta.env.DEV) {
 (`installRuntimeProfiler()` from `@statebloom/view`) that feed the render HUD and the inspector's
 Components tab. No other call is needed.
 
+### Production builds
+
+When `process.env.NODE_ENV` is `'production'`, `installStatebloomDevtools()` logs one `console.warn`,
+mounts nothing, installs no `window` hotkeys or runtime profilers, and returns a teardown that does
+nothing. A page with no bundler and no `process` is not treated as production. To ship the panels in
+a production build on purpose (a staging build, an internal tool), pass `allowInProduction: true`:
+
+```ts
+installStatebloomDevtools({ allowInProduction: true });
+```
+
+The check runs when the function is called, so it does not remove the package from your bundle.
+Keep the import behind `import.meta.env.DEV`, as above, to leave the code out of production builds.
+
 ## Render HUD (⌥⇧P)
 
 A page can hold 60 fps while every keypress waits behind a long task or a wide signal graph, so

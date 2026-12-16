@@ -601,8 +601,9 @@ it('increments on click', async () => {
     bare <code>lit-html</code>, not <code>LitElement</code>s, so the extension's
     <code>ReactiveElement</code>-based discovery never finds them. The browser's own Elements panel
     (light-DOM custom elements are just tags with inspectable children) covers the "see my tree" need
-    natively instead. Keep the install call behind a dev gate — the whole package tree-shakes out of
-    a production build.
+    natively instead. In a production build <code>installStatebloomDevtools</code> warns once and
+    installs nothing unless you pass <code>allowInProduction: true</code>. Keep the import behind a dev
+    gate as well — that is what keeps the whole package out of a production bundle.
   </p>
 
   <h2 id="translations">Framework translations</h2>
