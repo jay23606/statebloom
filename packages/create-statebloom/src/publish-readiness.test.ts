@@ -51,6 +51,8 @@ const THIRD_PARTY_REPOSITORIES: Record<string, string> = {
     'The schema of the shipped custom-elements.json, cited by the editor-support page.',
   'runem/lit-analyzer': 'The editor plugin the scaffold README and editor-support page recommend.',
   'dcastil/tailwind-merge': 'The overrides page compares class merging against tailwind-merge.',
+  'catppuccin/palette':
+    "The source of the palette behind `@statebloom/ui`'s optional Catppuccin themes; the attribution in NOTICE and the stylesheet header names it.",
   'ast-grep/ast-grep':
     "Each statebloom-lint-preset rule's `$schema` line names ast-grep's own rule schema.",
 };
