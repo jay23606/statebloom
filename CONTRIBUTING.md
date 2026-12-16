@@ -165,22 +165,39 @@ Rules for choosing:
 ## Releasing
 
 Packages are published by the Publish workflow (`.github/workflows/publish.yml`), dispatched by
-hand from the Actions tab of `statebloom/statebloom`. It runs `pnpm release` on a GitHub-hosted
-runner with npm trusted publishing: no npm token is stored anywhere, and every published tarball
-carries a provenance attestation that names the commit and workflow it was built from. Its
-`dry-run` input is ticked by default.
+hand from the Actions tab of `statebloom/statebloom` on `main`. It runs `pnpm release` on
+GitHub-hosted runners with npm trusted publishing: no npm token is stored anywhere, and every
+published tarball carries a provenance attestation that names the commit and workflow it was built
+from. Its `dry-run` input is ticked by default.
 
-A release publishes the versions `pnpm changeset version` wrote. Commit and push that result, then
-dispatch the workflow with `dry-run` ticked, then again with it unticked. The workflow cannot push
-git tags, so tag the release afterwards from an up-to-date checkout: `pnpm changeset git-tag`, then
-`git push origin --tags`.
+A release publishes the versions `pnpm changeset version` wrote. Commit and push that result to
+`main`, then dispatch the workflow from `main` with `dry-run` ticked, then again with it unticked.
+The workflow cannot push git tags, so tag the release afterwards from an up-to-date checkout:
+`pnpm changeset git-tag`, then `git push origin --tags`.
+
+A real publish runs as two jobs, so that the job able to publish runs none of the workspace's
+dependencies:
+
+- `pack` has no OIDC permission and runs outside the `npm-publish` environment. It fails at its
+  first step when the run is on a ref other than `main`. Otherwise it installs the workspace and
+  runs `pnpm release --pack-only release-pack`: the steps below up to the closure check, then
+  `pnpm changeset pack`, which packs the built output of every package whose version is not on the
+  registry yet and writes the publish plan. It uploads the tarballs and the plan as an artifact.
+- `publish` runs only on `main` and only after `pack` succeeded, in the `npm-publish` environment
+  with `id-token: write`. It installs nothing and builds nothing: it sets up Node, downloads the
+  artifact and runs `node scripts/statebloom-release.mjs --publish-packed release-pack`, which
+  repeats the repository and ref check, then runs `npm publish` with lifecycle scripts off on each
+  tarball, in the order of the plan (each package after the packages it depends on), and stops at
+  the first failure. `NPM_CONFIG_PROVENANCE=true` makes a package that cannot get a provenance
+  attestation fail to publish instead of publishing without one.
 
 `pnpm release` (`scripts/statebloom-release.mjs`) runs these steps and stops at the first failure,
 before anything is published:
 
 1. Inside GitHub Actions it refuses to start unless the workflow runs in `statebloom/statebloom`,
-   the repository `PUBLIC_REPO` (`site/scripts/lib/public-repo.mjs`) names. npm attaches
-   provenance only from a public repository that matches every manifest's `repository.url`
+   the repository `PUBLIC_REPO` (`site/scripts/lib/public-repo.mjs`) names, and on `main`
+   (`refs/heads/main`). npm attaches provenance only from a public repository that matches every
+   manifest's `repository.url`
    ([npm: generating provenance statements](https://docs.npmjs.com/generating-provenance-statements)).
    Outside GitHub Actions there is nothing to check.
 2. `pnpm pack:check` packs every package in `PUBLIC_PACKAGES`
@@ -192,23 +209,21 @@ before anything is published:
    first release every package is still private, so this step fails and lists them.
 4. `pnpm changeset publish`, with lifecycle scripts off, so it publishes the output step 2 built
    and checked. Arguments given to `pnpm release` are passed on, for example
-   `pnpm release --otp 123456`. Under pnpm, `changeset publish` publishes each package with
-   `pnpm publish`, which performs the trusted-publishing token exchange inside GitHub Actions. The
-   workflow sets `PNPM_CONFIG_PROVENANCE=true`, so a package that cannot get a provenance
-   attestation fails to publish instead of publishing without one.
+   `pnpm release --otp 123456`. The workflow does not run this step: `--pack-only` packs instead,
+   and the `publish` job publishes the tarballs.
 
 `pnpm release --dry-run`, the workflow's default, publishes nothing. It runs the pack check
 unchanged, fails on the closure and unlisted-package findings of step 3, and lists without failing
-what blocks a real publish: each package still `"private": true`, and a repository step 1 would
-refuse. Then it runs `pnpm publish --dry-run` for each package in `PUBLIC_PACKAGES`, in that order,
-with lifecycle scripts off: this packs the output the pack check built exactly as the publish
-would and prints each `<name>@<version>` with the registry it would go to. The dry run
+what blocks a real publish: each package still `"private": true`, and a repository or ref step 1
+would refuse. Then it runs `pnpm publish --dry-run` for each package in `PUBLIC_PACKAGES`, in that
+order, with lifecycle scripts off: this packs the output the pack check built exactly as the
+publish would and prints each `<name>@<version>` with the registry it would go to. The dry run
 is a separate job outside the `npm-publish` environment, so it waits for no approval and makes no
 trusted-publishing token exchange. A dry run does not show which versions are already on the
 registry, whether the registry would accept an upload, whether a trusted publisher matches the
 repository, workflow file and environment, or whether a provenance attestation would be accepted;
-only a real publish tests those. A real publish runs in the `npm-publish` environment: the job
-waits until its required reviewer approves the run.
+only a real publish tests those. The `publish` job of a real publish runs in the `npm-publish`
+environment: it waits until its required reviewer approves the run.
 
 Before the first publish through the workflow, an owner of the npm organization sets up:
 
@@ -223,8 +238,12 @@ Before the first publish through the workflow, an owner of the npm organization 
   repository;
 - the `private` flags: no package in `PUBLIC_PACKAGES` is still `"private": true`;
 - the GitHub environment `npm-publish` (repository Settings, Environments, New environment) with a
-  required reviewer, who approves each real publish before its job starts. Required reviewers are
-  available on a public repository on the Free plan, which a provenance publish needs anyway;
+  required reviewer, who approves each real publish before its job starts, and a deployment branch
+  rule that allows `main` only (Deployment branches and tags, Selected branches and tags, add
+  `main`). The workflow and `pnpm release` both refuse another ref, but a dispatch from another
+  branch runs that branch's copy of them; the branch rule is the check such a dispatch cannot
+  change. Required reviewers and deployment branch rules are available on a public repository on
+  the Free plan, which a provenance publish needs anyway;
 - a trusted publisher on each of the twelve packages: GitHub Actions, organization `statebloom`,
   repository `statebloom`, workflow file `publish.yml`, environment `npm-publish`, with
   `npm publish` allowed (a new configuration allows only `npm stage publish` unless `npm publish`

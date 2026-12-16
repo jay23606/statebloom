@@ -19,9 +19,11 @@ import {
   packCheckCutoff,
   packCheckInstallArgs,
   packCheckInstallHint,
+  packedReleases,
   prepackFinding,
   PUBLIC_PACKAGES,
-  publishRepositoryFinding,
+  PUBLISH_REF,
+  publishSourceFindings,
   readPackCheckInstall,
   readWorkspaceManifests,
   releaseArguments,
@@ -131,18 +133,86 @@ describe('release check by mode', () => {
 
 describe('release arguments', () => {
   it('passes every argument on to changeset publish in a real publish', () => {
-    expect(releaseArguments([])).toEqual({ dryRun: false, publishArgs: [] });
+    expect(releaseArguments([])).toEqual({ mode: 'publish', publishArgs: [] });
     expect(releaseArguments(['--otp', '123456'])).toEqual({
-      dryRun: false,
+      mode: 'publish',
       publishArgs: ['--otp', '123456'],
     });
   });
 
   it('takes --dry-run alone', () => {
-    expect(releaseArguments(['--dry-run'])).toEqual({ dryRun: true, publishArgs: [] });
+    expect(releaseArguments(['--dry-run'])).toEqual({ mode: 'dry-run' });
     expect(() => releaseArguments(['--dry-run', '--otp', '123456'])).toThrow(
       '`--dry-run` takes no other arguments; got --otp 123456.'
     );
+    expect(() => releaseArguments(['--pack-only', 'out', '--dry-run'])).toThrow(
+      '`--dry-run` takes no other arguments'
+    );
+  });
+
+  it('takes --pack-only and --publish-packed with a directory and nothing else', () => {
+    expect(releaseArguments(['--pack-only', 'release-pack'])).toEqual({
+      mode: 'pack-only',
+      dir: 'release-pack',
+    });
+    expect(releaseArguments(['--publish-packed', 'release-pack'])).toEqual({
+      mode: 'publish-packed',
+      dir: 'release-pack',
+    });
+    for (const args of [
+      ['--publish-packed'],
+      ['--publish-packed', '--otp'],
+      ['--publish-packed', 'release-pack', '--otp', '123456'],
+      ['release-pack', '--publish-packed'],
+      ['--pack-only', 'release-pack', '--publish-packed', 'release-pack'],
+    ]) {
+      expect(() => releaseArguments(args), args.join(' ')).toThrow(
+        'takes one other argument, a directory'
+      );
+    }
+  });
+});
+
+describe('packed releases', () => {
+  const release = (name: string, kind = 'publish') => ({
+    kind,
+    name,
+    version: '0.2.0',
+    access: 'public',
+    tag: 'latest',
+    tarball: { path: `packages/${name.replace('@', '').replace('/', '-')}-0.2.0.tgz` },
+  });
+
+  it('lists every publish entry of the plan in plan order, level by level', () => {
+    const plan = {
+      version: 1,
+      plan: [[release('@x/core')], [release('@x/view'), release('@x/tag-only', 'tag-only')]],
+    };
+    expect(packedReleases(plan)).toEqual([
+      {
+        name: '@x/core',
+        version: '0.2.0',
+        access: 'public',
+        tag: 'latest',
+        tarball: 'packages/x-core-0.2.0.tgz',
+      },
+      {
+        name: '@x/view',
+        version: '0.2.0',
+        access: 'public',
+        tag: 'latest',
+        tarball: 'packages/x-view-0.2.0.tgz',
+      },
+    ]);
+    expect(packedReleases({ version: 1, plan: [] })).toEqual([]);
+  });
+
+  it('refuses a file that is not a version 1 plan', () => {
+    for (const file of [null, {}, { version: 2, plan: [] }, { version: 1 }, [[release('@x/a')]]]) {
+      expect(() => packedReleases(file), JSON.stringify(file)).toThrow(
+        'not a version 1 publish plan'
+      );
+    }
   });
 });
 
@@ -165,23 +235,54 @@ describe('publish repository', () => {
 
   const repo = 'https://github.com/statebloom/statebloom';
 
-  it('allows a real publish outside GitHub Actions or from the public repository', () => {
-    expect(publishRepositoryFinding({}, repo)).toBeNull();
-    expect(publishRepositoryFinding({ GITHUB_REPOSITORY: 'someone/fork' }, repo)).toBeNull();
-    const actions = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'statebloom/statebloom' };
-    expect(publishRepositoryFinding(actions, repo)).toBeNull();
+  const actions = {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY: 'statebloom/statebloom',
+    GITHUB_REF: 'refs/heads/main',
+  };
+
+  it('allows a real publish outside GitHub Actions or from main of the public repository', () => {
+    expect(publishSourceFindings({}, repo)).toEqual([]);
+    const fork = { GITHUB_REPOSITORY: 'someone/fork', GITHUB_REF: 'refs/heads/topic' };
+    expect(publishSourceFindings(fork, repo)).toEqual([]);
+    expect(publishSourceFindings(actions, repo)).toEqual([]);
   });
 
   it('refuses a real publish from another repository inside GitHub Actions, naming both', () => {
     for (const GITHUB_REPOSITORY of ['example-org/statebloom', 'StateBloom/statebloom']) {
-      const finding = publishRepositoryFinding({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY }, repo);
-      expect(finding).toContain(`runs in ${GITHUB_REPOSITORY}`);
-      expect(finding).toContain('only from statebloom/statebloom');
-      expect(finding).toContain('PUBLIC_REPO');
+      const findings = publishSourceFindings({ ...actions, GITHUB_REPOSITORY }, repo);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toContain(`runs in ${GITHUB_REPOSITORY}`);
+      expect(findings[0]).toContain('only from statebloom/statebloom');
+      expect(findings[0]).toContain('PUBLIC_REPO');
     }
-    expect(publishRepositoryFinding({ GITHUB_ACTIONS: 'true' }, repo)).toContain(
-      'runs in an unnamed repository'
-    );
+    expect(publishSourceFindings({ ...actions, GITHUB_REPOSITORY: undefined }, repo)).toEqual([
+      expect.stringContaining('runs in an unnamed repository'),
+    ]);
+  });
+
+  it('refuses a real publish from any ref but main inside GitHub Actions, naming both', () => {
+    for (const GITHUB_REF of [
+      'refs/heads/topic',
+      'refs/heads/main-fix',
+      'refs/heads/Main',
+      'refs/tags/v0.2.0',
+      'refs/pull/7/merge',
+      'main',
+    ]) {
+      const findings = publishSourceFindings({ ...actions, GITHUB_REF }, repo);
+      expect(findings, GITHUB_REF).toHaveLength(1);
+      expect(findings[0]).toContain(`runs on ${GITHUB_REF}`);
+      expect(findings[0]).toContain(`only from ${PUBLISH_REF}`);
+    }
+    expect(publishSourceFindings({ ...actions, GITHUB_REF: undefined }, repo)).toEqual([
+      expect.stringContaining('runs on an unnamed ref'),
+    ]);
+    const elsewhere = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'someone/fork' };
+    expect(publishSourceFindings(elsewhere, repo)).toEqual([
+      expect.stringContaining('runs in someone/fork'),
+      expect.stringContaining('runs on an unnamed ref'),
+    ]);
   });
 });
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // StateBloom release: the one command that publishes. In order, stopping at the first failure:
-//   0. inside GitHub Actions, the repository gate (`publishRepositoryFinding` in
+//   0. inside GitHub Actions, the source gate (`publishSourceFindings` in
 //      scripts/lib/statebloom-publish.mjs): a real publish runs only in the repository
-//      `PUBLIC_REPO` names, the one npm checks each provenance attestation against. Checked before
-//      anything is built; outside GitHub Actions there is nothing to check;
+//      `PUBLIC_REPO` names, the one npm checks each provenance attestation against, and only from
+//      `PUBLISH_REF` (`main`). Checked before anything is built; outside GitHub Actions there is
+//      nothing to check;
 //   1. `pnpm run pack:check` packs every package in `PUBLIC_PACKAGES` (each `prepack` builds it),
 //      checks the tarballs and installs them into a clean project;
 //   2. `releaseCheck` over the workspace manifests: no package in `PUBLIC_PACKAGES` is still
@@ -20,26 +21,43 @@
 // Under pnpm, `changeset publish` publishes each package with `pnpm publish`. Inside GitHub Actions
 // with `id-token: write`, `pnpm publish` exchanges the job's OIDC token for a short-lived npm token
 // (trusted publishing), and with `PNPM_CONFIG_PROVENANCE=true` it attaches a provenance
-// attestation or fails; the `publish` job of .github/workflows/publish.yml, which runs in the
-// `npm-publish` environment the trusted publishers name, sets both up.
+// attestation or fails.
+//
+// .github/workflows/publish.yml splits a real publish in two, so the job holding `id-token: write`
+// installs, builds and runs nothing from the workspace's dependencies:
+//   - `pnpm release --pack-only <dir>` runs steps 0 to 2, then, in place of step 3,
+//     `pnpm changeset pack --out-dir <dir>` with lifecycle scripts off: it packs the output step 1
+//     built into `<dir>/packages/` (`workspace:` specifiers rewritten, as `pnpm publish` does) and
+//     writes `<dir>/publish-plan.json`, the packages whose version is not on the registry yet, in
+//     the dependency levels `changeset publish` would publish them in. It publishes nothing.
+//   - `node scripts/statebloom-release.mjs --publish-packed <dir>` runs step 0, then
+//     `npm publish <tarball> --ignore-scripts` for each package in that plan, in plan order, with
+//     the plan's `--access` and `--tag`, stopping at the first failure. It builds nothing, runs no
+//     lifecycle script, and imports nothing outside this repository, so it runs without
+//     `pnpm install`. Inside GitHub Actions with `id-token: write`, `npm publish` makes the
+//     trusted-publishing exchange, and with `NPM_CONFIG_PROVENANCE=true` it attaches a provenance
+//     attestation or fails. No git tag is created.
 //
 // `pnpm release --dry-run` publishes nothing. Step 0 does not stop it. Step 2 fails on closure and
 // unlisted-package findings and lists, without failing, what blocks a real publish: each package
-// still `"private": true` and a repository step 0 would refuse. Step 3 becomes
+// still `"private": true` and a repository or ref step 0 would refuse. Step 3 becomes
 // `pnpm publish --dry-run` for each package in `PUBLIC_PACKAGES`, in that order, from its
 // directory, with lifecycle scripts off: it packs the output step 1 built exactly as the publish
 // would (`workspace:` specifiers rewritten, which `npm publish` would not do) and prints each
 // `<name>@<version>` and the registry it would go to. `changeset publish` has no dry run.
 //
-// Usage: `pnpm release [--dry-run | <changeset publish arguments>]`, from the repository root,
-// after `pnpm changeset version` has been committed. Exit: 0 when the publish or dry run
-// succeeded; 1 when a step failed, with the step named and nothing published.
+// Usage: `pnpm release [--dry-run | --pack-only <dir> | --publish-packed <dir> |
+// <changeset publish arguments>]`, from the repository root, after `pnpm changeset version` has
+// been committed. Exit: 0 when the publish, pack or dry run succeeded; 1 when a step failed, with
+// the step named.
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  packedReleases,
   PUBLIC_PACKAGES,
-  publishRepositoryFinding,
+  publishSourceFindings,
   readWorkspaceManifests,
   releaseArguments,
   releaseCheck,
@@ -58,6 +76,41 @@ function run(cmd, args, env = process.env, dir = '.') {
   return result.status === 0;
 }
 
+/**
+ * `--publish-packed <dir>`: `npm publish` each tarball of the plan `--pack-only` wrote into `dir`,
+ * in plan order, stopping at the first failure.
+ *
+ * @param {string} dir An absolute path.
+ */
+function publishPacked(dir) {
+  let releases;
+  try {
+    releases = packedReleases(JSON.parse(readFileSync(join(dir, 'publish-plan.json'), 'utf8')));
+  } catch (error) {
+    console.error('\n[release] FAILED at step "publish-plan"; nothing was published:');
+    console.error(`  - ${/** @type {Error} */ (error).message}`);
+    return 1;
+  }
+  if (releases.length === 0) {
+    console.log('\n[release] the publish plan lists no package: every version is on the registry.');
+    return 0;
+  }
+  for (const [index, release] of releases.entries()) {
+    const tarball = join(dir, release.tarball);
+    const args = ['publish', tarball, '--access', release.access, '--tag', release.tag];
+    if (!run('npm', [...args, '--ignore-scripts'])) {
+      const published = releases.slice(0, index).map(({ name, version }) => `${name}@${version}`);
+      console.error(
+        `\n[release] FAILED at step "publish" for ${release.name}@${release.version}; ` +
+          `published before it: ${published.length > 0 ? published.join(', ') : 'nothing'}.`
+      );
+      return 1;
+    }
+  }
+  console.log(`\n[release] published ${releases.length} packages.`);
+  return 0;
+}
+
 function main() {
   let mode;
   try {
@@ -66,14 +119,16 @@ function main() {
     console.error(`[release] ${/** @type {Error} */ (error).message}`);
     return 1;
   }
-  const { dryRun, publishArgs } = mode;
+  const dryRun = mode.mode === 'dry-run';
 
-  const repositoryFinding = publishRepositoryFinding(process.env);
-  if (repositoryFinding !== null && !dryRun) {
-    console.error('\n[release] FAILED at step "repository"; nothing was built or published:');
-    console.error(`  - ${repositoryFinding}`);
+  const sourceFindings = publishSourceFindings(process.env);
+  if (sourceFindings.length > 0 && !dryRun) {
+    console.error('\n[release] FAILED at step "source"; nothing was built or published:');
+    for (const finding of sourceFindings) console.error(`  - ${finding}`);
     return 1;
   }
+
+  if (mode.mode === 'publish-packed') return publishPacked(resolve(mode.dir));
 
   if (!run('pnpm', ['run', 'pack:check'])) {
     console.error('\n[release] FAILED at step "pack-check"; nothing was published.');
@@ -90,8 +145,17 @@ function main() {
   }
 
   const publishEnv = { ...process.env, pnpm_config_ignore_scripts: 'true' };
-  if (!dryRun) {
-    if (!run('pnpm', ['changeset', 'publish', ...publishArgs], publishEnv)) {
+  if (mode.mode === 'pack-only') {
+    const dir = resolve(mode.dir);
+    if (!run('pnpm', ['changeset', 'pack', '--out-dir', dir], publishEnv)) {
+      console.error('\n[release] FAILED at step "pack"; nothing was published.');
+      return 1;
+    }
+    console.log(`\n[release] packed into ${dir}; nothing was published.`);
+    return 0;
+  }
+  if (mode.mode === 'publish') {
+    if (!run('pnpm', ['changeset', 'publish', ...mode.publishArgs], publishEnv)) {
       console.error('\n[release] FAILED at step "publish".');
       return 1;
     }
@@ -110,7 +174,7 @@ function main() {
   }
   const count = PUBLIC_PACKAGES.length;
   console.log(`\n[release] dry run passed for ${count} packages; nothing was published.`);
-  const blockers = [...blocksPublish, ...(repositoryFinding === null ? [] : [repositoryFinding])];
+  const blockers = [...blocksPublish, ...sourceFindings];
   if (blockers.length > 0) {
     console.log('[release] each of these blocks a real publish:');
     for (const blocker of blockers) console.log(`  - ${blocker}`);

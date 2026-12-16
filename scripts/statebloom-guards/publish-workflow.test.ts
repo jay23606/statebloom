@@ -1,9 +1,12 @@
 // The publish workflow's invariants (.github/workflows/publish.yml): it runs only when dispatched
 // by hand, a dispatch is a dry run unless someone unticks `dry-run`, the OIDC permission sits on
 // the publish job and nowhere above it, the publish job alone runs in the `npm-publish`
-// environment (so a dry run never waits for an approval), every action is pinned to a commit, no
-// secret reaches it, and an input reaches a shell only through `env:`. Each rule must report a planted violation and
-// pass without it; the last case holds the committed workflow to every rule.
+// environment (so a dry run never waits for an approval), a real publish runs only from `main`
+// (the pack job fails first on any other ref, the publish job's condition names `main`), the
+// publish job installs and builds nothing (the pack job does, without the OIDC permission), every
+// action is pinned to a commit, no secret reaches it, and an input reaches a shell only through
+// `env:`. Each rule must report a planted violation and pass without it; the last case holds the
+// committed workflow to every rule.
 //
 // No YAML parser is a dependency of the workspace root (js-yaml belongs to site/, which installs
 // separately), so the rules read the text with anchored, indentation-aware patterns. The workflow
@@ -48,6 +51,15 @@ const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40} # v\d/;
 
 /** An input reaching a step through its `env:` block: `NAME: ${{ inputs.<name> }}`. */
 const INPUT_IN_ENV = /^[A-Z][A-Z0-9_]*: \$\{\{ inputs\.[\w-]+ \}\}$/;
+
+/** The publish job's condition: a real publish, from `main` only. */
+const PUBLISH_IF = `if: "!inputs.dry-run && github.ref == 'refs/heads/main'"`;
+
+/** The pack job's first step condition: the run is on any ref but `main`. */
+const NOT_MAIN_IF = "if: github.ref != 'refs/heads/main'";
+
+/** A step that installs, builds or runs workspace scripts. */
+const INSTALL_OR_BUILD = /\bpnpm\b|\bnpx\b|\bnpm (?:install|i|ci|run|exec|rebuild|pack)\b/;
 
 /**
  * Every rule `text` (a publish workflow) breaks, each a sentence naming the rule.
@@ -102,16 +114,46 @@ function publishWorkflowFindings(text: string): string[] {
 
   const jobs = lineAt(lines, /^jobs:$/, 0);
   const publishJob = jobs === -1 ? -1 : lineAt(lines, /^publish:$/, 2, jobs);
+  const packJob = jobs === -1 ? -1 : lineAt(lines, /^pack:$/, 2, jobs);
   const dryRunJob = jobs === -1 ? -1 : lineAt(lines, /^dry-run:$/, 2, jobs);
   const publishEntries = publishJob === -1 ? [] : entries(lines, publishJob);
+  const packEntries = packJob === -1 ? [] : entries(lines, packJob);
   const dryRunJobEntries = dryRunJob === -1 ? [] : entries(lines, dryRunJob);
   if (
     !publishEntries.includes('environment: npm-publish') ||
-    !publishEntries.includes("if: '!inputs.dry-run'")
+    !publishEntries.includes(PUBLISH_IF) ||
+    !publishEntries.includes('needs: pack')
   ) {
     findings.push(
-      "The `publish` job must run only on a real publish (`if: '!inputs.dry-run'`) and in " +
-        `\`environment: npm-publish\`, whose required reviewer approves it; found ${JSON.stringify(publishEntries.filter((entry) => /^(?:if|environment):/.test(entry)))}.`
+      `The \`publish\` job must run only on a real publish from main (\`${PUBLISH_IF}\`), after ` +
+        '`pack` (`needs: pack`), and in `environment: npm-publish`, whose required reviewer ' +
+        `approves it; found ${JSON.stringify(publishEntries.filter((entry) => /^(?:if|environment|needs):/.test(entry)))}.`
+    );
+  }
+
+  const publishSteps = publishJob === -1 ? [] : body(lines, publishJob).map((line) => line.trim());
+  const installs = publishSteps.filter((line) => INSTALL_OR_BUILD.test(line));
+  if (installs.length > 0) {
+    findings.push(
+      'The `publish` job holds `id-token: write`, so it installs and builds nothing; the `pack` ' +
+        `job does that. Found ${JSON.stringify(installs)}.`
+    );
+  }
+
+  const packSteps = packJob === -1 ? [] : body(lines, packJob).map((line) => line.trim());
+  const refusal = packSteps.findIndex((line) => line.replace(/^- /, '') === NOT_MAIN_IF);
+  const firstAction = packSteps.findIndex((line) => /^(?:- )?uses:/.test(line));
+  if (
+    !packEntries.includes("if: '!inputs.dry-run'") ||
+    packEntries.some((entry) => /^environment:/.test(entry)) ||
+    refusal === -1 ||
+    (firstAction !== -1 && firstAction < refusal) ||
+    !packSteps.slice(refusal).includes('exit 1')
+  ) {
+    findings.push(
+      "The `pack` job must run only on a real publish (`if: '!inputs.dry-run'`), outside any " +
+        '`environment`, and fail at its first step on a ref other than main ' +
+        `(\`${NOT_MAIN_IF}\`, then \`exit 1\`); found ${JSON.stringify(packEntries.filter((entry) => /^(?:if|environment):/.test(entry)))}.`
     );
   }
   if (
@@ -182,8 +224,29 @@ jobs:
         with:
           persist-credentials: false
       - run: pnpm release --dry-run
-  publish:
+  pack:
     if: '!inputs.dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Refuse a ref other than main
+        ${NOT_MAIN_IF}
+        run: |
+          echo "::error::Not main."
+          exit 1
+      - uses: actions/checkout@${SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@${SHA} # v6.1.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release --pack-only release-pack
+      - uses: actions/upload-artifact@${SHA} # v7.0.2
+        with:
+          name: release-pack
+          path: release-pack/
+  publish:
+    needs: pack
+    ${PUBLISH_IF}
     environment: npm-publish
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -194,9 +257,11 @@ jobs:
       - uses: actions/checkout@${SHA} # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@${SHA} # v6.1.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm release --no-git-tag
+      - uses: actions/download-artifact@${SHA} # v8.0.2
+        with:
+          name: release-pack
+          path: release-pack
+      - run: node scripts/statebloom-release.mjs --publish-packed release-pack
 `;
 
 describe('publish workflow', () => {
@@ -255,9 +320,63 @@ describe('publish workflow', () => {
     },
     {
       name: 'a publish job that also runs on a dry run',
-      from: "    if: '!inputs.dry-run'\n",
+      from: `    ${PUBLISH_IF}\n`,
+      to: "    if: github.ref == 'refs/heads/main'\n",
+      expected: '`publish` job must run only on a real publish',
+    },
+    {
+      name: 'a publish job that runs from any ref',
+      from: PUBLISH_IF,
+      to: "if: '!inputs.dry-run'",
+      expected: '`publish` job must run only on a real publish from main',
+    },
+    {
+      name: 'a publish job that does not wait for the pack job',
+      from: '    needs: pack\n',
       to: '',
       expected: '`publish` job must run only on a real publish',
+    },
+    {
+      name: 'an install in the publish job',
+      from: '      - run: node scripts/',
+      to: '      - run: pnpm install --frozen-lockfile\n      - run: node scripts/',
+      expected: 'installs and builds nothing',
+    },
+    {
+      name: 'a build in the publish job',
+      from: '      - run: node scripts/',
+      to: '      - run: npm ci && npm run build\n      - run: node scripts/',
+      expected: 'installs and builds nothing',
+    },
+    {
+      name: 'a pack job in the environment',
+      from: "    if: '!inputs.dry-run'\n",
+      to: "    if: '!inputs.dry-run'\n    environment: npm-publish\n",
+      expected: '`pack` job must run only on a real publish',
+    },
+    {
+      name: 'a pack job with the OIDC permission',
+      from: "    if: '!inputs.dry-run'\n",
+      to: "    if: '!inputs.dry-run'\n    permissions:\n      id-token: write\n",
+      expected: 'One job, the publish job',
+    },
+    {
+      name: 'a pack job that does not refuse another ref',
+      from: `        ${NOT_MAIN_IF}\n`,
+      to: '',
+      expected: '`pack` job must run only on a real publish',
+    },
+    {
+      name: 'a pack job that refuses another ref after checking out',
+      from: '      - name: Refuse a ref other than main\n',
+      to: `      - uses: actions/checkout@${SHA} # v7.0.1\n      - name: Refuse a ref other than main\n`,
+      expected: '`pack` job must run only on a real publish',
+    },
+    {
+      name: 'a pack job that only warns on another ref',
+      from: '          exit 1\n',
+      to: '',
+      expected: '`pack` job must run only on a real publish',
     },
     {
       name: 'a dry-run job in the environment',
