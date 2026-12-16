@@ -70,7 +70,9 @@ otherwise), so code beside the store records into the same buffer. `traceNetwork
 how a sync adapter records the inbound network: `request('snapshot')` per fetch, the stream's
 connected time from `connected`, `alive` (a heartbeat), `dropped` and `stopped`, and each connect or
 reconnect, its wait to connect as `queuedMs`, from `connecting` and `refused`. Every span is
-`sync/<op>`, and a failure is an error of kind `sync`.
+`sync/<op>`, and a failure is an error of kind `sync` with a fixed message (`stream dropped`,
+`connect refused` or `request failed`). The `reason` the adapter passes is the error's `cause`,
+which the trace event leaves out, so a server's answer that quotes user data stays out of the trace.
 
 A missing or malformed `trace` yields no parent and never throws (`traceParent`); a peer that predates
 the field ignores it. The `intents` row is unchanged: it has no trace column, so a row rehydrated by a

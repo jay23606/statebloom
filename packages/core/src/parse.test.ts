@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { zodParser, envParser, unwrapOrThrow, parseRows, parseError } from './parse.js';
+import { zodParser, envParser, unwrapOrThrow, parseRows, parseError, safeParse } from './parse.js';
+import { summarizeError } from './errors.js';
 import type { ParseResult } from './parse.js';
 import { ok, err, map, flatMap, combine, all } from './result.js';
 
@@ -111,11 +112,34 @@ describe('parseRows', () => {
     const result = parseRows([1, 2], thrower);
     expect(result.rows).toHaveLength(0);
     expect(result.rejects).toHaveLength(2);
-    expect(result.rejects[0]?.error.message).toContain('boom');
+    expect(result.rejects[0]?.error.cause).toEqual(new Error('boom'));
   });
 
   it('handles an empty input', () => {
     expect(parseRows([], parsePositive)).toEqual({ rows: [], rejects: [] });
+  });
+});
+
+describe('safeParse', () => {
+  it('keeps a thrown message, which can quote the input, in `cause` and out of the summary', () => {
+    const thrown = new SyntaxError(
+      'Unexpected token in JSON at {"email":"carol@example.com","token":"s3cr3t"} for bob@example.com'
+    );
+    const result = safeParse(
+      {
+        parse: (): ParseResult<number> => {
+          throw thrown;
+        },
+      },
+      'input'
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.cause).toBe(thrown);
+      const summary = summarizeError(result.error);
+      expect(JSON.stringify(summary)).not.toMatch(/example\.com|s3cr3t/);
+      expect(summary).toEqual({ kind: 'parse', message: 'parser threw' });
+    }
   });
 });
 

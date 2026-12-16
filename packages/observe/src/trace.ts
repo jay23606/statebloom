@@ -54,22 +54,22 @@ export type TraceEvent = TraceOk | TraceErr;
  * — e.g. `createTraceBuffer().sink` from `./buffer.js`, or a dev-inspector's own handler. */
 export type TraceSink = (event: TraceEvent) => void;
 
+// A domain error's message is fixed text by the taxonomy's contract and `summarizeError` drops its
+// `cause`. Any other error's message can carry user input, quoted or not (`user bob@example.com
+// not found`), and the trace reaches inspection snapshots, so none of it is kept: the summary is
+// the error's name and, when it has one, its string `code` (`ECONNREFUSED`, a SQLSTATE such as
+// `22P02`). The caller still receives the thrown value itself.
 function toErrorSummary(thrown: unknown): ErrorSummary {
   if (isDomainError(thrown)) return summarizeError(thrown);
-  // A raw message can quote user input (`invalid input syntax for type uuid: "alice@…"`), and
-  // the trace reaches inspection snapshots, so keep the error's name and its wording but not any
-  // quoted or parenthesized value.
-  const name = thrown instanceof Error ? thrown.name : 'Thrown';
-  const message = thrown instanceof Error ? thrown.message : String(thrown);
-  return { kind: 'query', message: `${name}: ${scrubMessage(message)}` };
+  if (!(thrown instanceof Error)) return { kind: 'query', message: 'Thrown' };
+  const name = IDENTIFIER.test(thrown.name) ? thrown.name : 'Error';
+  const code = 'code' in thrown ? thrown.code : undefined;
+  const message = typeof code === 'string' && IDENTIFIER.test(code) ? `${name} (${code})` : name;
+  return { kind: 'query', message };
 }
 
-const QUOTED = /"[^"]*"|'[^']*'|`[^`]*`/g;
-const KEY_VALUE = /=\([^)]*\)/g;
-
-function scrubMessage(message: string): string {
-  return message.replaceAll(QUOTED, '‹str›').replaceAll(KEY_VALUE, '=(‹str›)');
-}
+// A name or code set by code, not text: at most 64 word characters.
+const IDENTIFIER = /^\w{1,64}$/;
 
 // This package's one NODE_ENV probe. `@statebloom/view` has the same check in its internal
 // `environment.ts`; this package does not depend on view, so it keeps its own copy rather than
