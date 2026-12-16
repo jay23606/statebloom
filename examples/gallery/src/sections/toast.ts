@@ -11,6 +11,10 @@ const opens = (close: string): ButtonAttributes => ({
   'data-gallery-close': close,
 });
 
+// The toasts the browser check opens stay 20 seconds: far longer than the check takes to scan and
+// close one, so a slow machine cannot lose a toast to its timer before the check clicks its button.
+const CHECKED_DURATION_MS = 20_000;
+
 export const section: GallerySection = {
   id: 'toast',
   title: 'Toast',
@@ -23,13 +27,13 @@ export const section: GallerySection = {
     const last = signal('none');
     // One <sb-toaster> shows every toast the page raises; its stack is fixed to the top inline end.
     return html`<div class="gallery-stack">
-      <h3 class="gallery-label">Tones, dismissed after five seconds</h3>
+      <h3 class="gallery-label">Tones, shown for 20 seconds</h3>
       <div class="gallery-row">
         ${button(
           {
             variant: 'outline',
             attrs: opens('Dismiss'),
-            on: { click: () => toast.success('Changes saved.') },
+            on: { click: () => toast.success('Changes saved.', { duration: CHECKED_DURATION_MS }) },
           },
           'Show success'
         )}
@@ -37,7 +41,12 @@ export const section: GallerySection = {
           {
             variant: 'outline',
             attrs: opens('Dismiss'),
-            on: { click: () => toast.error('Could not save changes. Try again.') },
+            on: {
+              click: () =>
+                toast.error('Could not save changes. Try again.', {
+                  duration: CHECKED_DURATION_MS,
+                }),
+            },
           },
           'Show error'
         )}
@@ -52,6 +61,7 @@ export const section: GallerySection = {
               click: () =>
                 toast.success('Message archived.', {
                   action: { label: 'Undo', onClick: () => last.set('Undo') },
+                  duration: CHECKED_DURATION_MS,
                 }),
             },
           },
@@ -70,6 +80,17 @@ export const section: GallerySection = {
           },
           'Show persistent error'
         )}
+      </div>
+      <h3 class="gallery-label">Default duration: dismissed after five seconds</h3>
+      <div class="gallery-row">
+        ${
+          // Not a check target (no `data-gallery-open`): this toast closes itself on its default
+          // timer, and "Show success" above checks the same toast.
+          button(
+            { variant: 'outline', on: { click: () => toast.success('Note saved.') } },
+            'Save note'
+          )
+        }
       </div>
       ${readout('Last action', () => last())}
       <sb-toaster></sb-toaster>

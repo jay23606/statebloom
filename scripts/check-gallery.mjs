@@ -8,12 +8,13 @@
 //   - the page has no page error, no console error, no failed request and no request to another
 //     origin,
 //   - axe-core finds no WCAG 2.0, 2.1 or 2.2 A/AA violation on the page, and again with each
-//     overlay open that a `data-gallery-open` trigger opens: the trigger is operated, a new overlay
-//     must appear, and Escape must close it. A trigger that opens nothing fails. The attribute's
-//     value says how to operate the trigger: empty for a click, `focus` to focus it (a tooltip),
-//     `contextmenu` for a right-click (a context menu). For an overlay that Escape does not close (a
-//     toast), the trigger's `data-gallery-close` names a button inside the overlay by its accessible
-//     name; the check clicks that button instead of pressing Escape, and the overlay must close.
+//     overlay open that a `data-gallery-open` trigger opens, scanning the trigger's section and the
+//     elements the overlay added: the trigger is operated, a new overlay must appear, and Escape
+//     must close it. A trigger that opens nothing fails. The attribute's value says how to operate
+//     the trigger: empty for a click, `focus` to focus it (a tooltip), `contextmenu` for a
+//     right-click (a context menu). For an overlay that Escape does not close (a toast), the
+//     trigger's `data-gallery-close` names a button inside the overlay by its accessible name; the
+//     check clicks that button instead of pressing Escape, and the overlay must close.
 // In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
 //
 // scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
@@ -176,7 +177,8 @@ const inPage = {
       [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility())
     );
   },
-  /** The first visible overlay-like element that was not there before; kept in `__galleryOverlay`. */
+  /** The first visible overlay-like element that was not there before; kept in `__galleryOverlay`
+   * for the close step. */
   findNewOverlay: (selector) => {
     const found = [...document.querySelectorAll(selector)].find(
       (el) => el.checkVisibility() && !window.__galleryBefore.has(el)
@@ -188,19 +190,32 @@ const inPage = {
     const el = window.__galleryOverlay;
     return !el || !el.isConnected || !el.checkVisibility();
   },
-  /** A CSS selector that identifies the overlay element. */
-  overlaySelector: () => {
-    const el = window.__galleryOverlay;
-    const parts = [];
-    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
-      if (node.id) {
-        parts.unshift(`#${CSS.escape(node.id)}`);
-        break;
+  /**
+   * CSS selectors for what the overlay added, wherever it sits in the document (inside its section,
+   * appended to <body>, in the top layer): `primary` selects `__galleryOverlay`, and `added` every
+   * visible overlay-like element that was not there before (outermost only), `__galleryOverlay`
+   * included.
+   */
+  overlaySelectors: (selector) => {
+    const path = (el) => {
+      const parts = [];
+      for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+        if (node.id) {
+          parts.unshift(`#${CSS.escape(node.id)}`);
+          break;
+        }
+        const siblings = node.parentElement ? [...node.parentElement.children] : [node];
+        parts.unshift(`${node.localName}:nth-child(${siblings.indexOf(node) + 1})`);
       }
-      const siblings = node.parentElement ? [...node.parentElement.children] : [node];
-      parts.unshift(`${node.localName}:nth-child(${siblings.indexOf(node) + 1})`);
-    }
-    return parts.join(' > ');
+      return parts.join(' > ');
+    };
+    const primary = window.__galleryOverlay;
+    const fresh = [...document.querySelectorAll(selector)].filter(
+      (el) => el.checkVisibility() && !window.__galleryBefore.has(el)
+    );
+    const added = [...new Set([primary, ...fresh])];
+    const outermost = added.filter((el) => !added.some((o) => o !== el && o.contains(el)));
+    return { primary: path(primary), added: outermost.map(path) };
   },
   /** The section a violating element sits in, from its axe selector (outermost frame first). */
   sectionOf: (selector) => {
@@ -375,7 +390,14 @@ async function checkTheme(browser, baseUrl, theme, options) {
     const include = full ? null : selected.map((id) => `section[id="${id}"]`);
     await runAxe(page, state, include, null);
 
-    // Overlays: open each trigger, run axe with the overlay included, close it with Escape.
+    // Overlays: open each trigger, run axe on what opening it changed, close it with Escape. The scan
+    // covers the trigger's section (its expanded state, an inline panel) and every element the
+    // overlay added, wherever it sits; no overlay writes outside those, and the scan above covered
+    // the rest. A rule that looks past its own node still sees the whole document (axe builds its
+    // tree from the document: idrefs, duplicate ids, the element stack behind a text, nearby
+    // targets). The rules on <html>, <head> and <body> (`bypass`, `document-title`, `html-has-lang`,
+    // `html-lang-valid`, `meta-viewport`, `aria-hidden-body`…) fall outside this scope and do not run;
+    // opening an overlay changes none of what they test.
     let overlays = 0;
     for (const id of selected) {
       const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
@@ -400,13 +422,13 @@ async function checkTheme(browser, baseUrl, theme, options) {
             .catch(() => {
               throw new Error('opened no overlay');
             });
-          const overlaySelector = await page.evaluate(inPage.overlaySelector);
-          await runAxe(page, state, include ? [...include, overlaySelector] : null, id);
+          const overlay = await page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
+          await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
           if (closeButton === null) {
             await page.keyboard.press('Escape');
           } else {
             await page
-              .locator(overlaySelector)
+              .locator(overlay.primary)
               .getByRole('button', { name: closeButton, exact: true })
               .click({ timeout: 3000 });
           }

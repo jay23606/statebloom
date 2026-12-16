@@ -165,8 +165,9 @@ id of your own, prefix it with the section id (`switch-notifications`).
 
 Give every control that opens an overlay the attribute `data-gallery-open`: the button that opens a
 dialog, drawer, menu, select, popover or toast, the trigger of a tooltip and the target area of a
-context menu. The browser check operates each one, expects a new overlay to appear, runs axe on it,
-then presses Escape and expects it to close. For a button template, pass it through `attrs`:
+context menu. The browser check operates each one, expects a new overlay to appear, runs axe on the
+trigger's section and on every element the overlay added (wherever it is in the document), then
+presses Escape and expects it to close. For a button template, pass it through `attrs`:
 
 ```ts
 button({ attrs: { 'data-gallery-open': '' }, on: { click: () => open() } }, 'Delete project…');
@@ -187,6 +188,11 @@ An overlay that Escape does not close, such as a toast, names the button that cl
 `data-gallery-close="<accessible name>"` on the trigger, for example
 `data-gallery-close="Dismiss"`. The check then clicks the button with that name inside the open
 overlay instead of pressing Escape, and still expects the overlay to close.
+
+An overlay that also closes itself on a timer, such as a toast, needs a duration far longer than the
+check takes, so a slow machine cannot lose it first: the toasts the check opens in
+`src/sections/toast.ts` stay 20 seconds. A demo of the default duration goes on a control without
+`data-gallery-open`, beside a checked control that opens the same overlay.
 
 ### Styling: only classes the package emits
 
