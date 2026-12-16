@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 // a11y coverage for the generic ErrorState primitive. Contract: `role="alert"` is unconditional, so
 // every rendered error is announced, and the two variants (`page`, `banner`) map to the two shapes
-// the app uses.
+// a consuming application typically needs.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@statebloom/view';
 import { errorState, errorStateClass } from './errorState.js';

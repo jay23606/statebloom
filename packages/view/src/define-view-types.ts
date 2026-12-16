@@ -152,7 +152,7 @@ type ViewPropValueOf<E> =
 // Not in scope: component-level CSS custom properties (`--sb-thing-bg`). No such surface exists in
 // this codebase (`packages/ui`/`packages/view` define none), and whether StateBloom should expose
 // one is undecided. A declaration channel for a surface that does not exist would freeze dead
-// public API behind ADR-0012's freeze.
+// public API that the surface freeze would then protect.
 
 /**
  * One declared custom event: the `CustomEvent` init `emit` constructs it with, and (via the phantom

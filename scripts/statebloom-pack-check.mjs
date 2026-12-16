@@ -381,14 +381,14 @@ function publintTarballs(tarballPaths) {
 }
 
 // @statebloom/ui's `exports` map includes non-JS assets (`./tokens.css`, `./variants.css`,
-// `./styles.css`) alongside its JS/types. attw drives TypeScript's own module resolution, which has
-// no notion of a `.css` target, and no package.json shape makes it resolve (`./tokens.json`
-// resolves on its own via `resolveJsonModule`, so it is not in this list). This is not a packaging
-// defect: attw's CLI README documents `--exclude-entrypoints styles.css` as the way to scope the
-// check away from non-JS asset exports. With these three excluded, `attw --profile esm-only` exits
-// 0 on the real tarball.
+// `./styles.css`, `./themes/catppuccin.css`) alongside its JS/types. attw drives TypeScript's own
+// module resolution, which has no notion of a `.css` target, and no package.json shape makes it
+// resolve (`./tokens.json` resolves on its own via `resolveJsonModule`, so it is not in this list).
+// This is not a packaging defect: attw's CLI README documents `--exclude-entrypoints styles.css` as
+// the way to scope the check away from non-JS asset exports. With these four excluded,
+// `attw --profile esm-only` exits 0 on the real tarball.
 const ATTW_EXCLUDE_ENTRYPOINTS = {
-  '@statebloom/ui': ['tokens.css', 'variants.css', 'styles.css'],
+  '@statebloom/ui': ['tokens.css', 'variants.css', 'styles.css', 'themes/catppuccin.css'],
 };
 
 /**

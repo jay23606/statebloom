@@ -2,8 +2,8 @@
 // a11y coverage for OverlayElement, with plain DOM + native events (`@testing-library/dom` is not a
 // dependency of this package): labelled modal dialog, focus trap/restore, Escape/backdrop dismissal
 // gated by `dismissable`. The close-button aria-label resolves through the package's English
-// `OverlayMessages` default ('Close dialog'); the app-side check that it re-renders on a live locale
-// change lives in the web app's own suites.
+// `OverlayMessages` default ('Close dialog'); that it re-renders on a live locale change is for the
+// consuming application to check.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OverlayElement, type OverlayConfiguration } from './overlay-element.js';
 

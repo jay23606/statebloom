@@ -38,7 +38,7 @@ export interface SkipLinkOptions {
   href: string;
   /** Visible (once focused) link text, e.g. `'Skip to content'`. Caller-supplied: this module has no
    * i18n table of its own; it is the generic layer of `design_system_authoring.md`'s two-layer
-   * split, and the app supplies its own copy. */
+   * split, and the application supplies its own copy. */
   label: string;
 }
 

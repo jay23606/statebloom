@@ -375,7 +375,7 @@ describe('drawer() a11y', () => {
   // observable properties: the dialog is held open (i.e. painted) across the hook, and the keyframe
   // decision is the exact reverse of the enter's. The animation itself is unobservable under jsdom
   // (no WAAPI), so the rendered proof (a real non-identity transform mid-close, and node removal only
-  // after it) lives in `gallery-usability.spec.ts`'s drawer open-state block.
+  // after it) lives in `drawer.transform.browser.test.ts`.
   describe('exit animation seam', () => {
     const PLACEMENTS = ['inline-start', 'inline-end', 'block-end'] as const;
     const DIRECTIONS = ['ltr', 'rtl'] as const;

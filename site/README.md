@@ -5,9 +5,14 @@ with its own `package.json` and `node_modules`, installed with plain `npm`.
 
 ## Run
 
+`pnpm build:site` at the repository root builds the gallery, installs the site's dependencies when
+they are missing and runs the site steps below. By hand:
+
 ```bash
+pnpm --filter gallery... run build   # at the repository root: the component gallery -> examples/gallery/dist/
 cd site
 npm install
+npm run sync:gallery       # copy examples/gallery/dist/ to public/gallery/ (fails if the gallery is not built)
 npm run gen:api            # src/pages/api/<pkg>.md and src/pages/tutorial.md from the package READMEs
 npm run gen:designer-docs  # src/pages/tokens.md and src/pages/override-contract.md
 npx astro build            # -> dist/
@@ -16,7 +21,15 @@ npm run gen:llms-full      # -> dist/llms-full.txt: the text of every page llms.
 npx astro preview          # serve dist/ locally
 ```
 
-The generated pages are gitignored; never edit them by hand.
+The generated pages and `public/gallery/` are gitignored; never edit them by hand.
+
+## Component gallery
+
+`/components/` (`src/pages/components.astro`) embeds the component gallery in an iframe, with a
+theme switcher that reloads the iframe with `?theme=<id>`. The gallery is the workspace package
+`examples/gallery`; `scripts/sync-gallery.mjs` copies its build to `public/gallery/`, which Astro
+ships at `/gallery/index.html`. The page is at `/components/` because `/gallery/` is taken by the
+copied files.
 
 ## Deploy
 
@@ -27,5 +40,5 @@ on every push to `main` and on a manual dispatch; it builds the site as CI does 
 
 ## Not in this repository's site build
 
-The live component gallery and the generated component reference. Both are built from the host
-application's web bundle, which this repository does not contain.
+The generated component reference. It is built from the host application's web bundle, which this
+repository does not contain.

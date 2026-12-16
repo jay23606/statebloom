@@ -37,8 +37,8 @@
 // The Root is form-associated: the selected value is submitted under its `name` through
 // `ElementInternals.setFormValue`. It emits a `change` `CustomEvent` on every selection commit.
 //
-// Imports only sibling `@statebloom/view` modules and ships no human text (enforced by `just
-// statebloom-layering-check`). Rationale and trade-offs: packages/view/DESIGN.md, `radio-group.ts`.
+// Imports only sibling `@statebloom/view` modules and ships no human text.
+// Rationale and trade-offs: packages/view/DESIGN.md, `radio-group.ts`.
 import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';

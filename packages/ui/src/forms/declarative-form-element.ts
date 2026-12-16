@@ -9,7 +9,7 @@
 // `@statebloom/view/forms` could only render raw `<input>`/`<textarea>`: `InputElement` and
 // `TextareaElement` are `@statebloom/ui` elements and are unreachable from there. Injecting a renderer
 // down into `@statebloom/view` is not an option: it recreates the forbidden edge at call time while
-// hiding it from the module graph that enforces it (`scripts/check-statebloom-layering.ts`).
+// hiding it from the module graph that keeps the two packages apart.
 // `FormAssociatedElement` itself stays in `@statebloom/view/forms`: it is infrastructure with no
 // primitive of its own.
 //
@@ -216,14 +216,14 @@ function inputValue(event: Event): string {
 // Custom Elements spec forbids binding one constructor to two tag names, and `defineElement`
 // (`packages/view/src/define-element.ts`) enforces that by failing loud in dev/test when it sees the
 // same constructor registered under a second tag. A host that has already bound `InputElement` and
-// `TextareaElement` to its own tags (the host app does, through its `src/ui/{input,textarea}.ts` shims)
+// `TextareaElement` to its own tags (an application that registers them under its own prefix)
 // would otherwise either throw at boot (whichever registration ran second) or render a tag that is
 // never defined. `dialog()` takes `options.tag` and documents "a host that has already bound
 // `OverlayElement` to its own tag must pass that tag" (`packages/ui/src/dialog.ts`) for the same
 // reason; {@link DeclarativeFormOptions} is that rule here.
 //
 // Module-level (not per-configuration) because the tag choice is a registration-time fact about the
-// host application (one composer registration per app), like `configureTagPrefix`'s module-wide
+// application (one composer registration per app), like `configureTagPrefix`'s module-wide
 // source of truth. Threading it through `DeclarativeFormConfiguration` would force every call site
 // to repeat it. The nested tags resolve through the prefix at call time; only an explicit
 // `options.*Tag` (the host-already-bound case above) is remembered.
@@ -749,7 +749,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     if (field.kind === 'input') {
       const control = this.#nestedControl(nestedInputTag(), field.name) as InputElement;
       // Conditional spreads rather than `autocomplete: field.autocomplete`: `exactOptionalPropertyTypes`
-      // (the host project's rules) rejects assigning an explicit `undefined` to an optional property, and the
+      // (enabled in this repository's tsconfig) rejects assigning an explicit `undefined` to an optional property, and the
       // primitive's own `ifDefined`/omission behavior is what a missing key is supposed to select.
       const configuration: InputConfiguration = {
         disabled,

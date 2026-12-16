@@ -1,5 +1,5 @@
 // The generic command primitive: a filtered, keyboard-navigated command list (a query input plus a
-// results grid), shadcn's `Command`. The host app's `CommandPaletteElement` composes it. Rationale (why a
+// results grid), shadcn's `Command`. An application composes it into its own palette element. Rationale (why a
 // grid, why a local live region, why no `data-*` seam) is in packages/view/DESIGN.md.
 //
 // This module owns the behavior: query state, the active-row index, Arrow/Enter handling,
@@ -13,7 +13,7 @@
 //     `aria-activedescendant` → the active cell) named by `aria-label=${config.label}`.
 //   - The results are `role="grid"`, not `role="listbox"`, with `aria-rowcount`; each result is a
 //     `role="row"` with a 1-based `aria-rowindex` wrapping a `<button role="gridcell">` carrying
-//     `aria-selected`/`aria-disabled`. The app's `CommandPaletteElement.a11y.test.ts` pins this.
+//     `aria-selected`/`aria-disabled`. `command-element.a11y.test.ts` pins this.
 //   - Focus never leaves the input (active-descendant, not roving tabindex).
 //
 // Rules:
@@ -75,8 +75,8 @@ export interface CommandConfiguration {
   /** Required accessible name for the results grid (`aria-label`). */
   readonly label: string;
   /**
-   * Called with the raw query text on every keystroke. A host that wants this debounced (the host app
-   * does, so its registry does not recompute entity results per character) debounces in its own
+   * Called with the raw query text on every keystroke. A host that wants this debounced (so a registry
+   * does not recompute results per character) debounces in its own
    * callback; the primitive stays synchronous and owns no timers.
    */
   readonly onQueryChange?: (query: string) => void;
@@ -123,10 +123,14 @@ export function filterCommandItems(
 // targets. Same approach as `combobox.ts`'s `comboboxSeq`.
 let commandSeq = 0;
 
+// The bordered box around the results grid, and around the empty message that replaces it.
+const resultsBoxClass =
+  'max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]';
+
 /**
  * The headless command view: owns query + active-row state and renders the combobox/grid markup
  * directly into `host`. A controller (not a base class) so a host element can compose it without a
- * wrapper node in the DOM, which is what lets the host app's `CommandPaletteElement` use it without
+ * wrapper node in the DOM, which is what lets an application's own palette element use it without
  * changing its own DOM shape. {@link CommandElement} is the thin element form over it.
  */
 class CommandView {
@@ -244,18 +248,22 @@ class CommandView {
         <div
           aria-label=${config.label}
           aria-rowcount=${filtered.length}
-          class="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]"
+          class=${resultsBoxClass}
+          ?hidden=${filtered.length === 0}
           id=${this.#gridId}
           role="grid"
         >
-          ${
-            filtered.length === 0
-              ? html`<div class="px-4 py-6 text-sm text-[color:var(--text-muted)]">
-                  ${config.emptyLabel ?? DEFAULT_EMPTY_LABEL}
-                </div>`
-              : filtered.map((item, index) => this.#renderRow(item, index))
-          }
+          ${filtered.map((item, index) => this.#renderRow(item, index))}
         </div>
+        ${
+          // The empty message sits beside the hidden grid, not in it: a `role="grid"` may own only
+          // rows, and the live region above already announces the zero count.
+          filtered.length === 0
+            ? html`<div class="${resultsBoxClass} px-4 py-6 text-sm text-[color:var(--text-muted)]">
+                ${config.emptyLabel ?? DEFAULT_EMPTY_LABEL}
+              </div>`
+            : nothing
+        }
       </div>
     `;
   }
@@ -268,7 +276,7 @@ class CommandView {
     const isActive = index === this.#activeIndex;
     const stateClass = isActive
       ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent-soft-text)]'
-      : 'text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
+      : 'bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
     const disabledClass = item.disabled === true ? 'cursor-not-allowed opacity-60' : '';
     return html`
       <div
@@ -313,8 +321,7 @@ class CommandView {
 /**
  * Render a generic command list into `host` and return its imperative handle. The primitive renders
  * directly into `host` (no wrapper node), so a host custom element composes it without changing its
- * own DOM shape; see {@link CommandElement} for the element form and the host app's
- * `CommandPaletteElement` for the compose-into-an-existing-element form.
+ * own DOM shape; see {@link CommandElement} for the element form.
  *
  * ```ts
  * const palette = command(hostElement, {

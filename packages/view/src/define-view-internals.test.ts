@@ -9,8 +9,8 @@
 // invariant is observable here.
 //
 // What jsdom cannot prove: `ElementInternals.states` is absent in jsdom 29, so nothing here asserts
-// that `:state()` matches. That half is asserted in a real engine by the "custom states" suite in
-// `gallery-open-state.spec.ts`, and the writer's own record is
+// that `:state()` matches. No automated check in this repository asserts that half in a real
+// engine; the writer's own record is
 // covered by `custom-states.test.ts`. This file asserts only the handle's identity and arity.
 //
 // The contract: `host.cssStates` and `host.ariaDefaults` both need the element's

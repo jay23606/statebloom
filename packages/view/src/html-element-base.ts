@@ -11,7 +11,7 @@
 //
 // `packages/ui/src/html-element-base.ts` and `packages/devtools/src/html-element-base.ts` are
 // intentional mirrors of this file: this module is not on any of this package's `exports` entries,
-// and exporting it would widen the frozen public surface (ADR-0012), so `@statebloom/ui` and
+// and exporting it would widen the frozen public surface, so `@statebloom/ui` and
 // `@statebloom/devtools` keep their own two-line copies. Change all three together.
 export const HTMLElementBase: typeof HTMLElement =
   typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement;

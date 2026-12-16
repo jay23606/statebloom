@@ -1,5 +1,5 @@
 // Latency-budget instrumentation. The gate follows the codebase's "fail loud in dev/test, calm in
-// production" precedent (the host project's rules): a strict-mode overrun throws a descriptive error; a
+// production" precedent: a strict-mode overrun throws a descriptive error; a
 // lenient-mode overrun reports the fact and degrades calmly.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {

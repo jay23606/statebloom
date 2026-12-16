@@ -685,61 +685,44 @@ Its `@statebloom/testing/setup` subpath provides opt-in, idempotent DOM test env
 (`ResizeObserver`, `isContentEditable`, `HTMLDialogElement.showModal`/`close`) suitable for Vitest
 and Jest environments (such as happy-dom or jsdom) where native implementations may be missing.
 
-## Unproven surface — no product consumer
+## Unproven surface: no application consumer
 
-The overlay primitives below render in the gallery and pass their own a11y suites, but have **no
-consumer in product code**: their API has been shaped by a test and a gallery recipe, not by a
-caller, and no real view mounts and unmounts them. A primitive in this state can hide teardown
-defects that a gallery cannot show (for example shared attribute ownership, or a leaked listener per
-instance), which a real consumer would surface.
+The overlay primitives below have unit and a11y tests and a section in the component gallery
+(`examples/gallery`, checked by `pnpm check:gallery`), but no application in this repository uses
+them: their API has been shaped by a test and a gallery section, not by a caller, and no real view
+mounts and unmounts them. A primitive in this state can hide teardown defects that a gallery cannot
+show (for example shared attribute ownership, or a leaked listener per instance), which a real
+consumer would surface.
 
 - `@statebloom/view/overlays::context-menu-element`
 - `@statebloom/view/overlays::menubar-element`
 - `@statebloom/view/overlays::select`
 
 Scope note: this list covers `@statebloom/view/overlays` only. The root barrel's own exports
-(signals, `defineView`, the controller protocol, `createVirtualList`, `createTable`) are outside the
-gate that maintains it, because "no direct product caller" carries no information about a reactivity
-or rendering primitive; it is proven by what is built on top of it. See
-`scripts/check-primitive-consumer-coverage.ts`'s SCOPE section for the full argument and for the
-root-barrel components it therefore does not cover.
-
-Per-primitive reasoning is in `scripts/primitive-consumer-dispositions.tsv`;
-`primitive-consumer-check` keeps this list and that ledger in sync in both directions.
+(signals, `defineView`, the controller protocol, `createVirtualList`, `createTable`) are not
+listed, because "no direct application caller" carries no information about a reactivity or
+rendering primitive; it is proven by what is built on top of it.
 
 ## Core by design: `reducerSignal` and `keyedMap`
 
-Two root-barrel exports have **no caller in product code at all**: `reducerSignal` and `keyedMap`.
-If you look for a call site to learn from, there is none; that is intended.
+Two root-barrel exports have **no caller in this repository outside their own tests**:
+`reducerSignal` and `keyedMap`. If you look for a call site to learn from, there is none; that is
+intended.
 
 > `keyedMap` has a direct peer in Solid 2.0 (`mapArray`). None of Solid 2.0, Lit, Svelte 5, Preact
-> Signals or TC39 Signals ships a reducer primitive, and the published-surface review recommends
-> removing `reducerSignal` before the package is published.
+> Signals or TC39 Signals ships a reducer primitive, so `reducerSignal` has no direct peer in those
+> libraries.
 
 **Why they exist without a consumer.** A reactivity library without a reducer primitive and without
 per-key incrementality is incomplete, whatever a given app needs; both are standard in comparable
 libraries (Solid's `mapArray`/`indexArray`, the reducer pattern generally). The core reactivity
 surface is not shaped by whether one app dispatches actions. These two are siblings of
-`signal`/`effect`/`untrack`/`batch`: "no product call site" says no more about them than it says about
+`signal`/`effect`/`untrack`/`batch`: "no call site" says no more about them than it says about
 `untrack`.
 
-That is also why the coverage gate behind the section above does not cover them. It is scoped to the
-two **component** barrels and excludes this package's root barrel, on the reasoning that a
-rendering-and-reactivity primitive is proven by what is built on top of it. The exclusion is stated
-in `scripts/check-primitive-consumer-coverage.ts`'s SCOPE section.
-
-Each still has a gallery recipe (in `gallery.html`, sections `reducer-signal` and `keyed-map`)
-that drives it from a real rendering caller, the same bar `applyTableQuery` is held to. Each recipe
-shows the primitive's _distinguishing_ property rather than a value it happens to hold:
-
-- **`reducerSignal`** runs the same three user gestures against a plain `signal` driven by
-  read-modify-write and against a `reducerSignal` driven by `dispatch`, side by side. The stale
-  capture is opened by one click and written back by another, with a third click committing in
-  between, so the plain side visibly clobbers the interleaved update and the reducer side does not.
-- **`keyedMap`** prints, per row, how many times that row's own per-key effect has run, and prints
-  separately how many times the collection's structural effect has run. Changing one key's value
-  advances exactly one counter and leaves the rest still; a reorder advances only the
-  structural one; a removal names the disposed key via an `onCleanup()` registered inside the mapper.
+Their unit and property tests (`reducer-signal.test.ts`, `reducer-signal.property.test.ts`,
+`keyed-map.test.ts`, `keyed-map.property.test.ts`) are the evidence behind them; this repository has
+no rendering caller or gallery section for either.
 
 One consumer that looks plausible and is **not** one: the intent state machine
 (`packages/local-first/src/intent/machine.ts`) is `(state, action) => state` spelled as named
@@ -847,7 +830,7 @@ this repo's pnpm release-age cooldown, `pnpm-workspace.yaml`); a doc cannot rot 
 
 Every element this package (and `@statebloom/ui`) registers shares one tag prefix, resolved through
 `tag('localName')`, default `sb` (`sb-toaster`, `sb-select`, `sb-checkbox`, …). Nothing else on a
-typical page uses `sb-*`, but if a host app already has a same-named custom element (its own design
+typical page uses `sb-*`, but if your page already has a same-named custom element (its own design
 system, a vendored widget, another copy of this library at a different version) that is a **tag
 collision**, and the fix is one call, made **before** anything in this package registers an element:
 
@@ -916,7 +899,7 @@ the guide in context, by the project's agent-guide evals.
 ## Maturity
 
 Pre-publish. Package name `@statebloom/view`, version `0.1.0`, `private: true`: it is not published to
-any registry. **The host app is the only consumer.** The package is covered by automated unit and a11y test
+any registry. The package is covered by automated unit and a11y test
 suites (`pnpm -C packages/view run test`), including a11y-specific
 suites (`roving-tabindex-controller.a11y.test.ts`, `virtual-list.a11y.test.ts`), and latency-budget
 contract tests, but there is no external adopter and the API has not been through a public
@@ -929,7 +912,7 @@ _runtime behavior_.
 - No data layer, no store, no sync client, no intent machine: that is `@statebloom/local-first`.
 - No boundary-contract type definitions of its own: it consumes `@statebloom/boundaries`'s (`ProjectionDelta`,
   `ProjectionSource`) as types only.
-- No app-specific components, controllers, or business logic: the host application owns domain
+- No app-specific components, controllers, or business logic: the consuming application owns domain
   views and app components; this package only supplies the primitives they are built from.
 - No shadow DOM / encapsulation by default (the v0.1 headless verdict, ADR-0006 §2): light DOM only;
   scoped registries are an explicit future opt-in tier, not shipped here.

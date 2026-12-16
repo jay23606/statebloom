@@ -4,6 +4,44 @@ This document records why the package's source files are built the way they are:
 and rejected alternatives that the file headers leave out. The consumer contract is in
 [README.md](./README.md); each section here names the source file it explains.
 
+## accordion.ts
+
+`accordion.ts` in `@statebloom/view` ships no CSS, and its four parts render nothing, so this module
+follows `radio-card.ts`: class-string functions the consumer applies through `class`, with no option
+on the primitive and no change to it. There is one function per part, plus
+`accordionHeadingClass()` for the heading the consumer wraps each trigger in. The APG pattern asks
+for that heading and the primitive renders none, and without preflight a bare `<h3>` brings the
+browser's margin and font size, which would break the row. The heading level stays the consumer's.
+
+The trigger is the full-width row and the one focusable element of its item, so the ring sits on it
+directly. The ring is inset: the row is flush with the Root's border, and an offset ring would draw
+over the border and the neighbouring rows. The Root clips its children to its radius so a hovered
+first or last row keeps the rounded corners; panel content keeps the panel's `px-4` of room inside
+that clip.
+
+The open/closed indicator is a chevron drawn by the trigger's own `::after` from a right and a bottom
+border, rotated 45 degrees (pointing down) when closed and 225 degrees (pointing up) when open. A
+pseudo-element is the only way a class string can add a glyph without adding an element, and it has
+no content, so assistive technology reads only the trigger's text and `aria-expanded`. Direction is a
+shape change, so it survives forced colors, where a colour or background change would be replaced;
+the borders are `currentColor`, so the chevron takes the forced text colour, and `GrayText` on a
+disabled row. Only `rotate` and `translate` transition, both compositor properties, and
+`motion-reduce:after:transition-none` makes the change instant. The panel itself shows and hides
+instantly: the primitive switches `hidden="until-found"`, and animating the height is ruled out
+(`pnpm run check:layout-animations`).
+
+States are the trigger's `:state(open)` and `:state(disabled)`, both already declared in
+`variants.css`. The item also sets `:state(open)`, but the trigger carries every state the look
+needs, so the item class has no state selector. Disabled is muted text and, under forced colors,
+`GrayText` plus `line-through`, for the reason `segmented-control.ts` gives: `GrayText` alone does
+not resolve to a distinct value under emulation. The trigger keeps the block floor from
+`target-size.ts`; its padding already exceeds 24 CSS px in both densities, and the floor makes that
+hold for a `class` override that removes the padding.
+
+The panel's padding applies only while it is open. The primitive writes `padding: 0` inline on a
+collapsed panel (its `content-visibility: hidden` does not contain padding) and clears it on expand,
+so the class padding returns with the content.
+
 ## breadcrumb.ts
 
 Breadcrumb is a template function, not a custom element: its whole render is a pure function of the
@@ -37,9 +75,8 @@ tabindex widget), so there is no keyboard inversion either.
 Crumb links are inline text in a sequence of short labels, not standalone tap targets, so the
 "Inline" exception of WCAG 2.2 SC 2.5.8 covers them as it covers a link in a paragraph. Padding each
 crumb to `min-h-6 min-w-6` would fight the compact, text-like presentation GOV.UK, MDN and shadcn
-share, for a guarantee the criterion does not ask for here. The primitive is therefore absent from
-`gallery-usability.spec.ts`'s `TARGET_SELECTORS`, but it is in `FOCUS_TARGETS`: the
-focus ring's presence is not exempt, only its dimensions.
+share, for a guarantee the criterion does not ask for here. The focus ring's presence is not
+exempt, only the crumb's dimensions. No automated check in this repository measures either.
 
 There is no tone axis, so `TONE_FORCED_COLORS_CLASS` does not apply. The current crumb differs from
 the others by element (`<a>` against plain text) and by weight (`font-medium`), never by colour alone,
@@ -48,8 +85,8 @@ so the distinction survives forced colors and a colour-only WCAG 1.4.1 check.
 For reflow at 320px (SC 1.4.10) a breadcrumb trail has no compact form that keeps the same
 information: dropping middle crumbs deletes navigation. The trail therefore wraps (`flex-wrap`)
 unconditionally, the same answer `pagination.ts` gives for its numbered range, and needs no
-container query. The gallery's long-trail entry and the `gallery-usability.spec.ts` 320px sweep
-cover it.
+container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a page that
+scrolls horizontally at 320 CSS px in the light theme.
 
 ## button.ts
 
@@ -189,7 +226,8 @@ layout, and one shared threshold keeps reflow consistent instead of adding a bre
 The query is on a wrapper's `@container`, not the viewport, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
-narrow-container demo and the `gallery-usability.spec.ts` 320px sweep cover it.
+narrow-container demo shows it, and `pnpm check:gallery` fails a page that scrolls horizontally at
+320 CSS px in the light theme. No automated check in this repository applies text-spacing overrides.
 
 Several `<dd>`s per `<dt>` (several phone numbers for one contact) is the textbook `<dl>` case, and
 each value renders its own `<dd>` right after the shared `<dt>`, the shape the description-list
@@ -227,12 +265,12 @@ the body shape.
 
 There is no message provider for action labels. `OverlayElement` resolves its close button's label
 through `overlay-messages.ts` because the caller never sees or configures that button, and a
-published package cannot read the app's i18n. Action labels are the opposite case: "Delete project"
+published package cannot read an application's i18n. Action labels are the opposite case: "Delete project"
 or "Keep editing" is the decision the caller is making, never boilerplate, and a built-in "OK" or
 "Cancel" would be wrong more often than right. Extending the overlay's provider would also break
-every host that implements it, since all of `OverlayMessages`' fields are required, and an app's
-default such as `i18n.t('common.cancel')` is app policy, which the two-layer split keeps out of the
-generic layer. The app resolves the string and passes it down.
+every host that implements it, since all of `OverlayMessages`' fields are required, and an
+application's default such as `i18n.t('common.cancel')` is application policy, which the two-layer
+split keeps out of the generic layer. The application resolves the string and passes it down.
 
 `alertDialog()` does not force `dismissable: false`, unlike shadcn's AlertDialog:
 
@@ -377,8 +415,9 @@ The chosen shape is the one shadcn's `input-otp` library uses: one real `<input>
 and the boxes are a presentational readout drawn under it.
 
 The real input cannot be `opacity-0`: opacity hides everything an element paints, including its own
-focus ring, and `gallery-usability.spec.ts`'s `focusIndicator()` checks the indicator on the element
-that holds focus, not a sibling. The same SC 2.4.7 argument is why `input.ts`'s
+focus ring, and a rendered focus-indicator check reads the indicator on the element
+that holds focus, not a sibling (no automated check in this repository does so). The same SC 2.4.7
+argument is why `input.ts`'s
 `inputGroupWrapperBase` keeps its ring on the `<input>`: a `focus-within:` ring on another element
 measures as no indicator on the focused control. So the input's own paint is made transparent piece
 by piece, and box-shadow is unaffected by a transparent colour, background or border, so the
@@ -431,6 +470,47 @@ With no tone and no state carried by colour, `TONE_FORCED_COLORS_CLASS` has noth
 lit-html has no attribute spread, so Item accepts only the typed `class` and `testId` passthroughs,
 as `card.ts` does.
 
+## menu.ts
+
+`menu-element.ts`, `context-menu-element.ts` and `menubar-element.ts` in `@statebloom/view` render
+nothing and emit no classes: every part is markup the consumer writes. They share `menu-level.ts`
+for the keyboard model, the roving highlight and the disabled-item guard, and they write the same
+attributes on the same kinds of node, so their popups and items cannot look different without a
+reason, and none was found. One module covers all three, with one function per part that opens the
+menu (a dropdown button, a right-click target area, a menubar and its items) and one shared function
+each for the popup, the item, the separator and the group label. Three modules would have repeated
+the popup and item strings three times and let them drift apart.
+
+The parts are consumer-authored nodes, not custom elements, so the hooks are attributes (ADR-0008):
+`aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
+roving item, and `aria-haspopup="menu"`, which the menubar writes only on an item that owns a
+submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
+also the attribute the elements read to refuse activation, so the look cannot disagree with the
+behaviour; there is no other disabled hook on these nodes. The menubar item does not use
+`data-highlighted`: the menubar keeps it on exactly one top-level item at all times, as the roving
+tab stop, so styling it would show one item as active in a closed menubar. The menubar item uses
+`aria-expanded` for its open look instead.
+
+The highlighted item holds focus, so it takes the accent tint (the combobox option's colours) and
+no separate focus ring. Under forced colors the tint is replaced, so a highlighted item, and an open
+menubar item, also get an inset `Highlight` outline: a non-colour change. Disabled items use muted
+text, a neutral tint when highlighted, and `GrayText` plus `line-through` under forced colors, as in
+`segmented-control.ts`. The dropdown trigger is `button.ts`'s small outline button with a chevron
+drawn by `::after`, as in `accordion.ts`, rotated from down to up while open; a submenu-owning item
+gets a chevron pointing to the inline end, mirrored under `rtl`. The context-menu target is a dashed
+area whose border turns solid while the menu is open, which also survives forced colors.
+
+The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
+attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`
+matches the margin `AnchorController` writes. In a menubar each popup is a child of the item that
+opens it, so it inherits that item's text styles; the popup and item set their own size, weight and
+colour. The `<button>` parts set `bg-transparent`, `border-0` and the font family explicitly because
+the island stylesheet has no reset. The family is written `font-[family-name:inherit]`: `cn` reads a
+bare `font-[inherit]` as a font weight and would drop the outline button's `font-medium`.
+
+The elements have no checkbox or radio items and `<sb-menu>` and `<sb-context-menu>` have no
+submenus, so the module has no classes for those.
+
 ## pagination.ts
 
 Pagination is a template function: its render is a pure function of `page`, `pageCount` and
@@ -460,6 +540,31 @@ numbered range and a compact "Page N of M" item are always rendered, and contain
 hide one with `display: none`. `visibility: hidden` is not used because `display: none` also removes
 the hidden group from the accessibility tree, so what is announced always matches what can be
 operated.
+
+## popover.ts
+
+`popover-element.ts` in `@statebloom/view` renders nothing and emits no classes: the trigger button
+and the panel are markup the consumer writes. So this module follows `radio-card.ts` and `menu.ts`,
+one class function per part, with no option on the element and no change to it. The toaster, by
+contrast, renders and classes every part of its toasts itself, so it gets no module.
+
+The trigger is `button.ts`'s small outline button, the same base as `menu.ts`'s dropdown trigger,
+because a popover trigger is an ordinary button that happens to own a panel. It has no chevron: a
+popover is not a list of choices, and a trigger such as "Share" or "Filters" reads as a button. The
+hook for its open look is `aria-expanded`, which the element writes; the trigger is a
+consumer-authored node, so there is no custom state (ADR-0008). While open it keeps the muted
+surface, so a pointer user sees which button the panel belongs to after focus has moved into the
+panel. Under forced colors that background is replaced, so an open trigger also gets an inset
+`Highlight` outline, as `menu.ts`'s menubar item does.
+
+The panel copies the package's other popups (`menu.ts`, `select.ts`, `date-picker.ts`'s calendar):
+surface, border, `--radius-md` and `shadow-overlay`, with `p-4` because a popover holds prose and
+controls rather than a list of rows. `w-72` (the calendar's width) gives text a predictable measure;
+`max-w-[calc(100vw-2rem)]` keeps it inside a 320 CSS px viewport. It has no `display` utility,
+because the element hides it with `hidden` and the Popover API and a display utility would override
+both, and `m-0` matches the margin `AnchorController` writes. The border survives forced colors, so
+the panel keeps its edge when the shadow is dropped. There is no class for a title or a close button:
+what goes inside is the consumer's, and the element has no close hook to style.
 
 ## radio-card.ts
 
@@ -493,6 +598,39 @@ Tailwind v4 generates a utility only for a theme key that exists. The accent tok
 `accent-soft`, `accent-strong`, `accent-soft-border`, `accent-soft-text` and `accent-contrast`, with no
 plain `accent`, so `border-accent` would compile to nothing.
 
+## resizable.ts
+
+`resizable.ts` in `@statebloom/view` writes only structural inline style (flex layout, pane sizes,
+the handle's 24 CSS-px floor, cursor, `touch-action`) and leaves colour and the forced-colors channel
+to the caller, so this module supplies the look as class strings, in the shape of `radio-card.ts`.
+The element sets no custom state. The hooks are the attributes it writes itself: `data-orientation`
+on the host, `aria-orientation` and `data-dragging` on the handle. A consumer could forge them, but
+doing so changes only the look; the element reads its orientation from the `orientation` attribute
+and its drag state from its own fields.
+
+Nothing here sets `display`, `flex-direction` or a pane's flex sizing, because the element's inline
+style would override it. That includes the handle's `flex-grow: 0`, which is why the gutter is a grid
+rather than a flex box: in a flex gutter the handle could not grow along the split. The grid puts
+the handle in a `minmax(0, 1fr)` track and the step buttons in `auto` tracks after it, in a column
+for side-by-side panes and a row for stacked panes. The gutter reads the orientation as
+`[data-orientation=horizontal] > &`, a child combinator from its own host, so a nested splitter of the
+other orientation inside a pane does not change it.
+
+The divider is a line drawn by the handle's `::before`, centred with zero size and auto margins and
+given its thickness by a border. A border, unlike a background, stays visible under forced colors,
+where it takes the forced text colour. While a drag is in progress the line doubles in width (a
+non-colour change) and turns `--accent-strong`, or `Highlight` under forced colors. The handle and
+each step button take focus and carry a `focus-visible:` ring without offset, so the ring stays
+inside the gutter's padding. Both repeat the `target-size.ts` floor as a class, beside the floor the
+element writes inline, so it holds whatever happens to the inline style.
+
+The step buttons the element generates when the consumer writes none are native buttons with no
+class passthrough, and they keep the user agent's look; `resizableStepClass()` styles buttons the
+consumer writes. Panes scroll (`overflow-auto`) rather than clip, so content larger than a pane at its
+current size stays reachable. Stacked panes size as a percentage of the host's height, so
+`resizableClass()` gives the host `h-64` in that orientation only; side-by-side panes size from its
+width and need no height.
+
 ## segmented-control.ts
 
 `toggle-group.ts`'s header notes that `type="single"` behaves like a radio group except that it is
@@ -512,9 +650,10 @@ own click and keyboard handling, so like `<sb-radio>` a segment needs no nesting
 
 The palette follows `tabs.ts`, not `radio-card.ts`: a segmented control and a tab strip are the same
 visual family (a muted track with a raised active pill), while a radio card is a full-bleed outlined
-card. The `--surface-muted` track with a `--surface` pill is verified contrast-clean across all five
-themes by the gallery's axe run (`gallery-a11y.spec.ts`'s `tabs` entry), while an accent-soft pill on
-the muted track is unverified. Contrast is checked by that rendered run, not by unit tests.
+card. The `--surface-muted` track with a `--surface` pill is covered by the axe run of the
+`segmented-control` gallery section in `pnpm check:gallery`, in all eight themes, while an
+accent-soft pill on the muted track is unverified. Contrast is checked by that rendered run, not by
+unit tests.
 
 Under forced colors the background swap disappears. `state-on:font-semibold` applies unconditionally,
 since it also helps low-vision users who keep their own colours (as `radio-card.ts`'s
@@ -533,6 +672,47 @@ The `26rem` two-column threshold that `data-list.ts`, `pagination.ts` and `radio
 use here: a segmented control is one row of short peer labels with no one-column fallback. The Root
 uses `flex-wrap` so segments wrap to a second line rather than clip or scroll, and items omit
 `tabs.ts`'s `whitespace-nowrap` so one long label wraps inside its own pill.
+
+## select.ts
+
+The compound Select in `@statebloom/view/overlays` owns behaviour, ARIA and positioning and renders
+nothing: its four parts are elements the consumer writes, and their look comes from `class`. So this
+module follows `radio-card.ts` and `accordion.ts`, one class function per part, with no option on the
+primitive and no change to it. The overlay elements that render their own markup (`sb-combobox`,
+`sb-command`) already carry utility classes and get no module here.
+
+The trigger is the field the user reads and tabs to, so it copies `<sb-input>`'s field: the
+`border-control` border, `--radius-md`, the surface, `text-sm` and the `focus-ring` ring. It uses
+`min-h-10` where the input has `h-10`: a multiple select writes every selected label into the
+trigger, and a fixed height would clip a wrapped list. The content is a popup and copies the
+package's other popups (`date-picker.ts`'s panel, the combobox listbox): surface, border,
+`--radius-md` and `shadow-overlay`. It has no `display` utility because the Root hides it with the
+`hidden` attribute, which a display utility would override.
+
+The states come from three channels, chosen by what the element exposes. The trigger and the content
+set `:state(open)`; an item sets `:state(selected)` and `:state(disabled)`; all are declared in
+`variants.css`. The highlighted option is the Root's roving highlight projected onto one item as the
+`data-highlighted` attribute, the same seam the menu, combobox and command rows use, so it is styled
+`data-[highlighted]:`. A disabled select is the exception: the trigger sets only `aria-disabled`,
+which is not a styling seam (ADR-0008), and no custom state. The Root itself reads two inputs, its own
+`disabled` attribute and the `disabled` attribute of an enclosing `<fieldset>`, so the trigger selects
+off either with `in-[[disabled]]:` (`:where([disabled]) &`). A custom state on the trigger would be
+the better hook; until it exists this one covers every route by which the Root becomes disabled.
+
+Open is shown two ways: the trigger keeps the focus ring while the list is open, so a pointer user
+sees which field the list belongs to, and a chevron drawn by the trigger's `::after` turns from down
+to up, as in `accordion.ts`. A selected item shows a check mark drawn by its `::before` from a right
+and a bottom border, rotated 45 degrees. Every row keeps the empty box so labels line up, and only a
+selected row gets the borders, so forced colors, which can make a transparent border visible, have
+nothing to show on the others. Both marks are shape changes with empty `content`, so they survive
+forced colors and add nothing to the accessible name. Under forced colors the highlighted row's
+background is replaced, so it gets a `Highlight` outline inside its box.
+
+Disabled is muted text, never opacity. Under forced colors a disabled item adds `GrayText` and
+`line-through`, as `segmented-control.ts` does; a disabled trigger adds `GrayText` and a dashed
+border instead, because a struck-through value reads as a removed value. Items keep the block floor
+from `target-size.ts`. Only the chevron's `rotate` and `translate` transition, and
+`motion-reduce:after:transition-none` removes that.
 
 ## slider.ts
 
@@ -637,3 +817,24 @@ Tailwind classes, tabs ships none: tab strips across consumers have incompatible
 icons, active and inactive colour pairs), and the shared part is the keyboard and ARIA behaviour.
 A consumer puts its active and inactive classes in one `tabClass` keyed off `data-[selected]:…`, the
 idiom of `slider.ts`'s `data-[dragging]:…`.
+
+## tooltip.ts
+
+`tooltip-element.ts` in `@statebloom/view` renders nothing: the trigger and the bubble are markup
+the consumer writes. The trigger is the consumer's own control, normally a `button()` or
+`buttonClass()` button, so it already has a look, and the module has one function, for the bubble.
+
+The bubble inverts the page's colours: `app-fg` behind `app-bg` text. Its text then has the contrast
+of the page's body text in every theme, including the Catppuccin flavors and the high-contrast
+theme, without a tooltip-specific token, and a dark bubble on a light page or a light one on a dark
+page stands apart without a shadow. Under forced colors the background and text become `Canvas` and
+`CanvasText`, which would leave the bubble with no edge, so it carries a one-pixel
+`border-transparent`: invisible otherwise, drawn in the forced text colour under forced colors. The
+text is `text-xs` with `font-medium` so the small size keeps its weight; `max-w-xs` makes long text
+wrap instead of running across the page.
+
+The bubble has no state selector and no `display` utility: the element hides it with `hidden` and
+the Popover API while closed, and `m-0` matches the margin `AnchorController` writes. It does not set
+`pointer-events-none`, because SC 1.4.13 asks that the pointer can move onto the bubble and the
+element keeps it open while the pointer is there. There is no arrow; the element writes
+`data-placement` on the bubble, so a consumer who wants one can draw it from that attribute.

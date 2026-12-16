@@ -41,7 +41,7 @@ afterEach(() => {
 // lit-html's indentation between tags is real text, so an exact `.toBe(...)` would fail on a
 // formatting-only change. This is the same normalization `@statebloom/testing`'s `renderSnapshot`
 // applies to every text node it serializes, kept local rather than exported (a
-// `@statebloom/testing` export is a StateBloom public-surface change, ADR-0012 / the host project's rules, for
+// `@statebloom/testing` export is a public-surface change, for
 // no gain over a one-line local helper).
 const text = (el: Element, sel = '.v'): string | undefined =>
   el.querySelector(sel)?.textContent?.replaceAll(/\s+/g, ' ').trim();

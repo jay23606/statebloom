@@ -19,6 +19,7 @@
     "gen:designer-docs": "node ./scripts/gen-designer-docs.mjs",
     "gen:md-mirrors": "node ./scripts/gen-markdown-mirrors.mjs",
     "gen:llms-full": "node ./scripts/gen-llms-full.mjs",
+    "sync:gallery": "node ./scripts/sync-gallery.mjs",
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview"

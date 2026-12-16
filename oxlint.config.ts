@@ -34,6 +34,13 @@ export default defineConfig({
       },
     },
     {
+      // Classic scripts the gallery page loads as they are, outside its TypeScript build.
+      env: {
+        browser: true,
+      },
+      files: ['examples/gallery/public/**'],
+    },
+    {
       env: {
         node: true,
       },

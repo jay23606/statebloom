@@ -1,0 +1,109 @@
+import { defineSlider, type SliderConfiguration } from '@statebloom/ui/slider';
+import { html, signal, type TemplateResult } from '@statebloom/view/view';
+import { live } from '../live.js';
+import { readout } from '../readout.js';
+import type { GallerySection } from '../section.js';
+
+interface SliderDemo {
+  readonly extra?: Partial<SliderConfiguration>;
+  readonly initial: number;
+  readonly label: string;
+  readonly max?: number;
+  readonly min?: number;
+  readonly step?: number;
+  readonly unit: string;
+}
+
+/** A single-thumb slider with its current value shown below it. */
+function demo(spec: SliderDemo): TemplateResult {
+  const value = signal(spec.initial);
+  return html`<div class="gallery-stack gallery-narrow">
+    ${live(
+      () =>
+        html`<sb-slider
+          .configuration=${
+            {
+              ...spec.extra,
+              ...(spec.max === undefined ? {} : { max: spec.max }),
+              ...(spec.min === undefined ? {} : { min: spec.min }),
+              ...(spec.step === undefined ? {} : { step: spec.step }),
+              label: spec.label,
+              onChange: (next: number) => value.set(next),
+              value: value(),
+            } as SliderConfiguration
+          }
+        ></sb-slider>`
+    )}
+    ${readout('Value', () => `${value()}${spec.unit}`)}
+  </div>`;
+}
+
+export const section: GallerySection = {
+  id: 'slider',
+  title: 'Slider',
+  group: 'Forms',
+  module: '@statebloom/ui/slider',
+  summary:
+    'A single-thumb or range slider with keyboard support, optional marks and form participation.',
+  render: () => {
+    defineSlider(); // registers <sb-slider>
+    const range = signal<readonly [number, number]>([20, 70]);
+    return html`<div class="gallery-stack">
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Default range, 0 to 100</h3>
+        ${demo({ initial: 40, label: 'Volume', unit: '' })}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Min 10, max 50, step 5, with marks</h3>
+        ${demo({
+          extra: {
+            marks: [
+              { label: '10', value: 10 },
+              { label: '30', value: 30 },
+              { label: '50', value: 50 },
+            ],
+          },
+          initial: 25,
+          label: 'Page size',
+          max: 50,
+          min: 10,
+          step: 5,
+          unit: ' items',
+        })}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Decimal step</h3>
+        ${demo({ initial: 0.5, label: 'Opacity', max: 1, min: 0, step: 0.1, unit: '' })}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Disabled</h3>
+        ${demo({
+          extra: { disabled: true },
+          initial: 60,
+          label: 'Brightness (locked)',
+          unit: '%',
+        })}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Hidden label</h3>
+        ${demo({ extra: { hideLabel: true }, initial: 30, label: 'Zoom', unit: '%' })}
+      </div>
+      <div class="gallery-stack gallery-narrow">
+        <h3 class="gallery-label">Two thumbs</h3>
+        ${live(
+          () =>
+            html`<sb-slider
+              .configuration=${
+                {
+                  label: 'Price range',
+                  onChange: (next: [number, number]) => range.set(next),
+                  value: range(),
+                } satisfies SliderConfiguration
+              }
+            ></sb-slider>`
+        )}
+        ${readout('Range', () => `${range()[0]} to ${range()[1]}`)}
+      </div>
+    </div>`;
+  },
+};

@@ -19,8 +19,8 @@ import { SITE_URL } from './scripts/lib/site-url.mjs';
 // `<code>@statebloom/view</code>` + newline + `are built` was served as `</code>are built` (the
 // llms-full.txt text taken from that HTML carried the same join). `true` still compresses, but
 // losslessly: it keeps the space a line break stands for. Compression stays on, so page size is
-// unchanged. scripts/check-docs-site-inline-code-joins.mjs fails the build when a page or Markdown
-// mirror joins a word to inline code again.
+// unchanged. No script in this repository checks a built page or Markdown mirror for a word joined
+// to inline code again.
 export default defineConfig({
   output: 'static',
   compressHTML: true,

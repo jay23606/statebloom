@@ -242,8 +242,8 @@ describe('RadioGroup — Space selects the focused radio', () => {
 // This is the jsdom half of the proof. It shows the forged input does not reach the element's
 // state; it cannot show that `:state(checked)` fails to match, because jsdom 29 has no `CSSStateSet`
 // and `matches(':state(x)')` returns `false` for every element regardless (a naive assertion here
-// would pass whatever the element did). The CSS half is asserted in a real engine — see the "custom
-// states" suite in `gallery-open-state.spec.ts`.
+// would pass whatever the element did). The CSS half needs a real engine; no automated check in this
+// repository asserts it.
 describe('RadioGroup — custom state is unforgeable from consumer code', () => {
   it('setting data-* state attributes from outside does not change the radio state', () => {
     const { radios } = mount({ value: 'a' });

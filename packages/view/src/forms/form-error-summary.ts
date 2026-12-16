@@ -22,7 +22,7 @@
 //     the element carrying that `id`, the same `id` `field()` (field.ts) assigns the control it wraps.
 //     The caller needs no JS click handler and no manual `.focus()` wiring.
 //
-// No app coupling (enforced by `statebloom-layering-check`): imports only `lit-html` and reuses
+// No application coupling: imports only `lit-html` and reuses
 // the sibling `formClasses.error` token string for error styling, so no new colors are defined here.
 // All copy (`title`, and every entry's `label`/`message`) is caller-supplied; the one built-in default
 // (`'Please review the following'`) is neutral, non-urgent, non-blaming phrasing, matching the
@@ -37,7 +37,7 @@ import { formClasses } from './form-associated-element.js';
 export interface FormErrorSummaryEntry {
   /** The invalid control's `id` — the `#fieldId` anchor target. Must match the `id` `field()` assigned
    * the control (field.ts's `FieldOptions.id`), or fragment navigation has nothing to focus. */
-  readonly fieldId: string; // parse-once-exempt: DOM element id (HTML `id`/`#fragment` target), not a host app domain identifier — branded ID types don't apply.
+  readonly fieldId: string; // parse-once-exempt: DOM element id (HTML `id`/`#fragment` target), not an application domain identifier — branded ID types don't apply.
   /** The field's accessible label — normally the same string passed as `field()`'s own `label` option. */
   readonly label: string;
   /** The field's resolved error message, e.g. from `fieldError(field)` / `fieldErrorEntries()`. */

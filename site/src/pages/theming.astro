@@ -25,13 +25,14 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     The <a href="/components/">Component Gallery</a>'s theme switcher is the live demonstration of
-    this system, not a separate mechanism from it: it toggles between <code>default</code> (light),
-    the four <a href="https://catppuccin.com/">Catppuccin</a> flavors —
-    <code>latte</code> (light), <code>frappe</code>, <code>macchiato</code>, and <code>mocha</code>
-    (dark) — and <code>high-contrast</code> (light, with stronger text and border contrast), by calling the same <code>applyTheme()</code> every real application surface uses, which
-    just sets a <code>data-theme</code> attribute on <code>&lt;html&gt;</code>. Open the
-    gallery, flip through the six buttons, and watch every primitive on the page — buttons, badges,
-    cards, form controls — repaint from the same token names resolving to different values. Nothing
+    this system, not a separate mechanism from it. It offers every <code>data-theme</code> value
+    <code>@statebloom/ui</code> ships: <code>system</code>, <code>light</code>, <code>dark</code>
+    and <code>high-contrast</code> from <code>tokens.css</code>, and the four
+    <a href="https://catppuccin.com/">Catppuccin</a> flavors <code>latte</code>,
+    <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> from the optional
+    <code>themes/catppuccin.css</code>. Picking one sets the <code>data-theme</code> attribute on
+    <code>&lt;html&gt;</code> and nothing else, and every primitive on the page (buttons, badges,
+    cards, form controls) repaints from the same token names resolving to different values. Nothing
     in the gallery page itself has theme-specific markup; the primitives are theme-agnostic by
     construction.
   </p>
@@ -39,17 +40,18 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Two token homes, by whether they vary per theme</h2>
 
   <p>
-    Color and radius tokens are <strong>runtime-swapped</strong>: each theme is a plain JS object
-    (<code>ThemeVariables</code>), compiled at build time into a generated stylesheet with one
-    <code>:root[data-theme='&lt;id&gt;']</code> rule per theme; switching themes only changes the
-    <code>data-theme</code> attribute on <code>&lt;html&gt;</code>, and the <code>system</code> choice
-    is resolved by <code>prefers-color-scheme</code> / <code>prefers-contrast</code> media queries,
-    tracking OS changes live. Typography and spacing
+    Color and radius tokens are <strong>runtime-swapped</strong>: each theme in
+    <code>@statebloom/ui/tokens.css</code> is a block of plain CSS custom properties under a
+    zero-specificity <code>:where([data-theme='&lt;id&gt;'])</code> selector; switching themes only
+    changes the <code>data-theme</code> attribute on <code>&lt;html&gt;</code> (or on any element,
+    for its subtree), and the <code>system</code> choice is resolved by
+    <code>prefers-color-scheme</code> / <code>prefers-contrast</code> media queries, tracking OS
+    changes live. The package ships no helper to set the attribute. Typography and motion
     tokens do <strong>not</strong> vary per theme, so they're declared once, statically, in a
-    Tailwind v4 <code>@theme</code> block — the <strong>token↔utility bridge</strong> that makes the
-    token name <em>be</em> the utility name (<code>--color-success-soft</code> →
-    <code>bg-success-soft</code>, <code>--text-lg</code> → <code>text-lg</code>). All color tokens
-    are authored in <strong>OKLCH</strong> across all six themes, and the industry-norm tone set
+    Tailwind v4 <code>@theme</code> block. A second <code>@theme inline</code> block is the
+    <strong>token↔utility bridge</strong> that makes the token name <em>be</em> the utility name
+    (<code>--color-success-soft</code> → <code>bg-success-soft</code>). The color tokens
+    in <code>tokens.css</code> are authored in <strong>OKLCH</strong>, and the industry-norm tone set
     (<code>neutral</code>/<code>info</code>/<code>success</code>/<code>warning</code>/<code>destructive</code>)
     is what every primitive's <code>tone</code> prop resolves against. The tone, size and variant
     values a primitive accepts are in its TypeScript types.
@@ -58,38 +60,53 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Light / dark handling</h2>
 
   <p>
-    Light and dark aren't a separate axis from the theme matrix — they're properties of its members:
-    <code>default</code>, <code>latte</code> and <code>high-contrast</code> are light, <code>frappe</code>/<code>macchiato</code>/<code>mocha</code>
-    are dark. There's no independent "dark mode" toggle layered on top; picking a dark-flavored theme
-    <em>is</em> picking dark mode, and every token resolves to a value with sufficient contrast in
-    that theme (WCAG AA, verified per-theme for every tone family). This docs site's own chrome
+    Light and dark are properties of the theme matrix's members, not a separate axis:
+    <code>light</code>, <code>high-contrast</code> and <code>latte</code> are light,
+    <code>dark</code>, <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> are dark,
+    and <code>system</code> follows the OS. There's no independent "dark mode" toggle layered on top;
+    picking a dark-flavored theme <em>is</em> picking dark mode, and every token resolves to a value
+    with sufficient contrast in that theme (WCAG 2 AA, checked for the token pairs the primitives
+    combine, by <code>packages/ui/src/catppuccin-contrast.test.ts</code>, which covers the themes in
+    <code>tokens.css</code> and the Catppuccin flavors). This docs site's own chrome
     (this page included) follows the reader's OS-level <code>prefers-color-scheme</code> the same
-    way, independently of the gallery's app-level theme state.
+    way, independently of the gallery's theme.
   </p>
 
-  <h2>Density axis (compact / comfortable)</h2>
+  <h2>Catppuccin themes</h2>
 
   <p>
-    Density is a second, orthogonal axis to the theme color matrix — it changes <em>spacing</em>,
-    not color. A single root attribute, <code>data-density</code> on <code>&lt;html&gt;</code>, is the
-    whole mechanism: because Tailwind v4 emits every spacing <em>and</em> size utility as
-    <code>calc(var(--spacing) * n)</code> — padding, gap, and control <strong>heights</strong> like
-    an input's <code>h-10</code> — re-pointing the one <code>--spacing</code> token rescales the
-    entire UI's density from a single place, with <strong>no per-primitive props</strong>. Comfortable
-    (the default) keeps the 4px base rhythm; <code>data-density="compact"</code> tightens it to 0.8×.
-    Type sizes, radii, and borders are separate tokens and deliberately stay put, so compact reads as
-    <em>denser</em>, not <em>smaller-everything</em>. Every primitive responds automatically —
-    none were edited. Preview it in the gallery with
-    <code>gallery.html?density=compact</code>, exactly like <code>?theme=</code>.
+    The four Catppuccin flavors ship in <code>@statebloom/ui</code> as an optional stylesheet,
+    separate from <code>tokens.css</code> and not part of <code>tokens.json</code>:
+    <code>latte</code> is light; <code>frappe</code>, <code>macchiato</code> and <code>mocha</code>
+    are dark. Load it after the shipped themes: after <code>tokens.css</code> in a Tailwind build,
+    or after <code>styles.css</code> without one.
+  </p>
+
+  <pre><code>{`@import '@statebloom/ui/tokens.css';
+@import '@statebloom/ui/themes/catppuccin.css';`}</code></pre>
+
+  <p>
+    A flavor works like the shipped themes: it sets <code>color-scheme</code> and every color token,
+    applies to <code>&lt;html&gt;</code> or to any element's subtree, loses to your own
+    <code>:root</code> overrides, and prints in the light theme. The colors are Catppuccin's
+    published palette, with lightness adjusted where a token pair would miss WCAG 2 AA; Latte's
+    accents are darkened the most, since they are published too light for text on its light
+    surfaces. The <code>@statebloom/ui</code> README has the load-order and override details.
+    Catppuccin is MIT licensed, Copyright (c) 2021 Catppuccin; the package's <code>NOTICE</code>
+    carries the licence text.
   </p>
 
   <h2>The full token grammar</h2>
 
   <p>
-    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the complete,
-    generated reference: every color/typography/spacing/layer/motion token, its OKLCH values across
-    all six themes, the cascade-layer order, and the enforcement policy that keeps raw palette colors
-    out of the codebase. It's generated verbatim from
+    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the generated
+    reference written for the application StateBloom was extracted from, and it describes that
+    application's token system, which is richer than the starter theme in
+    <code>@statebloom/ui</code> (named themes, 12-step ramps and a density knob that the package
+    does not ship). It lists the color/typography/spacing/layer/motion tokens, the cascade-layer
+    order, and the enforcement policy that keeps raw palette colors out of the codebase. For what
+    the package ships, read "Theming: the token companion" in the <code>@statebloom/ui</code> README.
+    The reference is generated verbatim from
     <code>guides/design_system_tokens.md</code> at build time
     (<code>site/scripts/gen-designer-docs.mjs</code>) — this page frames it, it doesn't duplicate it.
   </p>

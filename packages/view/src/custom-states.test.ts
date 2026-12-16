@@ -10,9 +10,9 @@
 // The coverage is therefore split:
 //   - Here (jsdom): the writer's own record (`has()`), plus the property that this record is not
 //     reachable from outside the element (the forgery test). Both are environment-independent.
-// - In a real browser (the "custom states" suite in `gallery-open-state.spec.ts`): that
-//     `internals.states` drives `:state()` matching, asserted through `matches()` inside the page.
-//     That is the only place the CSS half can be checked.
+// - In a real browser: that `internals.states` drives `:state()` matching, asserted through
+//     `matches()` inside the page. That is the only place the CSS half can be checked, and no
+//     automated check in this repository does so.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CustomStates } from './custom-states.js';
 

@@ -112,8 +112,8 @@ describe('ComboboxElement a11y', () => {
   // focus/mousedown-default-action model, so this test can't reproduce the blur itself; it asserts
   // the mechanism that prevents it in a real browser: `event.preventDefault()` on the listbox's
   // `mousedown`, which stops the browser from moving focus away from the input, so no blur fires.
-  // The full type-then-pointer-select flow, in a real browser with a real focus model, is covered
-  // end-to-end by `member_crew_picker.spec.ts`.
+  // The full type-then-pointer-select flow needs a real browser with a real focus model; no
+  // automated check in this repository covers it.
   it('prevents the default action on mousedown inside the listbox (keeps focus in the input)', () => {
     const { el, input } = mount();
     input.value = 'gr';

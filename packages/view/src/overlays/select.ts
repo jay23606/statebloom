@@ -31,7 +31,7 @@
 //   - A disabled root is inert (no typeahead, keys, pointer selection or highlight); disabling an
 //     open select closes it; the trigger gets `aria-disabled` and leaves the tab order, and
 //     re-enabling restores the authored tabindex.
-// - Imports only sibling `@statebloom/view` modules (`statebloom-layering-check`) and ships no
+// - Imports only sibling `@statebloom/view` modules and ships no
 //     human text: the placeholder and item labels are the consumer's light-DOM content.
 import { AnchorController } from '../anchor-controller.js';
 import { CompoundHostElement } from '../compound-host-element.js';

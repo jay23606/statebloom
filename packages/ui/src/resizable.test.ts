@@ -1,0 +1,93 @@
+// Pure unit coverage for `resizable.ts`'s class-string functions. No DOM here (see
+// `resizable.a11y.test.ts` for the mounted-primitive integration coverage).
+// `cn` merges Tailwind conflicts only once the merge entry is loaded (a host does so at boot).
+import './merge.js';
+import { describe, expect, it } from 'vitest';
+import {
+  resizableClass,
+  resizableGutterClass,
+  resizableHandleClass,
+  resizablePaneClass,
+  resizableStepClass,
+} from './resizable.js';
+
+describe('resizableHandleClass', () => {
+  it('draws the divider for both orientations from the aria-orientation the element writes', () => {
+    const cls = resizableHandleClass();
+    expect(cls).toContain('aria-[orientation=vertical]:before:border-s-2');
+    expect(cls).toContain('aria-[orientation=horizontal]:before:border-t-2');
+  });
+
+  it('draws the divider with a border, which forced colors keep, not a background', () => {
+    expect(resizableHandleClass()).not.toMatch(/before:bg-/);
+  });
+
+  it('marks dragging with a wider line and Highlight under forced colors, not colour alone', () => {
+    const cls = resizableHandleClass();
+    expect(cls).toContain('aria-[orientation=vertical]:data-[dragging]:before:border-s-4');
+    expect(cls).toContain('aria-[orientation=horizontal]:data-[dragging]:before:border-t-4');
+    expect(cls).toContain('forced-colors:data-[dragging]:before:[border-color:Highlight]');
+  });
+
+  it('carries a focus-visible ring and the 24px floor on both axes', () => {
+    const cls = resizableHandleClass();
+    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('min-h-[24px]');
+    expect(cls).toContain('min-w-[24px]');
+  });
+
+  it('merges a caller class last (override contract)', () => {
+    const cls = resizableHandleClass({ class: 'hover:bg-surface-muted' });
+    expect(cls).toContain('hover:bg-surface-muted');
+    expect(cls).not.toContain('hover:bg-accent-soft');
+  });
+});
+
+describe('resizableStepClass', () => {
+  it('is a square button with the 24px floor and a focus-visible ring', () => {
+    const cls = resizableStepClass();
+    expect(cls).toContain('size-6');
+    expect(cls).toContain('min-h-[24px]');
+    expect(cls).toContain('min-w-[24px]');
+    expect(cls).toContain('focus-visible:ring-2');
+  });
+
+  it('merges a caller class last', () => {
+    expect(resizableStepClass({ class: 'size-8' })).not.toContain('size-6');
+  });
+});
+
+describe('resizable container classes', () => {
+  it('only stacked panes get a fixed block size, keyed off the data-orientation the element writes', () => {
+    const cls = resizableClass();
+    expect(cls).toContain('data-[orientation=horizontal]:h-64');
+    expect(cls).not.toMatch(/(^|\s)h-\d/);
+  });
+
+  it('never sets display or flex direction, which the element writes inline', () => {
+    for (const cls of [resizableClass(), resizablePaneClass()]) {
+      expect(cls).not.toMatch(/(^|\s)(flex|flex-row|flex-col|grid)(\s|$)/);
+    }
+  });
+
+  it('the gutter switches its grid axis from the parent host orientation', () => {
+    const cls = resizableGutterClass();
+    expect(cls).toContain('grid-rows-[minmax(0,1fr)_auto_auto]');
+    expect(cls).toContain('[[data-orientation=horizontal]>&]:grid-cols-[minmax(0,1fr)_auto_auto]');
+  });
+
+  it('a pane can shrink below its content and scrolls instead of overflowing the host', () => {
+    const cls = resizablePaneClass();
+    expect(cls).toContain('min-w-0');
+    expect(cls).toContain('min-h-0');
+    expect(cls).toContain('overflow-auto');
+  });
+
+  it('every part merges a caller class last', () => {
+    expect(resizableClass({ class: 'data-[orientation=horizontal]:h-96' })).not.toContain(
+      'data-[orientation=horizontal]:h-64'
+    );
+    expect(resizablePaneClass({ class: 'p-2' })).not.toContain('p-4');
+    expect(resizableGutterClass({ class: 'gap-2' })).not.toContain('gap-1');
+  });
+});

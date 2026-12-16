@@ -28,7 +28,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-// Fixture addon content: plain lit-html templates, not the app's icon catalog. `input.ts` takes
+// Fixture addon content: plain lit-html templates, not an icon catalog. `input.ts` takes
 // addon content as caller-supplied `TemplateResult`/`string` and owns no icon catalog itself (see
 // `InputAddon`'s doc in `input.ts`).
 const decorativeIcon: InputAddon = {

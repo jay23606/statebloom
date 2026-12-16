@@ -322,7 +322,7 @@ describe('InputElement a11y', () => {
 // The other half of the contract. A text input's draft is the user's in-progress typing, so
 // `FormAssociatedElement`'s default `configurationIdentity()` (always-equal) is correct here and
 // must stay: reassigning `.configuration` re-renders without clobbering what was typed. The
-// gallery's password-visibility toggle (gallery/main.ts's `mountInputs`) depends on this: it flips
+// gallery's password-visibility toggle (`examples/gallery/src/sections/input.ts`) depends on this: it flips
 // `type` and the addon's label on the same element while the typed value stays put. The
 // state-shaped counterpart (checkbox/switch, which do rebuild on a pushed `checked`) lives in
 // checkbox.a11y.test.ts / switch.a11y.test.ts.

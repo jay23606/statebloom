@@ -10,7 +10,7 @@
 //
 // The installer seam (the same pattern as render-profiler.ts, define-view-instrumentation.ts and
 // define-view-hmr.ts). `define-element.ts` and `define-view.ts` import nothing from this module.
-// The app calls `installUnregisteredElementCheck()` once at bootstrap, behind its own
+// The application calls `installUnregisteredElementCheck()` once at bootstrap, behind its own
 // `import.meta.env.DEV` guard (this package is embeddable by any host and does not read
 // `import.meta.env` itself; see the note in `define-element.ts`). A production build never calls
 // the installer, so rollup/esbuild tree-shake this whole file (the scan, the observer, the warn
@@ -75,7 +75,7 @@ function defaultDefer(): Defer {
   };
 }
 
-/** Options for {@link installUnregisteredElementCheck}. All optional; the app's call passes none.
+/** Options for {@link installUnregisteredElementCheck}. All optional; an application's call passes none.
  * Tests inject `warn`, `defer`, `root`, and `prefix` for determinism. */
 export interface UnregisteredElementCheckOptions {
   /** Where to defer the warn re-check to. Default: `requestAnimationFrame`, then `setTimeout(0)`,
@@ -118,8 +118,8 @@ function isUnregisteredStatebloomTag(tagName: string, prefixDash: string): boole
  * warning (see the module header). Idempotent per root and safe in non-DOM/SSR hosts (no
  * `document`/`customElements` means a no-op).
  *
- * Dev-only: call once at bootstrap behind `import.meta.env.DEV` (see the app entrypoint and the
- * create-statebloom scaffold's `src/app.ts`). Not calling it (the production path) leaves this
+ * Dev-only: call once at bootstrap behind `import.meta.env.DEV` (see the create-statebloom
+ * scaffold's `src/app.ts`). Not calling it (the production path) leaves this
  * whole module tree-shakeable. Returns an uninstall function that disconnects the observer.
  */
 export function installUnregisteredElementCheck(
@@ -207,7 +207,7 @@ export function installUnregisteredElementCheck(
 
 /**
  * Reset all module-level dev state (warned-tags ledger, pending re-checks, observed-roots registry).
- * For tests and teardown only, like `resetRenderStats`/`resetInspectables`. Not part of the app's
+ * For tests and teardown only, like `resetRenderStats`/`resetInspectables`. Not part of an application's
  * bootstrap path. Does not disconnect live observers (callers hold their uninstall functions).
  */
 export function resetUnregisteredElementCheckState(): void {

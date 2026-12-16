@@ -1,0 +1,214 @@
+/** @vitest-environment jsdom */
+// Integration coverage: mounts the unmodified `MenuElement`, `ContextMenuElement` and
+// `MenubarElement` from `@statebloom/view/overlays` with the `menu.ts` class functions applied
+// through `class`, and checks that the composition leaves the elements' roles, ARIA and keyboard
+// untouched while the attributes the classes select (`aria-expanded`, `data-highlighted`,
+// `aria-haspopup`, `aria-disabled`) are the ones the elements write or read. The module is styling
+// only (see `menu.ts`'s file header); `packages/view/src/overlays/*-element.a11y.test.ts` cover the
+// elements themselves.
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { defineContextMenu, defineMenu, defineMenubar } from '@statebloom/view/overlays';
+import {
+  contextMenuTriggerClass,
+  menubarClass,
+  menubarTriggerClass,
+  menuContentClass,
+  menuItemClass,
+  menuLabelClass,
+  menuSeparatorClass,
+  menuTriggerClass,
+} from './menu.js';
+
+beforeAll(() => {
+  // Distinct tags from the view package's own 'sb-*' registrations.
+  defineMenu('sb-styled-menu');
+  defineContextMenu('sb-styled-context-menu');
+  defineMenubar('sb-styled-menubar');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function key(target: HTMLElement, k: string, opts: KeyboardEventInit = {}): void {
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, ...opts })
+  );
+}
+
+interface MountedMenu {
+  readonly host: HTMLElement;
+  readonly items: HTMLElement[];
+  readonly trigger: HTMLElement;
+}
+
+function mountMenu(styled: boolean): MountedMenu {
+  const c = (cls: string): string => (styled ? cls : '');
+  const host = document.createElement('sb-styled-menu');
+  host.innerHTML = `
+    <button type="button" data-menu-trigger class="${c(menuTriggerClass())}">Actions</button>
+    <div data-menu-content class="${c(menuContentClass())}">
+      <div role="group" aria-labelledby="g1">
+        <div id="g1" class="${c(menuLabelClass())}">File</div>
+        <button type="button" data-menu-item class="${c(menuItemClass())}">Rename</button>
+        <button type="button" data-menu-item class="${c(menuItemClass())}">Duplicate</button>
+      </div>
+      <div role="separator" class="${c(menuSeparatorClass())}"></div>
+      <button type="button" data-menu-item aria-disabled="true" class="${c(menuItemClass())}">Archive</button>
+    </div>`;
+  document.body.append(host);
+  return {
+    host,
+    items: Array.from(host.querySelectorAll<HTMLElement>('[data-menu-item]')),
+    trigger: host.querySelector<HTMLElement>('[data-menu-trigger]')!,
+  };
+}
+
+const ATTRS = ['role', 'aria-expanded', 'aria-haspopup', 'aria-disabled', 'tabindex', 'hidden'];
+
+function sameAttributes(a: readonly HTMLElement[], b: readonly HTMLElement[]): void {
+  expect(a.length).toBe(b.length);
+  a.forEach((el, i) => {
+    for (const attr of ATTRS) expect(el.getAttribute(attr)).toBe(b[i]!.getAttribute(attr));
+    expect(el.hasAttribute('data-highlighted')).toBe(b[i]!.hasAttribute('data-highlighted'));
+  });
+}
+
+describe('menu styling', () => {
+  it('a styled and a plain menu expose the same roles and ARIA, closed and open; only class differs', () => {
+    const styled = mountMenu(true);
+    const plain = mountMenu(false);
+    const parts = (m: MountedMenu): HTMLElement[] => [
+      m.trigger,
+      m.host.querySelector<HTMLElement>('[data-menu-content]')!,
+      ...m.items,
+    ];
+    sameAttributes(parts(styled), parts(plain));
+    styled.trigger.click();
+    plain.trigger.click();
+    sameAttributes(parts(styled), parts(plain));
+    expect(styled.trigger.className).not.toBe('');
+    expect(plain.trigger.className).toBe('');
+  });
+
+  it('opening sets aria-expanded on the trigger and data-highlighted on the first item: the selected hooks', () => {
+    const { trigger, items } = mountMenu(true);
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.className).toContain('aria-expanded:after:rotate-[225deg]');
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+    expect(items[0]!.className).toContain('data-[highlighted]:bg-accent-soft');
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('the highlight follows the keyboard through the group and onto the disabled item, which does not activate', () => {
+    const { trigger, items } = mountMenu(true);
+    let archived = 0;
+    items[2]!.addEventListener('click', () => (archived += 1));
+    trigger.click();
+    key(items[0]!, 'End');
+    expect(items[2]!.hasAttribute('data-highlighted')).toBe(true);
+    expect(items[2]!.className).toContain('aria-disabled:data-[highlighted]:text-text-muted');
+    key(items[2]!, 'Enter');
+    expect(archived).toBe(0);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('Escape closes and returns focus to the trigger', () => {
+    const { trigger, items } = mountMenu(true);
+    trigger.click();
+    key(items[0]!, 'Escape');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('context menu styling', () => {
+  function mountContext(): { items: HTMLElement[]; trigger: HTMLElement } {
+    const host = document.createElement('sb-styled-context-menu');
+    host.innerHTML = `
+      <div data-context-menu-trigger class="${contextMenuTriggerClass()}">Report.pdf</div>
+      <div data-context-menu-content class="${menuContentClass()}">
+        <button type="button" data-context-menu-item class="${menuItemClass()}">Open</button>
+        <button type="button" data-context-menu-item class="${menuItemClass()}">Delete</button>
+      </div>`;
+    document.body.append(host);
+    return {
+      items: Array.from(host.querySelectorAll<HTMLElement>('[data-context-menu-item]')),
+      trigger: host.querySelector<HTMLElement>('[data-context-menu-trigger]')!,
+    };
+  }
+
+  it('the target area becomes a focusable button whose aria-expanded drives the open border', () => {
+    const { trigger, items } = mountContext();
+    expect(trigger.getAttribute('role')).toBe('button');
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+    trigger.focus();
+    key(trigger, 'Enter');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.className).toContain('aria-expanded:border-solid');
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+});
+
+describe('menubar styling', () => {
+  function mountMenubar(): HTMLElement {
+    const bar = document.createElement('sb-styled-menubar');
+    bar.setAttribute('aria-label', 'Editor');
+    bar.className = menubarClass();
+    const t = menubarTriggerClass();
+    const content = menuContentClass();
+    const item = menuItemClass();
+    bar.innerHTML = `
+      <div data-menubar-item class="${t}">File
+        <div data-menu-content class="${content}">
+          <button type="button" data-menu-item class="${item}">New</button>
+          <div data-menu-item class="${item}">Open recent
+            <div data-menu-content class="${content}">
+              <button type="button" data-menu-item class="${item}">notes.txt</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div data-menubar-item class="${t}">Edit
+        <div data-menu-content class="${content}">
+          <button type="button" data-menu-item class="${item}">Undo</button>
+        </div>
+      </div>`;
+    document.body.append(bar);
+    return bar;
+  }
+
+  it('a submenu-owning item carries aria-haspopup="menu", which draws its chevron', () => {
+    const bar = mountMenubar();
+    const owner = bar.querySelectorAll<HTMLElement>('[data-menu-item]')[1]!;
+    expect(owner.getAttribute('aria-haspopup')).toBe('menu');
+    expect(owner.className).toContain('aria-[haspopup=menu]:after:-rotate-45');
+    const leaf = bar.querySelectorAll<HTMLElement>('[data-menu-item]')[0]!;
+    expect(leaf.hasAttribute('aria-haspopup')).toBe(false);
+  });
+
+  it('a closed menubar keeps data-highlighted on one top item, so its open look is aria-expanded', () => {
+    const bar = mountMenubar();
+    const [file, edit] = Array.from(bar.querySelectorAll<HTMLElement>('[data-menubar-item]'));
+    expect(file!.hasAttribute('data-highlighted')).toBe(true);
+    expect(file!.getAttribute('aria-expanded')).toBe('false');
+    expect(file!.className).not.toContain('data-[highlighted]');
+    edit!.click();
+    expect(edit!.getAttribute('aria-expanded')).toBe('true');
+    expect(file!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('ArrowRight on a submenu owner opens the submenu and the owner stays highlighted', () => {
+    const bar = mountMenubar();
+    const file = bar.querySelector<HTMLElement>('[data-menubar-item]')!;
+    file.click();
+    const [newItem, owner] = Array.from(
+      file.querySelectorAll<HTMLElement>(':scope > [data-menu-content] > [data-menu-item]')
+    );
+    key(newItem!, 'ArrowDown');
+    key(owner!, 'ArrowRight');
+    expect(owner!.getAttribute('aria-expanded')).toBe('true');
+    expect(owner!.hasAttribute('data-highlighted')).toBe(true);
+  });
+});

@@ -1,0 +1,74 @@
+import {
+  defineCombobox,
+  type ComboboxConfiguration,
+  type ComboboxOption,
+} from '@statebloom/view/overlays';
+import { html, signal } from '@statebloom/view/view';
+import { readout } from '../readout.js';
+import type { GallerySection } from '../section.js';
+
+const CITIES: ReadonlyArray<ComboboxOption> = [
+  { value: 'ams', label: 'Amsterdam' },
+  { value: 'ath', label: 'Athens' },
+  { value: 'ber', label: 'Berlin' },
+  { value: 'bru', label: 'Brussels' },
+  { value: 'cph', label: 'Copenhagen' },
+  { value: 'dub', label: 'Dublin' },
+  { value: 'lis', label: 'Lisbon' },
+  { value: 'mad', label: 'Madrid' },
+];
+
+export const section: GallerySection = {
+  id: 'combobox',
+  title: 'Combobox',
+  group: 'Selection',
+  module: '@statebloom/view/overlays',
+  summary:
+    'A text field that filters a list of options as you type and commits the chosen value; the element renders and styles its own field and list.',
+  render: () => {
+    defineCombobox(); // registers <sb-combobox>
+    const city = signal('ber');
+    const filtering: ComboboxConfiguration = {
+      label: 'City',
+      name: 'city',
+      noMatchLabel: 'No city matches',
+      onChange: (value) => city.set(value),
+      options: CITIES,
+      placeholder: 'Type to filter, for example “ber”',
+      value: 'ber',
+    };
+    const empty: ComboboxConfiguration = {
+      label: 'Archived city',
+      noMatchLabel: 'No archived cities',
+      options: [],
+      placeholder: 'Type or press the down arrow',
+    };
+    const disabled: ComboboxConfiguration = {
+      disabled: true,
+      label: 'Office city',
+      options: CITIES,
+      value: 'lis',
+    };
+    return html`<div class="gallery-stack">
+      <p>
+        The list opens when you type in the field or press the down arrow key, not on a click.
+        Escape closes it.
+      </p>
+      <div class="gallery-grid">
+        <div class="gallery-stack">
+          <h3 class="gallery-label">Filtering as you type</h3>
+          <sb-combobox .configuration=${filtering}></sb-combobox>
+          ${readout('Current value', () => city() || '(none)')}
+        </div>
+        <div class="gallery-stack">
+          <h3 class="gallery-label">Empty result</h3>
+          <sb-combobox .configuration=${empty}></sb-combobox>
+        </div>
+        <div class="gallery-stack">
+          <h3 class="gallery-label">Disabled</h3>
+          <sb-combobox .configuration=${disabled}></sb-combobox>
+        </div>
+      </div>
+    </div>`;
+  },
+};

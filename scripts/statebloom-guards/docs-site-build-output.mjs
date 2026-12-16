@@ -3,7 +3,8 @@
 // landed in a real build: llms.txt, llms-full.txt, _headers, the sitemap index and the per-page
 // Markdown mirrors (site/scripts/gen-markdown-mirrors.mjs) are present and non-empty in site/dist/.
 // So is 404.html: without it Cloudflare Pages answers an unknown path with the home page and
-// status 200.
+// status 200. So is gallery/index.html, the component gallery /components/ embeds
+// (site/scripts/sync-gallery.mjs copies it from examples/gallery/dist/).
 //
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
@@ -11,8 +12,8 @@
 // site/dist/ to check (build the site first).
 //
 // The Component Reference mirror (reference.md) is expected only where its generator,
-// site/scripts/gen-component-reference.mjs, is present: it reads a host application's UI layer, so a
-// checkout without that generator does not build the page.
+// site/scripts/gen-component-reference.mjs, is present. This repository does not ship that generator,
+// so here the page is not built or expected.
 
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ const ROOT_FILES = [
   ['_headers', 'dist/_headers'],
   ['sitemap-index.xml', 'dist/sitemap-index.xml (@astrojs/sitemap)'],
   ['404.html', 'dist/404.html (src/pages/404.astro)'],
+  ['gallery/index.html', 'dist/gallery/index.html (sync:gallery, from examples/gallery)'],
 ];
 // The .md-authored pages; keep in step with site/src/pages and gen-markdown-mirrors.mjs.
 const MIRROR_SLUGS = [
@@ -74,10 +76,12 @@ function main(argv) {
     }
   }
   if (failed > 0) {
-    console.log(`FAIL docs-site-build-output: ${failed} agent-readiness file(s) missing or empty.`);
+    console.log(`FAIL docs-site-build-output: ${failed} expected file(s) missing or empty.`);
     return 1;
   }
-  console.log('OK docs-site-build-output: the agent-readiness surface is in site/dist/.');
+  console.log(
+    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/.'
+  );
   return 0;
 }
 

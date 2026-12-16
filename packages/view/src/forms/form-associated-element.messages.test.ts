@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 // The i18n seams: `messages()` (English default, or a host-configured provider via
 // `configureDefaultFormMessages`) and `refreshMountedForms()` (re-render every mounted form). This
-// suite covers the package side of those seams; the app-side check that a real subclass re-renders on
-// a live locale change lives in the web app's `FormAssociatedElement.a11y.test.ts`.
+// suite covers the package side of those seams; that a real subclass re-renders on a live locale
+// change is for the consuming application to check.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html } from 'lit-html';
 import {
@@ -77,7 +77,7 @@ describe('FormAssociatedElement.messages() — default + provider', () => {
     expect(alertText(element)).toBe('Widget is not valid.');
   });
 
-  it('routes through a host-configured provider (this is how the app injects i18n)', () => {
+  it('routes through a host-configured provider (this is how an application injects i18n)', () => {
     configureDefaultFormMessages(() => ({
       invalid: (field) => `¡${field} no es válido!`,
       saveFailed: 'no se guardó',

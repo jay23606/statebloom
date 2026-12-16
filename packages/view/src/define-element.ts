@@ -49,7 +49,7 @@ export interface DefineElementOptions {
 }
 
 // The default collision handler follows the repo-wide per-row-validation
-// fail-loud-dev/fail-soft-prod posture (the host project's rules, the same split as `icon.ts`): dev/test
+// fail-loud-dev/fail-soft-prod posture (the same split as `icon.ts`): dev/test
 // throws immediately (an unexpected collision there is always a real bug; the ADR-0006 addendum
 // records why HMR needs no exception), and production warns and keeps the first registration (a
 // collision never crashes a production render). It also handles the mirror of the same-name
@@ -157,7 +157,7 @@ let currentTagPrefix: string = DEFAULT_TAG_PREFIX;
 /**
  * Bootstrap-time override of the tag prefix {@link tag} resolves against. The only supported way to
  * change the prefix; there is no other configuration path. Intended to be called once, early, by
- * the host application; calling it again (e.g. in tests) changes the prefix for subsequent {@link
+ * the application; calling it again (e.g. in tests) changes the prefix for subsequent {@link
  * tag} calls.
  *
  * Scope: this is process-/module-wide, not per `createApp()` instance. All `createApp()` instances

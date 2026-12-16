@@ -22,6 +22,7 @@
     "check:create-statebloom-nobuild": "node scripts/create-statebloom-nobuild-check.mjs",
     "check:framework-interop": "node scripts/check-framework-interop-conformance.mjs",
     "check:island": "node scripts/check-statebloom-island-conformance.mjs",
+    "check:gallery": "node scripts/check-gallery.mjs",
     "check:native-upgrade": "node scripts/check-native-upgrade-conformance.mjs",
     "check:ui-styles-cascade": "node scripts/check-ui-styles-cascade.mjs",
     "check:baseline-expiries": "node scripts/statebloom-guards/baseline-expiries.mjs",
@@ -34,7 +35,7 @@
     "check:parse-once": "node scripts/statebloom-guards/parse-once.mjs",
     "check:size-budget": "node scripts/statebloom-guards/size-budget.mjs",
     "check:ui-styles-drift": "node scripts/statebloom-guards/ui-styles-drift.mjs",
-    "build:site": "node scripts/check-statebloom-generated.mjs --write && npm --prefix site run gen:designer-docs && npm --prefix site run build && npm --prefix site run gen:md-mirrors && npm --prefix site run gen:llms-full",
+    "build:site": "pnpm --filter gallery... run build && npm --prefix site run sync:gallery && node scripts/check-statebloom-generated.mjs --write && npm --prefix site run gen:designer-docs && npm --prefix site run build && npm --prefix site run gen:md-mirrors && npm --prefix site run gen:llms-full",
     "check:docs-site-build-output": "node scripts/statebloom-guards/docs-site-build-output.mjs",
     "test:guards": "vitest run --config scripts/statebloom-guards/vitest.config.ts"
   },
@@ -46,6 +47,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@ast-grep/cli": "0.51.3",
+    "@axe-core/playwright": "4.14.1",
     "@changesets/cli": "^3.0.3",
     "@nkzw/oxlint-config": "^1.2.1",
     "@playwright/test": "^1.64.1",

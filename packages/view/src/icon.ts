@@ -6,7 +6,7 @@
 //   - The registry is module-level, not per `createApp()` instance: an icon catalog is page-wide
 //     boot-time configuration, like `configureTagPrefix` (see `define-element.ts`'s
 //     "Multi-instance / multi-version").
-// - Unregistered name: fail loud in dev/test, fail soft in production (the host project's rules). Dev/test
+// - Unregistered name: fail loud in dev/test, fail soft in production. Dev/test
 //     throws, naming the icon. Production warns once per name and renders a blank `<svg>` with the
 //     same size/viewBox/stroke/aria treatment as a real icon.
 //   - Mode detection is `environment.ts`'s `isProductionEnvironment()`, read at call time so a test
@@ -23,7 +23,8 @@
 //     mirror. A caller's own rotation stays physical: a disclosure chevron swaps
 //     `ChevronRight`/`ChevronDown` by name rather than rotating.
 //   - Mark only glyphs whose mirror image is the correct right-to-left glyph (arrows, chevrons);
-//     never text, digits, clocks, checkmarks or brand marks. `gallery-icon-rtl.spec.ts` measures it.
+//     never text, digits, clocks, checkmarks or brand marks. No automated check in this repository
+//     measures the mirror in a browser.
 //   - Known limit: RTL set only through the CSS `direction` property does not mirror.
 //   - The mirror is two Tailwind utilities (`origin-center`, `[&:dir(rtl)]:-scale-x-100`), shipped
 //     the way every other runtime utility is.
@@ -37,7 +38,7 @@ import { isProductionEnvironment } from './environment.js';
 
 /**
  * Icon size scale. Each value is a Tailwind `size-*` utility resolving to `calc(var(--spacing) * n)`
- * (Tailwind v4), so every icon dimension is derived from the host app's `--spacing` rhythm, never a
+ * (Tailwind v4), so every icon dimension is derived from the consumer's `--spacing` rhythm, never a
  * hardcoded px.
  */
 export type IconSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -114,8 +115,7 @@ function isIconDefinition(entry: IconCatalogEntry): entry is IconDefinition {
 }
 
 /**
- * Register a catalog of icons, keyed by name. Call once at boot with the host app's full catalog
- * (the host app: `ui/icon.ts` calls this at module load with its `ICON_PATHS`).
+ * Register a catalog of icons, keyed by name. Call once at boot with the application's full catalog.
  *
  * Each value is either a bare fragment or an {@link IconDefinition}:
  *

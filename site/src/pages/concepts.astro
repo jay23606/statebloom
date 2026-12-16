@@ -571,11 +571,11 @@ it('increments on click', async () => {
   <p>
     The toast stack (<code>fixed</code>, top-anchored) cannot be structurally guaranteed to never
     overlap a focused control the same way — at Level AA, partial overlap is conforming, only
-    <em>total</em> coverage violates the criterion. Rather than assume that, StateBloom's own component
-    gallery measures it directly: <code>document.elementFromPoint()</code>, sampled across a grid of
-    points on a focused control (not just its center, and not rect-intersection alone — paint order
-    and stacking matter), at the narrowest/shortest supported viewports, with the toast present. That
-    measurement is the durable regression guard, not a one-time check.
+    <em>total</em> coverage violates the criterion. No automated check in this repository measures
+    it, so measure it in your own application: <code>document.elementFromPoint()</code>, sampled
+    across a grid of points on a focused control (not just its center, and not rect-intersection
+    alone — paint order and stacking matter), at the narrowest/shortest supported viewports, with the
+    toast present.
   </p>
 
   <h2 id="debugging">Debugging</h2>

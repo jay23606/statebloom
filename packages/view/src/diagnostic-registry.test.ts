@@ -70,8 +70,8 @@ describe('diagnostic registry', () => {
     expect(Object.keys(current).sort()).toEqual(Object.keys(FROZEN).sort());
   });
 
-  // Sources under packages/ ship with StateBloom's repository; a `scripts/` source is a check of the
-  // repository that develops it, which scripts/check-diagnostic-doc-anchors.ts checks there.
+  // Only sources under packages/ are checked here; an entry may also name a `scripts/` file, which
+  // this test does not look for.
   it('names real source files for every diagnostic', () => {
     const packaged = DIAGNOSTICS.flatMap((entry) => entry.sources).filter((source) =>
       source.startsWith('packages/')

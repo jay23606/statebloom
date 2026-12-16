@@ -109,7 +109,7 @@ export interface ButtonOptions {
 // `min-h-[24px]`: WCAG 2.2 SC 2.5.8's 24px floor, on the base rather than on any one size recipe,
 // because the shortfall is a property of the content, not of the size (see `buttonSizes` below).
 // Block axis only: a button's inline size is `px-*` + its label, which clears 24px in every
-// size/density combination measured, and an explicit `min-width` would replace the flex
+// size recipe, and an explicit `min-width` would replace the flex
 // `min-width: auto` content floor that keeps a squeezed button from cutting into its own label (see
 // target-size.ts's header for that distinction).
 const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
@@ -131,7 +131,7 @@ const loadingSpinnerClass =
 // That is expected, not a defect in `sm`: a flex container with no inline text child establishes no
 // line box, so `text-sm`'s `line-height` has nothing to act on and the icon's own box is the whole
 // content height. "The sm recipe is 32px tall" holds for text only. The floor that makes the
-// icon-only case safe under compact density lives on `buttonBase` above rather than here: a
+// icon-only case safe when a consumer rescales `--spacing` lives on `buttonBase` above rather than here: a
 // `min-height` on the recipe would have to be repeated per size and would still miss any future one.
 const buttonSizes: Record<ButtonSize, string> = {
   sm: 'px-3 py-1.5 text-sm',
@@ -159,40 +159,42 @@ const buttonSizes: Record<ButtonSize, string> = {
 // `buttonBase`) rather than relying on the `disabled:opacity-50` fade alone: a border that only fades
 // to 50% opacity keeps its shape legible, which reads as "a dimmed interactive control" rather than
 // "a flat, non-interactive one".
+// `primary` and `ghost` have no border of their own, so they say `border-0`: without a CSS reset
+// (the island stylesheet ships none) a `<button>` keeps the browser's 2px outset border.
 const buttonTones: Record<ButtonTone, Record<ButtonVariant, string>> = {
   neutral: {
-    primary: 'bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
+    primary: 'border-0 bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
     outline: 'border border-border-strong bg-transparent text-app-fg hover:bg-surface-muted',
-    ghost: 'bg-transparent text-app-fg hover:bg-surface-muted',
+    ghost: 'border-0 bg-transparent text-app-fg hover:bg-surface-muted',
     subtle: 'border border-border-control bg-surface-muted text-app-fg hover:bg-surface',
   },
   info: {
-    primary: 'bg-info-strong text-info-contrast hover:bg-info-strong-hover',
+    primary: 'border-0 bg-info-strong text-info-contrast hover:bg-info-strong-hover',
     outline: 'border border-info-soft-border bg-transparent text-info-soft-text hover:bg-info-soft',
-    ghost: 'bg-transparent text-info-soft-text hover:bg-info-soft',
+    ghost: 'border-0 bg-transparent text-info-soft-text hover:bg-info-soft',
     subtle: 'border border-border-control bg-info-soft text-info-soft-text hover:bg-info-soft',
   },
   success: {
-    primary: 'bg-success-strong text-success-contrast hover:bg-success-strong-hover',
+    primary: 'border-0 bg-success-strong text-success-contrast hover:bg-success-strong-hover',
     outline:
       'border border-success-soft-border bg-transparent text-success-soft-text hover:bg-success-soft',
-    ghost: 'bg-transparent text-success-soft-text hover:bg-success-soft',
+    ghost: 'border-0 bg-transparent text-success-soft-text hover:bg-success-soft',
     subtle:
       'border border-border-control bg-success-soft text-success-soft-text hover:bg-success-soft',
   },
   warning: {
-    primary: 'bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
+    primary: 'border-0 bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
     outline:
       'border border-warning-soft-border bg-transparent text-warning-soft-text hover:bg-warning-soft',
-    ghost: 'bg-transparent text-warning-soft-text hover:bg-warning-soft',
+    ghost: 'border-0 bg-transparent text-warning-soft-text hover:bg-warning-soft',
     subtle:
       'border border-border-control bg-warning-soft text-warning-soft-text hover:bg-warning-soft',
   },
   destructive: {
-    primary: 'bg-destructive text-destructive-contrast hover:bg-destructive-hover',
+    primary: 'border-0 bg-destructive text-destructive-contrast hover:bg-destructive-hover',
     outline:
       'border border-destructive-soft-border bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
-    ghost: 'bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
+    ghost: 'border-0 bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
     subtle:
       'border border-border-control bg-destructive-soft text-destructive-soft-text hover:bg-destructive-soft',
   },

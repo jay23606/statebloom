@@ -45,7 +45,7 @@ import type {
 
 // Timing defaults match the design-system motion tokens (`--duration-fast: 120ms`,
 // `--duration-base: 200ms`, `--duration-slow: 300ms`, `--ease-standard: cubic-bezier(0.4, 0, 0.2,
-// 1)`) in the seconds/tuple form Motion One consumes. `@statebloom/view` cannot read the app's CSS
+// 1)`) in the seconds/tuple form Motion One consumes. `@statebloom/view` cannot read a consumer's CSS
 // custom properties at runtime, so the values are duplicated here as numbers on purpose: this layer
 // follows the token scale rather than defining a competing one. The CSS tokens remain the source of
 // truth for hand-written CSS; these are their programmatic counterparts.

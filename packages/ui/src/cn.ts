@@ -10,9 +10,9 @@
 // `twMerge(cx(...))` pattern) imports `@statebloom/ui/merge` once at boot; that entry registers
 // `tailwind-merge` through `setClassMerger` below. `tailwind-merge` is a dependency of this styled
 // package only: the framework-neutral `@statebloom/view` core takes no merge dependency and ships
-// `cx` (no merge) instead. A host that re-consumes `@statebloom/ui` inherits this one implementation
-// (the host app's `src/lib/cn.ts` re-exports it), so there is exactly one merge behavior across the app
-// and the package.
+// `cx` (no merge) instead. An application that re-exports `cn` from its own helper module inherits
+// this one implementation, so there is exactly one merge behavior across the application and the
+// package.
 //
 // These are the package's only two class helpers. A factory whose override must win a Tailwind
 // conflict uses `cn` (with the merge entry loaded; a plain `cx` join keeps both classes and lets CSS

@@ -1,12 +1,12 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 27 generic styled primitives (the table under
+The **installable styled component layer**, providing 33 generic styled primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 27 generic, **domain-free** primitives that render with a real look.
+ships 33 generic, **domain-free** primitives that render with a real look.
 
-**No app-domain coupling crosses this boundary**: no host app, no i18n, no
-`scanForCoerciveLanguage`, no signals/experiment/notice domain type. What ships is generic; what is
+**No application-domain coupling crosses this boundary**: no i18n, no copy policy, no
+signals/experiment/notice domain type. What ships is generic; what is
 Application-specific components are not part of this package (see "Scope" below).
 
 ## Quick start
@@ -58,35 +58,41 @@ Kind: **element** = custom element, call the `define*` first, then set `.configu
 string for your own markup; **handle** = imperative function returning a handle (mounts its own element).
 Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/ui/<module>`.
 
-| Module / subpath    | Kind     | Entry point(s)                                | Default tag      |
-| ------------------- | -------- | --------------------------------------------- | ---------------- |
-| `avatar`            | element  | `defineAvatar`                                | `sb-avatar`      |
-| `checkbox`          | element  | `defineCheckbox`                              | `sb-checkbox`    |
-| `date-picker`       | element  | `defineDatePicker`                            | `sb-date-picker` |
-| `input`             | element  | `defineInput`                                 | `sb-input`       |
-| `input-otp`         | element  | `defineInputOtp`                              | `sb-input-otp`   |
-| `slider`            | element  | `defineSlider`                                | `sb-slider`      |
-| `switch`            | element  | `defineSwitch`                                | `sb-switch`      |
-| `tabs`              | element  | `defineTabs`                                  | `sb-tabs`        |
-| `textarea`          | element  | `defineTextarea`                              | `sb-textarea`    |
-| `badge`             | template | `badge`, `badgeClass`                         | n/a              |
-| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`               | n/a              |
-| `button`            | template | `button`, `buttonClass`                       | n/a              |
-| `card`              | template | `card`, `cardClass`                           | n/a              |
-| `data-list`         | template | `dataList`, `dataListClass`                   | n/a              |
-| `emptyState`        | template | `emptyState`, `emptyStateClass`               | n/a              |
-| `errorState`        | template | `errorState`, `errorStateClass`               | n/a              |
-| `item`              | template | `item`, `itemClass`                           | n/a              |
-| `pagination`        | template | `pagination`, `paginationRange`               | n/a              |
-| `progress`          | template | `progress`, `progressClass`                   | n/a              |
-| `skeleton`          | template | `skeleton`, `skeletonClass`                   | n/a              |
-| `sparkline`         | template | `sparkline`                                   | n/a              |
-| `spinner`           | template | `spinner`, `spinnerClass`                     | n/a              |
-| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`       | n/a              |
-| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass` | n/a              |
-| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`  | n/a              |
-| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`         | n/a              |
-| `drawer`            | handle   | `drawer`                                      | n/a              |
+| Module / subpath    | Kind     | Entry point(s)                                                                                                                                                    | Default tag      |
+| ------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `avatar`            | element  | `defineAvatar`                                                                                                                                                    | `sb-avatar`      |
+| `checkbox`          | element  | `defineCheckbox`                                                                                                                                                  | `sb-checkbox`    |
+| `date-picker`       | element  | `defineDatePicker`                                                                                                                                                | `sb-date-picker` |
+| `input`             | element  | `defineInput`                                                                                                                                                     | `sb-input`       |
+| `input-otp`         | element  | `defineInputOtp`                                                                                                                                                  | `sb-input-otp`   |
+| `slider`            | element  | `defineSlider`                                                                                                                                                    | `sb-slider`      |
+| `switch`            | element  | `defineSwitch`                                                                                                                                                    | `sb-switch`      |
+| `tabs`              | element  | `defineTabs`                                                                                                                                                      | `sb-tabs`        |
+| `textarea`          | element  | `defineTextarea`                                                                                                                                                  | `sb-textarea`    |
+| `badge`             | template | `badge`, `badgeClass`                                                                                                                                             | n/a              |
+| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`                                                                                                                                   | n/a              |
+| `button`            | template | `button`, `buttonClass`                                                                                                                                           | n/a              |
+| `card`              | template | `card`, `cardClass`                                                                                                                                               | n/a              |
+| `data-list`         | template | `dataList`, `dataListClass`                                                                                                                                       | n/a              |
+| `emptyState`        | template | `emptyState`, `emptyStateClass`                                                                                                                                   | n/a              |
+| `errorState`        | template | `errorState`, `errorStateClass`                                                                                                                                   | n/a              |
+| `item`              | template | `item`, `itemClass`                                                                                                                                               | n/a              |
+| `pagination`        | template | `pagination`, `paginationRange`                                                                                                                                   | n/a              |
+| `progress`          | template | `progress`, `progressClass`                                                                                                                                       | n/a              |
+| `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                                                                       | n/a              |
+| `sparkline`         | template | `sparkline`                                                                                                                                                       | n/a              |
+| `spinner`           | template | `spinner`, `spinnerClass`                                                                                                                                         | n/a              |
+| `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass`                                                   | n/a              |
+| `menu`              | class    | `menuTriggerClass`, `contextMenuTriggerClass`, `menubarClass`, `menubarTriggerClass`, `menuContentClass`, `menuItemClass`, `menuSeparatorClass`, `menuLabelClass` | n/a              |
+| `popover`           | class    | `popoverTriggerClass`, `popoverContentClass`                                                                                                                      | n/a              |
+| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`                                                                                                                           | n/a              |
+| `resizable`         | class    | `resizableClass`, `resizablePaneClass`, `resizableGutterClass`, `resizableHandleClass`, `resizableStepClass`                                                      | n/a              |
+| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass`                                                                                                                     | n/a              |
+| `select`            | class    | `selectClass`, `selectTriggerClass`, `selectContentClass`, `selectItemClass`                                                                                      | n/a              |
+| `tooltip`           | class    | `tooltipContentClass`                                                                                                                                             | n/a              |
+| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`                                                                                                                      | n/a              |
+| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`                                                                                                                             | n/a              |
+| `drawer`            | handle   | `drawer`                                                                                                                                                          | n/a              |
 
 `cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
 primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
@@ -119,7 +125,8 @@ model (`guides/design_system_authoring.md`):
 
 Tailwind 4 ships no built-in `state-*` variant, so **import `variants.css` alongside your Tailwind
 entry** or the `state-checked:`/`state-on:`/`state-open:`/`state-selected:`/`state-disabled:`
-utilities that `radioCardClass()` and `segmentedItemClass()` emit will compile to **nothing, silently**:
+utilities that `radioCardClass()`, `segmentedItemClass()` and `accordionTriggerClass()` emit will
+compile to **nothing, silently**:
 
 ```css
 @import 'tailwindcss';
@@ -182,13 +189,14 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 ```
 
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
-equivalents of the host app's calm-light palette (a coherent, accessible baseline), plus a dark and a
+equivalents of a calm-light palette (a coherent, accessible baseline), plus a dark and a
 high-contrast variant of the same token names. It is a **starting point, not a design system**: no
 density/motion/z-index scales, no 12-step ramps, no named brand themes. An adopter re-points a single
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
-richer theme stylesheet (named themes, 12-step OKLCH ramps, a compact-density knob) as the source of
+richer theme stylesheet (named themes, 12-step OKLCH ramps, a density knob) as the source of
 truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
-(the `@source` lines in "Quick start"); the host app does this.
+(the `@source` lines in "Quick start"). The four Catppuccin flavors ship
+beside `tokens.css` as a separate, optional stylesheet (see "Catppuccin themes" below).
 
 ### Switching themes: the `data-theme` attribute
 
@@ -209,6 +217,10 @@ runtime helper: setting the attribute is the whole API.
 | `light`              | The light theme (each token's `$value` in `tokens.json`).                                                                                  |
 | `dark`               | The dark theme.                                                                                                                            |
 | `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                                               |
+| `latte`              | Catppuccin Latte, a light theme. Needs `@statebloom/ui/themes/catppuccin.css` (see "Catppuccin themes" below).                             |
+| `frappe`             | Catppuccin Frappé, a dark theme. Needs `themes/catppuccin.css`.                                                                            |
+| `macchiato`          | Catppuccin Macchiato, a dark theme. Needs `themes/catppuccin.css`.                                                                         |
+| `mocha`              | Catppuccin Mocha, a dark theme. Needs `themes/catppuccin.css`.                                                                             |
 | _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.                                   |
 
 Every theme also sets `color-scheme`, so native controls and scrollbars follow it. The attribute
@@ -233,6 +245,54 @@ document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'syste
 
 The values live in `tokens.json` as `$extensions["app.statebloom.themes"]` on each colour token
 (`dark`, `high-contrast`); `tokens.css` carries the same values, edited by hand with them.
+
+### Catppuccin themes
+
+`@statebloom/ui/themes/catppuccin.css` adds the four [Catppuccin](https://catppuccin.com/) flavors
+as `data-theme` values: `latte` (light), and `frappe`, `macchiato` and `mocha` (dark). The file is
+optional and separate from `tokens.css`. It sets only `color-scheme` and the colour tokens, every one
+of them in each flavor, and the flavors are not part of `tokens.json`. Load it **after** the
+stylesheet that defines the shipped themes:
+
+```css
+@import 'tailwindcss';
+@import '@statebloom/ui/variants.css';
+@import '@statebloom/ui/tokens.css';
+@import '@statebloom/ui/themes/catppuccin.css'; /* after tokens.css */
+@source '../node_modules/@statebloom/ui/dist';
+@source '../node_modules/@statebloom/view/dist';
+```
+
+```html
+<link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
+<link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/themes/catppuccin.css" />
+```
+
+In a Tailwind build the order decides: a flavor block and the light block of `tokens.css` both
+match `<html>` with zero specificity (the light block through `:root`), so the later file wins.
+Imported before `tokens.css`, `<html data-theme="mocha">` keeps the light tokens. The file declares
+no cascade layer, so next to `styles.css` its rules beat that sheet's `@layer theme` blocks in
+either order; load it second there too.
+
+A flavor behaves like the shipped themes. It works on `<html>` or on any element for a subtree, it
+sets `color-scheme`, and it prints in the light theme: the flavor blocks sit inside
+`@media not print`, so on paper the print block of `tokens.css` applies. Your own
+`:root { --accent-strong: … }` beats every flavor; to change one flavor only, target it
+(`[data-theme='mocha'] { … }`). If you keep overrides in `@layer theme` next to `styles.css`, import
+the file into that layer after `styles.css` so they still win:
+`@import '@statebloom/ui/themes/catppuccin.css' layer(theme);`.
+
+The colours come from the Catppuccin palette v1.8.0. Base, mantle and crust are the surfaces; text,
+subtext1 and subtext0 the text; surface0, surface1 and overlay0 the borders; blue, green, yellow, red
+and sapphire the accent, success, warning, danger and info tones; the surface, subtext and overlay
+greys the neutral tone. Where a published colour misses WCAG 2 AA on these surfaces (4.5:1 for
+text, 3:1 for control borders, the focus ring and the accent and danger fills), only its lightness
+changes. Latte changes most: its accents are published too light for text on its light surfaces,
+so its tone text and its blue, green and sapphire fills are darker. The header of
+`themes/catppuccin.css` lists the mapping and marks every adjusted value.
+
+Catppuccin is MIT licensed, Copyright (c) 2021 Catppuccin. This package's `NOTICE` carries the
+licence text.
 
 ## No-build / island styling
 
@@ -666,6 +726,83 @@ and `description` take `string | TemplateResult`, as `emptyState`'s do: a string
 title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
 the outline needs.
 
+## `accordion` and `resizable`: the markup the class functions expect
+
+Both modules style elements of `@statebloom/view` (`defineAccordion()`, `defineResizable()`); you
+register those and write their markup, then put one class function on each part.
+
+- `accordion`: put `accordionClass()` on `<sb-accordion>`, `accordionItemClass()` on each
+  `<sb-accordion-item>`, `accordionTriggerClass()` on each `<sb-accordion-trigger>` and
+  `accordionPanelClass()` on each `<sb-accordion-panel>`. Wrap each trigger in a heading of the level
+  your outline needs and give it `accordionHeadingClass()`, which removes the browser's heading margin
+  and size. The open/closed chevron is the trigger's own `::after`; you add no icon.
+- `resizable`: put `resizableClass()` on `<sb-resizable>`, `resizablePaneClass()` on both
+  `[data-resizable-pane]` elements and `resizableHandleClass()` on `[data-resizable-handle]`. To style
+  the step buttons, write them yourself as `<button type="button">` elements with
+  `data-resizable-step="decrease"` or `"increase"`, an `aria-label` and `resizableStepClass()`,
+  inside a `[data-resizable-gutter]` wrapper with `resizableGutterClass()`. The buttons the element
+  generates when you write none take no class. With
+  `orientation="horizontal"` the panes are stacked and size from the host's height, which
+  `resizableClass()` sets to `h-64`; pass another height through `class`.
+
+## `select`: the markup the class functions expect
+
+`select` styles the compound Select of `@statebloom/view/overlays` (`defineSelect()`); you register
+it and write its markup. Put `selectClass()` on `<sb-select>`, `selectTriggerClass()` on
+`<sb-select-trigger>`, `selectContentClass()` on `<sb-select-content>` and `selectItemClass()` on
+each `<sb-select-item>`. The trigger is a `combobox` and the content a `listbox`, and neither takes
+its name from its text, so give both an `aria-labelledby` that points at your visible label. The
+chevron on the trigger and the check mark on a selected item are drawn by the parts' own
+pseudo-elements; you add no icon. A disabled select is styled from the `disabled` attribute on
+`<sb-select>` or on an enclosing `<fieldset>`.
+
+## `menu`: the markup the class functions expect
+
+`menu` styles the three menu elements of `@statebloom/view/overlays`: `<sb-menu>` (`defineMenu()`),
+`<sb-context-menu>` (`defineContextMenu()`) and `<sb-menubar>` (`defineMenubar()`). You register
+them and write their markup; the popup, item, separator and label functions are the same for all
+three.
+
+- The part that opens the menu: `menuTriggerClass()` on the `[data-menu-trigger]` button of
+  `<sb-menu>` (an outline button with a chevron; pass `class: 'after:hidden'` to drop the chevron),
+  `contextMenuTriggerClass()` on the `[data-context-menu-trigger]` area of `<sb-context-menu>`, and
+  `menubarClass()` on `<sb-menubar>` with `menubarTriggerClass()` on each `[data-menubar-item]`.
+- `menuContentClass()` on every popup (`[data-menu-content]`, `[data-context-menu-content]`) and
+  `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
+  that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
+  menubar writes.
+- Mark a disabled item with `aria-disabled="true"`, not `disabled`: the elements read it to refuse
+  activation, and `menuItemClass()` styles it.
+- Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and
+  `<sb-context-menu>` you can wrap items in a `<div role="group" aria-labelledby="…">` whose first
+  child is the label, with `menuLabelClass()`. `<sb-menubar>` finds its items as direct children of
+  each popup, so it takes separators but not groups.
+
+The elements have no checkbox or radio items, so there are no classes for them.
+
+## `popover` and `tooltip`: the markup the class functions expect
+
+Both modules style elements of `@statebloom/view/overlays` that render nothing: `<sb-popover>`
+(`definePopover()`) and `<sb-tooltip>` (`defineTooltip()`). You register them and write their
+markup.
+
+- `popover`: put `popoverTriggerClass()` on the `[data-popover-trigger]` button and
+  `popoverContentClass()` on the `[data-popover-content]` panel. The element marks the trigger
+  `aria-haspopup="dialog"`, so give the panel `role="dialog"` and an `aria-labelledby` that points
+  at its title. The element closes the panel on Escape, on a press outside it and on a second click
+  of the trigger, and has no close method: a close button inside the panel clicks the trigger, then
+  focuses it. `align="start"`, `"center"` (the default) or `"end"` lines the panel up with the
+  trigger.
+- `tooltip`: put `tooltipContentClass()` on the `[data-tooltip-content]` bubble. The trigger keeps
+  its own look (a `button()` or `buttonClass()` button) and, when it shows only an icon, its own
+  `aria-label`: the element points the trigger's `aria-describedby` at the bubble, so the bubble
+  describes the trigger and does not name it. `placement` (`top` by default) picks the side.
+- Neither class sets a `display`: the elements hide the panel and the bubble with `hidden` and the
+  Popover API, which a `display` utility would override.
+
+The toaster (`<sb-toaster>` and `toast`) renders and classes every part of a toast itself, so there
+is no module for it.
+
 ## Typed tags
 
 Every element in this package declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
@@ -674,48 +811,50 @@ the tag. An element registered under another tag or prefix needs your own declar
 
 ## Scope: what ships, what stays
 
-**Ships (27 generic primitives):** every module in the "Components" table under "Quick start".
+**Ships (33 generic primitives):** every module in the "Components" table under "Quick start".
 Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
 element registers its tag only when you call its `define*()`.
 
 **Stays in the application:** domain concepts, an icon catalog, custom-element registration glue and notices coupled to an app's i18n. They depend on an application's own types and modules, so they are not part of this package.
 
-The a11y suites live with their factories. The date-picker's coercive-language assertion
-(`scanForCoerciveLanguage`), a host app _ethic_, is not part of this package's suites, since baking
-it in would force an opinion on every adopter (`design_system_authoring.md`). Its generic a11y
-assertions (roles, keyboard, ARIA) are here; the ethics assertion lives in application-level tests.
+The a11y suites live with their factories. A copy-policy assertion on the date-picker's default
+preset labels (for example a coercive-language scan) is not part of this package's suites, since
+baking it in would force an opinion on every adopter (`design_system_authoring.md`). Its generic
+a11y assertions (roles, keyboard, ARIA) are here; a copy policy belongs in the consuming
+application's own tests.
 
-## Unproven surface — no product consumer
+## Unproven surface: no application consumer
 
-**Read this before adopting anything in the list below.** Every primitive in this package renders in
-the gallery and passes its own a11y/unit suite. That is not the same as being _used_. The primitives
-named here have **no consumer in the host app's product code**, only their own tests and the gallery
-entry, so their API has been shaped by a test rather than by a caller, and no real mount/unmount
-cycle in a real view has exercised them.
+**Read this before adopting anything in the list below.** Every primitive in this package has unit
+and a11y tests and a section in the component gallery (`examples/gallery`, checked by
+`pnpm check:gallery`). That is not the same as being _used_. The primitives named here are not
+used by any application in this repository, only by their own tests and the gallery section, so
+their API has been shaped by a test rather than by a caller, and no real mount/unmount cycle in a
+real view has exercised them.
 
 That distinction matters: a first real consumer is where lifecycle defects surface that a gallery
 entry cannot show, such as an attribute set on mount but not removed on teardown, or a listener pair
 leaked per instance.
 
 - `@statebloom/ui::pagination`: unproven **here specifically**. It is _offset_ pagination
-  (`page`/`pageCount`, a numbered window with ellipses), while every list surface in this repo is
-  either virtualized (where page controls are not used) or cursor-paginated, where `pageCount`
-  cannot be computed from an opaque cursor at all. So the host app cannot exercise it without reversing a
-  UX decision or pointing offset controls at a cursor API. That is a fact about a local-first,
-  sync-based app, **not** a doubt about the primitive: if your backend pages by offset and returns a
-  total count, this is the ordinary case it was built for, and you will be its first real caller.
+  (`page`/`pageCount`, a numbered window with ellipses), which suits a backend that pages by offset
+  and returns a total count. It does not fit a cursor-paginated or virtualized list, where
+  `pageCount` cannot be computed from an opaque cursor at all. That is a fact about the data source,
+  **not** a doubt about the primitive: if your backend pages by offset and returns a total count,
+  this is the ordinary case it was built for, and you will be its first real caller.
 - `@statebloom/ui::drawer`
 - `@statebloom/ui::breadcrumb`
 - `@statebloom/ui::data-list`
 - `@statebloom/ui::radio-card`
 - `@statebloom/ui::segmented-control`
+- `@statebloom/ui::accordion`
+- `@statebloom/ui::resizable`
+- `@statebloom/ui::select`
+- `@statebloom/ui::popover`
+- `@statebloom/ui::tooltip`
 - `@statebloom/ui::progress`
 - `@statebloom/ui::switch`
 - `@statebloom/ui::input-otp`
-
-The per-primitive reasoning (what was checked, what the nearest candidate home was, and what would
-change the verdict) is in `scripts/primitive-consumer-dispositions.tsv`, and
-`primitive-consumer-check` keeps this list and that ledger in sync in both directions.
 
 Nothing here is deprecated and nothing here is known-broken. The claim is narrower and more useful:
 these have less evidence behind them than the rest of the package, and you should be the one who

@@ -1,4 +1,4 @@
-// Owned fine-grained reactivity core (ADR-001).
+// Owned fine-grained reactivity core.
 // Push-pull: a write marks dependents dirty and re-runs their effects; a read tracks the
 // running effect as a subscriber. No virtual DOM, no diff pass: an effect that reads one
 // signal updates exactly one thing. lit-html sits on top for templating (see ./virtual-list).

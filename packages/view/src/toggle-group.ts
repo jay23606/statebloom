@@ -43,7 +43,7 @@
 //
 // The keyboard model is hand-rolled here, as in `radio-group.ts`. The Root is not form-associated;
 // its `ElementInternals` handle only reflects the `role="group"` default. Imports only sibling
-// `@statebloom/view` modules and ships no human text (`statebloom-layering-check`).
+// `@statebloom/view` modules and ships no human text.
 // Rationale and trade-offs: packages/view/DESIGN.md, `toggle-group.ts`.
 import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';

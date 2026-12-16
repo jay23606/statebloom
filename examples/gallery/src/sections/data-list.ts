@@ -1,0 +1,32 @@
+import { badge } from '@statebloom/ui/badge';
+import { dataList } from '@statebloom/ui/data-list';
+import { html } from '@statebloom/view/view';
+import type { GallerySection } from '../section.js';
+
+const ITEMS = [
+  { term: 'Name', values: ['Ada Lovelace'] },
+  { term: 'Status', values: [badge({ tone: 'success' }, 'Active')] },
+  { term: 'Phone', values: ['+1 555-0100', '+1 555-0101'] },
+  { term: 'Email', values: ['ada@example.com'] },
+  { term: 'Team', values: ['Research'] },
+];
+
+export const section: GallerySection = {
+  id: 'data-list',
+  title: 'Data list',
+  group: 'Data display',
+  module: '@statebloom/ui/data-list',
+  summary:
+    'A key/value definition list with one or more values per term; it uses two columns once its container is wide enough.',
+  render: () =>
+    html`<div class="gallery-stack">
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Wide container</h3>
+        ${dataList({ items: ITEMS })}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Narrow container</h3>
+        <div class="gallery-narrow">${dataList({ items: ITEMS.slice(0, 3) })}</div>
+      </div>
+    </div>`,
+};

@@ -1,0 +1,139 @@
+/** @vitest-environment jsdom */
+// Integration coverage: mounts the unmodified `PopoverElement` from `@statebloom/view/overlays` with
+// the `popover.ts` class functions applied through `class`, and checks that the composition leaves
+// the element's ARIA wiring, dismissal and focus behaviour untouched, and that `aria-expanded`, the
+// hook the trigger class selects, is written by the element. The module is styling only (see
+// `popover.ts`'s file header); `packages/view/src/overlays/popover-element.a11y.test.ts` covers the
+// element itself.
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { definePopover } from '@statebloom/view/overlays';
+import { popoverContentClass, popoverTriggerClass } from './popover.js';
+
+beforeAll(() => {
+  // A distinct tag from the view package's own 'sb-popover' registration.
+  definePopover('sb-styled-popover');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+interface Mounted {
+  readonly content: HTMLElement;
+  readonly done: HTMLButtonElement;
+  readonly host: HTMLElement;
+  readonly trigger: HTMLButtonElement;
+}
+
+let seq = 0;
+
+function mount(styled: boolean): Mounted {
+  seq += 1;
+  const host = document.createElement('sb-styled-popover');
+  host.innerHTML = `
+    <button type="button" data-popover-trigger class="${styled ? popoverTriggerClass() : ''}">Share</button>
+    <div data-popover-content role="dialog" aria-labelledby="t${seq}" class="${styled ? popoverContentClass() : ''}">
+      <div id="t${seq}">Share this document</div>
+      <button type="button">Done</button>
+    </div>`;
+  document.body.append(host);
+  return {
+    content: host.querySelector<HTMLElement>('[data-popover-content]')!,
+    done: host.querySelector<HTMLButtonElement>('[data-popover-content] button')!,
+    host,
+    trigger: host.querySelector<HTMLButtonElement>('[data-popover-trigger]')!,
+  };
+}
+
+const ATTRS = [
+  'role',
+  'aria-controls',
+  'aria-expanded',
+  'aria-haspopup',
+  'aria-labelledby',
+  'hidden',
+  'popover',
+  'data-state',
+];
+
+function sameAttributes(a: Mounted, b: Mounted): void {
+  for (const [x, y] of [
+    [a.trigger, b.trigger],
+    [a.content, b.content],
+  ] as const) {
+    for (const attr of ATTRS) {
+      // The generated ids differ per instance; compare presence for the id reference.
+      if (attr === 'aria-controls' || attr === 'aria-labelledby') {
+        expect(x.hasAttribute(attr)).toBe(y.hasAttribute(attr));
+        continue;
+      }
+      expect(x.getAttribute(attr)).toBe(y.getAttribute(attr));
+    }
+    expect(x.className).not.toBe('');
+    expect(y.className).toBe('');
+  }
+}
+
+describe('popover styling: ARIA matches the plain element', () => {
+  it('a styled and a plain popover expose the same attributes, closed and open; only class differs', () => {
+    const styled = mount(true);
+    const plain = mount(false);
+    sameAttributes(styled, plain);
+    styled.trigger.click();
+    plain.trigger.click();
+    sameAttributes(styled, plain);
+  });
+
+  it('aria-expanded, which the trigger class selects, is written by the element and follows the open state', () => {
+    const { content, trigger } = mount(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(content.hidden).toBe(true);
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(content.hidden).toBe(false);
+    expect(trigger.className).toContain('aria-expanded:bg-surface-muted');
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(content.hidden).toBe(true);
+  });
+
+  it('the panel class sets no display, so the hidden attribute still hides a closed panel', () => {
+    const { content } = mount(true);
+    expect(content.hidden).toBe(true);
+    expect(content.className).not.toMatch(/(^|\s)(block|flex|grid)(\s|$)/);
+  });
+});
+
+describe('popover styling: behaviour is the element’s', () => {
+  it('opening moves focus to the first control in the panel', () => {
+    const { done, trigger } = mount(true);
+    trigger.focus();
+    trigger.click();
+    expect(document.activeElement).toBe(done);
+  });
+
+  it('Escape from inside the panel closes it and returns focus to the trigger', () => {
+    const { content, done, trigger } = mount(true);
+    trigger.focus();
+    trigger.click();
+    done.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' })
+    );
+    expect(content.hidden).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('a press outside closes it', () => {
+    const { content, trigger } = mount(true);
+    trigger.click();
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(content.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('adds no focusable element: the trigger and the consumer’s own button are the only ones', () => {
+    const { done, host, trigger } = mount(true);
+    const focusable = host.querySelectorAll('button, input, a[href], [tabindex]');
+    expect(Array.from(focusable)).toEqual([trigger, done]);
+  });
+});

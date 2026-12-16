@@ -19,6 +19,7 @@
     { "path": "examples/devtools-demo" },
     { "path": "examples/framework-interop-conformance" },
     { "path": "examples/react-kernel-demo" },
-    { "path": "examples/lazy-loading-demo" }
+    { "path": "examples/lazy-loading-demo" },
+    { "path": "examples/gallery" }
   ]
 }

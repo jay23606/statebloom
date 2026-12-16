@@ -1,0 +1,23 @@
+{
+  "name": "gallery",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "The StateBloom component gallery: one page rendering every @statebloom/ui primitive in each theme, built with Vite from the package's prebuilt styles.css. The docs site embeds the built page at /components/.",
+  "scripts": {
+    "build": "tsc && vite build",
+    "dev": "vite",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@statebloom/ui": "workspace:*",
+    "@statebloom/view": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.6"
+  }
+}

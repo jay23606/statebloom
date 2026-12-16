@@ -1,19 +1,19 @@
 // The i18n seam shared by the overlay shells. {@link OverlayElement} and `ToasterElement` need a few
 // aria-label strings and a re-render on locale switch, and a published library cannot depend on the
-// host app's i18n. This uses the same pattern as the forms subpath
+// application's i18n. This uses the same pattern as the forms subpath
 // (`configureDefaultFormMessages` / `refreshMountedForms`):
 //
 //   1. Message text: {@link OverlayMessages}, resolved through {@link resolveDefaultOverlayMessages}.
-//      The built-in default returns English (the app's `en` copy in `i18n/en/ui.json` `common.*`
-//      verbatim), or, when the host app has called {@link configureDefaultOverlayMessages} once at
-// boot, whatever that provider returns. That is how the host app routes these aria-labels through
+//      The built-in default returns plain English, or, when the application has called
+//      {@link configureDefaultOverlayMessages} once at
+// boot, whatever that provider returns. That is how an application routes these aria-labels through
 //      i18n without any element importing i18n. The provider is invoked fresh each time a message is
 //      read, so it always reflects the current locale (like `configureTagPrefix` in
 //      `define-element.ts` and `configureDefaultFormMessages` in the forms subpath).
 //
 //   2. Locale-change re-render: {@link refreshMountedOverlays}, a caller-invoked "re-render every
 //      mounted overlay/toaster now" fan-out over a module-level registry of connected instances. The
-// host wires it to its own locale-change signal once at boot (the host app:
+// host wires it to its own locale-change signal once at boot (for example
 //      `i18n.on('languageChanged', refreshMountedOverlays)`).
 //
 // One shared provider + one shared registry serve both elements (rather than a separate pair each):
@@ -23,7 +23,7 @@
 
 /**
  * The handful of human-readable aria-label strings the overlay shells need but must not source from
- * any particular i18n library. All are resolved strings (no interpolation). A host app's provider
+ * any particular i18n library. All are resolved strings (no interpolation). An application's provider
  * (see {@link configureDefaultOverlayMessages}) is invoked fresh each time a message is read, so it
  * always reflects the current locale.
  */
@@ -36,8 +36,8 @@ export interface OverlayMessages {
   notifications: string;
 }
 
-// The zero-config default: the host app's `en` copy (`i18n/en/ui.json` `common.*`) verbatim, so a
-// consumer that never configures a provider gets working English text.
+// The zero-config default: plain English, so a consumer that never configures a provider gets
+// working text.
 const ENGLISH_OVERLAY_MESSAGES: OverlayMessages = {
   closeDialog: 'Close dialog',
   dismiss: 'Dismiss',
@@ -50,8 +50,8 @@ const ENGLISH_OVERLAY_MESSAGES: OverlayMessages = {
 let defaultOverlayMessagesProvider: (() => OverlayMessages) | undefined;
 
 /**
- * Bootstrap-time override of the {@link OverlayMessages} the shells' aria-labels resolve to. The host
- * app calls this once, early (the host app routes it through i18n). Pass `undefined` to clear it (e.g. a
+ * Bootstrap-time override of the {@link OverlayMessages} the shells' aria-labels resolve to. The
+ * application calls this once, early (routing it through its i18n). Pass `undefined` to clear it (e.g. a
  * test restoring the built-in English default). Process-/module-wide, like `configureTagPrefix` and
  * `configureDefaultFormMessages`: all overlays/toasters sharing one loaded copy of this module share
  * one provider, which is what a single-locale-per-page app wants.
@@ -85,8 +85,8 @@ export function unregisterMountedOverlay(rerender: () => void): void {
 }
 
 /**
- * Re-render every currently-mounted overlay shell ({@link OverlayElement} / toaster). The host app
- * wires this to its own locale-change signal (the host app: `i18n.on('languageChanged', refreshMountedOverlays)`)
+ * Re-render every currently-mounted overlay shell ({@link OverlayElement} / toaster). The application
+ * wires this to its own locale-change signal (for example `i18n.on('languageChanged', refreshMountedOverlays)`)
  * so a language switch re-runs each mounted element's template, with no i18n dependency in this
  * package. An element not currently connected is not in the registry and is untouched.
  */
