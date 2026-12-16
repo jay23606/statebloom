@@ -209,8 +209,8 @@ a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulati
 ## Checking an app in one command: `statebloom-verify`
 
 ```bash
-npx statebloom-verify            # from the app's root; --root <dir> to point elsewhere
-npx statebloom-verify --browser  # also loads the dev server in Chromium
+npx --no statebloom-verify            # from the app's root; --root <dir> to point elsewhere
+npx --no statebloom-verify --browser  # also loads the dev server in Chromium
 ```
 
 The package's `bin` runs one ladder over an app and stops at the first rung that finds a problem:
@@ -233,6 +233,10 @@ problem is printed with its fix; for a coded diagnostic that is the rewrite `sta
 prints (the `bin` of `@statebloom/view`). Exit status: 0 when every rung that ran passed, 1 when one
 failed, 2 for a usage error. The boot harness is written to `node_modules/.cache/statebloom-verify/`
 on every run.
+
+`--no` makes `npx` run the command only from the app's own `node_modules`. Where
+`@statebloom/testing` is not installed it stops instead of looking the name up on the registry:
+`statebloom-verify` is a command inside `@statebloom/testing`, not a package of its own.
 
 ## Testing this package
 

@@ -206,7 +206,7 @@ order and stops at the first step that finds a problem: `tsc`, template diagnost
 happy-dom, then accessibility (an axe scan of the booted page and every `*.a11y.test.ts`). The boot
 fails on an error thrown while the app starts, on `console.error`, on any coded diagnostic such as
 `[SB203]`, and on a custom element in the page that nothing registered. Each problem is printed with
-its fix; a coded one also carries the rewrite `npx statebloom-help <code>` prints. The report ends
+its fix; a coded one also carries the rewrite `npx --no statebloom-help <code>` prints. The report ends
 with what it could not check, such as colour contrast, which needs a layout engine.
 
 `npm run verify -- --browser` adds a last step that loads the dev server in Chromium through

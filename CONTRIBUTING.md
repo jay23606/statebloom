@@ -213,7 +213,12 @@ waits until its required reviewer approves the run.
 Before the first publish through the workflow, an owner of the npm organization sets up:
 
 - the npm names: the `@statebloom` organization, which owns the scope of the ten
-  `@statebloom/*` packages, and the unscoped names `create-statebloom` and `statebloom-lint-preset`;
+  `@statebloom/*` packages, and the unscoped names `create-statebloom` and `statebloom-lint-preset`.
+  The command names `statebloom-help` and `statebloom-verify` are reserved too, by placeholder
+  packages that are never released: they are `bin` entries of `@statebloom/view` and
+  `@statebloom/testing`, and a bare `npx <command>` outside a project would otherwise install
+  whatever package held that name. Every instruction in this repository says `npx --no <command>`,
+  and a package that adds a `bin` reserves its name the same way;
 - the repository `statebloom/statebloom`, public, since npm generates no provenance from a private
   repository;
 - the `private` flags: no package in `PUBLIC_PACKAGES` is still `"private": true`;

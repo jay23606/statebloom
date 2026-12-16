@@ -103,7 +103,7 @@ describe('lint rung', () => {
     const [error] = parsed?.errors ?? [];
     expect(error?.location).toBe('src/verify-seed.ts:3');
     expect(error?.fix).toContain('Write ${count()} instead of ${count}');
-    expect(error?.fix).toContain('`npx statebloom-help SB201`');
+    expect(error?.fix).toContain('`npx --no statebloom-help SB201`');
     expect(error?.fix).toContain('property binding');
     expect(parsed?.warnings).toEqual(['src/clock.ts:5 [SB204] setInterval polls signal `count`.']);
   });
@@ -194,7 +194,7 @@ describe('boot rung', () => {
     expect(findings).toEqual([
       {
         message: `${SB203} (2 times)`,
-        fix: `${REWRITES.SB203} \`npx statebloom-help SB203\` prints the details.`,
+        fix: `${REWRITES.SB203} \`npx --no statebloom-help SB203\` prints the details.`,
       },
     ]);
   });
@@ -212,7 +212,7 @@ describe('boot rung', () => {
       'console.error while the app started: TypeError: x is undefined',
       '[SB999] future code',
     ]);
-    expect(findings[1]?.fix).toBe('`npx statebloom-help SB999` prints the details.');
+    expect(findings[1]?.fix).toBe('`npx --no statebloom-help SB999` prints the details.');
     expect(notes).toEqual(['console.warn: deprecated option']);
   });
 

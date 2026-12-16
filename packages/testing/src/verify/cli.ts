@@ -596,7 +596,7 @@ const AXE_IN_PAGE = `axe.run(document, { resultTypes: ['violations'] }).then((r)
 })))`;
 
 async function browser(root: string, requested: boolean, lookup: HelpLookup): Promise<RungResult> {
-  const rerun = 'npx statebloom-verify --browser';
+  const rerun = 'npx --no statebloom-verify --browser';
   if (!requested) {
     return skipped(
       'browser',

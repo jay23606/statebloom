@@ -11,8 +11,8 @@ const codeOf = (anchor: string): string => {
   if (entry === undefined) throw new Error(`diagnostics.astro: no registry entry for #${anchor}`);
   return entry.code;
 };
-const helpCommand = `npx statebloom-help SB201      # a diagnostic code
-npx statebloom-help signal      # an export: kind, signature, import path, docs link`;
+const helpCommand = `npx --no statebloom-help SB201      # a diagnostic code
+npx --no statebloom-help signal      # an export: kind, signature, import path, docs link`;
 const stateRead = `// Wrong: runs once, so the value is captured and never updates.
 const doubled = count() * 2;
 return { template: () => html\`<p>\${doubled}</p>\` };
@@ -188,6 +188,12 @@ measureBudget('render-list', 50, () => renderList(rows));`;
     prints the kind, the signature, the import path and the link to its API reference entry, read from
     the generated API docs. An unknown name exits non-zero and suggests close matches;
     <code>statebloom-help --list</code> prints every code.
+  </p>
+  <p>
+    <code>--no</code> makes <code>npx</code> run the command only from the project's own
+    <code>node_modules</code>. Where <code>@statebloom/view</code> is not installed it stops instead
+    of looking the name up on the registry: <code>statebloom-help</code> is a command inside
+    <code>@statebloom/view</code>, not a package of its own.
   </p>
 
   <h2 id="custom-element-registration-safety">Custom-element registration safety <code class="diag-code">{codeOf('custom-element-registration-safety')}</code></h2>
