@@ -469,6 +469,47 @@ With no tone and no state carried by colour, `TONE_FORCED_COLORS_CLASS` has noth
 lit-html has no attribute spread, so Item accepts only the typed `class` and `testId` passthroughs,
 as `card.ts` does.
 
+## menu.ts
+
+`menu-element.ts`, `context-menu-element.ts` and `menubar-element.ts` in `@statebloom/view` render
+nothing and emit no classes: every part is markup the consumer writes. They share `menu-level.ts`
+for the keyboard model, the roving highlight and the disabled-item guard, and they write the same
+attributes on the same kinds of node, so their popups and items cannot look different without a
+reason, and none was found. One module covers all three, with one function per part that opens the
+menu (a dropdown button, a right-click target area, a menubar and its items) and one shared function
+each for the popup, the item, the separator and the group label. Three modules would have repeated
+the popup and item strings three times and let them drift apart.
+
+The parts are consumer-authored nodes, not custom elements, so the hooks are attributes (ADR-0008):
+`aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
+roving item, and `aria-haspopup="menu"`, which the menubar writes only on an item that owns a
+submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
+also the attribute the elements read to refuse activation, so the look cannot disagree with the
+behaviour; there is no other disabled hook on these nodes. The menubar item does not use
+`data-highlighted`: the menubar keeps it on exactly one top-level item at all times, as the roving
+tab stop, so styling it would show one item as active in a closed menubar. The menubar item uses
+`aria-expanded` for its open look instead.
+
+The highlighted item holds focus, so it takes the accent tint (the combobox option's colours) and
+no separate focus ring. Under forced colors the tint is replaced, so a highlighted item, and an open
+menubar item, also get an inset `Highlight` outline: a non-colour change. Disabled items use muted
+text, a neutral tint when highlighted, and `GrayText` plus `line-through` under forced colors, as in
+`segmented-control.ts`. The dropdown trigger is `button.ts`'s small outline button with a chevron
+drawn by `::after`, as in `accordion.ts`, rotated from down to up while open; a submenu-owning item
+gets a chevron pointing to the inline end, mirrored under `rtl`. The context-menu target is a dashed
+area whose border turns solid while the menu is open, which also survives forced colors.
+
+The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
+attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`
+matches the margin `AnchorController` writes. In a menubar each popup is a child of the item that
+opens it, so it inherits that item's text styles; the popup and item set their own size, weight and
+colour. The `<button>` parts set `bg-transparent`, `border-0` and the font family explicitly because
+the island stylesheet has no reset. The family is written `font-[family-name:inherit]`: `cn` reads a
+bare `font-[inherit]` as a font weight and would drop the outline button's `font-medium`.
+
+The elements have no checkbox or radio items and `<sb-menu>` and `<sb-context-menu>` have no
+submenus, so the module has no classes for those.
+
 ## pagination.ts
 
 Pagination is a template function: its render is a pure function of `page`, `pageCount` and
@@ -604,6 +645,47 @@ The `26rem` two-column threshold that `data-list.ts`, `pagination.ts` and `radio
 use here: a segmented control is one row of short peer labels with no one-column fallback. The Root
 uses `flex-wrap` so segments wrap to a second line rather than clip or scroll, and items omit
 `tabs.ts`'s `whitespace-nowrap` so one long label wraps inside its own pill.
+
+## select.ts
+
+The compound Select in `@statebloom/view/overlays` owns behaviour, ARIA and positioning and renders
+nothing: its four parts are elements the consumer writes, and their look comes from `class`. So this
+module follows `radio-card.ts` and `accordion.ts`, one class function per part, with no option on the
+primitive and no change to it. The overlay elements that render their own markup (`sb-combobox`,
+`sb-command`) already carry utility classes and get no module here.
+
+The trigger is the field the user reads and tabs to, so it copies `<sb-input>`'s field: the
+`border-control` border, `--radius-md`, the surface, `text-sm` and the `focus-ring` ring. It uses
+`min-h-10` where the input has `h-10`: a multiple select writes every selected label into the
+trigger, and a fixed height would clip a wrapped list. The content is a popup and copies the
+package's other popups (`date-picker.ts`'s panel, the combobox listbox): surface, border,
+`--radius-md` and `shadow-overlay`. It has no `display` utility because the Root hides it with the
+`hidden` attribute, which a display utility would override.
+
+The states come from three channels, chosen by what the element exposes. The trigger and the content
+set `:state(open)`; an item sets `:state(selected)` and `:state(disabled)`; all are declared in
+`variants.css`. The highlighted option is the Root's roving highlight projected onto one item as the
+`data-highlighted` attribute, the same seam the menu, combobox and command rows use, so it is styled
+`data-[highlighted]:`. A disabled select is the exception: the trigger sets only `aria-disabled`,
+which is not a styling seam (ADR-0008), and no custom state. The Root itself reads two inputs, its own
+`disabled` attribute and the `disabled` attribute of an enclosing `<fieldset>`, so the trigger selects
+off either with `in-[[disabled]]:` (`:where([disabled]) &`). A custom state on the trigger would be
+the better hook; until it exists this one covers every route by which the Root becomes disabled.
+
+Open is shown two ways: the trigger keeps the focus ring while the list is open, so a pointer user
+sees which field the list belongs to, and a chevron drawn by the trigger's `::after` turns from down
+to up, as in `accordion.ts`. A selected item shows a check mark drawn by its `::before` from a right
+and a bottom border, rotated 45 degrees. Every row keeps the empty box so labels line up, and only a
+selected row gets the borders, so forced colors, which can make a transparent border visible, have
+nothing to show on the others. Both marks are shape changes with empty `content`, so they survive
+forced colors and add nothing to the accessible name. Under forced colors the highlighted row's
+background is replaced, so it gets a `Highlight` outline inside its box.
+
+Disabled is muted text, never opacity. Under forced colors a disabled item adds `GrayText` and
+`line-through`, as `segmented-control.ts` does; a disabled trigger adds `GrayText` and a dashed
+border instead, because a struck-through value reads as a removed value. Items keep the block floor
+from `target-size.ts`. Only the chevron's `rotate` and `translate` transition, and
+`motion-reduce:after:transition-none` removes that.
 
 ## slider.ts
 

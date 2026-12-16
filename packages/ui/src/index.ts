@@ -70,6 +70,15 @@ export * from './accordion.js';
 // headless `resizable.js` split pane, keyed off the attributes it writes (`data-orientation`,
 // `aria-orientation`, `data-dragging`); see `resizable.ts`'s file header.
 export * from './resizable.js';
+// `selectClass()` and its part functions: pure class-string functions for `@statebloom/view`'s
+// headless compound `overlays/select.js` (an input-like trigger, a popup listbox, items with a
+// drawn check mark) without any change to that primitive; see `select.ts`'s file header.
+export * from './select.js';
+// `menuTriggerClass()`, `contextMenuTriggerClass()`, `menubarClass()` and the shared popup and item
+// functions: pure class-string functions for `@statebloom/view`'s headless `overlays/menu-element.js`,
+// `context-menu-element.js` and `menubar-element.js` without any change to them; see `menu.ts`'s
+// file header.
+export * from './menu.js';
 export * from './date-picker.js';
 // `dialog()` / `alertDialog()`: the generic imperative modal factories, composing
 // `@statebloom/view`'s headless `OverlayElement` (focus trap, Escape, backdrop hit-test) and adding

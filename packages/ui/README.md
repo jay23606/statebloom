@@ -1,9 +1,9 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 29 generic styled primitives (the table under
+The **installable styled component layer**, providing 31 generic styled primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 29 generic, **domain-free** primitives that render with a real look.
+ships 31 generic, **domain-free** primitives that render with a real look.
 
 **No app-domain coupling crosses this boundary**: no host app, no i18n, no
 `scanForCoerciveLanguage`, no signals/experiment/notice domain type. What ships is generic; what is
@@ -58,37 +58,39 @@ Kind: **element** = custom element, call the `define*` first, then set `.configu
 string for your own markup; **handle** = imperative function returning a handle (mounts its own element).
 Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/ui/<module>`.
 
-| Module / subpath    | Kind     | Entry point(s)                                                                                                  | Default tag      |
-| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `avatar`            | element  | `defineAvatar`                                                                                                  | `sb-avatar`      |
-| `checkbox`          | element  | `defineCheckbox`                                                                                                | `sb-checkbox`    |
-| `date-picker`       | element  | `defineDatePicker`                                                                                              | `sb-date-picker` |
-| `input`             | element  | `defineInput`                                                                                                   | `sb-input`       |
-| `input-otp`         | element  | `defineInputOtp`                                                                                                | `sb-input-otp`   |
-| `slider`            | element  | `defineSlider`                                                                                                  | `sb-slider`      |
-| `switch`            | element  | `defineSwitch`                                                                                                  | `sb-switch`      |
-| `tabs`              | element  | `defineTabs`                                                                                                    | `sb-tabs`        |
-| `textarea`          | element  | `defineTextarea`                                                                                                | `sb-textarea`    |
-| `badge`             | template | `badge`, `badgeClass`                                                                                           | n/a              |
-| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`                                                                                 | n/a              |
-| `button`            | template | `button`, `buttonClass`                                                                                         | n/a              |
-| `card`              | template | `card`, `cardClass`                                                                                             | n/a              |
-| `data-list`         | template | `dataList`, `dataListClass`                                                                                     | n/a              |
-| `emptyState`        | template | `emptyState`, `emptyStateClass`                                                                                 | n/a              |
-| `errorState`        | template | `errorState`, `errorStateClass`                                                                                 | n/a              |
-| `item`              | template | `item`, `itemClass`                                                                                             | n/a              |
-| `pagination`        | template | `pagination`, `paginationRange`                                                                                 | n/a              |
-| `progress`          | template | `progress`, `progressClass`                                                                                     | n/a              |
-| `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                     | n/a              |
-| `sparkline`         | template | `sparkline`                                                                                                     | n/a              |
-| `spinner`           | template | `spinner`, `spinnerClass`                                                                                       | n/a              |
-| `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass` | n/a              |
-| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`                                                                         | n/a              |
-| `resizable`         | class    | `resizableClass`, `resizablePaneClass`, `resizableGutterClass`, `resizableHandleClass`, `resizableStepClass`    | n/a              |
-| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass`                                                                   | n/a              |
-| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`                                                                    | n/a              |
-| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`                                                                           | n/a              |
-| `drawer`            | handle   | `drawer`                                                                                                        | n/a              |
+| Module / subpath    | Kind     | Entry point(s)                                                                                                                                                    | Default tag      |
+| ------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `avatar`            | element  | `defineAvatar`                                                                                                                                                    | `sb-avatar`      |
+| `checkbox`          | element  | `defineCheckbox`                                                                                                                                                  | `sb-checkbox`    |
+| `date-picker`       | element  | `defineDatePicker`                                                                                                                                                | `sb-date-picker` |
+| `input`             | element  | `defineInput`                                                                                                                                                     | `sb-input`       |
+| `input-otp`         | element  | `defineInputOtp`                                                                                                                                                  | `sb-input-otp`   |
+| `slider`            | element  | `defineSlider`                                                                                                                                                    | `sb-slider`      |
+| `switch`            | element  | `defineSwitch`                                                                                                                                                    | `sb-switch`      |
+| `tabs`              | element  | `defineTabs`                                                                                                                                                      | `sb-tabs`        |
+| `textarea`          | element  | `defineTextarea`                                                                                                                                                  | `sb-textarea`    |
+| `badge`             | template | `badge`, `badgeClass`                                                                                                                                             | n/a              |
+| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`                                                                                                                                   | n/a              |
+| `button`            | template | `button`, `buttonClass`                                                                                                                                           | n/a              |
+| `card`              | template | `card`, `cardClass`                                                                                                                                               | n/a              |
+| `data-list`         | template | `dataList`, `dataListClass`                                                                                                                                       | n/a              |
+| `emptyState`        | template | `emptyState`, `emptyStateClass`                                                                                                                                   | n/a              |
+| `errorState`        | template | `errorState`, `errorStateClass`                                                                                                                                   | n/a              |
+| `item`              | template | `item`, `itemClass`                                                                                                                                               | n/a              |
+| `pagination`        | template | `pagination`, `paginationRange`                                                                                                                                   | n/a              |
+| `progress`          | template | `progress`, `progressClass`                                                                                                                                       | n/a              |
+| `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                                                                       | n/a              |
+| `sparkline`         | template | `sparkline`                                                                                                                                                       | n/a              |
+| `spinner`           | template | `spinner`, `spinnerClass`                                                                                                                                         | n/a              |
+| `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass`                                                   | n/a              |
+| `menu`              | class    | `menuTriggerClass`, `contextMenuTriggerClass`, `menubarClass`, `menubarTriggerClass`, `menuContentClass`, `menuItemClass`, `menuSeparatorClass`, `menuLabelClass` | n/a              |
+| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`                                                                                                                           | n/a              |
+| `resizable`         | class    | `resizableClass`, `resizablePaneClass`, `resizableGutterClass`, `resizableHandleClass`, `resizableStepClass`                                                      | n/a              |
+| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass`                                                                                                                     | n/a              |
+| `select`            | class    | `selectClass`, `selectTriggerClass`, `selectContentClass`, `selectItemClass`                                                                                      | n/a              |
+| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`                                                                                                                      | n/a              |
+| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`                                                                                                                             | n/a              |
+| `drawer`            | handle   | `drawer`                                                                                                                                                          | n/a              |
 
 `cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
 primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
@@ -741,6 +743,41 @@ register those and write their markup, then put one class function on each part.
   `orientation="horizontal"` the panes are stacked and size from the host's height, which
   `resizableClass()` sets to `h-64`; pass another height through `class`.
 
+## `select`: the markup the class functions expect
+
+`select` styles the compound Select of `@statebloom/view/overlays` (`defineSelect()`); you register
+it and write its markup. Put `selectClass()` on `<sb-select>`, `selectTriggerClass()` on
+`<sb-select-trigger>`, `selectContentClass()` on `<sb-select-content>` and `selectItemClass()` on
+each `<sb-select-item>`. The trigger is a `combobox` and the content a `listbox`, and neither takes
+its name from its text, so give both an `aria-labelledby` that points at your visible label. The
+chevron on the trigger and the check mark on a selected item are drawn by the parts' own
+pseudo-elements; you add no icon. A disabled select is styled from the `disabled` attribute on
+`<sb-select>` or on an enclosing `<fieldset>`.
+
+## `menu`: the markup the class functions expect
+
+`menu` styles the three menu elements of `@statebloom/view/overlays`: `<sb-menu>` (`defineMenu()`),
+`<sb-context-menu>` (`defineContextMenu()`) and `<sb-menubar>` (`defineMenubar()`). You register
+them and write their markup; the popup, item, separator and label functions are the same for all
+three.
+
+- The part that opens the menu: `menuTriggerClass()` on the `[data-menu-trigger]` button of
+  `<sb-menu>` (an outline button with a chevron; pass `class: 'after:hidden'` to drop the chevron),
+  `contextMenuTriggerClass()` on the `[data-context-menu-trigger]` area of `<sb-context-menu>`, and
+  `menubarClass()` on `<sb-menubar>` with `menubarTriggerClass()` on each `[data-menubar-item]`.
+- `menuContentClass()` on every popup (`[data-menu-content]`, `[data-context-menu-content]`) and
+  `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
+  that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
+  menubar writes.
+- Mark a disabled item with `aria-disabled="true"`, not `disabled`: the elements read it to refuse
+  activation, and `menuItemClass()` styles it.
+- Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and
+  `<sb-context-menu>` you can wrap items in a `<div role="group" aria-labelledby="…">` whose first
+  child is the label, with `menuLabelClass()`. `<sb-menubar>` finds its items as direct children of
+  each popup, so it takes separators but not groups.
+
+The elements have no checkbox or radio items, so there are no classes for them.
+
 ## Typed tags
 
 Every element in this package declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
@@ -749,7 +786,7 @@ the tag. An element registered under another tag or prefix needs your own declar
 
 ## Scope: what ships, what stays
 
-**Ships (29 generic primitives):** every module in the "Components" table under "Quick start".
+**Ships (31 generic primitives):** every module in the "Components" table under "Quick start".
 Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
 element registers its tag only when you call its `define*()`.
 
@@ -786,6 +823,7 @@ leaked per instance.
 - `@statebloom/ui::segmented-control`
 - `@statebloom/ui::accordion`
 - `@statebloom/ui::resizable`
+- `@statebloom/ui::select`
 - `@statebloom/ui::progress`
 - `@statebloom/ui::switch`
 - `@statebloom/ui::input-otp`
