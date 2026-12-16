@@ -72,7 +72,9 @@ jobs:
     # Lint (oxlint with the repository config; warnings do not fail it), then StateBloom's own
     # invariants, each a script in scripts/statebloom-guards/ (header comment: what it checks and the
     # remedy), then the guards' negative controls: every guard must fail on a planted violation and
-    # pass without it.
+    # pass without it. `check:audit` runs `pnpm audit` and fails on an advisory at `high` or above
+    # that scripts/statebloom-guards/dependency-audit-exceptions.tsv does not list (CONTRIBUTING.md,
+    # "Dependency advisories"); it reads the registry, so an outage fails the job.
     name: StateBloom guards
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -86,6 +88,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm run check:baseline-expiries
+      - run: pnpm run check:audit
       - run: pnpm run check:design-tokens
       - run: pnpm run check:element-registration
       - run: pnpm run check:layout-animations
@@ -123,6 +126,8 @@ jobs:
   docs-site:
     # Builds the gallery, then the docs site (generated API pages, designer docs, Astro, Markdown mirrors,
     # llms-full.txt, the embedded gallery under /gallery/) and checks that its agent-readiness files landed in site/dist/.
+    # `check:audit:site` runs `npm audit` on site/package-lock.json with the same severity and
+    # exceptions as the guards job's `check:audit`.
     name: Docs site builds with its agent-readiness files
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -136,6 +141,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:site
       - run: pnpm run check:docs-site-build-output
+      - run: pnpm run check:audit:site
 
   browser-conformance:
     # Builds the runtime with its workspace dependencies and runs six real-browser checks, one step

@@ -137,3 +137,8 @@ private or depends on a workspace package that will not publish, and only then r
 
 Contributions are accepted under the Developer Certificate of Origin: sign off every commit with
 `git commit -s`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+Report a vulnerability privately, not in a public issue. [SECURITY.md](SECURITY.md) says how and
+what is in scope.

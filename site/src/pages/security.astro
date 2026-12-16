@@ -1,6 +1,7 @@
 ---
 import DocsLayout from '../layouts/DocsLayout.astro';
-// Each statement on this page is pinned by packages/view/src/render.security.test.ts.
+import { PUBLIC_REPO } from '../../scripts/lib/public-repo.mjs';
+// Each statement about escaping on this page is pinned by packages/view/src/render.security.test.ts.
 
 const textAndAttr = `const name = signal('<img src=x onerror=alert(1)>');
 
@@ -100,6 +101,14 @@ html\`<a href=\${safe}>profile</a>\`;`;
     string creates an event-handler attribute, which runs that string as script. StateBloom has no
     diagnostic or guard for any of these. Validate such values in your application before you bind
     them.
+  </p>
+
+  <h2 id="reporting">Reporting a vulnerability</h2>
+  <p>
+    Report a vulnerability privately through
+    <a href={`${PUBLIC_REPO}/security/advisories/new`}>GitHub's vulnerability reporting</a>, not in
+    a public issue. The <a href={`${PUBLIC_REPO}/blob/main/SECURITY.md`}>security policy</a> says
+    what to include and what is in scope.
   </p>
 
   <p>See also <a href="/diagnostics/">Diagnostics</a>.</p>

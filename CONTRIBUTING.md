@@ -75,6 +75,11 @@ By making a contribution to this project, I certify that:
     this project or the open source license(s) involved.
 ```
 
+## Reporting a vulnerability
+
+Do not open a public issue or pull request for a security problem. Follow [SECURITY.md](SECURITY.md)
+and report it privately through GitHub.
+
 ## Trademarks
 
 Apache-2.0 §6 does not grant rights in the StateBloom name or marks. You are free to use, modify,
@@ -97,6 +102,32 @@ A change to a published package also carries a changeset: run `pnpm changeset`, 
 and bump level, write the changelog entry, and commit the file it creates with the change.
 [.changeset/README.md](.changeset/README.md) says how to choose the bump level and write the entry;
 ADR-0040 records why.
+
+## Dependency advisories
+
+CI audits the dependencies and fails on a known advisory at `high` severity or above. Two steps do
+it, because the repository holds two projects with their own lockfiles:
+
+- `pnpm run check:audit`, in the `guards` job, runs `pnpm audit` for the workspace (`pnpm-lock.yaml`);
+- `pnpm run check:audit:site`, in the `docs-site` job, runs `npm audit` for `site/`
+  (`site/package-lock.json`).
+
+Both read the advisory database from the registry, so they need network access, and a registry
+outage fails them. The step fails when an advisory is reported that no row in
+`scripts/statebloom-guards/dependency-audit-exceptions.tsv` covers. Dependabot version updates are
+off, so only this check and Dependabot security updates tell you about an advisory.
+
+The fix is to move the dependency to a patched version. For a transitive dependency, raise its floor
+in `overrides` in `pnpm-workspace.yaml` (workspace) or in `site/package.json` (site), with a comment
+naming the advisory; the version must still be past the release-age cooldown (`minimumReleaseAge`
+in `pnpm-workspace.yaml`, which `scripts/check-site-lockfile-age.mjs` applies to `site/`).
+
+When no patched version can be installed yet, add a row to the exceptions file: the advisory's
+GHSA id, `workspace` or `site`, an expiry date (`YYYY-MM-DD`), and the reason it does not apply to
+StateBloom or what blocks the fix, separated by tabs. The row covers only that advisory in that
+project. Once its expiry passes the check fails whether or not the advisory is still reported, so
+update the dependency and delete the row, or renew it with a current reason. The file's header
+comment has the format. `pnpm run test:guards` covers the script.
 
 ## Writing tests
 
