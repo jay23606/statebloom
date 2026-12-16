@@ -16,6 +16,7 @@ import { createWritePathCoordinator, type IntentSubmitPort } from './intent/coor
 import { createPgliteIntentPersistence, intentFromRow, mapRows } from './intent/store.js';
 import type { PgliteEngine } from './engine.js';
 import { createLeader } from './multitab/leader.js';
+import { channelMessageSchema } from './multitab/protocol.js';
 import { createChannelBus, flushAsync, waitFor } from './multitab/testing.js';
 import type { StoreCore, StoreEvent, StoreRequest, TraceCarrier } from './protocol.js';
 import {
@@ -921,7 +922,8 @@ describe('across tabs', () => {
     const followerChannel = bus.open();
     const acks: unknown[] = [];
     followerChannel.onmessage = (e) => {
-      if (e.data.type === 'event') acks.push(e.data.event);
+      const msg = channelMessageSchema.parse(e.data);
+      if (msg.type === 'event') acks.push(msg.event);
     };
     const handled: StoreRequest[] = [];
     const leader = createLeader({
