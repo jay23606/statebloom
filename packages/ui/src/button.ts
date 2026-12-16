@@ -159,40 +159,42 @@ const buttonSizes: Record<ButtonSize, string> = {
 // `buttonBase`) rather than relying on the `disabled:opacity-50` fade alone: a border that only fades
 // to 50% opacity keeps its shape legible, which reads as "a dimmed interactive control" rather than
 // "a flat, non-interactive one".
+// `primary` and `ghost` have no border of their own, so they say `border-0`: without a CSS reset
+// (the island stylesheet ships none) a `<button>` keeps the browser's 2px outset border.
 const buttonTones: Record<ButtonTone, Record<ButtonVariant, string>> = {
   neutral: {
-    primary: 'bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
+    primary: 'border-0 bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
     outline: 'border border-border-strong bg-transparent text-app-fg hover:bg-surface-muted',
-    ghost: 'bg-transparent text-app-fg hover:bg-surface-muted',
+    ghost: 'border-0 bg-transparent text-app-fg hover:bg-surface-muted',
     subtle: 'border border-border-control bg-surface-muted text-app-fg hover:bg-surface',
   },
   info: {
-    primary: 'bg-info-strong text-info-contrast hover:bg-info-strong-hover',
+    primary: 'border-0 bg-info-strong text-info-contrast hover:bg-info-strong-hover',
     outline: 'border border-info-soft-border bg-transparent text-info-soft-text hover:bg-info-soft',
-    ghost: 'bg-transparent text-info-soft-text hover:bg-info-soft',
+    ghost: 'border-0 bg-transparent text-info-soft-text hover:bg-info-soft',
     subtle: 'border border-border-control bg-info-soft text-info-soft-text hover:bg-info-soft',
   },
   success: {
-    primary: 'bg-success-strong text-success-contrast hover:bg-success-strong-hover',
+    primary: 'border-0 bg-success-strong text-success-contrast hover:bg-success-strong-hover',
     outline:
       'border border-success-soft-border bg-transparent text-success-soft-text hover:bg-success-soft',
-    ghost: 'bg-transparent text-success-soft-text hover:bg-success-soft',
+    ghost: 'border-0 bg-transparent text-success-soft-text hover:bg-success-soft',
     subtle:
       'border border-border-control bg-success-soft text-success-soft-text hover:bg-success-soft',
   },
   warning: {
-    primary: 'bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
+    primary: 'border-0 bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
     outline:
       'border border-warning-soft-border bg-transparent text-warning-soft-text hover:bg-warning-soft',
-    ghost: 'bg-transparent text-warning-soft-text hover:bg-warning-soft',
+    ghost: 'border-0 bg-transparent text-warning-soft-text hover:bg-warning-soft',
     subtle:
       'border border-border-control bg-warning-soft text-warning-soft-text hover:bg-warning-soft',
   },
   destructive: {
-    primary: 'bg-destructive text-destructive-contrast hover:bg-destructive-hover',
+    primary: 'border-0 bg-destructive text-destructive-contrast hover:bg-destructive-hover',
     outline:
       'border border-destructive-soft-border bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
-    ghost: 'bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
+    ghost: 'border-0 bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
     subtle:
       'border border-border-control bg-destructive-soft text-destructive-soft-text hover:bg-destructive-soft',
   },
