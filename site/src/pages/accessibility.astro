@@ -8,8 +8,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 //
 // The worked example is the create-statebloom scaffold's src/rename-title.ts and its
 // src/rename-title.a11y.test.ts, run against packed tarballs by `pnpm smoke:create-statebloom`'s
-// `test` step. Light/dark rendering and reduced-motion behavior of this page are checked by
-// scripts/check-docs-site-rendering.mjs, the last step of `docs-site-build`.
+// `test` step. No automated check in this repository renders this page in a browser.
 const repo = 'https://github.com/statebloom/statebloom/blob/main';
 const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-title.a11y.test.ts`;
 ---
@@ -20,12 +19,13 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   <h1>Accessible components</h1>
 
   <p>
-    Every primitive StateBloom ships meets one accessibility bar, and automated tests enforce it:
-    keyboard operation, visible focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced
-    colors, text spacing, and an axe scan in five themes. This page is about the components
-    <em>you</em> write with <code>defineView</code>: how to build them to the same bar, and how to
-    test that they meet it. Each rule below names the test that proves StateBloom's own code follows
-    it.
+    Every primitive StateBloom ships is built to one accessibility bar: keyboard operation, visible
+    focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced colors and text spacing. Unit
+    tests check what a DOM without layout can show, and <code>pnpm check:gallery</code> runs an axe
+    scan of the component gallery in a real browser in eight themes. This page is about the
+    components <em>you</em> write with <code>defineView</code>: how to build them to the same bar,
+    and how to test that they meet it. Each rule below names the test in this repository that
+    proves StateBloom's own code follows it, or says that no automated check does.
   </p>
 
   <p>
@@ -145,11 +145,14 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </p>
 
   <p>
-    <strong>Proven by:</strong> the real-browser gallery usability suite: "focus restores to the
-    trigger after closing an overflowing overlay", "representative keyboard
-    targets expose a visible focus indicator". In the scaffold: "is reached with Tab and opened with
-    Enter, which moves focus into the named field" and "saves on Enter, returns focus to Rename, and
-    announces the new title".
+    <strong>Proven by:</strong> <code>packages/ui/src/dialog.a11y.test.ts</code> — "restores focus
+    to the previously-focused element after close";
+    <code>packages/view/src/overlays/menu-element.a11y.test.ts</code> — "closes on Escape and
+    restores focus to the trigger". For the visible focus indicator, <code>checkbox.a11y.test.ts</code>
+    in <code>packages/ui/src</code> checks "exposes a visible focus ring via focus-visible: utilities",
+    which is a check of the class names; no automated check in this repository measures a rendered
+    focus indicator. In the scaffold: "is reached with Tab and opened with Enter, which moves focus
+    into the named field" and "saves on Enter, returns focus to Rename, and announces the new title".
   </p>
 
   <h2 id="live-regions">Announcements</h2>
@@ -194,8 +197,8 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   <p>
     <strong>Proven by:</strong> <code>packages/view/src/animation-controller.test.ts</code> —
     "honors prefers-reduced-motion: short-circuits without touching the engine";
-    the real-browser gallery usability suite: "under prefers-reduced-motion the drawer closes
-    immediately and the node is still removed".
+    <code>packages/ui/src/drawer.a11y.test.ts</code> — "closes and removes the node with
+    prefers-reduced-motion set".
   </p>
 
   <h2 id="state">Styling state and ARIA state</h2>
@@ -279,11 +282,17 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <strong>What a unit test cannot check.</strong> happy-dom and jsdom have no layout engine, so
     axe marks color contrast as "incomplete" there instead of checking it, and nothing in them can
     measure reflow at 320 CSS pixels, a 24×24 target, a visible focus ring or forced-colors
-    rendering. Those need a real browser. StateBloom's primitives get them from the rendered gallery
-    suites, which scan every primitive with axe in five themes, contrast included, and check
-    ("representative interactive targets meet the WCAG 2.2 24px minimum", "has no unintended
-    page-level horizontal overflow", "forced-colors mode preserves focus and state without color
-    alone", "gallery text-spacing conformance (SC 1.4.12)"). For your own components, run axe
+    rendering. Those need a real browser. In this repository, <code>pnpm check:gallery</code> runs
+    axe (WCAG 2.0, 2.1 and 2.2 levels A and AA, contrast included) on the component gallery in each
+    of its eight themes and again with each overlay open, and checks that the page does not scroll
+    horizontally at 320 CSS pixels in the light theme. It does not measure target size, forced-colors
+    rendering or text spacing. Those are covered only by unit tests of the class names a primitive
+    emits: "carries a focus-visible ring and the 24px block floor" in
+    <code>packages/ui/src/accordion.test.ts</code>, "gives every tone a forced-colors border-style
+    class, and no two tones share the same combination" in
+    <code>packages/ui/src/badge.a11y.test.ts</code>, and "uses a min-h utility (a floor), never a
+    fixed h-* utility, on the text addon segment" in
+    <code>packages/ui/src/input-group.a11y.test.ts</code>. For your own components, run axe
     in a browser test, and check contrast with your real theme.
   </p>
 
@@ -301,7 +310,7 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
 
   <style>
     /* WCAG 2.2 SC 2.5.8: a stacked list of short links is not inline text, so each link needs a
-       24px-tall target. scripts/check-docs-site-rendering.mjs's axe scan enforces it. */
+       24px-tall target. */
     .toc a {
       display: inline-block;
       min-height: 24px;

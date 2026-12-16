@@ -30,9 +30,11 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 <DocsLayout title="Component Gallery">
   <h1>Component Gallery</h1>
   <p>
-    The primitives of <code>@statebloom/ui</code>, rendered live in the component gallery below. Pick
-    a theme to reload the gallery in it; System follows your operating system's light, dark and
-    contrast settings.
+    The primitives of <code>@statebloom/ui</code>, rendered live in the component gallery below. It
+    is built from <code>examples/gallery</code> in this repository, with one section per primitive,
+    and offers eight themes. Pick a theme to reload the gallery in it; System follows your operating
+    system's light, dark and contrast settings. The package README's Components table lists every
+    primitive and its import path.
   </p>
   <p>
     See <a href="/theming/">Theming & Tokens</a> and <a href="/overrides/">Overriding & Extending Styles</a>
@@ -42,15 +44,11 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <section class="installable" aria-labelledby="installable-heading">
     <h2 id="installable-heading">The installable styled layer — <code>@statebloom/ui</code></h2>
     <p>
-      Every gallery primitive is an <strong>installable package</strong>,
-      <code>@statebloom/ui</code>, extracted verbatim from the app's own styled factories, with
-      <strong>zero app-domain coupling</strong>. It is the styled counterpart to the
-      framework-neutral <code>@statebloom/view</code>: 17 generic primitives (<code>button</code>,
-      <code>badge</code>, <code>card</code>, <code>avatar</code>, <code>checkbox</code>,
-      <code>input</code>, <code>switch</code>, <code>tabs</code>, <code>spinner</code>,
-      <code>skeleton</code>, <code>progress</code>, <code>slider</code>, <code>pagination</code>,
-      <code>emptyState</code>, <code>errorState</code>, <code>date-picker</code>,
-      <code>sparkline</code>) that emit Tailwind-v4 utility strings bridged to <code>@theme</code>
+      Every gallery primitive comes from the <strong>installable package</strong>,
+      <code>@statebloom/ui</code>, the styled counterpart to the framework-neutral
+      <code>@statebloom/view</code>. The gallery loads the package's prebuilt
+      <code>styles.css</code>, the optional Catppuccin stylesheet and a small page-layout stylesheet
+      of its own. Its primitives emit Tailwind-v4 utility strings bridged to <code>@theme</code>
       tokens. You import a factory and supply the tokens:
     </p>
     <pre><code>{`// app.css

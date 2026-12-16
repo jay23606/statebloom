@@ -85,6 +85,8 @@ export interface GallerySection {
   `TemplateResult`. It may create signals (`signal` from `@statebloom/view/view`) and close over them
   for interactive state; the template re-renders through bindings as usual.
 
+The class `gallery-error` is reserved for the shell's section-failure state. A demo must not use it.
+
 ### A template-function primitive
 
 `src/sections/button.ts` is the complete example. The shape:

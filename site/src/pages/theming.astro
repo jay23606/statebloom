@@ -40,17 +40,18 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Two token homes, by whether they vary per theme</h2>
 
   <p>
-    Color and radius tokens are <strong>runtime-swapped</strong>: each theme is a plain JS object
-    (<code>ThemeVariables</code>), compiled at build time into a generated stylesheet with one
-    <code>:root[data-theme='&lt;id&gt;']</code> rule per theme; switching themes only changes the
-    <code>data-theme</code> attribute on <code>&lt;html&gt;</code>, and the <code>system</code> choice
-    is resolved by <code>prefers-color-scheme</code> / <code>prefers-contrast</code> media queries,
-    tracking OS changes live. Typography and spacing
+    Color and radius tokens are <strong>runtime-swapped</strong>: each theme in
+    <code>@statebloom/ui/tokens.css</code> is a block of plain CSS custom properties under a
+    zero-specificity <code>:where([data-theme='&lt;id&gt;'])</code> selector; switching themes only
+    changes the <code>data-theme</code> attribute on <code>&lt;html&gt;</code> (or on any element,
+    for its subtree), and the <code>system</code> choice is resolved by
+    <code>prefers-color-scheme</code> / <code>prefers-contrast</code> media queries, tracking OS
+    changes live. The package ships no helper to set the attribute. Typography and motion
     tokens do <strong>not</strong> vary per theme, so they're declared once, statically, in a
-    Tailwind v4 <code>@theme</code> block — the <strong>token↔utility bridge</strong> that makes the
-    token name <em>be</em> the utility name (<code>--color-success-soft</code> →
-    <code>bg-success-soft</code>, <code>--text-lg</code> → <code>text-lg</code>). All color tokens
-    are authored in <strong>OKLCH</strong> in every theme, and the industry-norm tone set
+    Tailwind v4 <code>@theme</code> block. A second <code>@theme inline</code> block is the
+    <strong>token↔utility bridge</strong> that makes the token name <em>be</em> the utility name
+    (<code>--color-success-soft</code> → <code>bg-success-soft</code>). The color tokens
+    in <code>tokens.css</code> are authored in <strong>OKLCH</strong>, and the industry-norm tone set
     (<code>neutral</code>/<code>info</code>/<code>success</code>/<code>warning</code>/<code>destructive</code>)
     is what every primitive's <code>tone</code> prop resolves against. The tone, size and variant
     values a primitive accepts are in its TypeScript types.
@@ -65,9 +66,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     and <code>system</code> follows the OS. There's no independent "dark mode" toggle layered on top;
     picking a dark-flavored theme <em>is</em> picking dark mode, and every token resolves to a value
     with sufficient contrast in that theme (WCAG 2 AA, checked for the token pairs the primitives
-    combine, in every theme). This docs site's own chrome
+    combine, by <code>packages/ui/src/catppuccin-contrast.test.ts</code>, which covers the themes in
+    <code>tokens.css</code> and the Catppuccin flavors). This docs site's own chrome
     (this page included) follows the reader's OS-level <code>prefers-color-scheme</code> the same
-    way, independently of the gallery's app-level theme state.
+    way, independently of the gallery's theme.
   </p>
 
   <h2>Catppuccin themes</h2>
@@ -94,29 +96,17 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     carries the licence text.
   </p>
 
-  <h2>Density axis (compact / comfortable)</h2>
-
-  <p>
-    Density is a second, orthogonal axis to the theme color matrix — it changes <em>spacing</em>,
-    not color. A single root attribute, <code>data-density</code> on <code>&lt;html&gt;</code>, is the
-    whole mechanism: because Tailwind v4 emits every spacing <em>and</em> size utility as
-    <code>calc(var(--spacing) * n)</code> — padding, gap, and control <strong>heights</strong> like
-    an input's <code>h-10</code> — re-pointing the one <code>--spacing</code> token rescales the
-    entire UI's density from a single place, with <strong>no per-primitive props</strong>. Comfortable
-    (the default) keeps the 4px base rhythm; <code>data-density="compact"</code> tightens it to 0.8×.
-    Type sizes, radii, and borders are separate tokens and deliberately stay put, so compact reads as
-    <em>denser</em>, not <em>smaller-everything</em>. Every primitive responds automatically —
-    none were edited. Preview it in the gallery with
-    <code>gallery.html?density=compact</code>, exactly like <code>?theme=</code>.
-  </p>
-
   <h2>The full token grammar</h2>
 
   <p>
-    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the complete,
-    generated reference: every color/typography/spacing/layer/motion token, its OKLCH values across
-    all six themes, the cascade-layer order, and the enforcement policy that keeps raw palette colors
-    out of the codebase. It's generated verbatim from
+    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the generated
+    reference written for the application StateBloom was extracted from, and it describes that
+    application's token system, which is richer than the starter theme in
+    <code>@statebloom/ui</code> (named themes, 12-step ramps and a density knob that the package
+    does not ship). It lists the color/typography/spacing/layer/motion tokens, the cascade-layer
+    order, and the enforcement policy that keeps raw palette colors out of the codebase. For what
+    the package ships, read "Theming: the token companion" in the <code>@statebloom/ui</code> README.
+    The reference is generated verbatim from
     <code>guides/design_system_tokens.md</code> at build time
     (<code>site/scripts/gen-designer-docs.mjs</code>) — this page frames it, it doesn't duplicate it.
   </p>
