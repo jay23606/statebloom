@@ -4,7 +4,7 @@ import {
   type ButtonTone,
   type ButtonVariant,
 } from '@statebloom/ui/button';
-import { html } from '@statebloom/view/view';
+import { html, icon } from '@statebloom/view/view';
 import type { GallerySection } from '../section.js';
 
 const VARIANTS: ReadonlyArray<[ButtonVariant, string]> = [
@@ -55,6 +55,13 @@ export const section: GallerySection = {
               )}
             </div>`
         )}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">With an icon</h3>
+        <div class="gallery-row">
+          ${button({}, icon('Download', { size: 'sm' }), 'Export')}
+          ${button({ ariaLabel: 'Add item', variant: 'outline' }, icon('Plus', { size: 'sm' }))}
+        </div>
       </div>
       <div class="gallery-stack">
         <h3 class="gallery-label">States</h3>

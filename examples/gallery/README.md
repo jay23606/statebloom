@@ -37,6 +37,7 @@ The build uses relative asset URLs, so `dist/` works from any directory of a sta
 | `src/main.ts`       | Loads the stylesheets, then renders the table of contents and one `<section>` per section file. |
 | `src/catalog.ts`    | Finds the section files (`import.meta.glob`) and orders them: by group, then by title.          |
 | `src/section.ts`    | The `GallerySection` and `GalleryGroup` types.                                                  |
+| `src/icons.ts`      | The icon catalog the sections draw from (see "Icons").                                          |
 | `src/gallery.css`   | Page layout and the layout helper classes for demos. Plain CSS, coloured from the tokens.       |
 | `src/sections/*.ts` | One file per primitive.                                                                         |
 
@@ -197,6 +198,25 @@ rule and silently does nothing. Do not add `style` attributes either: the page w
 They combine: `<div class="gallery-stack gallery-narrow">`. If a demo needs a layout these do not
 cover, add a `gallery-*` class to `src/gallery.css` and to this table; colour it only from the
 tokens (`var(--app-fg)`, `var(--border)`, `var(--surface)`…) so it follows every theme.
+
+### Icons
+
+`@statebloom/ui` names its icons by string and ships none. The gallery supplies a small catalog in
+`src/icons.ts` (`Download`, `Plus`, `User`, `Calendar`, `ArrowLeft`, `ArrowRight`), registered once
+by `src/main.ts` before any section renders. A section uses one with `icon` from
+`@statebloom/view/view`, as a child of the primitive that takes content:
+
+```ts
+import { icon } from '@statebloom/view/view';
+
+button({}, icon('Download', { size: 'sm' }), 'Export'); // beside a visible label: decorative
+button({ ariaLabel: 'Add item' }, icon('Plus', { size: 'sm' })); // alone: the button carries the name
+```
+
+To add a glyph, draw it on a 24 by 24 grid with `currentColor` strokes and add it to
+`registerGalleryIcons()`. Register an arrow that points along the reading direction as
+`{ directional: true, fragment }` so it mirrors under right-to-left. Do not call `registerIcons`
+in a section: an unregistered name renders an empty icon and a diagnostic.
 
 ### Checking one section
 

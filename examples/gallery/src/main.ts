@@ -10,7 +10,11 @@ import '@statebloom/ui/themes/catppuccin.css';
 import './gallery.css';
 import { html, render } from '@statebloom/view/view';
 import { GALLERY_GROUPS, orderSections, sectionModules } from './catalog.js';
+import { registerGalleryIcons } from './icons.js';
 import type { GallerySection } from './section.js';
+
+// Before any section renders: `icon()` looks a name up when the template is built.
+registerGalleryIcons();
 
 const sections = orderSections(Object.values(sectionModules).map((module) => module.section));
 

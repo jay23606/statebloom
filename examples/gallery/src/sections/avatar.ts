@@ -45,6 +45,17 @@ export const section: GallerySection = {
         </div>
       </div>
       <div class="gallery-stack">
+        <h3 class="gallery-label">Icon fallback</h3>
+        <div class="gallery-row">
+          ${SIZES.map(
+            ([size, label]) =>
+              html`<sb-avatar
+                .configuration=${{ alt: `${label} avatar of a guest`, size }}
+              ></sb-avatar>`
+          )}
+        </div>
+      </div>
+      <div class="gallery-stack">
         <h3 class="gallery-label">Decorative, beside a visible name</h3>
         <div class="gallery-row">
           <sb-avatar .configuration=${{ initials: 'AT' }}></sb-avatar>
