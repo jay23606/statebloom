@@ -6,16 +6,26 @@
 // status 200. So is gallery/index.html, the component gallery /components/ embeds
 // (site/scripts/sync-gallery.mjs copies it from examples/gallery/dist/).
 //
+// It also checks the security headers in dist/_headers (a Content-Security-Policy with
+// `default-src`, `frame-ancestors` and no `'unsafe-inline'` for scripts, `X-Content-Type-Options:
+// nosniff` and a `Referrer-Policy`, all under `/*`, the CSP line under Cloudflare Pages' 2,000
+// character limit) and that the policy covers the built pages: every inline script, inline style
+// element and event-handler attribute in dist/**/*.html must be allowed by a `'sha256-...'` hash in
+// the CSP (or, for a style element, `'unsafe-inline'`), so a page that grows an inline script cannot
+// ship under a policy that blocks it.
+//
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
-// Exit: 0 every expected file is present and non-empty; 1 one is missing or empty; 2 there is no
-// site/dist/ to check (build the site first).
+// Exit: 0 every expected file is present and non-empty and the headers cover the pages; 1 a file is
+// missing or empty or a header or page violates the policy; 2 there is no site/dist/ to check
+// (build the site first).
 //
 // The Component Reference mirror (reference.md) is expected only where its generator,
 // site/scripts/gen-component-reference.mjs, is present. This repository does not ship that generator,
 // so here the page is not built or expected.
 
-import { existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { parseOptions, rootFrom, runGuard } from './lib.mjs';
@@ -53,6 +63,121 @@ export function expectedFiles(root) {
   ];
 }
 
+// Cloudflare Pages rejects a `_headers` line over this length.
+const HEADERS_LINE_LIMIT = 2000;
+const EXECUTABLE_SCRIPT_TYPES = new Set([
+  'module',
+  'importmap',
+  'text/javascript',
+  'application/javascript',
+]);
+
+/** The `Name: value` headers under the `/*` block of a Cloudflare Pages `_headers` file. */
+function wildcardHeaders(text) {
+  const headers = [];
+  let inBlock = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      inBlock = line.trim() === '/*';
+      continue;
+    }
+    const colon = line.indexOf(':');
+    if (inBlock && colon > 0) {
+      headers.push({
+        name: line.slice(0, colon).trim().toLowerCase(),
+        value: line.slice(colon + 1).trim(),
+      });
+    }
+  }
+  return headers;
+}
+
+/** The CSP's directives: name => source list. The first occurrence of a name wins, as in a browser. */
+function parsePolicy(value) {
+  const directives = new Map();
+  for (const part of value.split(';')) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (name && !directives.has(name.toLowerCase())) directives.set(name.toLowerCase(), sources);
+  }
+  return directives;
+}
+
+/** The sources of the first of `names` the policy sets, then of `default-src`. */
+function effectiveSources(policy, names) {
+  for (const name of [...names, 'default-src']) if (policy.has(name)) return policy.get(name);
+  return [];
+}
+
+const allowsHash = (sources, text) =>
+  ['sha256', 'sha384', 'sha512'].some((algorithm) =>
+    sources.includes(`'${algorithm}-${createHash(algorithm).update(text).digest('base64')}'`)
+  );
+
+function htmlFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return htmlFiles(path);
+    return entry.name.endsWith('.html') ? [path] : [];
+  });
+}
+
+/** The policy violations in dist/_headers and the pages under `dist`, as messages. */
+function headerProblems(dist) {
+  const headersPath = join(dist, '_headers');
+  if (!existsSync(headersPath)) return [];
+  const headers = wildcardHeaders(readFileSync(headersPath, 'utf8'));
+  const valueOf = (name) => headers.find((header) => header.name === name)?.value;
+  const problems = [];
+  if (valueOf('x-content-type-options')?.toLowerCase() !== 'nosniff')
+    problems.push('_headers: `/*` has no `X-Content-Type-Options: nosniff`.');
+  if (!valueOf('referrer-policy')) problems.push('_headers: `/*` has no `Referrer-Policy`.');
+  const csp = valueOf('content-security-policy');
+  if (csp === undefined) {
+    problems.push('_headers: `/*` has no `Content-Security-Policy`.');
+    return problems;
+  }
+  if (`  Content-Security-Policy: ${csp}`.length > HEADERS_LINE_LIMIT)
+    problems.push(
+      `_headers: the Content-Security-Policy line is over ${HEADERS_LINE_LIMIT} characters.`
+    );
+  const policy = parsePolicy(csp);
+  if (!policy.has('default-src'))
+    problems.push("_headers: the Content-Security-Policy has no `default-src` (use 'self').");
+  if (!policy.has('frame-ancestors'))
+    problems.push('_headers: the Content-Security-Policy has no `frame-ancestors`.');
+  const scriptSources = effectiveSources(policy, ['script-src-elem', 'script-src']);
+  if (scriptSources.includes("'unsafe-inline'") || scriptSources.includes('*'))
+    problems.push(
+      "_headers: the policy allows any inline or remote script ('unsafe-inline' or *)."
+    );
+  const styleSources = effectiveSources(policy, ['style-src-elem', 'style-src']);
+  const handlerSources = effectiveSources(policy, ['script-src-attr', 'script-src']);
+
+  for (const file of htmlFiles(dist)) {
+    const page = file.slice(dist.length + 1);
+    const html = readFileSync(file, 'utf8');
+    for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/\ssrc\s*=/i.test(attributes)) continue;
+      const type = /\stype\s*=\s*["']?([^"'\s>]+)/i.exec(attributes)?.[1]?.toLowerCase();
+      if (type !== undefined && !EXECUTABLE_SCRIPT_TYPES.has(type)) continue;
+      if (!allowsHash(scriptSources, body))
+        problems.push(
+          `${page}: an inline script is not covered by the policy; make it an external file or add 'sha256-${createHash('sha256').update(body).digest('base64')}' to script-src in _headers.`
+        );
+    }
+    for (const [, body] of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      if (!styleSources.includes("'unsafe-inline'") && !allowsHash(styleSources, body))
+        problems.push(
+          `${page}: an inline <style> element is not covered by the policy; make it an external file or add 'sha256-${createHash('sha256').update(body).digest('base64')}' to style-src in _headers.`
+        );
+    }
+    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html) && !handlerSources.includes("'unsafe-inline'"))
+      problems.push(`${page}: an event-handler attribute (on...=) is blocked by the policy.`);
+  }
+  return problems;
+}
+
 function main(argv) {
   const root = rootFrom(parseOptions(argv, ['root']));
   const dist = join(root, 'site/dist');
@@ -75,12 +200,16 @@ function main(argv) {
       console.log(`OK ${label}`);
     }
   }
-  if (failed > 0) {
-    console.log(`FAIL docs-site-build-output: ${failed} expected file(s) missing or empty.`);
+  const problems = headerProblems(dist);
+  for (const problem of problems) console.log(`FAIL ${problem}`);
+  if (failed > 0 || problems.length > 0) {
+    console.log(
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header or inline-content problem(s).`
+    );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/.'
+    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, and the security headers cover every page.'
   );
   return 0;
 }

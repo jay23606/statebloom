@@ -15,8 +15,23 @@
 # not implemented: it requires branching on a request header, which needs a Pages Function/Worker.
 # The `.md`-suffix sibling URLs (layer 1; see scripts/gen-markdown-mirrors.mjs) are shipped
 # instead, following the spec's guidance: "ship the suffix at minimum."
+#
+# Content-Security-Policy (one line: Cloudflare Pages reads one header per line and rejects a line
+# over 2,000 characters). The built site has no inline script or style element: astro.config.mjs
+# makes Astro emit its page scripts and stylesheets as same-origin files, and the gallery's theme
+# bootstrap is its own `theme.js`. So `script-src` and `style-src` are `'self'`, with no hash and no
+# `'unsafe-inline'`. The code blocks Astro highlights carry `style="color:..."` attributes, which
+# `style-src-attr 'unsafe-inline'` allows; that directive covers attributes only, not `<style>`
+# elements, and a style attribute cannot run script. `img-src data:` is for the gallery's avatar
+# placeholder, an SVG data URI used as an image. `frame-ancestors 'self'` lets /components/ frame
+# /gallery/ and no other site frame either. scripts/statebloom-guards/docs-site-build-output.mjs
+# fails when a built page has an inline script or style the policy does not cover, so adding one
+# means adding its `'sha256-...'` here.
 
 /*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
   Link: </llms.txt>; rel="describedby"; type="text/markdown"; title="StateBloom docs — agent index"
   Link: </sitemap-index.xml>; rel="sitemap"; type="application/xml"; title="StateBloom docs sitemap"
 
