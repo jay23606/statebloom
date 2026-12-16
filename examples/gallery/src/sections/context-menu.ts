@@ -29,13 +29,19 @@ export const section: GallerySection = {
         ${label}
       </button>`;
 
-    // No `data-gallery-open` here: the menu opens on right-click (`contextmenu`), Shift+F10, the
-    // ContextMenu key, Enter or Space, never on a plain click, and the element has no method that
-    // opens it, so the click-driven overlay check cannot open it.
+    // The menu opens on right-click (`contextmenu`), Shift+F10, the ContextMenu key, Enter or Space,
+    // never on a plain click, so the browser check opens it with a right-click
+    // (`data-gallery-open="contextmenu"`).
     return html`<div class="gallery-stack gallery-narrow">
       <h3 class="gallery-label">Right-click the area, or focus it and press Enter or Shift+F10</h3>
       <sb-context-menu>
-        <div data-context-menu-trigger class=${contextMenuTriggerClass()}>Quarterly report.pdf</div>
+        <div
+          data-context-menu-trigger
+          data-gallery-open="contextmenu"
+          class=${contextMenuTriggerClass()}
+        >
+          Quarterly report.pdf
+        </div>
         <div data-context-menu-content class=${menuContentClass()}>
           ${item('Open')} ${item('Rename')} ${item('Download')}
           <div role="separator" class=${menuSeparatorClass()}></div>

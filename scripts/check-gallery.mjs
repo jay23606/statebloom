@@ -8,8 +8,12 @@
 //   - the page has no page error, no console error, no failed request and no request to another
 //     origin,
 //   - axe-core finds no WCAG 2.0, 2.1 or 2.2 A/AA violation on the page, and again with each
-//     overlay open that a `data-gallery-open` trigger opens (the trigger is clicked, the overlay
-//     must appear, Escape must close it). A trigger that opens nothing fails.
+//     overlay open that a `data-gallery-open` trigger opens: the trigger is operated, a new overlay
+//     must appear, and Escape must close it. A trigger that opens nothing fails. The attribute's
+//     value says how to operate the trigger: empty for a click, `focus` to focus it (a tooltip),
+//     `contextmenu` for a right-click (a context menu). For an overlay that Escape does not close (a
+//     toast), the trigger's `data-gallery-close` names a button inside the overlay by its accessible
+//     name; the check clicks that button instead of pressing Escape, and the overlay must close.
 // In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
 //
 // scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
@@ -60,6 +64,13 @@ const THEMES = [
 const DARK_THEMES = new Set(['dark', 'frappe', 'macchiato', 'mocha']);
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE_SECTION = '(page)';
+
+/** How a trigger is operated, by its `data-gallery-open` value. */
+const OPEN_ACTIONS = new Map([
+  ['', (trigger) => trigger.click({ timeout: 5000 })],
+  ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
+  ['contextmenu', (trigger) => trigger.click({ button: 'right', timeout: 5000 })],
+]);
 
 /** What an opened overlay looks like: dialogs, menus, listboxes, tooltips, popovers, toasts. */
 const OVERLAY_SELECTOR = [
@@ -371,11 +382,19 @@ async function checkTheme(browser, baseUrl, theme, options) {
       const count = await triggers.count();
       for (let index = 0; index < count; index += 1) {
         const trigger = triggers.nth(index);
-        const label = `${id} trigger ${index + 1} ("${((await trigger.textContent()) ?? '').trim().slice(0, 40)}")`;
+        const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
+        const label = `${id} trigger ${index + 1} ("${(name ?? '').trim().slice(0, 40)}")`;
         overlays += 1;
         try {
+          const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
+          const open = OPEN_ACTIONS.get(mode);
+          if (!open) {
+            const known = [...OPEN_ACTIONS.keys()].map((key) => `"${key}"`).join(', ');
+            throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
+          }
+          const closeButton = await trigger.getAttribute('data-gallery-close');
           await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
-          await trigger.click({ timeout: 5000 });
+          await open(trigger);
           await page
             .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
             .catch(() => {
@@ -383,9 +402,20 @@ async function checkTheme(browser, baseUrl, theme, options) {
             });
           const overlaySelector = await page.evaluate(inPage.overlaySelector);
           await runAxe(page, state, include ? [...include, overlaySelector] : null, id);
-          await page.keyboard.press('Escape');
+          if (closeButton === null) {
+            await page.keyboard.press('Escape');
+          } else {
+            await page
+              .locator(overlaySelector)
+              .getByRole('button', { name: closeButton, exact: true })
+              .click({ timeout: 3000 });
+          }
           await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
-            throw new Error('did not close on Escape');
+            throw new Error(
+              closeButton === null
+                ? 'did not close on Escape'
+                : `did not close on its "${closeButton}" button`
+            );
           });
         } catch (error) {
           failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);

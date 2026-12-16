@@ -164,9 +164,9 @@ id of your own, prefix it with the section id (`switch-notifications`).
 ### Overlay triggers: `data-gallery-open`
 
 Give every control that opens an overlay the attribute `data-gallery-open`: the button that opens a
-dialog, drawer, menu, select, popover or toast, and the trigger of a tooltip. The browser check
-clicks each one, runs axe on the open overlay, then presses Escape, so the overlay must open on a
-click and close on Escape. For a button template, pass it through `attrs`:
+dialog, drawer, menu, select, popover or toast, the trigger of a tooltip and the target area of a
+context menu. The browser check operates each one, expects a new overlay to appear, runs axe on it,
+then presses Escape and expects it to close. For a button template, pass it through `attrs`:
 
 ```ts
 button({ attrs: { 'data-gallery-open': '' }, on: { click: () => open() } }, 'Delete project…');
@@ -174,6 +174,19 @@ button({ attrs: { 'data-gallery-open': '' }, on: { click: () => open() } }, 'Del
 
 For markup you write yourself, put the attribute on the trigger element:
 `<button data-gallery-open …>`. Controls that do not open an overlay must not carry it.
+
+The value says how the check operates the trigger:
+
+| Value         | The check       | For                                                |
+| ------------- | --------------- | -------------------------------------------------- |
+| empty         | clicks it       | a dialog, drawer, menu, select, popover, toast     |
+| `focus`       | focuses it      | a tooltip, which opens on hover and keyboard focus |
+| `contextmenu` | right-clicks it | a context menu's target area                       |
+
+An overlay that Escape does not close, such as a toast, names the button that closes it: put
+`data-gallery-close="<accessible name>"` on the trigger, for example
+`data-gallery-close="Dismiss"`. The check then clicks the button with that name inside the open
+overlay instead of pressing Escape, and still expects the overlay to close.
 
 ### Styling: only classes the package emits
 
@@ -231,15 +244,17 @@ in a section: an unregistered name renders an empty icon and a diagnostic.
    with `?theme=dark` and `?theme=mocha` before the `#` to see other themes. A section that throws
    shows "This section failed to render" in place of its demo and logs the error in the console.
    Check that the console is empty, Tab through the demo and see a focus ring on each control, and
-   open each `data-gallery-open` trigger and close it with Escape.
+   open each `data-gallery-open` trigger the way its value says and close the overlay with Escape
+   or its `data-gallery-close` button.
 
 ## Checking
 
 `pnpm check:gallery` (from the repository root) builds the gallery, serves `dist/` and loads it in
 headless Chromium once per theme. It fails when a theme does not apply, a section file does not
 render or shows the error state, the page logs an error or requests another origin, the page scrolls
-horizontally at 320 CSS px, or axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
-an overlay opened by a `data-gallery-open` trigger. It needs Chromium
+horizontally at 320 CSS px, axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
+an overlay opened by a `data-gallery-open` trigger, or such an overlay does not open, or does not
+close on Escape (or on its `data-gallery-close` button). It needs Chromium
 (`pnpm exec playwright install chromium`) and CI runs it.
 
 To check one section quickly while you write it:

@@ -1,0 +1,90 @@
+import { button } from '@statebloom/ui/button';
+import { popoverContentClass, popoverTriggerClass } from '@statebloom/ui/popover';
+import { definePopover } from '@statebloom/view/overlays';
+import { html, signal, type TemplateResult } from '@statebloom/view/view';
+import { readout } from '../readout.js';
+import type { GallerySection } from '../section.js';
+
+type Align = 'center' | 'end' | 'start';
+
+/**
+ * Closes the popover that holds `event`'s target. The element has no close method, so a close
+ * button clicks the trigger, which toggles it, and puts focus back there.
+ */
+function closeFrom(event: Event): void {
+  const trigger = (event.currentTarget as HTMLElement)
+    .closest('sb-popover')
+    ?.querySelector<HTMLElement>('[data-popover-trigger]');
+  trigger?.click();
+  trigger?.focus();
+}
+
+function aligned(align: Align, label: string, text: string): TemplateResult {
+  const titleId = `popover-align-${align}-title`;
+  return html`<sb-popover align=${align}>
+    <button type="button" data-popover-trigger data-gallery-open class=${popoverTriggerClass()}>
+      ${label}
+    </button>
+    <div
+      data-popover-content
+      role="dialog"
+      aria-labelledby=${titleId}
+      class=${popoverContentClass()}
+    >
+      <div id=${titleId} class="font-medium">${label}</div>
+      <div class="text-text-muted">${text}</div>
+    </div>
+  </sb-popover>`;
+}
+
+export const section: GallerySection = {
+  id: 'popover',
+  title: 'Popover',
+  group: 'Overlays',
+  module: '@statebloom/ui/popover',
+  summary:
+    'Class strings for the headless sb-popover: a button that opens a non-modal panel next to it, closed by Escape, a press outside or a control inside.',
+  render: () => {
+    definePopover(); // registers <sb-popover>
+    const last = signal('none');
+    return html`<div class="gallery-stack">
+      <h3 class="gallery-label">With controls and a close button</h3>
+      <div class="gallery-row">
+        <sb-popover align="start">
+          <button
+            type="button"
+            data-popover-trigger
+            data-gallery-open
+            class=${popoverTriggerClass()}
+          >
+            Share
+          </button>
+          <div
+            data-popover-content
+            role="dialog"
+            aria-labelledby="popover-share-title"
+            class=${popoverContentClass()}
+          >
+            <div class="gallery-stack">
+              <div>
+                <div id="popover-share-title" class="font-medium">Share this document</div>
+                <div class="text-text-muted">Anyone with the link can view it.</div>
+              </div>
+              <div class="gallery-row">
+                ${button({ size: 'sm', on: { click: () => last.set('Copy link') } }, 'Copy link')}
+                ${button({ size: 'sm', variant: 'outline', on: { click: closeFrom } }, 'Done')}
+              </div>
+            </div>
+          </div>
+        </sb-popover>
+        ${readout('Last action', () => last())}
+      </div>
+      <h3 class="gallery-label">Aligned to the start, center or end of the trigger</h3>
+      <div class="gallery-row">
+        ${aligned('start', 'Due date', 'Tasks without a due date are listed last.')}
+        ${aligned('center', 'Assignee', 'Only members of this project can be assigned.')}
+        ${aligned('end', 'Status', 'Closed tasks stay visible for 30 days.')}
+      </div>
+    </div>`;
+  },
+};

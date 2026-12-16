@@ -8,14 +8,11 @@
 // those tokens (ship `@statebloom/ui/tokens.css`, or provide equivalent `@theme` tokens) and via the
 // `class` passthrough, which wins on conflict through `cn` once `@statebloom/ui/merge` is loaded.
 //
-// No app-domain coupling crosses this boundary: no host app, no i18n, no
-// `scanForCoerciveLanguage`, no signals/experiment/notice domain types. App-coupled factories
-// (`signalExplanation`, `icon`, `registerCombobox`, `dataIntegrityNotice`, `experimentBadge`) stay in
-// the app. Icon-using primitives (`avatar`, `date-picker`) consume `@statebloom/view`'s generic icon
-// mechanism; the host registers its own catalog.
+// No application-domain coupling crosses this boundary: no i18n, no copy policy, no
+// signals/experiment/notice domain types. Icon-using primitives (`avatar`, `date-picker`) consume
+// `@statebloom/view`'s generic icon mechanism; the consumer registers its own catalog.
 
-// Class-merge helper: `cx` (the runtime's join), plus tailwind-merge once `@statebloom/ui/merge` is loaded. Re-consumed
-// by the app's `src/lib/cn.ts` so there is one implementation.
+// Class-merge helper: `cx` (the runtime's join), plus tailwind-merge once `@statebloom/ui/merge` is loaded.
 export { cn, type ClassValue } from './cn.js';
 
 // aria-describedby composition helper, shared by the text-entry primitives.
@@ -79,6 +76,12 @@ export * from './select.js';
 // `context-menu-element.js` and `menubar-element.js` without any change to them; see `menu.ts`'s
 // file header.
 export * from './menu.js';
+// `popoverTriggerClass()`/`popoverContentClass()` and `tooltipContentClass()`: pure class-string
+// functions for `@statebloom/view`'s headless `overlays/popover-element.js` and
+// `overlays/tooltip-element.js` (an outline trigger and a popup panel; an inverted bubble) without any
+// change to them; see `popover.ts`'s and `tooltip.ts`'s file headers.
+export * from './popover.js';
+export * from './tooltip.js';
 export * from './date-picker.js';
 // `dialog()` / `alertDialog()`: the generic imperative modal factories, composing
 // `@statebloom/view`'s headless `OverlayElement` (focus trap, Escape, backdrop hit-test) and adding
