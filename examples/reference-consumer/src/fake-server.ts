@@ -24,6 +24,8 @@ interface StoredBookmark {
 export interface FakeBookmarkServer {
   /** The current authoritative snapshot of a bookmark (for building the sync-back row). */
   head(id: string): { record: StoredBookmark; rev: number } | undefined;
+  /** The `intent_id` of every request received, in order, idempotent replays included. */
+  received(): ReadonlyArray<unknown>;
   /** The `MutationSender` the kernel's submit port calls. */
   send: MutationSender;
 }
@@ -40,6 +42,7 @@ function asRecord(row: StoredBookmark): Record<string, unknown> {
 export function createFakeBookmarkServer(): FakeBookmarkServer {
   const store = new Map<string, StoredBookmark>();
   const idempotency = new Map<string, MutationResponse>();
+  const received: unknown[] = [];
 
   const ok = (rev: number): MutationResponse => ({
     status: 200,
@@ -47,6 +50,7 @@ export function createFakeBookmarkServer(): FakeBookmarkServer {
   });
 
   const send: MutationSender = async ({ method, path, body }) => {
+    received.push(body['intent_id']);
     const intentId = typeof body['intent_id'] === 'string' ? body['intent_id'] : undefined;
     if (intentId !== undefined) {
       const prior = idempotency.get(intentId);
@@ -102,6 +106,7 @@ export function createFakeBookmarkServer(): FakeBookmarkServer {
 
   return {
     send,
+    received: () => received,
     head(id) {
       const record = store.get(id);
       return record === undefined ? undefined : { record, rev: record.rev };

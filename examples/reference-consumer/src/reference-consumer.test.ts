@@ -21,11 +21,23 @@ const B3 = '55555555-5555-5555-5555-555555555555';
 const USER = 'user-1';
 
 let consumer: ReferenceConsumer | undefined;
+let engine: PgliteEngine | undefined;
 
 afterEach(async () => {
   await consumer?.close();
   consumer = undefined;
+  await engine?.close();
+  engine = undefined;
 });
+
+/**
+ * One data directory that each boot opens again, as a reload does: an in-memory engine whose
+ * `close` is left to the test, so a later boot sees what an earlier one left.
+ */
+async function dataDir(): Promise<PgliteEngine> {
+  engine = await openEngine({ dataDir: 'memory://' });
+  return { ...engine, close: async () => {} };
+}
 
 async function boot(): Promise<{ app: ReferenceConsumer; server: FakeBookmarkServer }> {
   const server = createFakeBookmarkServer();
@@ -412,6 +424,83 @@ describe('reference consumer: the synced table follows the feed', () => {
   });
 });
 
+describe('reference consumer: unsent writes survive a reload', () => {
+  const createIntent = createBookmarkIntent({
+    id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
+    bookmarkId: asEntityId(B1),
+    workspaceId: WS,
+    folderId: FOLDER,
+    title: 'Made offline',
+    url: 'https://example.test/docs',
+    sortOrder: 0,
+    ts: 1,
+  });
+
+  /**
+   * Boot the app again on `store` with a reachable server, flush, and check that the write made
+   * before the reload is sent exactly once and that its overlay clears once its row syncs.
+   */
+  async function reloadAndSend(store: PgliteEngine): Promise<void> {
+    const server = createFakeBookmarkServer();
+    const app = await createReferenceConsumer({
+      engine: store,
+      send: server.send,
+      userId: USER,
+      workspaceId: WS,
+    });
+    const shown = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(shown.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Made offline', optimistic: true }),
+    ]);
+
+    await app.coordinator.flush();
+    await vi.waitFor(() =>
+      expect(app.coordinator.snapshot().intents.map((it) => it.status)).toEqual(['confirmed'])
+    );
+    expect(server.received()).toEqual([createIntent.id]);
+
+    await app.deliverBookmarks([bookmarkRow(B1, 1, 'Made offline')]);
+    const synced = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(synced.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Made offline', optimistic: false }),
+    ]);
+    expect(app.coordinator.snapshot().intents).toEqual([]);
+  }
+
+  it('a write made offline is sent once after the app is rebuilt on the same store', async () => {
+    const store = await dataDir();
+    const offline = await createReferenceConsumer({
+      engine: store,
+      send: async () => {
+        throw new Error('offline');
+      },
+      userId: USER,
+      workspaceId: WS,
+    });
+    await offline.coordinator.emit(createIntent);
+
+    await reloadAndSend(store);
+  });
+
+  it('a write in flight when the app died is sent again once after the reload', async () => {
+    const store = await dataDir();
+    const dying = await createReferenceConsumer({
+      engine: store,
+      send: () => new Promise(() => {}),
+      userId: USER,
+      workspaceId: WS,
+    });
+    await dying.coordinator.emit(createIntent);
+    void dying.coordinator.flush();
+    await vi.waitFor(async () => {
+      const persisted = await store.query<{ status: string }>('SELECT status FROM intents');
+      expect(persisted.rows).toEqual([{ status: 'pending' }]);
+    });
+
+    await reloadAndSend(store);
+  });
+});
+
 describe('reference consumer: one store per user', () => {
   const createIntent = createBookmarkIntent({
     id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
@@ -423,21 +512,6 @@ describe('reference consumer: one store per user', () => {
     sortOrder: 0,
     ts: 1,
   });
-
-  let engine: PgliteEngine | undefined;
-  afterEach(async () => {
-    await engine?.close();
-    engine = undefined;
-  });
-
-  /**
-   * One data directory that each boot opens again, as a reload does: an in-memory engine whose
-   * `close` is left to the test, so a later boot sees what an earlier one left.
-   */
-  async function dataDir(): Promise<PgliteEngine> {
-    engine = await openEngine({ dataDir: 'memory://' });
-    return { ...engine, close: async () => {} };
-  }
 
   it("refuses another user on the same store with a notice, and keeps the first user's unsent write", async () => {
     const store = await dataDir();

@@ -194,6 +194,14 @@ kernel is shown end to end, as a worked and executable example, in
 pnpm --filter reference-consumer test
 ```
 
+Copy its boot, `bootBookmarkWritePath` in `bookmark-app.ts`: `bootCoordinator` with the app's
+`schema`, the signed-in `userId` and its submit port. It loads the intent log from the store,
+queues a write that was in flight when the app stopped again (in memory; its row stays `pending`),
+and starts sending the queued writes, so a write made offline or in flight is sent once after a
+reload ("reference consumer: unsent writes survive a reload"). A coordinator built with
+`createWritePathCoordinator` over an empty log still shows those writes, because the SQL overlay
+reads the `intents` table, but never sends them.
+
 Its `bookmark-host.ts` writes the sync feed into the `bookmarks` table with `createBaseTableSink`
 wrapped in `createSyncBackSink`, so a row delivered late does not regress the table and a server
 delete or `reset` removes rows from both the table and the coordinator ("reference consumer: the
