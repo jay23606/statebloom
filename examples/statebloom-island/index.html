@@ -19,6 +19,11 @@
       ranges the packages declare: bump them along with those package.json ranges. The
       @statebloom/* pins are 0.1.0, the workspace version; those packages are not published yet, so
       these URLs are not verified to resolve.
+
+      The esm.sh form, the stylesheet link and the import map alike, is for prototyping. The page
+      runs whatever esm.sh serves for these URLs, esm.sh resolves transitive imports at request
+      time, and neither the link nor the import map carries an `integrity` check. A production page
+      installs the packages and bundles or self-hosts them.
     -->
     <script type="importmap">
       {

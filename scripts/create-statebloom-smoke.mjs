@@ -22,10 +22,11 @@
 //     tarballs reached only through `overrides` in a scratch pnpm-workspace.yaml
 //     (pinTarballsViaOverrides), which redirect names and never add one. An undeclared import in the
 //     template must fail here.
-//   - Release-age cooldown: the install applies this repository's `minimumReleaseAge` and
-//     `minimumReleaseAgeExclude` (pnpm-workspace.yaml, through `pnpmReleaseAgeSettings`), strict.
-//     The scaffold's ranges resolve fresh, so each gets the newest in-range version at least that
-//     old; a range with none fails the install naming the package.
+//   - Release-age cooldown: the install applies the `minimumReleaseAge` settings the scaffold's own
+//     pnpm-workspace.yaml ships, strict (release-age-installs.test.ts keeps them equal to this
+//     repository's). The scaffold's ranges resolve fresh, so each gets the newest in-range version at
+//     least that old; a range with none fails the install naming the package. The `@statebloom/*`
+//     packages are exempt there and reach the install as tarballs anyway.
 //   - hmr-browser edits hello-counter.ts on disk and requires a Vite `update` (no `full-reload`),
 //     the edited markup on screen, and the count from before the edit.
 //   - verify runs the scaffold's `npm run verify` (statebloom-verify) green, with and without
@@ -45,7 +46,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { sweepPreservedScratchDirs } from './lib/scratch-dir-retention.mjs';
-import { pnpmReleaseAgeSettings } from './lib/statebloom-publish.mjs';
 import {
   buildFindingsFixture,
   cleanPhaseFiles,
@@ -189,12 +189,11 @@ async function scaffoldViaBinSymlink(scratchRoot) {
  * own pnpm-workspace.yaml, so its settings (`allowBuilds` for @ast-grep/cli's install script) are
  * installed with exactly as an adopter gets them.
  *
- * The same file carries the repository's release-age cooldown (`pnpmReleaseAgeSettings`, read from
- * this repository's pnpm-workspace.yaml). The scaffold's own ranges resolve fresh here, so pnpm
- * installs the newest in-range version at least `minimumReleaseAge` old, and fails the install
- * with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` naming the package when no in-range version is. That
- * covers every transitive dependency too, and holds under pnpm 10 and 11, which the smoke may run
- * under depending on the machine.
+ * That includes the scaffold's release-age cooldown. The scaffold's own ranges resolve fresh here,
+ * so pnpm installs the newest in-range version at least `minimumReleaseAge` old, and fails the
+ * install with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` naming the package when no in-range version
+ * is. That covers every transitive dependency too, and holds under pnpm 10 and 11, which the smoke
+ * may run under depending on the machine.
  */
 async function pinTarballsViaOverrides(projectDir, tarballPaths) {
   const overrides = PACKAGES.map(
@@ -202,15 +201,12 @@ async function pinTarballsViaOverrides(projectDir, tarballPaths) {
   );
   const workspaceYamlPath = join(projectDir, 'pnpm-workspace.yaml');
   const scaffolded = await readFile(workspaceYamlPath, 'utf8');
-  const repoWorkspaceYaml = await readFile(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
   const workspaceYaml = [
     scaffolded.trimEnd(),
     '',
     '# Appended by scripts/create-statebloom-smoke.mjs: packed tarballs stand in for the registry.',
     'nodeLinker: isolated',
     'shamefullyHoist: false',
-    "# This repository's release-age cooldown (pnpm-workspace.yaml), applied to the registry installs.",
-    ...pnpmReleaseAgeSettings(repoWorkspaceYaml),
     'overrides:',
     ...overrides,
     '',

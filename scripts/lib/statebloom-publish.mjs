@@ -712,29 +712,6 @@ export function readPackCheckInstall(root, now = new Date()) {
 }
 
 /**
- * The `pnpm-workspace.yaml` lines that give a pnpm project outside the workspace (the
- * create-statebloom smoke's scaffold) the workspace's own cooldown and exclusions, so its install
- * refuses a version published inside the window. pnpm picks the newest in-range version that is old
- * enough; when no in-range version is, strict mode fails the install with
- * `ERR_PNPM_NO_MATURE_MATCHING_VERSION` naming the package. A missing publish time is refused, not
- * waved through. The exclusions are quoted as JSON strings, which YAML reads verbatim.
- *
- * @param {string} workspaceYaml the text of `pnpm-workspace.yaml`
- * @returns {string[]}
- */
-export function pnpmReleaseAgeSettings(workspaceYaml) {
-  const excluded = releaseCooldownExclusions(workspaceYaml);
-  return [
-    `minimumReleaseAge: ${releaseCooldownMinutes(workspaceYaml)}`,
-    'minimumReleaseAgeStrict: true',
-    'minimumReleaseAgeIgnoreMissingTime: false',
-    ...(excluded.length === 0
-      ? ['minimumReleaseAgeExclude: []']
-      : ['minimumReleaseAgeExclude:', ...excluded.map((name) => `  - ${JSON.stringify(name)}`)]),
-  ];
-}
-
-/**
  * The registry packages a parsed `package-lock.json` locks, grouped by package: `packument` is the
  * registry URL the package's metadata (and so each version's publish time) is read from, taken from
  * the lock's own `resolved` tarball URL. Workspace links, bundled dependencies and git or file

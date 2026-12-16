@@ -18,6 +18,12 @@ widely available; see `@statebloom/view`'s README).
 
 Use Yarn with `nodeLinker: node-modules`, not Yarn's Plug'n'Play default: the lint step's `sgconfig.yml` and the editor's TypeScript setup read `node_modules` directly.
 
+With pnpm, `pnpm-workspace.yaml` also sets a release-age cooldown: `minimumReleaseAge: 10080` stops
+an install from picking a version published less than 7 days ago, and strict mode fails the install
+instead of quietly allowing it. It exempts the `@statebloom/*` packages, so a project can install
+a StateBloom release the day it is published; every other dependency keeps the cooldown. npm, Yarn
+and Bun do not read this file.
+
 Open the printed local URL — you'll see a click counter (`src/hello-counter.ts`), a small todo
 readout (`src/todo-store.ts`) and an inline rename control (`src/rename-title.ts`), all mounted by
 `src/app.ts` and all live/interactive.
@@ -149,6 +155,10 @@ create-statebloom-nobuild-check`, `scripts/create-statebloom-nobuild-check.mjs`)
 does not and cannot cover: whether `https://esm.sh/@statebloom/view@0.1.0` itself resolves —
 that URL only exists once `@statebloom/view` is published to a public registry esm.sh can fetch
 from. Live CDN resolution of the shipped snippet is blocked on that publish step.
+
+**Prototyping only.** The CDN form is for prototyping. The page runs whatever esm.sh serves for
+those URLs, esm.sh resolves the transitive imports at request time, and the import map has no
+`integrity` check. A production page installs the packages and bundles or self-hosts them.
 
 ## Hot reloading (dev) — what is and isn't state-preserving
 

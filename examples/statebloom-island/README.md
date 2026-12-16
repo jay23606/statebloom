@@ -46,7 +46,10 @@ has no `process`, so those packages are never fetched and an entry for them woul
 package to the map only when a module the page loads imports it.
 
 The CDN URLs in the map are for local development. They point at `@statebloom/*@0.1.0`, which is not
-published yet, so they are not verified to resolve.
+published yet, so they are not verified to resolve. The esm.sh form, this map and the stylesheet
+`<link>` alike, is for prototyping: the page runs whatever esm.sh serves for those URLs, esm.sh
+resolves transitive imports at request time, and nothing carries an `integrity` check. A production
+page installs the packages and bundles or self-hosts them.
 
 To check the map, run `pnpm run check:island` from the repo root. That script packs `@statebloom/ui`,
 builds its dependency closure from the workspace, and fails, naming each specifier to add or remove,

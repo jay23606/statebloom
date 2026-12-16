@@ -270,6 +270,10 @@ stylesheet that defines the shipped themes:
 <link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/themes/catppuccin.css" />
 ```
 
+The esm.sh links are for prototyping: the page uses whatever the CDN serves for those URLs, and the
+links carry no `integrity` check. A production page installs the package and bundles or self-hosts
+the stylesheets.
+
 In a Tailwind build the order decides: a flavor block and the light block of `tokens.css` both
 match `<html>` with zero specificity (the light block through `:root`), so the later file wins.
 Imported before `tokens.css`, `<html data-theme="mocha">` keeps the light tokens. The file declares
@@ -348,6 +352,10 @@ element.
 
 Serve `styles.css` (or your own Tailwind build) from an origin your `style-src` allows, such as
 `'self'`. Loading it from a CDN (the `esm.sh` link above) needs that origin in `style-src`.
+
+The `esm.sh` link is for prototyping. The page uses whatever the CDN serves for that URL, with the
+CDN resolving any transitive imports at request time and no `integrity` check on the link. A
+production page installs `@statebloom/ui` and bundles or self-hosts `styles.css`.
 
 ## Design tokens: source, structure, and generation
 
