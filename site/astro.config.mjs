@@ -21,9 +21,18 @@ import { SITE_URL } from './scripts/lib/site-url.mjs';
 // losslessly: it keeps the space a line break stands for. Compression stays on, so page size is
 // unchanged. No script in this repository checks a built page or Markdown mirror for a word joined
 // to inline code again.
+//
+// `build.inlineStylesheets: 'never'` and `vite.build.assetsInlineLimit: 0`: by default Astro writes a
+// small page stylesheet into a `<style>` element and a small bundled script into an inline
+// `<script type="module">`. Both then need a hash or `'unsafe-inline'` in the Content-Security-Policy
+// that `public/_headers` sends. Emitting them as same-origin files lets that policy say
+// `script-src 'self'` and `style-src 'self'`. scripts/statebloom-guards/docs-site-build-output.mjs
+// fails the build when an inline script or style in `dist/` is not covered by the policy.
 export default defineConfig({
   output: 'static',
   compressHTML: true,
+  build: { inlineStylesheets: 'never' },
+  vite: { build: { assetsInlineLimit: 0 } },
   site: SITE_URL,
   integrations: [sitemap()],
 });

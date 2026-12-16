@@ -32,6 +32,18 @@ ships as `gallery/index.html`. The iframe points at `/gallery/`, the address the
 from without a redirect. The page is at `/components/` because `/gallery/` is taken by the copied
 files.
 
+## Security headers
+
+`public/_headers` sends a Content-Security-Policy, `X-Content-Type-Options: nosniff` and a
+`Referrer-Policy` on every response, and `frame-ancestors 'self'` so only this site frames
+`/gallery/`. The policy has no `'unsafe-inline'` for scripts, so a page script is a bundled
+`<script>` (Astro writes it to `/_astro/`) and not `<script is:inline>`; `astro.config.mjs` stops
+Astro inlining small scripts and stylesheets for the same reason. A script that must stay inline needs
+its `'sha256-...'` in the `script-src` of `_headers`. `check:docs-site-build-output` fails when a built
+page has an inline script, `<style>` element or event-handler attribute the policy does not cover, and
+prints the hash to add. The policy was checked against the built files only, not in a browser against
+a deployed copy.
+
 ## Deploy
 
 The site is served by the Cloudflare Pages project `statebloom-docs` at

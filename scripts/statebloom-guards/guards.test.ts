@@ -4,6 +4,7 @@
 // suite.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -343,12 +344,17 @@ describe('docs-site-build-output', () => {
     'api/boundaries',
     'api/view',
   ];
+  const CSP =
+    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'";
+  const headersFile = (csp = CSP, extra = '') =>
+    `/*\n  Content-Security-Policy: ${csp}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${extra}`;
+  const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+  const page = (body: string) => `<!doctype html><html><body>${body}</body></html>\n`;
   const built = () =>
     Object.fromEntries(
       [
         'llms.txt',
         'llms-full.txt',
-        '_headers',
         'sitemap-index.xml',
         '404.html',
         'gallery/index.html',
@@ -359,11 +365,99 @@ describe('docs-site-build-output', () => {
           'api/view/overlays',
           'api/view/signals',
         ].map((s) => `${s}.md`),
-      ].map((f) => [`site/dist/${f}`, 'content\n'])
+      ]
+        .map((f) => [`site/dist/${f}`, 'content\n'])
+        .concat([['site/dist/_headers', headersFile()]])
     );
+  const withPage = (html: string, headers = headersFile()) => ({
+    ...built(),
+    'site/dist/_headers': headers,
+    'site/dist/a/index.html': page(html),
+  });
 
   it('passes a complete build', () => {
     expect(guard('docs-site-build-output', ['--root', fixture(built())]).status).toBe(0);
+  });
+
+  it('passes pages with external scripts and styles, JSON data blocks and a hashed inline script', () => {
+    const inline = 'document.documentElement.dataset.ready = "1";';
+    const html =
+      '<script type="module" src="/_astro/a.js"></script><link rel="stylesheet" href="/_astro/a.css">' +
+      '<script type="application/ld+json">{"a":1}</script>' +
+      `<script>${inline}</script>`;
+    const headers = headersFile(
+      CSP.replace("script-src 'self'", `script-src 'self' ${sha256(inline)}`)
+    );
+    expect(
+      guard('docs-site-build-output', ['--root', fixture(withPage(html, headers))]).status
+    ).toBe(0);
+  });
+
+  it('fails an inline script the policy has no hash for and prints the hash to add', () => {
+    const inline = 'window.copy = () => {};';
+    const result = guard('docs-site-build-output', [
+      '--root',
+      fixture(withPage(`<script>${inline}</script>`)),
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('a/index.html: an inline script is not covered');
+    expect(result.out).toContain(sha256(inline));
+    const edited = guard('docs-site-build-output', [
+      '--root',
+      fixture(
+        withPage(
+          `<script>${inline} </script>`,
+          headersFile(CSP.replace("script-src 'self'", `script-src 'self' ${sha256(inline)}`))
+        )
+      ),
+    ]);
+    expect(edited.status).toBe(1);
+  });
+
+  it('fails an inline <style> element unless style-src allows it, and an event-handler attribute', () => {
+    const style = '<style>a{color:red}</style>';
+    expect(guard('docs-site-build-output', ['--root', fixture(withPage(style))]).status).toBe(1);
+    const relaxed = headersFile(
+      CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+    );
+    expect(
+      guard('docs-site-build-output', ['--root', fixture(withPage(style, relaxed))]).status
+    ).toBe(0);
+    const handler = guard('docs-site-build-output', [
+      '--root',
+      fixture(withPage('<button onclick="go()">x</button>')),
+    ]);
+    expect(handler.status).toBe(1);
+    expect(handler.out).toContain('event-handler attribute');
+  });
+
+  it('fails when a security header or a CSP directive is missing or weakened', () => {
+    const run = (headers: string) =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/_headers': headers }),
+      ]);
+    expect(
+      run('/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n').out
+    ).toContain('no `Content-Security-Policy`');
+    expect(run(headersFile().replace('  X-Content-Type-Options: nosniff\n', '')).out).toContain(
+      'nosniff'
+    );
+    expect(run(headersFile().replace(/ {2}Referrer-Policy.*\n/, '')).out).toContain(
+      'Referrer-Policy'
+    );
+    expect(run(headersFile(CSP.replace("; frame-ancestors 'self'", ''))).out).toContain(
+      'frame-ancestors'
+    );
+    expect(run(headersFile(CSP.replace("default-src 'self'; ", ''))).out).toContain('default-src');
+    expect(
+      run(headersFile(CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"))).out
+    ).toContain("'unsafe-inline'");
+    expect(run(headersFile(`${CSP}; ${'x'.repeat(2000)}`)).out).toContain('over 2000 characters');
+    // a header under another path pattern does not count
+    expect(run(headersFile().replace('/*', '/other/*')).out).toContain(
+      'no `Content-Security-Policy`'
+    );
   });
 
   it('fails on a missing or empty agent-readiness file', () => {
