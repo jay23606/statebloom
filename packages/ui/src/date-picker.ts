@@ -609,7 +609,10 @@ const dialogBase =
 // is not.
 // Both axes here: the chevrons are square icon-only shells, so neither dimension has a text label
 // whose content floor an explicit `min-*` could displace (see target-size.ts's header).
-const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-[var(--radius-md)] text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring`;
+// `bg-transparent` on every popup button below: without a CSS reset (the island stylesheet ships
+// none) a `<button>` keeps the browser's own button face, which is mid-grey under a dark
+// `color-scheme` and puts the muted text below 4.5:1.
+const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-[var(--radius-md)] bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
 // across all 5 themes (see gallery-a11y.spec.ts's contrast notes). It is used via `var()`
 // arbitrary values because, unlike `accent-soft`/`app-fg`, those two are not registered as bare
@@ -1882,7 +1885,7 @@ export class DatePickerElement extends HTMLElementBase {
                floor: the label makes this 41.97px wide even under compact, and an explicit
                min-width would displace the flex content floor (see target-size.ts). -->
           <button
-            class="inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center rounded-[var(--radius-md)] px-2 py-1 text-xs text-text-muted hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            class="inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center rounded-[var(--radius-md)] bg-transparent px-2 py-1 text-xs text-text-muted hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
             data-dp-clear
             type="button"
             @click=${(): void => this.#clear()}
@@ -1920,7 +1923,7 @@ export class DatePickerElement extends HTMLElementBase {
           const isDisabled = presetOutOfBounds(parseRange(preset.range), bounds);
           return html`<button
             aria-disabled=${ifDefined(isDisabled ? 'true' : undefined)}
-            class="rounded-[var(--radius-md)] px-2 py-1 text-start text-xs text-app-fg hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            class="rounded-[var(--radius-md)] bg-transparent px-2 py-1 text-start text-xs text-app-fg hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
             data-dp-preset
             ?data-disabled=${isDisabled}
             type="button"
