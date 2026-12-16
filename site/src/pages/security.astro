@@ -78,10 +78,28 @@ html\`<a href=\${safe}>profile</a>\`;`;
 
   <h2 id="escape-hatches">Escape hatches</h2>
   <p>
-    <code>@statebloom/view</code> does not re-export lit-html's <code>unsafeHTML</code> or
-    <code>unsafeSVG</code>. Rendering a string as markup requires importing lit-html directly or
-    assigning <code>innerHTML</code>. Both are deliberate, visible choices in your own code, so a
-    search for those names finds every place a string becomes markup.
+    StateBloom's own APIs never turn a string into markup. Doing so takes a deliberate call in your
+    own code. <code>@statebloom/view</code> does not re-export lit-html's <code>unsafeHTML</code> or
+    <code>unsafeSVG</code>, so import them from lit-html directly. Or assign the string to one of
+    the platform's HTML sinks: <code>innerHTML</code>, <code>outerHTML</code>,
+    <code>insertAdjacentHTML</code>, <code>setHTMLUnsafe</code>, <code>iframe.srcdoc</code>,
+    <code>Range.createContextualFragment</code>, <code>DOMParser.parseFromString</code> or
+    <code>document.write</code>.
+  </p>
+  <p>
+    An audit searches for each of these names. The list is the platform's, not StateBloom's, so it
+    grows as the platform adds sinks.
+  </p>
+  <p>
+    Bindings that carry a URL or code rather than markup are not checked either. A template binding
+    to <code>href</code>, <code>src</code>, <code>action</code>, <code>formaction</code> or
+    <code>srcdoc</code> takes the string as given, so a <code>javascript:</code> URL in
+    <code>href</code> runs script. A <code>style</code> binding, and the values of
+    <code>styleProperties</code>, can carry <code>url()</code>, which the browser fetches. An
+    attribute named <code>on*</code> (<code>onclick</code>, not <code>@click</code>) bound to a
+    string creates an event-handler attribute, which runs that string as script. StateBloom has no
+    diagnostic or guard for any of these. Validate such values in your application before you bind
+    them.
   </p>
 
   <p>See also <a href="/diagnostics/">Diagnostics</a>.</p>
