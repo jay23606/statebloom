@@ -1,52 +1,39 @@
 ---
 // Component Gallery. Served at /components/, not /gallery/, because that exact path is claimed by
-// the synced static artifact itself (public/gallery/index.html); Astro's public/ takes precedence
-// over a same-path page route and silently skips building the page there.
+// the copied gallery itself (public/gallery/index.html); Astro's public/ takes precedence over a
+// same-path page route and silently skips building the page there.
 //
-// Embedding mechanism: an <iframe> onto the web app's own built, self-contained gallery document
-// (site/public/gallery/index.html, a copy of the host app synced by
-// scripts/sync-gallery.mjs). This is the straightforward way to publish a whole standalone HTML
-// document (including its own <style>, its own bootstrap script, and its own asset graph) inside an
-// Astro page: it cannot be inlined as Astro/framework markup without re-sourcing the entire
-// Tailwind-v4 token pipeline and 14 ui/* primitives into site/, which would let the two copies
-// drift and is impractical outside the pnpm workspace (see the internal docs-site design note for
-// why site/ stays outside the workspace at all).
+// Embedding mechanism: an <iframe> onto the built component gallery, the workspace package
+// examples/gallery. `pnpm build:site` builds it and site/scripts/sync-gallery.mjs copies its dist/
+// to public/gallery/. The gallery is a standalone document with its own stylesheets (the
+// package's prebuilt styles.css and Catppuccin themes) and its own script, so an iframe keeps those
+// styles out of this page and this page's styles out of the gallery. site/ stays outside the pnpm
+// workspace; it only copies the gallery's build output.
 //
-// Theme matrix: the gallery document reads `?theme=<id>` client-side; valid ids are default, the
-// 4 Catppuccin flavors and high-contrast. The buttons below rewrite the iframe's `src` query string; no theme logic
-// lives in this page, all of it lives in the embedded document.
+// Theme matrix: the gallery document reads `?theme=<id>` (examples/gallery/public/theme.js); an
+// unknown id means `system`. The buttons below rewrite the iframe's `src` query string; no theme
+// logic lives in this page, all of it lives in the embedded document.
 const THEMES = [
-  { id: 'default', label: 'Default' },
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'high-contrast', label: 'High contrast' },
   { id: 'latte', label: 'Latte' },
-  { id: 'frappe', label: 'Frappé' },
+  { id: 'frappe', label: 'Frappe' },
   { id: 'macchiato', label: 'Macchiato' },
   { id: 'mocha', label: 'Mocha' },
-  { id: 'high-contrast', label: 'High contrast' },
 ];
-
-// The live gallery is held back from the public site until it is built from the published
-// StateBloom packages alone: the document it embeds today is the host application's own
-// gallery. While this is false the page renders no switcher and no iframe, and
-// `docs-site-build` neither syncs nor ships public/gallery/.
-const GALLERY_PUBLISHED = false;
+const DEFAULT_THEME = THEMES[0];
 
 import DocsLayout from '../layouts/DocsLayout.astro';
 ---
 <DocsLayout title="Component Gallery">
   <h1>Component Gallery</h1>
-  {
-    GALLERY_PUBLISHED ? (
-      <p>
-        Every StateBloom primitive, rendered live, across all six themes. This page embeds the built
-        gallery document unmodified: same primitives, same tokens, same theme registry.
-      </p>
-    ) : (
-      <p data-testid="gallery.unpublished">
-        The live gallery is not published yet. The sections below describe the installable package
-        the gallery renders.
-      </p>
-    )
-  }
+  <p>
+    The primitives of <code>@statebloom/ui</code>, rendered live in the component gallery below. Pick
+    a theme to reload the gallery in it; System follows your operating system's light, dark and
+    contrast settings.
+  </p>
   <p>
     See <a href="/theming/">Theming & Tokens</a> and <a href="/overrides/">Overriding & Extending Styles</a>
     for how the themes and each primitive's <code>class</code> escape hatch work.
@@ -84,53 +71,41 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
     <p class="maturity-note">
       <strong>Maturity:</strong> <code>@statebloom/ui</code> is <code>private</code> and not yet
       published to npm; the shipped <code>tokens.css</code> is a minimal <em>starting-point</em>
-      theme, not a full design system. The host app is the only consumer and re-consumes it through thin
-      re-export shims, so the gallery renders the exact same primitives, unchanged. Until
+      theme, not a full design system. The gallery on this page renders the package as an install
+      gives it: the prebuilt <code>styles.css</code> and each primitive from its own subpath. Until
       publication it is intentionally absent from the <a href="/api-reference/">API Reference</a>
       (which lists published packages only).
     </p>
   </section>
 
-  {
-    GALLERY_PUBLISHED && (
-      <div class="theme-switcher" data-testid="gallery.theme-switcher" role="group" aria-labelledby="gallery-theme-label">
-        <span id="gallery-theme-label" class="theme-label">Theme</span>
-        {THEMES.map((theme, i) => (
-          <button
-            type="button"
-            data-theme-button={theme.id}
-            aria-pressed={i === 0 ? 'true' : 'false'}
-          >
-            {theme.label}
-          </button>
-        ))}
-      </div>
-    )
-  }
+  <div class="theme-switcher" data-testid="gallery.theme-switcher" role="group" aria-labelledby="gallery-theme-label">
+    <span id="gallery-theme-label" class="theme-label">Theme</span>
+    {THEMES.map((theme) => (
+      <button
+        type="button"
+        data-theme-button={theme.id}
+        aria-pressed={theme.id === DEFAULT_THEME.id ? 'true' : 'false'}
+      >
+        {theme.label}
+      </button>
+    ))}
+  </div>
 
-  {
-    GALLERY_PUBLISHED && (
-      <p class="theme-state" data-testid="gallery.theme-state" aria-live="polite">
-        Current theme: <span id="gallery-theme-name">Default</span>
-      </p>
-    )
-  }
+  <p class="theme-state" data-testid="gallery.theme-state" aria-live="polite">
+    Current theme: <span id="gallery-theme-name">{DEFAULT_THEME.label}</span>
+  </p>
 
-  {
-    GALLERY_PUBLISHED && (
-      <iframe
-        id="gallery-frame"
-        title="StateBloom component gallery"
-        src="/gallery/index.html?theme=default"
-        data-testid="gallery.iframe"
-      />
-    )
-  }
+  <iframe
+    id="gallery-frame"
+    title="StateBloom component gallery"
+    src={`/gallery/index.html?theme=${DEFAULT_THEME.id}`}
+    data-testid="gallery.iframe"
+  />
 
   <script>
-    const THEME_IDS = ['default', 'latte', 'frappe', 'macchiato', 'mocha', 'high-contrast'];
     const frame = document.getElementById('gallery-frame') as HTMLIFrameElement | null;
     const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme-button]');
+    const THEME_IDS = Array.from(buttons, (button) => button.dataset.themeButton);
 
     function setTheme(themeId: string) {
       if (!frame || !THEME_IDS.includes(themeId)) {
@@ -179,11 +154,14 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
       border-color: var(--docs-accent, #0969da);
       color: #fff;
     }
+    /* Nearly a full viewport: the gallery is a long document and scrolls inside the frame, where its
+       contents list stays in view. */
     #gallery-frame {
       display: block;
       width: 100%;
-      height: 80vh;
-      min-height: 640px;
+      height: 90vh;
+      height: 90dvh;
+      min-height: 36rem;
       border: 1px solid var(--docs-border, #d0d7de);
       border-radius: 8px;
     }

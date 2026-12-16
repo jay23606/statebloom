@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StateBloom component gallery</title>
+    <script src="/theme.js"></script>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="gallery-skip" href="#gallery-main">Skip to the components</a>
+    <header class="gallery-header">
+      <h1>StateBloom component gallery</h1>
+      <p>
+        The primitives of <code>@statebloom/ui</code>, rendered with the package's prebuilt
+        <code>styles.css</code>. Add <code>?theme=</code> with <code>light</code>,
+        <code>dark</code>, <code>high-contrast</code>, <code>latte</code>, <code>frappe</code>,
+        <code>macchiato</code> or <code>mocha</code> to the address to pick a theme; without it the
+        page follows the operating system.
+      </p>
+    </header>
+    <div class="gallery-layout">
+      <nav class="gallery-toc" aria-labelledby="gallery-toc-title">
+        <h2 id="gallery-toc-title">Contents</h2>
+        <div id="gallery-toc"></div>
+      </nav>
+      <main id="gallery-main" class="gallery-main" tabindex="-1"></main>
+    </div>
+  </body>
+</html>

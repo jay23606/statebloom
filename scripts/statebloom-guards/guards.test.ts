@@ -351,6 +351,7 @@ describe('docs-site-build-output', () => {
         '_headers',
         'sitemap-index.xml',
         '404.html',
+        'gallery/index.html',
         ...[
           ...MIRRORS,
           'api/view/forms',
@@ -392,6 +393,20 @@ describe('docs-site-build-output', () => {
       expect(empty.status).toBe(1);
     }
   );
+
+  it('fails when the component gallery is missing or empty', () => {
+    const files = built();
+    delete files['site/dist/gallery/index.html'];
+    const result = guard('docs-site-build-output', ['--root', fixture(files)]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('dist/gallery/index.html');
+    expect(
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/gallery/index.html': '' }),
+      ]).status
+    ).toBe(1);
+  });
 
   it('expects the Component Reference mirror only where its generator exists', () => {
     const root = fixture({ ...built(), 'site/scripts/gen-component-reference.mjs': '' });

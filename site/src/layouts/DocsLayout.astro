@@ -10,10 +10,11 @@
 //   - "Tutorial"        -> src/pages/tutorial.md, generated (gitignored) by `npm run gen:api`
 // (scripts/gen-api-reference.mjs) from guides/one_spectrum_tutorial.md.
 //     There is no src/pages/tutorial.astro; do not add one (two pages cannot route to /tutorial/).
-//   - "Component Gallery" -> src/pages/components.astro, served at /components/. It is not at
-//     /gallery/ despite embedding public/gallery/index.html: that exact path is claimed by the
-//     synced static artifact itself (Astro's public/ takes precedence over a same-path page route
-//     and silently skips the page build), so the embedding page lives at a different route.
+//   - "Component Gallery" -> src/pages/components.astro, served at /components/. It embeds the
+//     component gallery (examples/gallery), which scripts/sync-gallery.mjs copies to
+//     public/gallery/. It is not at /gallery/ because that exact path is claimed by the copied
+//     gallery itself (Astro's public/ takes precedence over a same-path page route and silently
+//     skips the page build), so the embedding page lives at a different route.
 //   - "Theming & Tokens" -> src/pages/theming.astro, linking out to the generated
 //     src/pages/tokens.md
 //   - "Content & Slots"  -> src/pages/content-projection.astro, served at /content-projection/:
@@ -109,8 +110,8 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
     <footer class="site-footer">
       <p>
         Source: <a href={PUBLIC_REPO}>{repositoryName}</a>.
-        This site is built from <code>site/</code>; the component gallery publishes the web app's
-        own build output.
+        This site is built from <code>site/</code>; the component gallery is built from
+        <code>examples/gallery</code>.
       </p>
     </footer>
     <style>
