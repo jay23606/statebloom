@@ -145,6 +145,25 @@ describe('ToasterElement (pause-on-hover / action slot / configurable duration)'
   });
 });
 
+// The stylesheet that ships these classes has no CSS reset, so a `<button>` without its own
+// background and border keeps the browser's button face, mid-grey under a dark `color-scheme`. The
+// dismiss glyph uses the toast's full text colour: dimmed to 70% it fell below 3:1 in one theme.
+describe('ToasterElement buttons without a CSS reset', () => {
+  it('both buttons clear the browser button face, and the dismiss glyph is not dimmed', () => {
+    const el = mount();
+    toast.success('Archived', { action: { label: 'Undo', onClick: () => {} } });
+    const buttons = Array.from(statusOf(el)!.querySelectorAll('button'));
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button.classList.contains('bg-transparent')).toBe(true);
+      expect(button.classList.contains('border-0')).toBe(true);
+    }
+    const dismiss = el.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!;
+    expect(dismiss.classList.contains('text-current')).toBe(true);
+    expect(dismiss.className).not.toMatch(/text-current\/\d+/);
+  });
+});
+
 describe('ToasterElement print', () => {
   it('hides its fixed region in print', () => {
     const el = mount();

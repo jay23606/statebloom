@@ -392,6 +392,9 @@ export class ToasterElement extends HTMLElementBase {
     `;
   }
 
+  // Both buttons are `border-0 bg-transparent`: without a CSS reset a `<button>` keeps the browser's
+  // button face, mid-grey under a dark `color-scheme`. The dismiss glyph is the toast's full text
+  // colour: dimmed to 70% it fell below 3:1 against the success toast in the Catppuccin Latte theme.
   private toastTemplate(toast: ToastMessage) {
     return html`
       <div
@@ -413,7 +416,7 @@ export class ToasterElement extends HTMLElementBase {
           ${
             toast.action
               ? html`<button
-                  class="font-medium underline underline-offset-2 hover:no-underline"
+                  class="border-0 bg-transparent font-medium underline underline-offset-2 hover:no-underline"
                   type="button"
                   @click=${() => this.runAction(toast)}
                 >
@@ -423,7 +426,7 @@ export class ToasterElement extends HTMLElementBase {
           }
           <button
             aria-label=${resolveDefaultOverlayMessages().dismiss}
-            class="text-current/70 hover:text-current"
+            class="border-0 bg-transparent text-current"
             type="button"
             @click=${() => this.dismiss(toast.id)}
           >
