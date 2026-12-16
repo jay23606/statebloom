@@ -228,8 +228,11 @@ Every tool is the app's own installed copy, so this package still depends on not
 found only in the `node_modules` directories from the app's directory up to the filesystem root
 (symlinks followed, so pnpm layouts and hoisted workspace dependencies work); `NODE_PATH` and global
 folders are never searched, so the result does not depend on the machine. A rung whose
-tool is missing is skipped and listed under "Not exercised" with the install that enables it. Each
-problem is printed with its fix; for a coded diagnostic that is the rewrite `statebloom-help <code>`
+tool is missing is skipped and listed under "Not exercised" with the install that enables it, and no
+command is printed for it. Every command the report prints, in a rerun line or a fix, is
+`npx --no <tool> ...`, so it runs the app's installed copy or stops; a bare `npx tsc` or
+`npx ast-grep` would instead fetch a package of that name from the registry, and those names are not
+TypeScript and `@ast-grep/cli`. Each problem is printed with its fix; for a coded diagnostic that is the rewrite `statebloom-help <code>`
 prints (the `bin` of `@statebloom/view`). Exit status: 0 when every rung that ran passed, 1 when one
 failed, 2 for a usage error. The boot harness is written to `node_modules/.cache/statebloom-verify/`
 on every run.

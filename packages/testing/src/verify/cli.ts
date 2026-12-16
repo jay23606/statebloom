@@ -334,10 +334,10 @@ function helpLookup(root: string): HelpLookup {
 }
 
 function typecheck(root: string): RungResult {
-  const rerun = 'npx tsc --noEmit';
+  const rerun = 'npx --no tsc --noEmit';
   const tsc = tool(root, 'tsc', ['--noEmit', '--pretty', 'false']);
   if (tsc === undefined)
-    return skipped('typecheck', rerun, 'TypeScript is not installed (npm install -D typescript)');
+    return skipped('typecheck', '', 'TypeScript is not installed (npm install -D typescript)');
   const result = run(root, tsc);
   if (result.status === 0) return rung('typecheck', rerun, []);
   const findings = parseTscOutput(result.output);
@@ -349,17 +349,17 @@ function typecheck(root: string): RungResult {
 }
 
 function template(root: string): RungResult {
-  const rerun = 'npx lit-analyzer src';
+  const rerun = 'npx --no lit-analyzer src';
   const analyzer = tool(root, 'lit-analyzer', ['--noColor', 'src']);
   if (analyzer === undefined) {
     return skipped(
       'template',
-      rerun,
+      '',
       'lit-analyzer is not installed, so html`...` templates were not type-checked (npm install -D lit-analyzer ts-lit-plugin)'
     );
   }
   if (!existsSync(join(root, 'src')))
-    return skipped('template', rerun, 'there is no src/ directory to analyze');
+    return skipped('template', '', 'there is no src/ directory to analyze');
   const result = run(root, analyzer);
   if (!litAnalyzerCompleted(result.output)) {
     return rung('template', rerun, [
@@ -386,13 +386,13 @@ function lint(root: string, lookup: HelpLookup): RungResult {
   const astGrep = existsSync(join(root, 'sgconfig.yml'))
     ? tool(root, 'ast-grep', ['scan', 'src', '--json=compact'])
     : undefined;
-  const rerun = [oxlint && 'npx oxlint .', astGrep && 'npx ast-grep scan src']
+  const rerun = [oxlint && 'npx --no oxlint .', astGrep && 'npx --no ast-grep scan src']
     .filter(Boolean)
     .join(' && ');
   if (oxlint === undefined && astGrep === undefined) {
     return skipped(
       'lint',
-      'npm run lint',
+      '',
       'neither oxlint nor ast-grep with an sgconfig.yml is installed (npm install -D oxlint statebloom-lint-preset @ast-grep/cli)'
     );
   }
@@ -407,7 +407,11 @@ function lint(root: string, lookup: HelpLookup): RungResult {
     notes.push(...warnings);
     if (result.status !== 0 && errors.length === 0) {
       findings.push(
-        rawFailure('oxlint', result.output, 'Read the output above; `npx oxlint .` reproduces it.')
+        rawFailure(
+          'oxlint',
+          result.output,
+          'Read the output above; `npx --no oxlint .` reproduces it.'
+        )
       );
     }
   }
@@ -541,7 +545,7 @@ function a11y(root: string, report: BootReport | undefined): RungResult {
   const vitest = tool(root, 'vitest', ['run', ...files]);
   const rerun = [
     'axe over the booted page',
-    ...(files.length > 0 ? [`npx vitest run ${files.join(' ')}`] : []),
+    ...(files.length > 0 && vitest !== undefined ? [`npx --no vitest run ${files.join(' ')}`] : []),
   ].join('; ');
   if (files.length === 0) {
     notExercised.push(
@@ -558,7 +562,7 @@ function a11y(root: string, report: BootReport | undefined): RungResult {
         .slice(0, 10);
       findings.push({
         message: `accessibility tests failed:\n        ${(failed.length > 0 ? failed.map((line) => line.trim()).join('\n        ') : tail(result.output)).trim()}`,
-        fix: `Restore the keyboard, focus or naming behaviour each failing test names; \`npx vitest run ${files.join(' ')}\` shows the assertions.`,
+        fix: `Restore the keyboard, focus or naming behaviour each failing test names; \`npx --no vitest run ${files.join(' ')}\` shows the assertions.`,
       });
     }
   }
@@ -601,7 +605,7 @@ async function browser(root: string, requested: boolean, lookup: HelpLookup): Pr
     return skipped(
       'browser',
       rerun,
-      'not requested; `npm run verify -- --browser` loads the dev server in Chromium (needs @playwright/test and `npx playwright install chromium`)'
+      'not requested; `npm run verify -- --browser` loads the dev server in Chromium (needs @playwright/test and `npx --no playwright install chromium`)'
     );
   }
   const resolveOptional = (name: string): string | undefined => resolveInApp(root, name);
@@ -611,7 +615,7 @@ async function browser(root: string, requested: boolean, lookup: HelpLookup): Pr
     return rung('browser', rerun, [
       {
         message: `--browser needs ${playwrightPath === undefined ? 'Playwright' : 'Vite'}, and it is not installed.`,
-        fix: 'npm install -D @playwright/test vite, then npx playwright install chromium.',
+        fix: 'npm install -D @playwright/test vite, then npx --no playwright install chromium.',
       },
     ]);
   }
@@ -643,7 +647,7 @@ async function browser(root: string, requested: boolean, lookup: HelpLookup): Pr
       return rung('browser', rerun, [
         {
           message: `Chromium did not start: ${String(error).split('\n')[0] ?? ''}`,
-          fix: 'npx playwright install chromium',
+          fix: 'npx --no playwright install chromium',
         },
       ]);
     }
