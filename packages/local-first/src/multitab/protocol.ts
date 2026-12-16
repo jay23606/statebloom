@@ -1,10 +1,17 @@
 // Cross-tab transport types for the multi-tab store. Same-origin BroadcastChannel and
 // navigator.locks are referenced through narrow local interfaces, so the in-process fakes in
 // `testing.ts` can stand in for them.
-import type { StoreEvent, StoreRequest } from '../protocol.js';
+//
+// Trust: the channel is named after the dataDir (`channelName`), and any script on the same origin
+// that knows that name can read every message on it and post its own. The runtime parses each
+// message it receives with `channelMessageSchema` and drops one that does not match, so a malformed
+// message never reaches the leader or a follower. That protects against malformed input, not
+// against a hostile script on the same origin, which can post well-formed messages.
+import { z } from 'zod';
+import { storeEventSchema, storeRequestSchema } from '../protocol.js';
 
 // `clientId` is a transport-internal tab id (a uuid for cross-tab routing), not a domain entity,
-// hence the parse-once-exempt markers below; it never needs branding/validation.
+// so it crosses as a plain string.
 // Client liveness. A tab that dies (crash, kill, discard) never posts `gone`, so the leader cannot
 // learn of it from the channel. Instead a follower holds its own exclusive Web Lock,
 // `clientLockName(dataDir, clientId)`, for its lifetime and names it in `hello.livenessLock` once
@@ -16,20 +23,32 @@ import type { StoreEvent, StoreRequest } from '../protocol.js';
 // build without liveness locks sends a bare `hello` (and a leader on such a build ignores the extra
 // field), so a newer leader never drops it: it leaves the leader's client set only through its own
 // `gone`.
-export type ChannelMessage =
-  | { clientId: string; req: StoreRequest; type: 'req' } // follower to leader; parse-once-exempt: transport id
-  | { clientId: string; event: StoreEvent; type: 'event' } // leader to tab; parse-once-exempt: transport id
-  | { epoch: number; type: 'leader-announce' } // a leader exists / changed
+export const channelMessageSchema = z.discriminatedUnion('type', [
+  // follower to leader
+  z.object({ clientId: z.string(), req: storeRequestSchema, type: z.literal('req') }),
+  // leader to tab
+  z.object({ clientId: z.string(), event: storeEventSchema, type: z.literal('event') }),
+  // a leader exists / changed
+  z.object({ epoch: z.number(), type: z.literal('leader-announce') }),
   // a tab joined; `livenessLock` is the lock it holds while alive, absent from builds without one
-  | { clientId: string; livenessLock?: string; type: 'hello' } // parse-once-exempt: transport id and lock name
-  | { clientId: string; type: 'gone' } // a tab left; parse-once-exempt: transport id
+  z.object({
+    clientId: z.string(),
+    livenessLock: z.string().exactOptional(),
+    type: z.literal('hello'),
+  }),
+  // a tab left
+  z.object({ clientId: z.string(), type: z.literal('gone') }),
   // leader to follower: the leader's core has handled that tab's `emit` of `intentId`, so the
   // follower stops holding it for replay to a next leader.
-  | { clientId: string; intentId: string; type: 'emitted' }; // parse-once-exempt: transport id and wire intent id
+  z.object({ clientId: z.string(), intentId: z.string(), type: z.literal('emitted') }),
+]);
+
+export type ChannelMessage = z.infer<typeof channelMessageSchema>;
 
 export interface ChannelLike {
   close(): void;
-  onmessage: ((e: { data: ChannelMessage }) => void) | null;
+  /** Receives whatever was posted under the channel name: parse `data` with `channelMessageSchema`. */
+  onmessage: ((e: { data: unknown }) => void) | null;
   postMessage(msg: ChannelMessage): void;
 }
 

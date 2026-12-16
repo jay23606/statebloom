@@ -4,8 +4,8 @@
 // lazily on the first boot. Unit tests inject a ready `channel` + `dataDir` (eager path).
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
-import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
-import { channelName, clientLockName } from './protocol.js';
+import type { ChannelLike, LockManagerLike } from './protocol.js';
+import { channelMessageSchema, channelName, clientLockName } from './protocol.js';
 import { electLeader, type Election } from './election.js';
 import { createLeader, type Leader } from './leader.js';
 import { createFollower, type Follower } from './follower.js';
@@ -82,9 +82,16 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
       for (const req of buffer.splice(0)) follower.handleTabRequest(req);
     }
     if (channel) {
-      channel.onmessage = (e: { data: ChannelMessage }) => {
-        if (leader) leader.onChannelMessage(e.data);
-        else follower?.onChannelMessage(e.data);
+      channel.onmessage = (e) => {
+        // Any script on the origin that knows the channel name can post here, so a message is
+        // parsed before the leader or follower sees it, and one that does not match is dropped.
+        const parsed = channelMessageSchema.safeParse(e.data);
+        if (!parsed.success) {
+          console.warn('[multitab] dropped a malformed channel message:', parsed.error);
+          return;
+        }
+        if (leader) leader.onChannelMessage(parsed.data);
+        else follower?.onChannelMessage(parsed.data);
       };
     }
   };

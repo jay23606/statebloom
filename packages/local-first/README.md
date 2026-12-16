@@ -35,7 +35,8 @@ The kernel's external runtime dependencies match `package.json`:
   install it yourself (`npm i @electric-sql/pglite`) if you import `/internal`; the root entry (`createLocalStore`,
   the intent machine) never does and `npm i @statebloom/local-first` does not install it.
 - **Kysely** (`kysely`) — typed query building (`client-db.ts`, behind `@statebloom/local-first/internal`).
-- **Zod** (`zod`) — contract parsing at the boundary (`intent/store.ts`).
+- **Zod** (`zod`) — contract parsing at the boundary (`intent/store.ts`; the worker and multi-tab
+  messages in `protocol.ts` and `multitab/protocol.ts`).
 
 Sibling workspace dependencies (`@statebloom/core`, `@statebloom/observe`, `@statebloom/boundaries`) supply common types, observability hooks, and boundary contracts.
 
@@ -75,6 +76,20 @@ reconnect, its wait to connect as `queuedMs`, from `connecting` and `refused`. E
 A missing or malformed `trace` yields no parent and never throws (`traceParent`); a peer that predates
 the field ignores it. The `intents` row is unchanged: it has no trace column, so a row rehydrated by a
 later boot starts its own trace.
+
+## Several tabs on one data directory
+
+When several tabs open the same `dataDir`, the worker that holds the Web Lock for it leads and runs
+the store core; the others relay their requests to it, and receive its events, over a
+`BroadcastChannel` named `statebloom:<dataDir>` (`multitab/`). The channel has no authentication.
+Every script on the same origin that knows the data directory name can read the deltas and acks
+sent to the other tabs and post requests, evictions included, as if it were one of them.
+
+The runtime parses each message it receives against the protocol schemas (`channelMessageSchema`
+in `multitab/protocol.ts`) and drops one that does not match with a `[multitab]` console warning,
+so a malformed message never reaches the leader or a follower. That protects against malformed
+messages, not against a hostile script on the same origin, which can post well-formed ones. Treat
+every script the origin serves as able to read and change the local store.
 
 ## Bring your own entity
 
