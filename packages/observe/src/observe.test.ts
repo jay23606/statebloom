@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectionSource } from '@statebloom/boundaries';
-import { queryError } from '@statebloom/core';
+import { queryError, safeParse, type ParseResult } from '@statebloom/core';
 import { instrument, sampleTrace, traced, type TraceEvent } from './trace.js';
 import { createTraceBuffer } from './buffer.js';
 import { redact } from './redact.js';
@@ -72,7 +72,7 @@ describe('redact numbers option', () => {
 });
 
 describe('traced error messages', () => {
-  it('carries no quoted user input from a raw error message', async () => {
+  async function tracedError(thrown: unknown): Promise<unknown> {
     const events: TraceEvent[] = [];
     await traced(
       'store',
@@ -80,14 +80,53 @@ describe('traced error messages', () => {
       { title: 'x' },
       (e) => events.push(e),
       async () => {
-        throw new Error('invalid input syntax for type uuid: "alice@example.com"');
+        throw thrown;
       },
       { enabled: true }
     ).catch(() => {});
     const event = events[0];
-    const message = event && !event.ok ? event.error.message : '';
-    expect(message).not.toContain('alice@example.com');
-    expect(message).toContain('invalid input syntax for type uuid');
+    return event && !event.ok ? event.error : undefined;
+  }
+
+  it('carries no quoted user input from a raw error message', async () => {
+    const error = await tracedError(
+      new Error('invalid input syntax for type uuid: "alice@example.com"')
+    );
+    expect(error).toEqual({ kind: 'query', message: 'Error' });
+  });
+
+  it('carries no unquoted user input from a raw error message', async () => {
+    const error = await tracedError(new Error('user bob@example.com not found'));
+    expect(JSON.stringify(error)).not.toContain('bob@example.com');
+    expect(error).toEqual({ kind: 'query', message: 'Error' });
+  });
+
+  it('keeps the name and an identifier code of a non-domain error, not a free-text one', async () => {
+    const sqlState = Object.assign(new Error('value "carol@example.com" too long'), {
+      name: 'DatabaseError',
+      code: '22001',
+    });
+    const freeText = Object.assign(new TypeError('x'), { code: 'carol@example.com' });
+    expect(await tracedError(sqlState)).toEqual({
+      kind: 'query',
+      message: 'DatabaseError (22001)',
+    });
+    expect(await tracedError(freeText)).toEqual({ kind: 'query', message: 'TypeError' });
+    expect(await tracedError('token=s3cr3t')).toEqual({ kind: 'query', message: 'Thrown' });
+  });
+
+  it('keeps the kind and fixed message of a domain error wrapping a thrown message', async () => {
+    const parsed = safeParse(
+      {
+        parse: (): ParseResult<number> => {
+          throw new SyntaxError('bad JSON {"email":"dave@example.com"} from dave@example.com');
+        },
+      },
+      'input'
+    );
+    const error = await tracedError(parsed.ok ? undefined : parsed.error);
+    expect(JSON.stringify(error)).not.toContain('example.com');
+    expect(error).toEqual({ kind: 'parse', message: 'parser threw' });
   });
 });
 

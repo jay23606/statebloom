@@ -6,6 +6,9 @@ export type ParseResult<T> = Result<T, ParseError>;
 
 /** A single parse failure — one member of the {@link DomainError} taxonomy (`kind: 'parse'`). */
 export interface ParseError {
+  /** The value {@link safeParse} caught when the parser threw. {@link summarizeError} drops it, so it
+   * never reaches a trace or an inspection snapshot. */
+  cause?: unknown;
   code: string;
   /** Discriminant for the domain error taxonomy (see ./errors). */
   kind: 'parse';
@@ -46,12 +49,14 @@ export function parseError(
 }
 
 /** Run `parser` against `input`, catching a thrown error into a {@link ParseError} rather than
- * letting it propagate — the parse boundary never throws. */
+ * letting it propagate — the parse boundary never throws. The error's message is the fixed
+ * `'parser threw'` and the thrown value is its `cause`, since an exception message can quote the
+ * input. */
 export function safeParse<I, O>(parser: Parser<I, O>, input: I): ParseResult<O> {
   try {
     return parser.parse(input);
   } catch (e) {
-    return err(parseError(e instanceof Error ? e.message : String(e)));
+    return err({ ...parseError('parser threw'), cause: e });
   }
 }
 

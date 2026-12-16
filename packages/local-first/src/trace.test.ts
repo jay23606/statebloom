@@ -892,6 +892,26 @@ describe('the inbound network', () => {
       ['sync/snapshot', 120, 10, false],
     ]);
   });
+
+  it('keeps the failure text an adapter passes, which can quote user data, out of the trace', () => {
+    const buffer = createTraceBuffer();
+    const network = traceNetwork({ sink: buffer.sink, clock: () => 0, now: () => 0 });
+    const reason = '403 for erin@example.com: {"token":"s3cr3t"}';
+
+    network.connected();
+    network.dropped(reason);
+    network.refused(reason);
+    network.request('snapshot').fail(reason);
+    network.ran('snapshot', { t: 0, durationMs: 1 }, reason);
+
+    expect(JSON.stringify(buffer.all())).not.toMatch(/example\.com|s3cr3t/);
+    expect(buffer.errors().map((e) => [label(e), e.error])).toEqual([
+      ['sync/stream', { kind: 'sync', message: 'stream dropped' }],
+      ['sync/reconnect', { kind: 'sync', message: 'connect refused' }],
+      ['sync/snapshot', { kind: 'sync', message: 'request failed' }],
+      ['sync/snapshot', { kind: 'sync', message: 'request failed' }],
+    ]);
+  });
 });
 
 describe('across tabs', () => {

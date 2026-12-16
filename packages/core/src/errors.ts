@@ -46,15 +46,22 @@ export interface PermissionError {
 /**
  * The closed taxonomy. Adding a member here forces every exhaustive `switch (e.kind)`
  * to handle it — that is the point.
+ *
+ * A member's `message` must be fixed text written by the code that builds the error, naming no
+ * user data: {@link summarizeError} keeps it unchanged, and that summary reaches trace events and
+ * inspection snapshots. Raw exception or transport text, which can quote user input, goes in
+ * `cause`.
  */
 export type DomainError = ParseError | QueryError | SyncError | ConflictError | PermissionError;
 
-/** Construct a {@link QueryError}. */
+/** Construct a {@link QueryError}. `message` is fixed text (see {@link DomainError}); pass raw
+ * exception text as `cause`. */
 export function queryError(message: string, op?: string, cause?: unknown): QueryError {
   return { kind: 'query', message, op, cause };
 }
 
-/** Construct a {@link SyncError}. */
+/** Construct a {@link SyncError}. `message` is fixed text (see {@link DomainError}); pass raw
+ * transport text as `cause`. */
 export function syncError(message: string, cause?: unknown): SyncError {
   return { kind: 'sync', message, cause };
 }
@@ -69,7 +76,7 @@ export function conflictError(
   return { kind: 'conflict', message, entityId, expectedRevision, actualRevision };
 }
 
-/** Construct a {@link PermissionError}. */
+/** Construct a {@link PermissionError}. `message` is fixed text (see {@link DomainError}). */
 export function permissionError(message: string, resource?: string): PermissionError {
   return { kind: 'permission', message, resource };
 }
@@ -77,7 +84,7 @@ export function permissionError(message: string, resource?: string): PermissionE
 /**
  * A redacted, serializable view of any domain error for trace events and the dev
  * inspector. Drops `cause`/`received` (which may carry PII or unbounded payloads)
- * and keeps only the discriminant plus a stable message.
+ * and keeps only the discriminant plus the error's fixed message (see {@link DomainError}).
  */
 export interface ErrorSummary {
   kind: DomainError['kind'];

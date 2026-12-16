@@ -255,14 +255,17 @@ export function withTracing(createCore: TracedCoreFactory, settings: TraceSettin
 /** A `sync/<op>` span for one inbound request, from {@link NetworkTrace.request}. */
 export interface NetworkRequest {
   end(): void;
-  /** End it as an error of kind `sync`; `reason` is its message, so it must name no user data. */
+  /** End it as an error of kind `sync`, message `request failed`; `reason` is the error's `cause`,
+   * which the trace event leaves out. */
   fail(reason: string): void;
 }
 
 /**
  * The inbound network as spans, driven by a sync adapter from its own transport (it alone sees
- * the snapshot requests, the stream and its reconnects). Every span is `sync`/<op>, a root span;
- * every `reason` becomes an error message of kind `sync`, so it must name no user data.
+ * the snapshot requests, the stream and its reconnects). Every span is `sync`/<op>, a root span.
+ * A failure is an error of kind `sync` with a fixed message (`stream dropped`, `connect refused`,
+ * `request failed`); its `reason`, which can quote the server's answer, is the error's `cause`
+ * and stays out of the trace event.
  *
  * - `request(op)`: one request's round trip, such as a snapshot fetch. `ran` records one that was
  *   sent before the adapter held these settings, from timings it took itself.
@@ -324,7 +327,7 @@ export function traceNetwork(settings: TraceSettings): NetworkTrace {
       waitingSince ??= spanClock(settings);
     },
     dropped(reason) {
-      stream?.fail(syncError(reason));
+      stream?.fail(syncError('stream dropped', reason));
       stream = undefined;
       waitingSince ??= spanClock(settings);
     },
@@ -335,17 +338,17 @@ export function traceNetwork(settings: TraceSettings): NetworkTrace {
         now: () => timing.t,
       });
       if (failure === undefined) span?.end();
-      else span?.fail(syncError(failure));
+      else span?.fail(syncError('request failed', failure));
     },
     refused(reason) {
-      attempt()?.fail(syncError(reason));
+      attempt()?.fail(syncError('connect refused', reason));
       waitingSince = spanClock(settings);
     },
     request(op) {
       const span = open(op);
       return {
         end: () => span?.end(),
-        fail: (reason) => span?.fail(syncError(reason)),
+        fail: (reason) => span?.fail(syncError('request failed', reason)),
       };
     },
     stopped() {

@@ -39,8 +39,11 @@ missing map does not change the public API.
   field without having gone through `redact()` first (`src/redact.ts`). `{ numbers: 'tag' }` also
   replaces numbers and bigints with `'‹num›'`, for user payloads such as an intent `change`; the
   kernel's inspection snapshot uses it there and keeps numeric values for projection params. A
-  traced non-domain error keeps its name and wording but quoted/parenthesized values in its message
-  become `'‹str›'`.
+  traced error is summarized without its message text unless it is a domain error: a non-domain
+  error becomes its name, plus its string `code` when it has one (`Error (ECONNREFUSED)`), because
+  an unquoted value in a message cannot be told apart from its wording. A domain error keeps its
+  `kind` and its message, which `@statebloom/core` requires to be fixed text naming no user data;
+  raw exception text goes in its `cause`, which the summary drops.
 - **`TraceEvent` (`TraceOk | TraceErr`), `TraceErr`, `TraceOk`** — the discriminated trace-event
   union (`ok: true | false`) `instrument`/`traced` emit to a `TraceSink`. Re-exported through
   `@statebloom/local-first`'s own public `index.ts`
@@ -126,7 +129,7 @@ transitive deps, so pulling it in costs an adopter almost nothing.
 - **`@statebloom/core`** (runtime `dependencies`) — `trace.ts`'s `toErrorSummary` folds a thrown value
   into the same closed domain-error taxonomy `@statebloom/core` defines (`isDomainError`,
   `summarizeError`, the `ErrorSummary` type), so a traced error event is always a structured summary,
-  never a raw, unredacted stack trace or arbitrary thrown value.
+  never a raw stack trace, a raw exception message or an arbitrary thrown value.
 - **`@statebloom/boundaries`** (runtime `dependencies`; type-only in the JS, but the published
   `.d.ts` imports it) — `trace.ts`'s `instrument()` takes and returns a
   `ProjectionSource<Params, Row>` so a projection source can be wrapped transparently. Imported via `import type`, so nothing
