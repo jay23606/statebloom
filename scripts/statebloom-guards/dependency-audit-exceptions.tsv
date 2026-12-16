@@ -1,0 +1,25 @@
+# Known dependency advisories that are accepted for now.
+# Checked by scripts/statebloom-guards/dependency-audit.mjs (pnpm run check:audit for the pnpm
+# workspace, pnpm run check:audit:site for site/).
+#
+# The check fails on any advisory at or above `high` that the audit reports for a project. Prefer
+# fixing it: raise the override floor in pnpm-workspace.yaml (workspace) or site/package.json (site)
+# to a patched version that is past the release-age cooldown. A row is for an advisory with no
+# patched version that can be installed yet.
+#
+# One row per advisory and project, four tab-separated fields:
+#
+#   advisory-id <TAB> project <TAB> expiry <TAB> reason
+#
+#   advisory-id  the GHSA id the audit prints, for example GHSA-xxxx-xxxx-xxxx
+#   project      `workspace` (pnpm audit) or `site` (npm audit in site/)
+#   expiry       YYYY-MM-DD, the last day the row applies; pick a date near the day a fix is due
+#   reason       why the advisory does not apply to StateBloom, or what is blocking the fix
+#
+#   1. A row past its expiry fails the check, whether or not the advisory is still reported.
+#      Update the dependency and delete the row, or renew the expiry with a current reason.
+#   2. A malformed row is a hard error, never a skipped line, and an advisory has at most one row
+#      per project.
+#   3. A row hides its advisory only for the named project. Active rows print on every run.
+#
+# There are no rows today.
