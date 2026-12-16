@@ -21,9 +21,9 @@ The generated pages are gitignored; never edit them by hand.
 ## Deploy
 
 The site is served by the Cloudflare Pages project `statebloom-docs` at
-`https://docs.statebloom.dev`. Nothing deploys on a push. A maintainer dispatches the Deploy
-docs workflow (`.github/workflows/deploy-docs.yml`) from the Actions tab on `main`; it builds the
-site as CI does and uploads `dist/`. `CONTRIBUTING.md`, "Deploying the docs", lists what it needs.
+`https://docs.statebloom.dev`. The Deploy docs workflow (`.github/workflows/deploy-docs.yml`) runs
+on every push to `main` and on a manual dispatch; it builds the site as CI does and uploads
+`dist/`. `CONTRIBUTING.md`, "Deploying the docs", lists what it needs.
 
 ## Not in this repository's site build
 
