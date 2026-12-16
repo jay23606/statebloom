@@ -159,7 +159,7 @@ describe('lint rung', () => {
       {
         location: 'src/a.ts:2',
         message: 'eslint(no-debugger): `debugger` statement is not allowed',
-        fix: expect.stringContaining('eslint(no-debugger)'),
+        fix: "Change the line so eslint(no-debugger) no longer reports it; `npx --no oxlint .` prints the rule's help.",
       },
     ]);
     expect(warnings).toEqual(['src/b.ts:7 Unused variable (eslint(no-unused-vars))']);

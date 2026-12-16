@@ -9,7 +9,7 @@
     "lit-analyzer": "Type-checks the markup inside html`...` templates, which tsc does not look inside. Configured by the ts-lit-plugin entry in tsconfig.json; part of `npm run lint`.",
     "axe-core": "With @testing-library/dom and @testing-library/user-event: the accessibility test kit src/rename-title.a11y.test.ts uses. user-event sends real keyboard and focus event sequences; axe-core scans the rendered markup.",
     "@ast-grep/cli": "The ast-grep binary for the last step of `npm run lint`, `ast-grep scan src`, which runs statebloom-lint-preset's rules (sgconfig.yml) against mistakes that otherwise show only at runtime. Its install script puts the native binary in place: pnpm-workspace.yaml allows it for pnpm, `trustedDependencies` for Bun.",
-    "verify": "`npm run verify` is statebloom-verify from @statebloom/testing: typecheck, template diagnostics, lint, index.html booted in happy-dom (coded dev diagnostics and errors fail it), an axe scan and the *.a11y.test.ts files, in that order, stopping at the first problem with its fix. `npm run verify -- --browser` also loads the dev server in Chromium (install @playwright/test and run `npx playwright install chromium` first)."
+    "verify": "`npm run verify` is statebloom-verify from @statebloom/testing: typecheck, template diagnostics, lint, index.html booted in happy-dom (coded dev diagnostics and errors fail it), an axe scan and the *.a11y.test.ts files, in that order, stopping at the first problem with its fix. `npm run verify -- --browser` also loads the dev server in Chromium (install @playwright/test and run `npx --no playwright install chromium` first)."
   },
   "scripts": {
     "dev": "vite",

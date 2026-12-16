@@ -211,7 +211,7 @@ with what it could not check, such as colour contrast, which needs a layout engi
 
 `npm run verify -- --browser` adds a last step that loads the dev server in Chromium through
 Playwright, with the same console checks and an axe scan that includes contrast. Install it first:
-`npm install -D @playwright/test` and `npx playwright install chromium`.
+`npm install -D @playwright/test` and `npx --no playwright install chromium`.
 
 ## Editor setup and template diagnostics
 

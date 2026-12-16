@@ -441,3 +441,115 @@ describe("resolving the app's own packages", () => {
     });
   });
 });
+
+describe('the commands the report prints', () => {
+  /** A line that tells the reader to run `npx` without `--no`, which would fetch from the registry. */
+  const BARE_NPX = /\bnpx (?!--no )/;
+
+  function expectNoBareNpx(output: string): void {
+    for (const line of output.split('\n')) expect(line).not.toMatch(BARE_NPX);
+  }
+
+  const FAKE_BIN = (body: string): string => `${NODE_SCRIPT}${body}\n`;
+  const CLEAN_BOOT_REPORT = JSON.stringify({
+    axe: true,
+    console: [],
+    contrastUnchecked: false,
+    loadErrors: [],
+    runtimeErrors: [],
+    skippedScripts: [],
+    unregistered: [],
+    violations: [],
+  });
+
+  /** An app with every tool installed as a script that passes, except the ones `bins` replaces. */
+  function installPassingApp(bins: Readonly<Record<string, string>> = {}): void {
+    installLadder();
+    const modules = join(root, 'node_modules');
+    const scripts: Record<string, string> = {
+      'typescript/bin/tsc': '',
+      'lit-analyzer/cli.js': "console.log('0 problems in 1 files');",
+      'oxlint/bin/oxlint': '',
+      '@ast-grep/cli/ast-grep': "console.log('[]');",
+      // The boot run gets the report path in its environment; the a11y run does not and fails.
+      'vitest/vitest.mjs': `import { writeFileSync } from 'node:fs';
+const report = process.env.STATEBLOOM_VERIFY_REPORT;
+if (report) writeFileSync(report, '${CLEAN_BOOT_REPORT}');
+else { console.log(' FAIL  src/menu.a11y.test.ts'); process.exit(1); }`,
+      ...bins,
+    };
+    for (const [file, body] of Object.entries(scripts)) {
+      writeFileSync(join(modules, file), FAKE_BIN(body));
+    }
+    installPackage(join(modules, 'happy-dom'), { name: 'happy-dom' }, FAKE_FILES);
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>app</title>');
+    writeFileSync(join(root, 'sgconfig.yml'), 'ruleDirs: []\n');
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'menu.a11y.test.ts'), '');
+  }
+
+  it('are never a bare npx, so a tool that is not installed is not fetched from the registry', async () => {
+    installPassingApp();
+    const output = await verifyOutput(root, false);
+    expect(output).toContain('npx --no tsc --noEmit');
+    expect(output).toContain('npx --no lit-analyzer src');
+    expect(output).toContain('npx --no oxlint . && npx --no ast-grep scan src');
+    expect(output).toContain('npx --no vitest run src/menu.a11y.test.ts');
+    expectNoBareNpx(output);
+  });
+
+  it('are not printed for a rung skipped because its tool is not installed', async () => {
+    const output = await verifyOutput(root, false);
+    expect(output).toContain('  skip  typecheck\n');
+    expect(output).toContain('  skip  lint\n');
+    expect(output).not.toContain('npx --no tsc');
+    expect(output).not.toContain('npx --no oxlint');
+    expect(output).toContain('(needs @playwright/test and `npx --no playwright install chromium`)');
+    expect(output).toContain('npx --no statebloom-verify --browser');
+    expectNoBareNpx(output);
+  });
+
+  it("name the app's own oxlint in the fix for an oxlint failure with no findings", async () => {
+    installPassingApp({ 'oxlint/bin/oxlint': 'process.exit(1);' });
+    const output = await verifyOutput(root, false);
+    expect(output).toContain('`npx --no oxlint .` reproduces it.');
+    expectNoBareNpx(output);
+  });
+
+  it("name the app's own vitest in the fix for a failing accessibility test", async () => {
+    installPassingApp();
+    const output = await verifyOutput(root, false);
+    expect(output).toContain('`npx --no vitest run src/menu.a11y.test.ts` shows the assertions.');
+    expectNoBareNpx(output);
+  });
+
+  it("name the app's own playwright in the fixes for --browser", async () => {
+    const missing = await verifyOutput(root, true);
+    expect(missing).toContain('then npx --no playwright install chromium.');
+    expectNoBareNpx(missing);
+
+    const app = plainApp(join(tmp, 'plain'));
+    installPackage(
+      join(app, 'node_modules', 'playwright'),
+      { name: 'playwright', main: 'index.js' },
+      {
+        'index.js':
+          "exports.chromium = { launch: () => Promise.reject(new Error('no browser')) };\n",
+      }
+    );
+    installPackage(
+      join(app, 'node_modules', 'vite'),
+      { name: 'vite', main: 'index.js' },
+      {
+        'index.js': `exports.createServer = async () => ({
+  listen: async () => {},
+  resolvedUrls: { local: ['http://127.0.0.1:1/'] },
+  close: async () => {},
+});\n`,
+      }
+    );
+    const chromiumMissing = await verifyOutput(app, true);
+    expect(chromiumMissing).toContain('npx --no playwright install chromium');
+    expectNoBareNpx(chromiumMissing);
+  });
+});

@@ -23,7 +23,7 @@ export interface RungResult {
   readonly notes: readonly string[];
   /** What this rung could not check, and how to get it checked. */
   readonly notExercised: readonly string[];
-  /** The command that reproduces the rung on its own. */
+  /** The command that reproduces the rung on its own; empty when its tool is not installed. */
   readonly rerun: string;
   readonly status: RungStatus;
 }
@@ -163,7 +163,7 @@ export function parseOxlintUnix(output: string): { errors: Finding[]; warnings: 
     errors.push({
       location: `${file}:${row}`,
       message: `${rule}: ${message}`,
-      fix: `Change the line so ${rule} no longer reports it; \`npx oxlint .\` prints the rule's help.`,
+      fix: `Change the line so ${rule} no longer reports it; \`npx --no oxlint .\` prints the rule's help.`,
     });
   }
   return { errors, warnings };
@@ -375,7 +375,7 @@ export function formatReport(results: readonly RungResult[]): string[] {
         : result.status === 'not-run'
           ? `not run: stopped at ${failed?.name ?? 'an earlier rung'}`
           : result.rerun;
-    lines.push(`  ${STATUS_LABEL[result.status]}  ${result.name.padEnd(9)}  ${detail}`);
+    lines.push(`  ${STATUS_LABEL[result.status]}  ${result.name.padEnd(9)}  ${detail}`.trimEnd());
     for (const finding of result.findings) {
       lines.push(
         `        ${finding.location === undefined ? '' : `${finding.location}  `}${finding.message}`
