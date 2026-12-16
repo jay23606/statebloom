@@ -1,5 +1,8 @@
+import { button } from '@statebloom/ui/button';
 import { defineInput, type InputConfiguration } from '@statebloom/ui/input';
-import { html } from '@statebloom/view/view';
+import { html, signal } from '@statebloom/view/view';
+import { live } from '../live.js';
+import { readout } from '../readout.js';
 import type { GallerySection } from '../section.js';
 
 const FIELDS: ReadonlyArray<[string, InputConfiguration]> = [
@@ -37,6 +40,114 @@ const FIELDS: ReadonlyArray<[string, InputConfiguration]> = [
   ],
 ];
 
+const TYPES: ReadonlyArray<[string, InputConfiguration]> = [
+  ['Text', { label: 'Project name', name: 'project', placeholder: 'Analytical engine' }],
+  [
+    'Email',
+    {
+      label: 'Email address',
+      name: 'contact-email',
+      type: 'email',
+      autocomplete: 'email',
+      placeholder: 'ada@example.com',
+    },
+  ],
+  ['Search', { label: 'Search projects', name: 'q', type: 'search', placeholder: 'Search' }],
+  [
+    'Telephone',
+    { label: 'Phone', name: 'phone', type: 'tel', autocomplete: 'tel', inputMode: 'tel' },
+  ],
+  [
+    'URL',
+    {
+      label: 'Website',
+      name: 'website',
+      type: 'url',
+      autocomplete: 'url',
+      placeholder: 'https://example.com',
+    },
+  ],
+  [
+    'Maximum length, with the limit in the hint',
+    {
+      label: 'Display name',
+      name: 'display-name',
+      maxLength: 12,
+      hint: 'Up to 12 characters.',
+      value: 'Ada',
+    },
+  ],
+  [
+    'Required',
+    { label: 'Team name', name: 'team', required: true, hint: 'Every team needs a name.' },
+  ],
+  ['Hidden label', { label: 'Filter', name: 'filter', hideLabel: true, placeholder: 'Filter' }],
+];
+
+/** A password field whose Show/Hide button flips `type`; the typed text stays (uncontrolled). */
+function passwordField(): HTMLElement {
+  const revealed = signal(false);
+  return live(
+    () =>
+      html`<sb-input
+        .configuration=${
+          {
+            // `autocomplete` keeps the field secret while it is shown as text.
+            autocomplete: 'new-password',
+            hint: 'Use at least 12 characters.',
+            label: 'Password',
+            name: 'password',
+            suffixAddon: {
+              content: button(
+                {
+                  on: { click: () => revealed.set(!revealed()) },
+                  size: 'sm',
+                  variant: 'ghost',
+                },
+                revealed() ? 'Hide' : 'Show'
+              ),
+              kind: 'action',
+            },
+            type: revealed() ? 'text' : 'password',
+          } satisfies InputConfiguration
+        }
+      ></sb-input>`
+  );
+}
+
+/** A controlled field: the Reset button pushes a new value into the control. */
+function controlledField(): HTMLElement {
+  const value = signal('Ada Lovelace');
+  const wrapper = document.createElement('div');
+  wrapper.className = 'gallery-stack gallery-narrow';
+  const field = live(
+    () =>
+      html`<sb-input
+        .configuration=${
+          {
+            controlled: true,
+            label: 'Display name',
+            onInput: (next: string) => value.set(next),
+            value: value(),
+          } satisfies InputConfiguration
+        }
+      ></sb-input>`
+  );
+  const actions = live(
+    () =>
+      html`<div class="gallery-row">
+        ${button({ on: { click: () => value.set('Ada Lovelace') }, variant: 'outline' }, 'Reset')}
+        ${button({ on: { click: () => value.set('') }, variant: 'outline' }, 'Clear')}
+      </div>`
+  );
+  wrapper.append(
+    field,
+    actions,
+    readout('Value', () => JSON.stringify(value()))
+  );
+  return wrapper;
+}
+
 export const section: GallerySection = {
   id: 'input',
   title: 'Input',
@@ -47,14 +158,25 @@ export const section: GallerySection = {
   render: () => {
     // Registers <sb-input>. Idempotent, so another section may call it too.
     defineInput();
-    return html`<div class="gallery-grid">
-      ${FIELDS.map(
-        ([label, configuration]) =>
-          html`<div class="gallery-stack gallery-narrow">
-            <h3 class="gallery-label">${label}</h3>
-            <sb-input .configuration=${configuration}></sb-input>
-          </div>`
-      )}
+    const cell = ([label, configuration]: [string, InputConfiguration]) =>
+      html`<div class="gallery-stack gallery-narrow">
+        <h3 class="gallery-label">${label}</h3>
+        <sb-input .configuration=${configuration}></sb-input>
+      </div>`;
+    return html`<div class="gallery-stack">
+      <div class="gallery-grid">${FIELDS.map(cell)}</div>
+      <h3 class="gallery-label">Types, length, required</h3>
+      <div class="gallery-grid">${TYPES.map(cell)}</div>
+      <div class="gallery-grid">
+        <div class="gallery-stack gallery-narrow">
+          <h3 class="gallery-label">Password with a show/hide toggle</h3>
+          ${passwordField()}
+        </div>
+        <div class="gallery-stack gallery-narrow">
+          <h3 class="gallery-label">Controlled</h3>
+          ${controlledField()}
+        </div>
+      </div>
     </div>`;
   },
 };
