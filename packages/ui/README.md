@@ -188,7 +188,8 @@ density/motion/z-index scales, no 12-step ramps, no named brand themes. An adopt
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
 richer theme stylesheet (named themes, 12-step OKLCH ramps, a compact-density knob) as the source of
 truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
-(the `@source` lines in "Quick start"); the host app does this.
+(the `@source` lines in "Quick start"); the host app does this. The four Catppuccin flavors ship
+beside `tokens.css` as a separate, optional stylesheet (see "Catppuccin themes" below).
 
 ### Switching themes: the `data-theme` attribute
 
@@ -209,6 +210,10 @@ runtime helper: setting the attribute is the whole API.
 | `light`              | The light theme (each token's `$value` in `tokens.json`).                                                                                  |
 | `dark`               | The dark theme.                                                                                                                            |
 | `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                                               |
+| `latte`              | Catppuccin Latte, a light theme. Needs `@statebloom/ui/themes/catppuccin.css` (see "Catppuccin themes" below).                             |
+| `frappe`             | Catppuccin Frappé, a dark theme. Needs `themes/catppuccin.css`.                                                                            |
+| `macchiato`          | Catppuccin Macchiato, a dark theme. Needs `themes/catppuccin.css`.                                                                         |
+| `mocha`              | Catppuccin Mocha, a dark theme. Needs `themes/catppuccin.css`.                                                                             |
 | _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.                                   |
 
 Every theme also sets `color-scheme`, so native controls and scrollbars follow it. The attribute
@@ -233,6 +238,54 @@ document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'syste
 
 The values live in `tokens.json` as `$extensions["app.statebloom.themes"]` on each colour token
 (`dark`, `high-contrast`); `tokens.css` carries the same values, edited by hand with them.
+
+### Catppuccin themes
+
+`@statebloom/ui/themes/catppuccin.css` adds the four [Catppuccin](https://catppuccin.com/) flavors
+as `data-theme` values: `latte` (light), and `frappe`, `macchiato` and `mocha` (dark). The file is
+optional and separate from `tokens.css`. It sets only `color-scheme` and the colour tokens, every one
+of them in each flavor, and the flavors are not part of `tokens.json`. Load it **after** the
+stylesheet that defines the shipped themes:
+
+```css
+@import 'tailwindcss';
+@import '@statebloom/ui/variants.css';
+@import '@statebloom/ui/tokens.css';
+@import '@statebloom/ui/themes/catppuccin.css'; /* after tokens.css */
+@source '../node_modules/@statebloom/ui/dist';
+@source '../node_modules/@statebloom/view/dist';
+```
+
+```html
+<link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
+<link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/themes/catppuccin.css" />
+```
+
+In a Tailwind build the order decides: a flavor block and the light block of `tokens.css` both
+match `<html>` with zero specificity (the light block through `:root`), so the later file wins.
+Imported before `tokens.css`, `<html data-theme="mocha">` keeps the light tokens. The file declares
+no cascade layer, so next to `styles.css` its rules beat that sheet's `@layer theme` blocks in
+either order; load it second there too.
+
+A flavor behaves like the shipped themes. It works on `<html>` or on any element for a subtree, it
+sets `color-scheme`, and it prints in the light theme: the flavor blocks sit inside
+`@media not print`, so on paper the print block of `tokens.css` applies. Your own
+`:root { --accent-strong: … }` beats every flavor; to change one flavor only, target it
+(`[data-theme='mocha'] { … }`). If you keep overrides in `@layer theme` next to `styles.css`, import
+the file into that layer after `styles.css` so they still win:
+`@import '@statebloom/ui/themes/catppuccin.css' layer(theme);`.
+
+The colours come from the Catppuccin palette v1.8.0. Base, mantle and crust are the surfaces; text,
+subtext1 and subtext0 the text; surface0, surface1 and overlay0 the borders; blue, green, yellow, red
+and sapphire the accent, success, warning, danger and info tones; the surface, subtext and overlay
+greys the neutral tone. Where a published colour misses WCAG 2 AA on these surfaces (4.5:1 for
+text, 3:1 for control borders, the focus ring and the accent and danger fills), only its lightness
+changes. Latte changes most: its accents are published too light for text on its light surfaces,
+so its tone text and its blue, green and sapphire fills are darker. The header of
+`themes/catppuccin.css` lists the mapping and marks every adjusted value.
+
+Catppuccin is MIT licensed, Copyright (c) 2021 Catppuccin. This package's `NOTICE` carries the
+licence text.
 
 ## No-build / island styling
 

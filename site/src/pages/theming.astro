@@ -25,13 +25,14 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     The <a href="/components/">Component Gallery</a>'s theme switcher is the live demonstration of
-    this system, not a separate mechanism from it: it toggles between <code>default</code> (light),
-    the four <a href="https://catppuccin.com/">Catppuccin</a> flavors —
-    <code>latte</code> (light), <code>frappe</code>, <code>macchiato</code>, and <code>mocha</code>
-    (dark) — and <code>high-contrast</code> (light, with stronger text and border contrast), by calling the same <code>applyTheme()</code> every real application surface uses, which
-    just sets a <code>data-theme</code> attribute on <code>&lt;html&gt;</code>. Open the
-    gallery, flip through the six buttons, and watch every primitive on the page — buttons, badges,
-    cards, form controls — repaint from the same token names resolving to different values. Nothing
+    this system, not a separate mechanism from it. It offers every <code>data-theme</code> value
+    <code>@statebloom/ui</code> ships: <code>system</code>, <code>light</code>, <code>dark</code>
+    and <code>high-contrast</code> from <code>tokens.css</code>, and the four
+    <a href="https://catppuccin.com/">Catppuccin</a> flavors <code>latte</code>,
+    <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> from the optional
+    <code>themes/catppuccin.css</code>. Picking one sets the <code>data-theme</code> attribute on
+    <code>&lt;html&gt;</code> and nothing else, and every primitive on the page (buttons, badges,
+    cards, form controls) repaints from the same token names resolving to different values. Nothing
     in the gallery page itself has theme-specific markup; the primitives are theme-agnostic by
     construction.
   </p>
@@ -49,7 +50,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     Tailwind v4 <code>@theme</code> block — the <strong>token↔utility bridge</strong> that makes the
     token name <em>be</em> the utility name (<code>--color-success-soft</code> →
     <code>bg-success-soft</code>, <code>--text-lg</code> → <code>text-lg</code>). All color tokens
-    are authored in <strong>OKLCH</strong> across all six themes, and the industry-norm tone set
+    are authored in <strong>OKLCH</strong> in every theme, and the industry-norm tone set
     (<code>neutral</code>/<code>info</code>/<code>success</code>/<code>warning</code>/<code>destructive</code>)
     is what every primitive's <code>tone</code> prop resolves against. The tone, size and variant
     values a primitive accepts are in its TypeScript types.
@@ -58,13 +59,39 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Light / dark handling</h2>
 
   <p>
-    Light and dark aren't a separate axis from the theme matrix — they're properties of its members:
-    <code>default</code>, <code>latte</code> and <code>high-contrast</code> are light, <code>frappe</code>/<code>macchiato</code>/<code>mocha</code>
-    are dark. There's no independent "dark mode" toggle layered on top; picking a dark-flavored theme
-    <em>is</em> picking dark mode, and every token resolves to a value with sufficient contrast in
-    that theme (WCAG AA, verified per-theme for every tone family). This docs site's own chrome
+    Light and dark are properties of the theme matrix's members, not a separate axis:
+    <code>light</code>, <code>high-contrast</code> and <code>latte</code> are light,
+    <code>dark</code>, <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> are dark,
+    and <code>system</code> follows the OS. There's no independent "dark mode" toggle layered on top;
+    picking a dark-flavored theme <em>is</em> picking dark mode, and every token resolves to a value
+    with sufficient contrast in that theme (WCAG 2 AA, checked for the token pairs the primitives
+    combine, in every theme). This docs site's own chrome
     (this page included) follows the reader's OS-level <code>prefers-color-scheme</code> the same
     way, independently of the gallery's app-level theme state.
+  </p>
+
+  <h2>Catppuccin themes</h2>
+
+  <p>
+    The four Catppuccin flavors ship in <code>@statebloom/ui</code> as an optional stylesheet,
+    separate from <code>tokens.css</code> and not part of <code>tokens.json</code>:
+    <code>latte</code> is light; <code>frappe</code>, <code>macchiato</code> and <code>mocha</code>
+    are dark. Load it after the shipped themes: after <code>tokens.css</code> in a Tailwind build,
+    or after <code>styles.css</code> without one.
+  </p>
+
+  <pre><code>{`@import '@statebloom/ui/tokens.css';
+@import '@statebloom/ui/themes/catppuccin.css';`}</code></pre>
+
+  <p>
+    A flavor works like the shipped themes: it sets <code>color-scheme</code> and every color token,
+    applies to <code>&lt;html&gt;</code> or to any element's subtree, loses to your own
+    <code>:root</code> overrides, and prints in the light theme. The colors are Catppuccin's
+    published palette, with lightness adjusted where a token pair would miss WCAG 2 AA; Latte's
+    accents are darkened the most, since they are published too light for text on its light
+    surfaces. The <code>@statebloom/ui</code> README has the load-order and override details.
+    Catppuccin is MIT licensed, Copyright (c) 2021 Catppuccin; the package's <code>NOTICE</code>
+    carries the licence text.
   </p>
 
   <h2>Density axis (compact / comfortable)</h2>
