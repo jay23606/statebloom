@@ -109,7 +109,7 @@ is held to the limit named in `scripts/lib/statebloom-prose.mjs`. After improvin
 `node scripts/check-statebloom-prose.mjs --update-baseline` lowers its ceiling and never raises one.
 CI runs the check on every push and pull request.
 
-Browser conformance: five checks build `@statebloom/view` and its workspace dependencies and run in
+Browser conformance: six checks build `@statebloom/view` and its workspace dependencies and run in
 real browsers. `pnpm check:native-upgrade` loads a fixture page in Chromium, Firefox and WebKit that
 gives an element properties and children before its definition arrives and checks the browser's own
 upgrade keeps them. `pnpm check:framework-interop` runs the shared interop specification against eight
@@ -117,8 +117,9 @@ host frameworks in the same three engines. `pnpm check:island` packs `@statebloo
 Chromium that the no-build island hydrates, styles and validates with only an import map.
 `pnpm check:create-statebloom-nobuild` loads the shipped no-build page in Chromium against the built
 `@statebloom/view/view` entry, checks that the counter increments and that the page never requests
-`@floating-ui/dom` or `motion`. `pnpm smoke:create-statebloom` packs the packages, scaffolds a new app from them and runs it.
-They need `pnpm exec playwright install chromium firefox webkit`. CI runs all five in one job on every push and
+`@floating-ui/dom` or `motion`. `pnpm check:gallery` builds the component gallery and checks every theme in Chromium: the theme applies, every section renders, the console is clean, and axe finds no WCAG 2.2 AA violation on the page or in any overlay a demo opens (`examples/gallery/README.md`).
+`pnpm smoke:create-statebloom` packs the packages, scaffolds a new app from them and runs it.
+They need `pnpm exec playwright install chromium firefox webkit`. CI runs all six in one job on every push and
 pull request.
 
 Before a release: `pnpm pack:check` and `pnpm pack:check:testing` pack the packages and install the

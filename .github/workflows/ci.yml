@@ -121,8 +121,8 @@ jobs:
       - run: pnpm test
 
   docs-site:
-    # Builds the docs site (generated API pages, designer docs, Astro, Markdown mirrors, llms-full.txt)
-    # and checks that its agent-readiness files landed in site/dist/.
+    # Builds the gallery, then the docs site (generated API pages, designer docs, Astro, Markdown mirrors,
+    # llms-full.txt, the embedded gallery under /gallery/) and checks that its agent-readiness files landed in site/dist/.
     name: Docs site builds with its agent-readiness files
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -138,7 +138,7 @@ jobs:
       - run: pnpm run check:docs-site-build-output
 
   browser-conformance:
-    # Builds the runtime with its workspace dependencies and runs five real-browser checks, one step
+    # Builds the runtime with its workspace dependencies and runs six real-browser checks, one step
     # each, after one install of the Playwright engines, then the bundle-size budget:
     #   - check:native-upgrade serves the built files unbundled and loads
     #     scripts/native-upgrade-conformance/fixture.html in Chromium, Firefox and WebKit: an element
@@ -153,6 +153,11 @@ jobs:
     #     step) in Chromium against the built `@statebloom/view/view` entry and its workspace
     #     dependencies, checks the counter renders and increments, and checks the request graph
     #     reaches lit-html but never @floating-ui/dom or motion. lit-html comes from esm.sh.
+    #   - check:gallery builds examples/gallery, serves its dist/ and loads it in Chromium once per
+    #     theme (system, light, dark, high-contrast and the four Catppuccin flavors): it checks that the
+    #     theme applies, every section renders, the console and network are clean, and axe finds no
+    #     WCAG 2.0/2.1/2.2 A/AA violation on the page or in any overlay a `data-gallery-open` trigger
+    #     opens. Violations accepted for now are in scripts/gallery-axe-exceptions.json.
     #   - smoke:create-statebloom packs the packages, scaffolds a new app with create-statebloom from
     #     those packs and runs it.
     # check:size-budget bundles the built `@statebloom/view/view` entry and fails when its minified
@@ -181,5 +186,6 @@ jobs:
       - run: pnpm run check:framework-interop
       - run: pnpm run check:island
       - run: pnpm run check:create-statebloom-nobuild
+      - run: pnpm run check:gallery
       - run: pnpm run check:size-budget
       - run: pnpm run smoke:create-statebloom

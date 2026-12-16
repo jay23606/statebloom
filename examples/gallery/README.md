@@ -209,3 +209,22 @@ tokens (`var(--app-fg)`, `var(--border)`, `var(--surface)`…) so it follows eve
    shows "This section failed to render" in place of its demo and logs the error in the console.
    Check that the console is empty, Tab through the demo and see a focus ring on each control, and
    open each `data-gallery-open` trigger and close it with Escape.
+
+## Checking
+
+`pnpm check:gallery` (from the repository root) builds the gallery, serves `dist/` and loads it in
+headless Chromium once per theme. It fails when a theme does not apply, a section file does not
+render or shows the error state, the page logs an error or requests another origin, the page scrolls
+horizontally at 320 CSS px, or axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
+an overlay opened by a `data-gallery-open` trigger. It needs Chromium
+(`pnpm exec playwright install chromium`) and CI runs it.
+
+To check one section quickly while you write it:
+
+```bash
+pnpm check:gallery --section <id> --theme light
+```
+
+`--section` and `--theme` take comma-separated lists; `--skip-build` reuses the existing `dist/`.
+A violation that is accepted for now goes in `scripts/gallery-axe-exceptions.json` as
+`{ rule, section, themes?, target?, reason }`; an entry that no longer matches fails the full run.

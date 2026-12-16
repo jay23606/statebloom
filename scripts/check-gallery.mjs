@@ -1,0 +1,560 @@
+#!/usr/bin/env node
+// Real-browser check of the component gallery (examples/gallery): it builds the gallery, serves its
+// `dist/` from a local server and, in headless Chromium, for each theme proves that
+//   - `?theme=<id>` reached <html data-theme> and changed the page's colours (`--app-bg` and
+//     `color-scheme` on <html>; every theme but `system` and `light` must differ from `light`),
+//   - the rendered sections are exactly the files in examples/gallery/src/sections/, and none
+//     shows the shell's "failed to render" state or an empty demo,
+//   - the page has no page error, no console error, no failed request and no request to another
+//     origin,
+//   - axe-core finds no WCAG 2.0, 2.1 or 2.2 A/AA violation on the page, and again with each
+//     overlay open that a `data-gallery-open` trigger opens (the trigger is clicked, the overlay
+//     must appear, Escape must close it). A trigger that opens nothing fails.
+// In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
+//
+// scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
+// `{ rule, section, themes?, target?, reason }`. A match is reported as excepted and does not
+// fail. In a full run (all themes, all sections) an entry that matched nothing fails the check, so
+// the list cannot go stale. `section` is a section id, or `(page)` for the frame around the demos.
+// `target` is a substring of the axe selector.
+//
+// Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+//   --theme       themes to check; default all eight
+//   --section     sections to check and to scope axe to; default all
+//   --skip-build  serve the existing examples/gallery/dist without rebuilding it
+// To check one section quickly: pnpm check:gallery --section <id> --theme light
+// Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example Chromium is not
+// installed: `pnpm exec playwright install chromium`).
+//
+// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`). Nothing is written to disk.
+// The server and browser closed on every exit path (pass, fail, interrupt) are the exact handles
+// this script started, never a `pkill` pattern match.
+import AxeBuilder from '@axe-core/playwright';
+import { chromium } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { constants as osConstants } from 'node:os';
+import { dirname, extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseCliArgsOrExit } from './lib/cli-args.mjs';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const GALLERY_DIR = join(repoRoot, 'examples/gallery');
+const DIST_DIR = join(GALLERY_DIR, 'dist');
+const SECTIONS_DIR = join(GALLERY_DIR, 'src/sections');
+const EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-axe-exceptions.json');
+
+const THEMES = [
+  'system',
+  'light',
+  'dark',
+  'high-contrast',
+  'latte',
+  'frappe',
+  'macchiato',
+  'mocha',
+];
+/** Themes whose `color-scheme` is `dark`. `system` runs under an emulated light OS preference. */
+const DARK_THEMES = new Set(['dark', 'frappe', 'macchiato', 'mocha']);
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const PAGE_SECTION = '(page)';
+
+/** What an opened overlay looks like: dialogs, menus, listboxes, tooltips, popovers, toasts. */
+const OVERLAY_SELECTOR = [
+  'dialog[open]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="tooltip"]',
+  '[role="status"]',
+  '[role="alert"]',
+  '[popover]:popover-open',
+].join(',');
+
+const CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+};
+
+const USAGE = `Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+  themes: ${THEMES.join(', ')}`;
+
+class SetupError extends Error {}
+
+function splitList(value) {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function sectionFileIds() {
+  return readdirSync(SECTIONS_DIR)
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    .map((name) => name.slice(0, -'.ts'.length))
+    .toSorted();
+}
+
+function startStaticServer(root) {
+  const server = createServer(async (req, res) => {
+    try {
+      const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
+      const file = normalize(
+        join(root, pathname.endsWith('/') ? `${pathname}index.html` : pathname)
+      );
+      if (file !== root && !file.startsWith(root + sep)) {
+        res.writeHead(403).end('forbidden');
+        return;
+      }
+      const body = await readFile(file);
+      res.writeHead(200, {
+        'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('not found');
+    }
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function stopStaticServer(server) {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+}
+
+/** In-page helpers, serialized by Playwright; `document` and `getComputedStyle` are browser globals. */
+/* oxlint-disable no-undef -- these callbacks run inside the page */
+const inPage = {
+  theme: () => {
+    const style = getComputedStyle(document.documentElement);
+    return {
+      dataTheme: document.documentElement.dataset.theme,
+      appBg: style.getPropertyValue('--app-bg').trim(),
+      colorScheme: style.colorScheme,
+      pageBg: getComputedStyle(document.documentElement).backgroundColor,
+    };
+  },
+  sections: () =>
+    [...document.querySelectorAll('section[data-testid^="gallery.section."]')].map((section) => {
+      const demo = section.querySelector('.gallery-demo');
+      return {
+        id: section.id,
+        failed: section.querySelector('.gallery-error') !== null,
+        empty: !demo || demo.children.length === 0,
+      };
+    }),
+  /** Visible overlay-like elements, remembered so a later call can tell which is new. */
+  rememberOverlays: (selector) => {
+    window.__galleryBefore = new Set(
+      [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility())
+    );
+  },
+  /** The first visible overlay-like element that was not there before; kept in `__galleryOverlay`. */
+  findNewOverlay: (selector) => {
+    const found = [...document.querySelectorAll(selector)].find(
+      (el) => el.checkVisibility() && !window.__galleryBefore.has(el)
+    );
+    window.__galleryOverlay = found ?? null;
+    return found !== undefined;
+  },
+  overlayGone: () => {
+    const el = window.__galleryOverlay;
+    return !el || !el.isConnected || !el.checkVisibility();
+  },
+  /** A CSS selector that identifies the overlay element. */
+  overlaySelector: () => {
+    const el = window.__galleryOverlay;
+    const parts = [];
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      if (node.id) {
+        parts.unshift(`#${CSS.escape(node.id)}`);
+        break;
+      }
+      const siblings = node.parentElement ? [...node.parentElement.children] : [node];
+      parts.unshift(`${node.localName}:nth-child(${siblings.indexOf(node) + 1})`);
+    }
+    return parts.join(' > ');
+  },
+  /** The section a violating element sits in, from its axe selector (outermost frame first). */
+  sectionOf: (selector) => {
+    const el = document.querySelector(selector);
+    const section = el?.closest('section[data-testid^="gallery.section."]');
+    return section ? section.id : null;
+  },
+  overflow: () => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }),
+};
+/* oxlint-enable no-undef */
+
+async function loadExceptions() {
+  const entries = JSON.parse(await readFile(EXCEPTIONS_FILE, 'utf8'));
+  if (!Array.isArray(entries)) throw new SetupError(`${EXCEPTIONS_FILE} must be a JSON array.`);
+  for (const [index, entry] of entries.entries()) {
+    const ok =
+      typeof entry?.rule === 'string' &&
+      typeof entry.section === 'string' &&
+      typeof entry.reason === 'string' &&
+      entry.reason !== '' &&
+      (entry.themes === undefined ||
+        (Array.isArray(entry.themes) && entry.themes.every((id) => THEMES.includes(id)))) &&
+      (entry.target === undefined || typeof entry.target === 'string');
+    if (!ok) {
+      throw new SetupError(
+        `${EXCEPTIONS_FILE} entry ${index} must be { rule, section, themes?, target?, reason } with a known theme list and a non-empty reason.`
+      );
+    }
+  }
+  return entries.map((entry) => ({ ...entry, matched: 0 }));
+}
+
+function findException(exceptions, { rule, section, theme, target }) {
+  return exceptions.find(
+    (entry) =>
+      entry.rule === rule &&
+      entry.section === section &&
+      (entry.themes === undefined || entry.themes.includes(theme)) &&
+      (entry.target === undefined || target.includes(entry.target))
+  );
+}
+
+/** Runs axe over `include` (selectors) or the whole page and folds new violations into `state`. */
+async function runAxe(page, state, include, fallbackSection) {
+  let builder = new AxeBuilder({ page }).withTags(AXE_TAGS);
+  if (include) for (const selector of include) builder = builder.include(selector);
+  const results = await builder.analyze();
+  for (const violation of results.violations) {
+    for (const node of violation.nodes) {
+      const target = node.target
+        .map((part) => (Array.isArray(part) ? part.join(' ') : part))
+        .join(' ');
+      const scoped = typeof node.target[0] === 'string' ? node.target[0] : null;
+      const section =
+        (scoped ? await page.evaluate(inPage.sectionOf, scoped).catch(() => null) : null) ??
+        fallbackSection ??
+        PAGE_SECTION;
+      const key = `${section}\u0000${violation.id}\u0000${target}`;
+      if (state.seen.has(key)) continue;
+      state.seen.add(key);
+      const contrast = [...node.any, ...node.all, ...node.none].find(
+        (check) => check.id === 'color-contrast'
+      )?.data;
+      const entry = findException(state.exceptions, {
+        rule: violation.id,
+        section,
+        theme: state.theme,
+        target,
+      });
+      if (entry) {
+        entry.matched += 1;
+        state.excepted += 1;
+        continue;
+      }
+      state.violations.push({
+        section,
+        rule: violation.id,
+        impact: violation.impact,
+        helpUrl: violation.helpUrl,
+        description: violation.help,
+        target,
+        contrast: contrast
+          ? `${contrast.fgColor} on ${contrast.bgColor}, ratio ${contrast.contrastRatio} (needs ${contrast.expectedContrastRatio})`
+          : null,
+      });
+    }
+  }
+}
+
+/** Checks one theme on a fresh page. Returns `{ failures, violations, excepted, overlays }`. */
+async function checkTheme(browser, baseUrl, theme, options) {
+  const { sections: selected, allSections, lightBg, exceptions } = options;
+  const failures = [];
+  const pageErrors = [];
+  const consoleErrors = [];
+  const failedRequests = [];
+  const foreignRequests = [];
+  // `system` follows the OS preference; emulate a light one so the result does not depend on the machine.
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('requestfailed', (request) =>
+      failedRequests.push(`${request.url()} (${request.failure()?.errorText ?? 'failed'})`)
+    );
+    page.on('response', (response) => {
+      if (response.status() >= 400) failedRequests.push(`${response.status()} ${response.url()}`);
+    });
+    page.on('request', (request) => {
+      const url = request.url();
+      if (/^(data|blob|about):/.test(url)) return;
+      if (new URL(url).origin !== baseUrl) foreignRequests.push(url);
+    });
+
+    await page.goto(`${baseUrl}/index.html?theme=${theme}`, { waitUntil: 'load' });
+    await page.waitForSelector('section[data-testid^="gallery.section."]', { timeout: 10_000 });
+
+    // Theme applied, and the colours really changed.
+    const applied = await page.evaluate(inPage.theme);
+    if (applied.dataTheme !== theme) {
+      failures.push(`data-theme is ${JSON.stringify(applied.dataTheme)}, expected "${theme}"`);
+    }
+    const expectedScheme = DARK_THEMES.has(theme) ? 'dark' : 'light';
+    if (applied.colorScheme !== expectedScheme) {
+      failures.push(`color-scheme is "${applied.colorScheme}", expected "${expectedScheme}"`);
+    }
+    if (applied.appBg === '') {
+      failures.push('--app-bg is empty on <html>: the tokens did not load');
+    } else if (theme === 'system' || theme === 'light') {
+      if (lightBg !== null && applied.appBg !== lightBg) {
+        failures.push(`--app-bg is ${applied.appBg} but the light theme's is ${lightBg}`);
+      }
+    } else if (applied.appBg === lightBg) {
+      failures.push(
+        `--app-bg is ${applied.appBg}, the same as the light theme: the theme changed no colour`
+      );
+    }
+    if (applied.pageBg === 'rgba(0, 0, 0, 0)') {
+      failures.push('the page background is transparent: --app-bg is not applied');
+    }
+
+    // Sections: the rendered set equals the files, and each demo rendered.
+    const rendered = await page.evaluate(inPage.sections);
+    const renderedIds = rendered.map((section) => section.id).toSorted();
+    const missing = allSections.filter((id) => !renderedIds.includes(id));
+    const extra = renderedIds.filter((id) => !allSections.includes(id));
+    if (missing.length > 0)
+      failures.push(`sections with a file but not rendered: ${missing.join(', ')}`);
+    if (extra.length > 0) failures.push(`sections rendered without a file: ${extra.join(', ')}`);
+    for (const id of selected) {
+      const found = rendered.find((section) => section.id === id);
+      if (!found) continue;
+      if (found.failed)
+        failures.push(
+          `section "${id}" is in the shell's error state ("This section failed to render")`
+        );
+      else if (found.empty) failures.push(`section "${id}" rendered an empty demo`);
+    }
+
+    const state = { theme, exceptions, seen: new Set(), violations: [], excepted: 0 };
+    const full = selected.length === allSections.length;
+    const include = full ? null : selected.map((id) => `section[id="${id}"]`);
+    await runAxe(page, state, include, null);
+
+    // Overlays: open each trigger, run axe with the overlay included, close it with Escape.
+    let overlays = 0;
+    for (const id of selected) {
+      const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
+      const count = await triggers.count();
+      for (let index = 0; index < count; index += 1) {
+        const trigger = triggers.nth(index);
+        const label = `${id} trigger ${index + 1} ("${((await trigger.textContent()) ?? '').trim().slice(0, 40)}")`;
+        overlays += 1;
+        try {
+          await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
+          await trigger.click({ timeout: 5000 });
+          await page
+            .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
+            .catch(() => {
+              throw new Error('opened no overlay');
+            });
+          const overlaySelector = await page.evaluate(inPage.overlaySelector);
+          await runAxe(page, state, include ? [...include, overlaySelector] : null, id);
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
+            throw new Error('did not close on Escape');
+          });
+        } catch (error) {
+          failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+    }
+
+    // Reflow, in the light theme only.
+    if (theme === 'light') {
+      await page.setViewportSize({ width: 320, height: 800 });
+      const { scrollWidth, clientWidth } = await page.evaluate(inPage.overflow);
+      if (scrollWidth > clientWidth) {
+        failures.push(
+          `at 320 CSS px the document scrolls horizontally (scrollWidth ${scrollWidth} > ${clientWidth})`
+        );
+      }
+    }
+
+    if (pageErrors.length > 0) failures.push(`page errors:\n      ${pageErrors.join('\n      ')}`);
+    if (consoleErrors.length > 0)
+      failures.push(`console errors:\n      ${consoleErrors.join('\n      ')}`);
+    if (failedRequests.length > 0)
+      failures.push(`failed requests:\n      ${failedRequests.join('\n      ')}`);
+    if (foreignRequests.length > 0) {
+      failures.push(`requests to another origin:\n      ${foreignRequests.join('\n      ')}`);
+    }
+    return { failures, violations: state.violations, excepted: state.excepted, overlays };
+  } finally {
+    await context.close();
+  }
+}
+
+/** The light theme's `--app-bg`, the reference the other themes must differ from. */
+async function readLightBackground(browser, baseUrl) {
+  const context = await browser.newContext({ colorScheme: 'light' });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${baseUrl}/index.html?theme=light`, { waitUntil: 'load' });
+    return (await page.evaluate(inPage.theme)).appBg || null;
+  } finally {
+    await context.close();
+  }
+}
+
+function printViolations(theme, violations) {
+  const bySection = Map.groupBy(violations, (violation) => violation.section);
+  for (const [section, inSection] of bySection) {
+    for (const [rule, byRule] of Map.groupBy(inSection, (violation) => violation.rule)) {
+      const first = byRule[0];
+      console.error(`    [${theme}] ${section}: ${rule} (${first.impact}) ${first.description}`);
+      for (const violation of byRule) {
+        console.error(`        ${violation.target}`);
+        if (violation.contrast) console.error(`          ${violation.contrast}`);
+      }
+      console.error(`        ${first.helpUrl}`);
+    }
+  }
+}
+
+async function main() {
+  const { values } = parseCliArgsOrExit(
+    {
+      theme: { type: 'string' },
+      section: { type: 'string' },
+      'skip-build': { type: 'boolean' },
+    },
+    { usage: USAGE }
+  );
+  const allSections = sectionFileIds();
+  const themes = values.theme === undefined ? THEMES : splitList(values.theme);
+  const sections = values.section === undefined ? allSections : splitList(values.section);
+  const unknown = [
+    ...themes.filter((id) => !THEMES.includes(id)).map((id) => `theme "${id}"`),
+    ...sections.filter((id) => !allSections.includes(id)).map((id) => `section "${id}"`),
+  ];
+  if (unknown.length > 0 || themes.length === 0 || sections.length === 0) {
+    console.error(
+      `${unknown.length > 0 ? `Unknown ${unknown.join(', ')}.` : 'Empty list.'}\n${USAGE}\n  sections: ${allSections.join(', ')}`
+    );
+    process.exit(2);
+  }
+
+  if (!values['skip-build']) {
+    const build = spawnSync('pnpm', ['--filter', 'gallery...', 'run', 'build'], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+    if (build.error || build.status !== 0) {
+      throw new SetupError('the gallery build failed (pnpm --filter gallery... run build).');
+    }
+  }
+  if (!existsSync(join(DIST_DIR, 'index.html'))) {
+    throw new SetupError(
+      'examples/gallery/dist/index.html does not exist. Run without --skip-build, or: pnpm --filter gallery... run build'
+    );
+  }
+  const exceptions = await loadExceptions();
+
+  let server = null;
+  let browser = null;
+  const closeAll = async () => {
+    await browser?.close().catch(() => {});
+    if (server) await stopStaticServer(server);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.once(signal, () => {
+      void closeAll().finally(() => process.exit(128 + osConstants.signals[signal]));
+    });
+  }
+
+  let failed = false;
+  try {
+    server = await startStaticServer(DIST_DIR);
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+      browser = await chromium.launch();
+    } catch (error) {
+      throw new SetupError(
+        `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
+      );
+    }
+
+    const lightBg = await readLightBackground(browser, baseUrl);
+    for (const theme of themes) {
+      const result = await checkTheme(browser, baseUrl, theme, {
+        sections,
+        allSections,
+        lightBg,
+        exceptions,
+      });
+      const problems = result.failures.length + result.violations.length;
+      if (problems === 0) {
+        console.log(
+          `ok   ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
+            (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
+        );
+        continue;
+      }
+      failed = true;
+      console.error(
+        `FAIL ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
+      );
+      for (const failure of result.failures) console.error(`    ${failure}`);
+      printViolations(theme, result.violations);
+    }
+
+    if (values.theme === undefined && values.section === undefined) {
+      const stale = exceptions.filter((entry) => entry.matched === 0);
+      for (const entry of stale) {
+        failed = true;
+        console.error(
+          `FAIL stale exception: ${JSON.stringify({ rule: entry.rule, section: entry.section, themes: entry.themes, target: entry.target })} matched nothing; remove it from scripts/gallery-axe-exceptions.json`
+        );
+      }
+    }
+  } finally {
+    await closeAll();
+  }
+  console.log(failed ? 'check:gallery FAILED' : 'check:gallery passed');
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch((error) => {
+  if (error instanceof SetupError) {
+    console.error(`check:gallery: ${error.message}`);
+    process.exitCode = 2;
+  } else {
+    console.error('check:gallery: unhandled error:', error);
+    process.exitCode = 1;
+  }
+});
