@@ -73,7 +73,8 @@ export interface GallerySection {
 
 - `id` is the file name without `.ts` and the module name in `@statebloom/ui/<module>` (the
   "Module / subpath" column of the table in `packages/ui/README.md`): `button`, `radio-card`,
-  `date-picker`. It becomes the `<section>`'s `id`, its `data-testid` (`gallery.section.<id>`) and
+  `date-picker`. When the module name is camelCase (`emptyState`, `errorState`), the id and the file
+  name are its kebab-case form (`empty-state`) and `module` keeps the camelCase specifier. It becomes the `<section>`'s `id`, its `data-testid` (`gallery.section.<id>`) and
   the table of contents link, so it must be unique.
 - `group` decides where the section appears. Groups appear in the order of the union above; within a
   group sections are sorted by `title`.
