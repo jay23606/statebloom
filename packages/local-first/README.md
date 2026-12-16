@@ -90,7 +90,7 @@ pnpm --filter reference-consumer test
 
 This section states what the package does and does not do when a write meets a server. Each claim
 names the code or test that proves it; paths are relative to `src/`. The same statement is on the
-docs site as [Sync and conflict policy](https://statebloom-docs.pages.dev/local-first-sync/).
+docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-sync/).
 
 ### Conflict policy: the server decides, the client never merges
 

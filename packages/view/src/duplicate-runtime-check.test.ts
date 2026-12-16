@@ -18,9 +18,7 @@ describe('recordRuntimeCopy', () => {
     expect(message?.startsWith('[SB103] ')).toBe(true);
     expect(message).toContain('0.1.0');
     expect(message).toContain('0.1.1');
-    expect(message).toContain(
-      'https://statebloom-docs.pages.dev/diagnostics/#duplicate-runtime-copies'
-    );
+    expect(message).toContain('https://docs.statebloom.dev/diagnostics/#duplicate-runtime-copies');
     recordRuntimeCopy('0.1.2', ledger, warn); // a third copy does not repeat the warning
     expect(warn).toHaveBeenCalledTimes(1);
   });

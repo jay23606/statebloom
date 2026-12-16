@@ -5,7 +5,7 @@ import { type ExportRecord, runHelp } from './help-cli.js';
 
 const EXPORTS: readonly ExportRecord[] = [
   {
-    docs: 'https://statebloom-docs.pages.dev/api/view/#signal',
+    docs: 'https://docs.statebloom.dev/api/view/#signal',
     importPath: '@statebloom/view',
     kind: 'function',
     name: 'signal',
@@ -13,7 +13,7 @@ const EXPORTS: readonly ExportRecord[] = [
     summary: 'Creates a reactive cell.',
   },
   {
-    docs: 'https://statebloom-docs.pages.dev/api/view/#signalstate',
+    docs: 'https://docs.statebloom.dev/api/view/#signalstate',
     importPath: '@statebloom/view',
     kind: 'type',
     name: 'SignalState',
@@ -39,7 +39,7 @@ describe('statebloom-help', () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain('Bare signal read in a template interpolation');
     expect(result.out).toContain('Write ${count()} instead of ${count}');
-    expect(result.out).toContain('https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read');
+    expect(result.out).toContain('https://docs.statebloom.dev/diagnostics/#bare-signal-read');
   });
 
   it('resolves every registered code, without an export index', () => {
@@ -56,7 +56,7 @@ describe('statebloom-help', () => {
     expect(result.out).toContain('signal  (function, from @statebloom/view)');
     expect(result.out).toContain('Creates a reactive cell.');
     expect(result.out).toContain('function signal<T>(initial: T): Signal<T>');
-    expect(result.out).toContain('https://statebloom-docs.pages.dev/api/view/#signal');
+    expect(result.out).toContain('https://docs.statebloom.dev/api/view/#signal');
     expect(result.out).not.toContain('SignalState');
   });
 
@@ -75,7 +75,7 @@ describe('statebloom-help', () => {
 
   it('resolves a concept word to the exports whose description mentions it', () => {
     const roving: ExportRecord = {
-      docs: 'https://statebloom-docs.pages.dev/api/view/#rovingtabindexcontroller',
+      docs: 'https://docs.statebloom.dev/api/view/#rovingtabindexcontroller',
       importPath: '@statebloom/view',
       kind: 'class',
       name: 'RovingTabindexController',

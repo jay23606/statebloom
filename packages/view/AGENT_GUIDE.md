@@ -2,7 +2,7 @@
 
 This file ships inside the `@statebloom/view` package and matches the installed version. It is generated from the canonical StateBloom documentation.
 
-It covers authoring rules that TypeScript does not catch, verbatim, for quick reference while writing StateBloom code. For anything not covered here, see the canonical docs: https://statebloom-docs.pages.dev/
+It covers authoring rules that TypeScript does not catch, verbatim, for quick reference while writing StateBloom code. For anything not covered here, see the canonical docs: https://docs.statebloom.dev/
 
 Before guessing an export or a diagnostic, ask: `npx statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
 
@@ -26,7 +26,7 @@ that names the signal (when it has a debug name) and says to call it: this cover
 attribute interpolation, `String(count)` and a string template literal. Production builds do not
 check, so the diagnostic costs a shipped application nothing.
 
-See: https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read.
+See: https://docs.statebloom.dev/diagnostics/#bare-signal-read.
 
 ---
 
@@ -40,7 +40,7 @@ therefore still loses focus, element state, and CSS transitions. The owned answe
 a `key`/`.key`/`?key` attribute inside an `html` template does nothing — reach for `keyedRepeat`
 instead.
 
-See: https://statebloom-docs.pages.dev/diagnostics/#inert-key-attribute.
+See: https://docs.statebloom.dev/diagnostics/#inert-key-attribute.
 
 ---
 

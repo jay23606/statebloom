@@ -15,7 +15,8 @@
 //
 // `statebloom-docs` is the Cloudflare Pages project the Deploy docs workflow
 // (.github/workflows/deploy-docs.yml; site/README.md "Deploy") publishes to;
-// `<project-name>.pages.dev` is the domain Cloudflare Pages assigns by default on first deploy.
-// When a custom domain is configured, update this, rebuild the site (`pnpm run build:site`), and
-// update `public/llms.txt` to match.
-export const SITE_URL = 'https://statebloom-docs.pages.dev';
+// `docs.statebloom.dev` is the custom domain attached to that project. The project also answers
+// at `statebloom-docs.pages.dev`, the name Cloudflare Pages assigns by default; nothing that ships
+// names it. To change the origin, update this, every file publish-readiness.test.ts lists, and
+// `public/llms.txt`, then rebuild the site (`pnpm run build:site`).
+export const SITE_URL = 'https://docs.statebloom.dev';

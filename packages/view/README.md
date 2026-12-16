@@ -650,7 +650,7 @@ by an effect from another). `@statebloom/ui`, `@statebloom/router` and `@statebl
 `@statebloom/view` as a **peer dependency** (`^0.1.0`): install it once in your app and the package manager
 reports a version outside the range at install time instead of nesting a second copy. In development, loading a
 second copy logs one `console.warn` naming both versions; production bundles contain no warning code. See
-[Duplicate runtime copies](https://statebloom-docs.pages.dev/diagnostics/#duplicate-runtime-copies).
+[Duplicate runtime copies](https://docs.statebloom.dev/diagnostics/#duplicate-runtime-copies).
 
 ## Size budget
 
@@ -886,7 +886,7 @@ by `configureTagPrefix()` is safe; importing the package registers nothing.
 `configureTagPrefix` is process-/module-wide (there is no per-`createApp()`-instance prefix; see
 [DESIGN.md](./DESIGN.md), `define-element.ts`, for the multi-version reasoning), so call it once, early,
 at your app's own bootstrap, not per component. Full mechanism and the collision-safety contract:
-[Custom-element registration safety](https://statebloom-docs.pages.dev/diagnostics/#custom-element-registration-safety)
+[Custom-element registration safety](https://docs.statebloom.dev/diagnostics/#custom-element-registration-safety)
 and [ADR-0006 §2](../../adrs/0006-reactive-controller-protocol-scoped-registry.md).
 
 ## Using StateBloom with a coding agent

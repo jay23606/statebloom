@@ -66,7 +66,7 @@ describe('installUnregisteredElementCheck', () => {
       '[SB101] <sb-todo-view> is in the DOM but no custom element is registered for it — ' +
         'did you forget to call its defineX()/pass a tag? Fix: call defineView({ tag: "sb-todo-view", ... }) ' +
         'or defineElement("sb-todo-view", Class), and import the module that does. See: ' +
-        'https://statebloom-docs.pages.dev/diagnostics/#unregistered-custom-element.'
+        'https://docs.statebloom.dev/diagnostics/#unregistered-custom-element.'
     );
   });
 
@@ -76,7 +76,7 @@ describe('installUnregisteredElementCheck', () => {
   // scripts/check-diagnostic-doc-anchors.ts registry gate.
   it('names a public docs-site anchor pointing at its documentation', () => {
     expect(unregisteredElementMessage('sb-todo-view')).toContain(
-      'https://statebloom-docs.pages.dev/diagnostics/#'
+      'https://docs.statebloom.dev/diagnostics/#'
     );
   });
 

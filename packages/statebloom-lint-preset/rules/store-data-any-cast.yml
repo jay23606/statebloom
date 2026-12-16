@@ -21,7 +21,7 @@ severity: error
 message: >-
   [SB501] `any` on store data drops the type the store already has. Type the store
   (createLocalStore<Todo>(...)) and read store.project(id)?.value as that type, or parse the value.
-  See: https://statebloom-docs.pages.dev/diagnostics/#store-data-any-cast
+  See: https://docs.statebloom.dev/diagnostics/#store-data-any-cast
 utils:
   store-read:
     kind: call_expression

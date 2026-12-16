@@ -25,7 +25,7 @@ language: TypeScript
 severity: error
 message: >-
   [SB201] Bare signal `$X` in an html`` template renders the signal function, not its value. Call it:
-  `${$X()}`. See: https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read
+  `${$X()}`. See: https://docs.statebloom.dev/diagnostics/#bare-signal-read
 note: To hand the signal itself to an element, use a property binding (`.prop=${signal}`).
 utils:
   signal-call:

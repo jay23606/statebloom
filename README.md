@@ -25,7 +25,7 @@ for StateBloom's authoring patterns), `@statebloom/testing` for component tests,
 that run real elements in Chromium, WebKit and Firefox and inside other frameworks, and an
 `AGENT_GUIDE.md` shipped inside `@statebloom/view`.
 
-[Compared with Lit, Solid and Preact Signals](https://statebloom-docs.pages.dev/comparison/) says
+[Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/) says
 where StateBloom differs from its closest relatives, when each of them is the better choice, and what
 StateBloom is not: not a CRDT library, not a database and not a full framework.
 

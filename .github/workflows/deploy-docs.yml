@@ -1,5 +1,5 @@
 # Builds the docs site and deploys it to the Cloudflare Pages project `statebloom-docs`
-# (https://statebloom-docs.pages.dev, the origin site/scripts/lib/site-url.mjs names), on a manual
+# (served at https://docs.statebloom.dev, the origin site/scripts/lib/site-url.mjs names), on a manual
 # dispatch only. Nothing deploys on a push: the site changes when a maintainer dispatches this
 # workflow from the Actions tab.
 #
