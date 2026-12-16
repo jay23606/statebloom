@@ -100,6 +100,8 @@ describe('@statebloom/ui/merge', () => {
         'shadow-none text-xs duration-200 ease-in'
       )
     ).toBe('shadow-none text-xs duration-200 ease-in');
+    expect(cn('z-overlay shadow-toast', 'z-auto shadow-overlay')).toBe('z-auto shadow-overlay');
+    expect(cn('z-auto', 'z-toast')).toBe('z-toast');
     expect(cn('p-4', false, ['m-2', null], { 'p-8': true })).toBe('m-2 p-8');
   });
 

@@ -54,6 +54,10 @@
     --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
     --shadow-raised: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08);
     --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    --shadow-toast: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+    --z-index-raised: 10;
+    --z-index-overlay: 50;
+    --z-index-toast: 100;
   }
 }
 .\@container {
@@ -154,6 +158,15 @@
 }
 .left-2 {
   left: calc(var(--spacing) * 2);
+}
+.z-overlay {
+  z-index: var(--z-index-overlay);
+}
+.z-raised {
+  z-index: var(--z-index-raised);
+}
+.z-toast {
+  z-index: var(--z-index-toast);
 }
 .col-start-1 {
   grid-column-start: 1;
@@ -1169,6 +1182,14 @@
     var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
     var(--tw-ring-shadow), var(--tw-shadow);
 }
+.shadow-toast {
+  --tw-shadow:
+    0 20px 25px -5px var(--tw-shadow-color, rgb(0 0 0 / 0.12)),
+    0 8px 10px -6px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+}
 .ring {
   --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1px + var(--tw-ring-offset-width))
     var(--tw-ring-color, currentcolor);
@@ -1498,6 +1519,9 @@
 }
 .focus\:top-2:focus {
   top: calc(var(--spacing) * 2);
+}
+.focus\:z-toast:focus {
+  z-index: var(--z-index-toast);
 }
 .focus\:rounded-\[var\(--radius-md\)\]:focus {
   border-radius: var(--radius-md);

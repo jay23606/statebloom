@@ -171,8 +171,9 @@ only**; the `@statebloom/view` core takes no `tailwind-merge` dependency (it shi
 `dialog` 9,667 → ≤ 11,100; the merge entry alone is 9,904. The test also fails if any of these
 entries contains `tailwind-merge`.
 
-`cn` is configured with this package's own `@theme` tokens (`shadow-raised`/`shadow-overlay`,
-`text-2xs`, `duration-fast`, `ease-standard`), so a consumer `shadow-none`, `text-xs` or `duration-200`
+`cn` is configured with this package's own `@theme` tokens (`shadow-raised`/`shadow-overlay`/`shadow-toast`,
+`z-raised`/`z-overlay`/`z-toast`, `text-2xs`, `duration-fast`, `ease-standard`), so a consumer
+`shadow-none`, `text-xs`, `duration-200` or z-index class
 replaces the default instead of sitting beside it. Every factory with a `class` option, including
 `skeleton`, `spinner`, `emptyState` and `errorState`, merges through it.
 
@@ -191,7 +192,8 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
 equivalents of a calm-light palette (a coherent, accessible baseline), plus a dark and a
 high-contrast variant of the same token names. It is a **starting point, not a design system**: no
-density/motion/z-index scales, no 12-step ramps, no named brand themes. An adopter re-points a single
+density or motion scales, no layer tiers beyond the three the primitives use, no 12-step ramps, no
+named brand themes. An adopter re-points a single
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
 richer theme stylesheet (named themes, 12-step OKLCH ramps, a density knob) as the source of
 truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
@@ -376,8 +378,9 @@ utility, so `bg-success`, `text-app-fg`, `border-border-control` and
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.
 
-Elevation (`--shadow-raised`, `--shadow-overlay`) and the radii sit outside the theme columns: those
-are theme-independent literals.
+Elevation (`--shadow-raised`, `--shadow-overlay`, `--shadow-toast`), the layer tiers
+(`--z-index-raised` 10, `--z-index-overlay` 50, `--z-index-toast` 100) and the radii sit outside the
+theme columns: those are theme-independent literals.
 
 ### Figma and Style Dictionary are optional
 
