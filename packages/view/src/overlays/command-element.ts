@@ -123,6 +123,10 @@ export function filterCommandItems(
 // targets. Same approach as `combobox.ts`'s `comboboxSeq`.
 let commandSeq = 0;
 
+// The bordered box around the results grid, and around the empty message that replaces it.
+const resultsBoxClass =
+  'max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]';
+
 /**
  * The headless command view: owns query + active-row state and renders the combobox/grid markup
  * directly into `host`. A controller (not a base class) so a host element can compose it without a
@@ -244,18 +248,22 @@ class CommandView {
         <div
           aria-label=${config.label}
           aria-rowcount=${filtered.length}
-          class="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]"
+          class=${resultsBoxClass}
+          ?hidden=${filtered.length === 0}
           id=${this.#gridId}
           role="grid"
         >
-          ${
-            filtered.length === 0
-              ? html`<div class="px-4 py-6 text-sm text-[color:var(--text-muted)]">
-                  ${config.emptyLabel ?? DEFAULT_EMPTY_LABEL}
-                </div>`
-              : filtered.map((item, index) => this.#renderRow(item, index))
-          }
+          ${filtered.map((item, index) => this.#renderRow(item, index))}
         </div>
+        ${
+          // The empty message sits beside the hidden grid, not in it: a `role="grid"` may own only
+          // rows, and the live region above already announces the zero count.
+          filtered.length === 0
+            ? html`<div class="${resultsBoxClass} px-4 py-6 text-sm text-[color:var(--text-muted)]">
+                ${config.emptyLabel ?? DEFAULT_EMPTY_LABEL}
+              </div>`
+            : nothing
+        }
       </div>
     `;
   }
@@ -268,7 +276,7 @@ class CommandView {
     const isActive = index === this.#activeIndex;
     const stateClass = isActive
       ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent-soft-text)]'
-      : 'text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
+      : 'bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
     const disabledClass = item.disabled === true ? 'cursor-not-allowed opacity-60' : '';
     return html`
       <div

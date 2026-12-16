@@ -277,6 +277,22 @@ describe('command primitive — filtering', () => {
     expect(grid(el).getAttribute('aria-rowcount')).toBe('0');
     expect(el.textContent).toContain('No commands match.');
   });
+
+  // `role="grid"` may own only rows (axe `aria-required-children`), so the empty message is not a
+  // child of the grid; the grid is hidden while it has no rows and comes back when rows match again.
+  it('keeps the empty message out of the grid and hides the row-less grid', () => {
+    const { el, input } = mount({ emptyLabel: 'No commands match.' });
+    type(input, 'zzz-nope');
+    expect(grid(el).children).toHaveLength(0);
+    expect(grid(el).hidden).toBe(true);
+    expect(grid(el).textContent).not.toContain('No commands match.');
+    type(input, 'members');
+    expect(grid(el).hidden).toBe(false);
+    for (const child of Array.from(grid(el).children)) {
+      expect(child.getAttribute('role')).toBe('row');
+    }
+    expect(el.textContent).not.toContain('No commands match.');
+  });
 });
 
 describe('command primitive — announcements and rendered state', () => {
