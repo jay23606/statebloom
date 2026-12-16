@@ -11,7 +11,7 @@ import { defineView } from './define-view.js';
 import { render } from './render.js';
 import { signalStringifiedMessage } from './signal-stringify-check.js';
 
-const ANCHOR = 'https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read';
+const ANCHOR = 'https://docs.statebloom.dev/diagnostics/#bare-signal-read';
 
 afterEach(() => {
   cleanup();

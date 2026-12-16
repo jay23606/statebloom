@@ -35,7 +35,7 @@ message: >-
   `container.append(el)`, return a disposer that removes it), or build a real `new MountHost(render)`
   whose render callback does the painting and call `host.connect()` / `host.disconnect()`. An empty
   `new MountHost(() => {})` satisfies nothing. See:
-  https://statebloom-docs.pages.dev/diagnostics/#mount-host-compose
+  https://docs.statebloom.dev/diagnostics/#mount-host-compose
 rule:
   kind: function_declaration
   has:

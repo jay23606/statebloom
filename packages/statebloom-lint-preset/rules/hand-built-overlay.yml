@@ -27,7 +27,7 @@ message: >-
   [SB403] Hand-built overlay. Use dialog(), alertDialog() or drawer() from @statebloom/ui, or
   <sb-popover>, <sb-menu>, <sb-tooltip>, <sb-select> or <sb-combobox> from @statebloom/view: they
   handle focus, dismissal, stacking and ARIA. See:
-  https://statebloom-docs.pages.dev/diagnostics/#hand-built-overlay
+  https://docs.statebloom.dev/diagnostics/#hand-built-overlay
 rule:
   any:
     - kind: string_fragment

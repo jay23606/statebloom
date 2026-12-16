@@ -255,7 +255,8 @@ Every package under `packages/` is in `PUBLIC_PACKAGES`, after each workspace pa
 ## Deploying the docs
 
 The docs site (`site/`) is served by the Cloudflare Pages project `statebloom-docs` at
-`https://statebloom-docs.pages.dev`. It is deployed by the Deploy docs workflow
+`https://docs.statebloom.dev`, a custom domain attached to the project (its default name,
+`statebloom-docs.pages.dev`, serves the same site). It is deployed by the Deploy docs workflow
 (`.github/workflows/deploy-docs.yml`), dispatched by hand from the Actions tab of
 `statebloom/statebloom` on `main`. Nothing deploys on a push, and a dispatch from another branch
 fails before it builds.

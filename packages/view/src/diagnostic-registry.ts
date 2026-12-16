@@ -22,7 +22,7 @@
 // `diagnostic-registry.test.ts` checks `url` against `DIAGNOSTICS_PAGE_URL` and `anchor`.
 
 /** Where a diagnostic's section lives. */
-export const DIAGNOSTICS_PAGE_URL = 'https://statebloom-docs.pages.dev/diagnostics/';
+export const DIAGNOSTICS_PAGE_URL = 'https://docs.statebloom.dev/diagnostics/';
 
 /** One diagnostic: its stable code, its docs anchor and the exact rewrite that fixes it. */
 export interface DiagnosticEntry {
@@ -51,7 +51,7 @@ export const UNREGISTERED_ELEMENT = {
     'Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.',
   sources: ['packages/view/src/define-unregistered-element-check.ts'],
   title: 'Unregistered custom element in the DOM',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#unregistered-custom-element',
+  url: 'https://docs.statebloom.dev/diagnostics/#unregistered-custom-element',
 } as const satisfies DiagnosticEntry;
 
 /** SB102: defineElement()/defineView() collision (same tag, different class; same class, second tag). */
@@ -63,7 +63,7 @@ export const REGISTRATION_COLLISION = {
     'Give each component its own tag name, define a subclass for the second tag, or pass an onCollision option.',
   sources: ['packages/view/src/define-element.ts'],
   title: 'Custom-element registration safety',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#custom-element-registration-safety',
+  url: 'https://docs.statebloom.dev/diagnostics/#custom-element-registration-safety',
 } as const satisfies DiagnosticEntry;
 
 /** SB103: a second copy of `@statebloom/view` on the page. */
@@ -75,7 +75,7 @@ export const DUPLICATE_RUNTIME = {
     'Install one copy: declare @statebloom/view once in your app, let @statebloom/ui, router and devtools use it as a peer, and find the second copy with `pnpm why @statebloom/view`.',
   sources: ['packages/view/src/duplicate-runtime-check.ts'],
   title: 'Duplicate runtime copies',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#duplicate-runtime-copies',
+  url: 'https://docs.statebloom.dev/diagnostics/#duplicate-runtime-copies',
 } as const satisfies DiagnosticEntry;
 
 /** SB104: a MountHost whose controllers keep requesting updates and never settle. */
@@ -87,7 +87,7 @@ export const MOUNT_HOST_FLUSH_LOOP = {
     'Make the controller request an update only in response to a state change, never unconditionally from hostUpdated().',
   sources: ['packages/view/src/define-view-errors.ts'],
   title: 'MountHost update loop',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#mount-host-flush-loop',
+  url: 'https://docs.statebloom.dev/diagnostics/#mount-host-flush-loop',
 } as const satisfies DiagnosticEntry;
 
 /** SB105: a defineView element whose controllers keep requesting updates and never settle. */
@@ -99,7 +99,7 @@ export const DEFINE_VIEW_FLUSH_LOOP = {
     'Make the controller request an update only in response to a state change, never unconditionally from hostUpdated().',
   sources: ['packages/view/src/define-view-errors.ts'],
   title: 'defineView update loop',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#define-view-flush-loop',
+  url: 'https://docs.statebloom.dev/diagnostics/#define-view-flush-loop',
 } as const satisfies DiagnosticEntry;
 
 /** SB106: an exported `mount*` function that neither composes a `MountHost` nor places an element that owns one. Lint only. */
@@ -111,7 +111,7 @@ export const MOUNT_HOST_COMPOSE = {
     'Create the element your class defines and append it, or build a real new MountHost(render) and call host.connect() and host.disconnect(); an empty new MountHost(() => {}) satisfies nothing.',
   sources: ['packages/statebloom-lint-preset/rules/mount-host-compose.yml'],
   title: 'mount function without a MountHost',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#mount-host-compose',
+  url: 'https://docs.statebloom.dev/diagnostics/#mount-host-compose',
 } as const satisfies DiagnosticEntry;
 
 /** SB201: a signal accessor interpolated into a template or string instead of called. */
@@ -126,7 +126,7 @@ export const BARE_SIGNAL_READ = {
     'packages/statebloom-lint-preset/rules/bare-signal-read.yml',
   ],
   title: 'Bare signal read in a template interpolation',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read',
+  url: 'https://docs.statebloom.dev/diagnostics/#bare-signal-read',
 } as const satisfies DiagnosticEntry;
 
 /** SB202: a `key=` attribute in an `html` template, which reconciles nothing. */
@@ -140,7 +140,7 @@ export const INERT_KEY_ATTRIBUTE = {
     'packages/statebloom-lint-preset/rules/inert-key-attribute.yml',
   ],
   title: 'Inert key= attribute in an html template',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#inert-key-attribute',
+  url: 'https://docs.statebloom.dev/diagnostics/#inert-key-attribute',
 } as const satisfies DiagnosticEntry;
 
 /** SB203: a signal or prop read at the top level of `state()`, outside any tracking scope. */
@@ -152,7 +152,7 @@ export const UNTRACKED_STATE_READ = {
     'Read the signal inside computed(), effect(), template() or a returned closure, or wrap a deliberate snapshot in untrack() or .peek().',
   sources: ['packages/view/src/strict-read-check.ts'],
   title: 'Signal read at the top level of state()',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#top-level-signal-read',
+  url: 'https://docs.statebloom.dev/diagnostics/#top-level-signal-read',
 } as const satisfies DiagnosticEntry;
 
 /** SB204: a `setInterval` callback that polls a signal instead of reacting to it. Lint only. */
@@ -164,7 +164,7 @@ export const SIGNAL_POLLING = {
     'Read the signal in effect(() => ...) to act when it changes, or derive a value with computed(), instead of polling it with setInterval.',
   sources: ['packages/statebloom-lint-preset/rules/signal-polling.yml'],
   title: 'Polling a signal with setInterval',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#signal-polling',
+  url: 'https://docs.statebloom.dev/diagnostics/#signal-polling',
 } as const satisfies DiagnosticEntry;
 
 /** SB205: an effect, computed or reducer that triggers itself, or a graph that never settles. */
@@ -176,7 +176,7 @@ export const REACTIVE_CYCLE = {
     'Break the loop: write to a signal an effect does not read, move the write out of the effect, or read it with .peek() or untrack().',
   sources: ['packages/view/src/signals.ts'],
   title: 'Reactive cycle',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#reactive-cycle',
+  url: 'https://docs.statebloom.dev/diagnostics/#reactive-cycle',
 } as const satisfies DiagnosticEntry;
 
 /** SB301: a host framework turned an `on*` callback prop into an event listener. */
@@ -188,7 +188,7 @@ export const CALLBACK_PROP_INTERCEPTED = {
     'Assign the callback as a DOM property (a ref in React and Svelte, .onX= in Vue, prop:onX= in Solid) instead of an event binding.',
   sources: ['packages/view/src/define-view-callback-collision-check.ts'],
   title: 'Callback prop taken for an event listener',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#callback-prop-intercepted',
+  url: 'https://docs.statebloom.dev/diagnostics/#callback-prop-intercepted',
 } as const satisfies DiagnosticEntry;
 
 /** SB302: an attribute value the prop's parse or validate rejected. */
@@ -200,7 +200,7 @@ export const INVALID_ATTRIBUTE_VALUE = {
     'Pass a value the prop declaration accepts (its parse and validate), or remove the attribute to use the declared default.',
   sources: ['packages/view/src/define-view-attributes.ts'],
   title: 'Invalid attribute value',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#invalid-attribute-value',
+  url: 'https://docs.statebloom.dev/diagnostics/#invalid-attribute-value',
 } as const satisfies DiagnosticEntry;
 
 /** SB303: `emit()` of an event the definition does not declare. */
@@ -211,7 +211,7 @@ export const UNDECLARED_EVENT = {
   rewrite: "Declare the event in the definition's events option, or emit a name that is declared.",
   sources: ['packages/view/src/define-view-element.ts'],
   title: 'Emitting an undeclared event',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#undeclared-event',
+  url: 'https://docs.statebloom.dev/diagnostics/#undeclared-event',
 } as const satisfies DiagnosticEntry;
 
 /** SB401: `createVirtualList` selection or edits keyed by rank because `rowId` is missing. */
@@ -222,7 +222,7 @@ export const VLIST_RANK_IDENTITY = {
   rewrite: 'Pass rowId: (row) => row.id to createVirtualList.',
   sources: ['packages/view/src/virtual-list.ts'],
   title: 'Virtual list without a row identity',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#virtual-list-row-identity',
+  url: 'https://docs.statebloom.dev/diagnostics/#virtual-list-row-identity',
 } as const satisfies DiagnosticEntry;
 
 /** SB402: `icon()` of a name nothing registered. */
@@ -233,7 +233,7 @@ export const UNREGISTERED_ICON = {
   rewrite: 'Register the icon with registerIcons({ name: entry }) at boot, or correct the name.',
   sources: ['packages/view/src/icon.ts'],
   title: 'Unregistered icon name',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#unregistered-icon',
+  url: 'https://docs.statebloom.dev/diagnostics/#unregistered-icon',
 } as const satisfies DiagnosticEntry;
 
 /** SB403: a dialog, menu, popover or tooltip built by hand where a primitive exists. Lint only. */
@@ -245,7 +245,7 @@ export const HAND_BUILT_OVERLAY = {
     'Use dialog(), alertDialog() or drawer() from @statebloom/ui, or sb-popover, sb-menu, sb-tooltip, sb-select or sb-combobox from @statebloom/view.',
   sources: ['packages/statebloom-lint-preset/rules/hand-built-overlay.yml'],
   title: 'Hand-built overlay',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#hand-built-overlay',
+  url: 'https://docs.statebloom.dev/diagnostics/#hand-built-overlay',
 } as const satisfies DiagnosticEntry;
 
 /** SB501: `as any` or `: any` on data read from a local-first store. Lint only. */
@@ -257,7 +257,7 @@ export const STORE_DATA_ANY_CAST = {
     'Type the store (createLocalStore<Todo>(...)) and use the typed projection, or parse the value, instead of casting it to any.',
   sources: ['packages/statebloom-lint-preset/rules/store-data-any-cast.yml'],
   title: 'any on store data',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#store-data-any-cast',
+  url: 'https://docs.statebloom.dev/diagnostics/#store-data-any-cast',
 } as const satisfies DiagnosticEntry;
 
 /** SB601: a latency-budget gate whose measurement ran over budget in strict mode. */
@@ -269,7 +269,7 @@ export const LATENCY_BUDGET_EXCEEDED = {
     'Make the measured work faster, or raise the budget for that gate on purpose; lenient mode reports the overrun without throwing.',
   sources: ['packages/view/src/latency-budget.ts'],
   title: 'Latency budget exceeded',
-  url: 'https://statebloom-docs.pages.dev/diagnostics/#latency-budget-exceeded',
+  url: 'https://docs.statebloom.dev/diagnostics/#latency-budget-exceeded',
 } as const satisfies DiagnosticEntry;
 
 /** Every diagnostic, in code order. Dropped from a production bundle unless reached from production code. */

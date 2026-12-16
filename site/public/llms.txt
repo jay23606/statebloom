@@ -8,35 +8,35 @@ today.
 
 ## Start here
 
-- [Getting Started](https://statebloom-docs.pages.dev/getting-started/): install path and the verbatim `defineView` hello-world walkthrough.
-- [StateBloom Concepts](https://statebloom-docs.pages.dev/concepts/): the mental model — signals, controllers, the owned-element approach — framework-neutral.
-- [The one-spectrum tutorial](https://statebloom-docs.pages.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
+- [Getting Started](https://docs.statebloom.dev/getting-started/): install path and the verbatim `defineView` hello-world walkthrough.
+- [StateBloom Concepts](https://docs.statebloom.dev/concepts/): the mental model — signals, controllers, the owned-element approach — framework-neutral.
+- [The one-spectrum tutorial](https://docs.statebloom.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
 
 ## Reference
 
-- [API Reference](https://statebloom-docs.pages.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->591 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/local-first` 125, `@statebloom/observe` 69, `@statebloom/view` 335)<!-- /generated:exports -->.
-- [Design tokens](https://statebloom-docs.pages.dev/tokens.md): the full token grammar — color, typography, spacing, layers, motion.
-- [Override contract](https://statebloom-docs.pages.dev/override-contract.md): the `class`/tailwind-merge override contract and the `data-*` state-styling contract.
-- [Content & Slots](https://statebloom-docs.pages.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
-- [Editor support](https://statebloom-docs.pages.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
-- [Accessible components](https://statebloom-docs.pages.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
-- [Diagnostics](https://statebloom-docs.pages.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
-- [Where's context?](https://statebloom-docs.pages.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
-- [Security model](https://statebloom-docs.pages.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly).
-- [Sync and conflict policy](https://statebloom-docs.pages.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.
+- [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->591 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/local-first` 125, `@statebloom/observe` 69, `@statebloom/view` 335)<!-- /generated:exports -->.
+- [Design tokens](https://docs.statebloom.dev/tokens.md): the full token grammar — color, typography, spacing, layers, motion.
+- [Override contract](https://docs.statebloom.dev/override-contract.md): the `class`/tailwind-merge override contract and the `data-*` state-styling contract.
+- [Content & Slots](https://docs.statebloom.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
+- [Editor support](https://docs.statebloom.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
+- [Accessible components](https://docs.statebloom.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
+- [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
+- [Where's context?](https://docs.statebloom.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
+- [Security model](https://docs.statebloom.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly).
+- [Sync and conflict policy](https://docs.statebloom.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.
 
 ## Coming from another framework
 
-- [Coming from React](https://statebloom-docs.pages.dev/coming-from-react/)
-- [Coming from Vue](https://statebloom-docs.pages.dev/coming-from-vue/)
-- [Coming from Svelte](https://statebloom-docs.pages.dev/coming-from-svelte/)
-- [Coming from Angular](https://statebloom-docs.pages.dev/coming-from-angular/)
-- [Coming from Solid](https://statebloom-docs.pages.dev/coming-from-solid/)
-- [Compared with Lit, Solid and Preact Signals](https://statebloom-docs.pages.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not (not a CRDT library, not a database, not a full framework).
+- [Coming from React](https://docs.statebloom.dev/coming-from-react/)
+- [Coming from Vue](https://docs.statebloom.dev/coming-from-vue/)
+- [Coming from Svelte](https://docs.statebloom.dev/coming-from-svelte/)
+- [Coming from Angular](https://docs.statebloom.dev/coming-from-angular/)
+- [Coming from Solid](https://docs.statebloom.dev/coming-from-solid/)
+- [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not (not a CRDT library, not a database, not a full framework).
 
 ## Optional
 
-- [Component Gallery](https://statebloom-docs.pages.dev/components/): the installable `@statebloom/ui` package the gallery renders; the live gallery itself is not published yet.
-- [Theming & Tokens](https://statebloom-docs.pages.dev/theming/): human framing around the token reference above (the theme switcher as a live demo).
-- [Overriding & Extending Styles](https://statebloom-docs.pages.dev/overrides/): human framing around the override contract above.
-- [llms-full.txt](https://statebloom-docs.pages.dev/llms-full.txt): the text of every page listed above in one file, written by the site build, for readers who would rather read once than follow each link.
+- [Component Gallery](https://docs.statebloom.dev/components/): the installable `@statebloom/ui` package the gallery renders; the live gallery itself is not published yet.
+- [Theming & Tokens](https://docs.statebloom.dev/theming/): human framing around the token reference above (the theme switcher as a live demo).
+- [Overriding & Extending Styles](https://docs.statebloom.dev/overrides/): human framing around the override contract above.
+- [llms-full.txt](https://docs.statebloom.dev/llms-full.txt): the text of every page listed above in one file, written by the site build, for readers who would rather read once than follow each link.

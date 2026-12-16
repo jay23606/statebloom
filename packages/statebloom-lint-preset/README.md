@@ -126,7 +126,7 @@ a call already routed through `defineElement` are the `valid` (non-firing) fixtu
 
 ### Runtime-footgun rules (ast-grep, `rules/<rule>.yml`)
 
-**Pattern doc:** the public [diagnostics page](https://statebloom-docs.pages.dev/diagnostics/). Each
+**Pattern doc:** the public [diagnostics page](https://docs.statebloom.dev/diagnostics/). Each
 rule reports a mistake that otherwise shows only at runtime, or not at all. Its message carries the
 mistake's stable `SB` code, names the fix, and links the page section for that code; the code and
 link come from `@statebloom/view`'s diagnostic registry (`diagnostic-registry.ts`), which lists each

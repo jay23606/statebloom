@@ -20,7 +20,7 @@ severity: warning
 message: >-
   [SB204] setInterval polls signal `$X`. A signal reports its own changes: read it in
   effect(() => ...) to act when it changes, or derive a value with computed(() => ...). See:
-  https://statebloom-docs.pages.dev/diagnostics/#signal-polling
+  https://docs.statebloom.dev/diagnostics/#signal-polling
 utils:
   signal-call:
     any:

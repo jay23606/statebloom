@@ -88,7 +88,7 @@ describe('lint rung', () => {
         severity: 'error',
         note: 'To hand the signal itself to an element, use a property binding (`.prop=${signal}`).',
         message:
-          '[SB201] Bare signal `count` in an html`` template renders the signal function, not its value. Call it: `${count()}`. See: https://statebloom-docs.pages.dev/diagnostics/#bare-signal-read',
+          '[SB201] Bare signal `count` in an html`` template renders the signal function, not its value. Call it: `${count()}`. See: https://docs.statebloom.dev/diagnostics/#bare-signal-read',
       },
       {
         file: 'src/clock.ts',
@@ -179,7 +179,7 @@ const EMPTY_BOOT: BootReport = {
 
 describe('boot rung', () => {
   const SB203 =
-    '[SB203] <sb-verify-seed>: A signal or prop was read at the top level of state(), which runs once per element. See: https://statebloom-docs.pages.dev/diagnostics/#top-level-signal-read.';
+    '[SB203] <sb-verify-seed>: A signal or prop was read at the top level of state(), which runs once per element. See: https://docs.statebloom.dev/diagnostics/#top-level-signal-read.';
 
   it('fails on a coded dev diagnostic and names its rewrite, counting repeats once', () => {
     const { findings, notes } = consoleFindings(

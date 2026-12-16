@@ -21,7 +21,7 @@ severity: error
 message: >-
   [SB202] `key=` in an html`` template is a plain attribute: it does not keep list items by identity.
   Use keyedRepeat(items, keyFn, itemTemplate) from @statebloom/view; a static list needs no key. See:
-  https://statebloom-docs.pages.dev/diagnostics/#inert-key-attribute
+  https://docs.statebloom.dev/diagnostics/#inert-key-attribute
 rule:
   kind: string_fragment
   regex: '(?:<[A-Za-z][^<>]*|^[^<>]*)\s[.?]?key\s*='
