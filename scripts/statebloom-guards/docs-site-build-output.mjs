@@ -2,6 +2,8 @@
 // scripts/statebloom-guards/docs-site-build-output.mjs — the docs site's agent-readiness surface
 // landed in a real build: llms.txt, llms-full.txt, _headers, the sitemap index and the per-page
 // Markdown mirrors (site/scripts/gen-markdown-mirrors.mjs) are present and non-empty in site/dist/.
+// So is 404.html: without it Cloudflare Pages answers an unknown path with the home page and
+// status 200.
 //
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
@@ -22,6 +24,7 @@ const ROOT_FILES = [
   ['llms-full.txt', 'dist/llms-full.txt (gen:llms-full)'],
   ['_headers', 'dist/_headers'],
   ['sitemap-index.xml', 'dist/sitemap-index.xml (@astrojs/sitemap)'],
+  ['404.html', 'dist/404.html (src/pages/404.astro)'],
 ];
 // The .md-authored pages; keep in step with site/src/pages and gen-markdown-mirrors.mjs.
 const MIRROR_SLUGS = [

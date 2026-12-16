@@ -350,6 +350,7 @@ describe('docs-site-build-output', () => {
         'llms-full.txt',
         '_headers',
         'sitemap-index.xml',
+        '404.html',
         ...[
           ...MIRRORS,
           'api/view/forms',

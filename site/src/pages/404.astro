@@ -1,0 +1,16 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Built to dist/404.html. Cloudflare Pages serves that file with status 404 for a path that
+// matches no asset; without it, Pages treats the site as a single-page app and answers every
+// unknown path with the home page and status 200.
+---
+<DocsLayout title="Page not found" description="This page does not exist in the StateBloom docs.">
+  <h1>Page not found</h1>
+  <p>There is no page at this address. It may have moved, or the link may be mistyped.</p>
+  <ul>
+    <li><a href="/">Home</a>: what StateBloom is and its current status.</li>
+    <li><a href="/getting-started/">Getting Started</a>: a first component from a source checkout.</li>
+    <li><a href="/api-reference/">API Reference</a>: every package's exports.</li>
+    <li><a href="/llms.txt">llms.txt</a>: the index of every page, for coding agents.</li>
+  </ul>
+</DocsLayout>
