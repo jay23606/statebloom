@@ -491,6 +491,13 @@ template: ({ rows }) => html\`
     for the full verification method.
   </p>
 
+  <p>
+    The CDN form is for prototyping. The page runs whatever esm.sh serves for those URLs, esm.sh
+    resolves the transitive imports at request time, and the import map has no
+    <code>integrity</code> check. A production page installs the packages and bundles or self-hosts
+    them.
+  </p>
+
   <h2>Local view state: <code>fromObject</code> vs. the kernel</h2>
 
   <p>

@@ -1,7 +1,8 @@
-// The release-age rule outside the pack checks: the pnpm settings the create-statebloom smoke
-// installs with, and the check that every version `site/package-lock.json` locks is old enough when
-// `npm ci` installs it. Both read `pnpm-workspace.yaml`, the one place the cooldown and its
-// exclusions are written, through scripts/lib/statebloom-publish.mjs.
+// The release-age rule outside the pack checks: the cooldown the scaffold template's
+// `pnpm-workspace.yaml` ships (the create-statebloom smoke installs with it), and the check that
+// every version `site/package-lock.json` locks is old enough when `npm ci` installs it. Both read
+// this repository's `pnpm-workspace.yaml`, the one place the cooldown and its exclusions are
+// written, through scripts/lib/statebloom-publish.mjs.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ import { generateDocs } from '../lib/statebloom-generated.mjs';
 import {
   lockedRegistryPackages,
   lockReleaseAgeFailure,
-  pnpmReleaseAgeSettings,
+  releaseCooldownExclusions,
   releaseCooldownMinutes,
   tooFreshLockedVersions,
 } from '../lib/statebloom-publish.mjs';
@@ -31,37 +32,20 @@ const WORKSPACE_YAML = [
 const NOW = new Date('2026-03-10T12:00:00.000Z');
 const NPM = 'https://registry.npmjs.org';
 
-describe('the pnpm settings of the smoke install', () => {
-  it('carry the workspace cooldown, strict, so a too-fresh range fails naming its package', () => {
-    expect(pnpmReleaseAgeSettings(WORKSPACE_YAML)).toEqual([
-      'minimumReleaseAge: 10080',
-      'minimumReleaseAgeStrict: true',
-      'minimumReleaseAgeIgnoreMissingTime: false',
-      'minimumReleaseAgeExclude: []',
-    ]);
-    expect(pnpmReleaseAgeSettings(WORKSPACE_YAML.replace('10080', '90 # ninety'))).toContain(
-      'minimumReleaseAge: 90'
+describe('the scaffold template pnpm-workspace.yaml', () => {
+  const read = (path: string) => readFileSync(join(REPO_ROOT, path), 'utf8');
+  const template = read('packages/create-statebloom/template/pnpm-workspace.yaml');
+
+  it('carries the repository cooldown, strict, so a too-fresh range fails naming its package', () => {
+    expect(releaseCooldownMinutes(template)).toBe(
+      releaseCooldownMinutes(read('pnpm-workspace.yaml'))
     );
+    expect(template).toMatch(/^minimumReleaseAgeStrict: true$/m);
+    expect(template).toMatch(/^minimumReleaseAgeIgnoreMissingTime: false$/m);
   });
 
-  it('carry every exclusion the workspace lists, as plain YAML strings', () => {
-    const withExclusions = (list: string) =>
-      WORKSPACE_YAML.replace('minimumReleaseAgeExclude: []', list);
-    const expected = ['minimumReleaseAgeExclude:', '  - "vite"', '  - "@scope/pkg"'];
-    for (const list of [
-      "minimumReleaseAgeExclude:\n  - vite\n  - '@scope/pkg'",
-      "minimumReleaseAgeExclude: [vite, '@scope/pkg']",
-    ]) {
-      expect(pnpmReleaseAgeSettings(withExclusions(list)).slice(3), list).toEqual(expected);
-    }
-  });
-
-  it('read this repository, and fail rather than default when the cooldown is gone', () => {
-    const workspace = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8');
-    expect(pnpmReleaseAgeSettings(workspace)).toContain(
-      `minimumReleaseAge: ${releaseCooldownMinutes(workspace)}`
-    );
-    expect(() => pnpmReleaseAgeSettings('packages: []\n')).toThrow(/minimumReleaseAge/);
+  it('exempts only the @statebloom/* scope, which the project installs at first release', () => {
+    expect(releaseCooldownExclusions(template)).toEqual(['@statebloom/*']);
   });
 });
 

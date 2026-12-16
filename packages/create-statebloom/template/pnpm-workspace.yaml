@@ -6,3 +6,15 @@
 # `trustedDependencies` in package.json.
 allowBuilds:
   '@ast-grep/cli': true
+
+# Release-age cooldown: pnpm never installs a version published less than 7 days ago (10080
+# minutes). Strict mode fails the install rather than silently adding the version to the exclusion
+# list below. pnpm 10.16 and later honour these settings; npm, Yarn and Bun ignore this file.
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+# The `@statebloom/*` packages are exempt: a version published less than 7 days ago would otherwise
+# fail the install of a project that depends on it, including the first install after a release.
+# Every other dependency keeps the cooldown.
+minimumReleaseAgeExclude:
+  - '@statebloom/*'
