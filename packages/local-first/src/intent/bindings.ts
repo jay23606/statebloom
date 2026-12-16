@@ -299,6 +299,17 @@ function syncableRow(
  * later batches, so an entity missing from this one may still arrive. Other tables pass straight
  * through. The overlaid table is the caller's to name (`overlayTable`).
  *
+ * `base` writes the table the SQL overlay reads; `createBaseTableSink` is a `base` that applies the
+ * coordinator's revision, delete and reset rules to that table. `base` runs first, and the
+ * coordinator only once it has resolved. If `base` throws, the coordinator is not called and
+ * `applyChanges` rejects; `createBaseTableSink` writes a batch in one transaction, so both bases
+ * are then as they were. Over `createBaseTableSink`, which refuses a batch the coordinator would
+ * throw on, the coordinator step can fail only in removing the intents it collected from
+ * `intents`: its base has adopted the batch by then, so the two bases agree, and `applyChanges`
+ * rejects. Those rows stay in `intents` until a batch collects them again after the next boot has
+ * loaded them. Delivering a batch again is safe with `createBaseTableSink`: it rewrites a row it
+ * holds at the same revision with the same values and keeps a newer one.
+ *
  * Every upsert and delete in the batch is collected and `applySyncBatch` is called once, so the
  * whole batch reconciles against a single copy of the base map. Applying row by row would copy the
  * full base map per row: O(current base size) per row, O(n²) to ingest a table of n rows.

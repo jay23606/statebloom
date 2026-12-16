@@ -148,6 +148,7 @@ export {
   type SyncBackSinkOptions,
   type WipeStoreOptions,
 } from './intent/bindings.js';
+export { createBaseTableSink, type BaseTableSinkEntry } from './sync/base-table-sink.js';
 
 // ── Schema loader ────────────────────────────────────────────────────────────
 export {

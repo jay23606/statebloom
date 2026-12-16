@@ -16,6 +16,8 @@ import { createFakeBookmarkServer, type FakeBookmarkServer } from './fake-server
 const WS = '11111111-1111-1111-1111-111111111111';
 const FOLDER = '22222222-2222-2222-2222-222222222222';
 const B1 = '33333333-3333-3333-3333-333333333333';
+const B2 = '44444444-4444-4444-4444-444444444444';
+const B3 = '55555555-5555-5555-5555-555555555555';
 const USER = 'user-1';
 
 let consumer: ReferenceConsumer | undefined;
@@ -30,6 +32,19 @@ async function boot(): Promise<{ app: ReferenceConsumer; server: FakeBookmarkSer
   const app = await createReferenceConsumer({ userId: USER, workspaceId: WS, send: server.send });
   consumer = app;
   return { app, server };
+}
+
+/** An authoritative `bookmarks` row as the sync feed delivers it. */
+function bookmarkRow(id: string, revision: number, title: string): Record<string, unknown> {
+  return {
+    id,
+    workspace_id: WS,
+    folder_id: FOLDER,
+    title,
+    url: 'https://example.test/docs',
+    sort_order: 0,
+    revision,
+  };
 }
 
 /** Create + flush + deliver an authoritative bookmark, leaving it synced at revision 1, no overlay. */
@@ -358,6 +373,42 @@ describe('reference consumer: an acknowledged create the feed deletes before del
     const reloaded = await boot();
     expect(reloaded.coordinator.snapshot().intents).toEqual([]);
     expect((await reloaded.queryBookmarks(query)).rows).toEqual([]);
+  });
+});
+
+describe('reference consumer: the synced table follows the feed', () => {
+  it('a row delivered late at an older revision does not regress the table', async () => {
+    const { app, server } = await boot();
+    await seedSyncedBookmark(app, server);
+    await app.deliverBookmarks([bookmarkRow(B1, 2, 'Kernel guide')]);
+
+    // A replay of revision 1, as a feed that resumes from an older cursor delivers it.
+    await app.deliverBookmarks([bookmarkRow(B1, 1, 'Kernel docs')]);
+
+    const rows = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(rows.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Kernel guide', optimistic: false }),
+    ]);
+    expect(app.coordinator.snapshot().base.get(asEntityId(B1))?.revision).toBe(2);
+  });
+
+  it('a server delete removes the row, and a reset leaves only the rows of the new snapshot', async () => {
+    const { app, server } = await boot();
+    await seedSyncedBookmark(app, server);
+    await app.deliverBookmarks([bookmarkRow(B2, 1, 'Second')]);
+
+    await app.deliverBookmarkChanges([{ op: 'delete', key: { id: B1 } }]);
+    const afterDelete = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(afterDelete.rows.map((row) => row.id)).toEqual([B2]);
+    expect(app.coordinator.project(asEntityId(B1))).toBeUndefined();
+
+    await app.deliverBookmarkChanges([
+      { op: 'reset' },
+      { op: 'upsert', row: bookmarkRow(B3, 1, 'Third') },
+    ]);
+    const afterReset = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(afterReset.rows.map((row) => row.id)).toEqual([B3]);
+    expect([...app.coordinator.snapshot().base.keys()]).toEqual([B3]);
   });
 });
 
