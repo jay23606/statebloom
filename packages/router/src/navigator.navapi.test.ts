@@ -134,6 +134,52 @@ describe('createNavigationApiNavigator', () => {
   });
 });
 
+// `navigation.navigate()` would load another origin's document for these; the navigator rejects
+// them with a `TypeError` before calling it.
+describe('createNavigationApiNavigator — targets on another origin', () => {
+  const rejected = [
+    '//evil.example/x',
+    'https://evil.example/x',
+    String.raw`/\evil.example/x`,
+    String.raw`\\evil.example/x`,
+    'javascript:alert(1)',
+    'data:text/html,x',
+  ];
+
+  for (const target of rejected) {
+    for (const replace of [false, true]) {
+      it(`${replace ? 'replace' : 'push'} ${JSON.stringify(target)} throws before navigation.navigate`, () => {
+        const fake = makeFakeNavigation(`${window.location.origin}/a`);
+        const nav = createNavigationApiNavigator(fake as unknown as Navigation);
+        const listener = vi.fn();
+        nav.subscribe(listener);
+        expect(() => nav.navigate(target, { replace })).toThrow(TypeError);
+        expect(() => nav.createHref(target)).toThrow(TypeError);
+        expect(fake.navigate).not.toHaveBeenCalled();
+        expect(listener).not.toHaveBeenCalled();
+      });
+    }
+  }
+
+  it('names the origin the target resolves to', () => {
+    const fake = makeFakeNavigation(`${window.location.origin}/a`);
+    const nav = createNavigationApiNavigator(fake as unknown as Navigation);
+    expect(() => nav.navigate('https://evil.example/x')).toThrow(
+      'resolves to https://evil.example, not the current origin'
+    );
+  });
+
+  it('accepts an absolute URL on the current origin and ordinary paths', () => {
+    const fake = makeFakeNavigation(`${window.location.origin}/a/b`);
+    const nav = createNavigationApiNavigator(fake as unknown as Navigation);
+    const same = `${window.location.origin}/same?q=1`;
+    const targets = [same, '/abs', 'rel', '../up', '?q=2', '#frag'];
+    for (const target of targets) nav.navigate(target);
+    expect(fake.navigate.mock.calls.map(([url]) => url)).toEqual(targets);
+    expect(nav.createHref('/x?y#z')).toBe('/x?y#z');
+  });
+});
+
 // Every listener the navigator adds to the Navigation object must be removable.
 describe('createNavigationApiNavigator dispose', () => {
   it('dispose() removes the currententrychange and navigate listeners', () => {

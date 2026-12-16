@@ -1,7 +1,12 @@
 import { createPath, parsePath, type Location } from './location.js';
 import { shouldInterceptNavigateEvent } from './intercept.js';
+import { PLACEHOLDER_ORIGIN, resolveSameOrigin } from './sameOrigin.js';
 
 export interface RouterNavigator {
+  /**
+   * The href for `to`. Throws a `TypeError`, as {@link RouterNavigator.navigate} does, when `to`
+   * resolves to another origin.
+   */
   createHref(to: string): string;
   /**
    * Detach the navigator: remove every listener it added to `window` or the `Navigation` object, so
@@ -12,6 +17,15 @@ export interface RouterNavigator {
   dispose(): void;
   getLocation(): Location;
   go(delta: number): void;
+  /**
+   * Navigate to `to`, resolved against the current entry by the URL standard: a path, a relative
+   * path, a query-only or fragment-only target, or an absolute URL on the current origin.
+   *
+   * Throws a `TypeError`, before any history entry changes, when `to` resolves to another origin: a
+   * network-path reference such as `//host/x` or `/\host/x`, an absolute URL on another origin, or a
+   * scheme such as `javascript:` or `data:`. The router navigates within the app only; leave the
+   * site with `location.assign()` or a plain link.
+   */
   navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
   subscribe(listener: () => void): () => void;
 }
@@ -119,26 +133,31 @@ function nextKey(): string {
   return `${Date.now().toString(36)}${keySeq.toString(36)}`;
 }
 
-// A fixed, never-resolved origin: the URL standard needs one to resolve a relative reference, and the
-// memory navigator has no `window` to ask. Only the path/query/fragment of the result are kept.
-const MEMORY_ORIGIN = 'http://memory.invalid';
-
 /**
  * Resolve `to` against `from` (the current entry; the root for an initial entry) with the URL
  * standard's relative-reference resolution, the same one the browser applies for the History and
  * Navigation API navigators: a query-only or fragment-only target inherits the rest of the current
  * URL, `.`/`..` segments are normalized, and a relative path replaces the base's last segment.
+ * The memory navigator has no `window` to ask for an origin, so it uses the fixed placeholder one;
+ * a target on another origin throws, as it does in the other two navigators.
  */
+function resolveInMemory(to: string, from?: Location): URL {
+  const base = from
+    ? `${PLACEHOLDER_ORIGIN}${from.pathname}${from.search}`
+    : `${PLACEHOLDER_ORIGIN}/`;
+  return resolveSameOrigin(to, base, PLACEHOLDER_ORIGIN);
+}
+
 function toLocation(to: string, state: unknown, from?: Location): Location {
-  const base = new URL(
-    from ? `${MEMORY_ORIGIN}${from.pathname}${from.search}` : '/',
-    MEMORY_ORIGIN
-  );
-  const { pathname, search, hash } = new URL(to, base);
+  const { pathname, search, hash } = resolveInMemory(to, from);
   return { pathname, search, hash, state, key: nextKey() };
 }
 
-/** No DOM, no viewport, no scroll — see the scroll-restoration note above. */
+/**
+ * No DOM, no viewport, no scroll — see the scroll-restoration note above. Its origin is
+ * `http://memory.invalid`: an absolute URL on it is accepted, and any other origin throws, from
+ * `navigate()`, `createHref()` and an initial entry alike.
+ */
 export function createMemoryNavigator(
   initialEntries: string[] = ['/'],
   initialIndex?: number
@@ -167,11 +186,20 @@ export function createMemoryNavigator(
         emit();
       }
     },
-    createHref: (to) => createPath(parsePath(to)),
+    createHref(to) {
+      resolveInMemory(to, entries[index]);
+      return createPath(parsePath(to));
+    },
     dispose: () => {},
     _entries: () => entries,
     _index: () => index,
   };
+}
+
+/** Throws unless `to` resolves, against the document's base URL as the platform resolves it, to the
+ * window's own origin. */
+function assertWindowSameOrigin(to: string): void {
+  resolveSameOrigin(to, document.baseURI, window.location.origin);
 }
 
 function readWindowLocation(state: unknown): Location {
@@ -205,6 +233,7 @@ export function createHistoryNavigator(): RouterNavigator {
     getLocation: () => current,
     subscribe,
     navigate(to, opts) {
+      assertWindowSameOrigin(to);
       const method = opts?.replace ? 'replaceState' : 'pushState';
       const { pathname: fromPathname, search: fromSearch } = window.location;
       window.history[method](opts?.state ?? null, '', to);
@@ -229,7 +258,10 @@ export function createHistoryNavigator(): RouterNavigator {
     go(delta) {
       window.history.go(delta);
     },
-    createHref: (to) => to,
+    createHref(to) {
+      assertWindowSameOrigin(to);
+      return to;
+    },
     dispose() {
       window.removeEventListener('popstate', onPopState);
     },
@@ -297,13 +329,17 @@ export function createNavigationApiNavigator(
     getLocation: () => current,
     subscribe,
     navigate(to, opts) {
+      assertWindowSameOrigin(to);
       nav.navigate(to, { history: opts?.replace ? 'replace' : 'push', state: opts?.state ?? null });
     },
     go(delta) {
       if (delta === 0) return;
       window.history.go(delta);
     },
-    createHref: (to) => to,
+    createHref(to) {
+      assertWindowSameOrigin(to);
+      return to;
+    },
     dispose() {
       nav.removeEventListener('currententrychange', onCurrentEntryChange);
       nav.removeEventListener('navigate', onNavigate);

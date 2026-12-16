@@ -1,0 +1,5 @@
+---
+'@statebloom/router': minor
+---
+
+**Breaking:** `RouterNavigator.navigate()` and `RouterNavigator.createHref()` throw a `TypeError` in `createMemoryNavigator`, `createHistoryNavigator` and `createNavigationApiNavigator` when the target resolves to another origin: `//host/x`, `/\host/x`, `\\host/x`, an absolute URL on another origin, or a scheme such as `javascript:` or `data:`. They throw before `history.pushState()` or `navigation.navigate()` is called, so a value such as `?next=//evil.example` can no longer send the app off the site. Paths, relative paths, query-only and fragment-only targets, and absolute URLs on the current origin work as before. `createMemoryNavigator` no longer drops the origin of an absolute URL: its origin is `http://memory.invalid`, and it rejects other origins the same way, in its initial entries too. `resolveTo()` throws the same `TypeError` when its result starts with `//` or `/\`. Migration: leave the site with `location.assign(url)` or a plain link instead of `navigate()`; a test that passed an absolute URL to the memory navigator passes the path instead. (#18)

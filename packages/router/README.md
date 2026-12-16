@@ -135,7 +135,8 @@ so the host resolves it and passes it in (e.g. via a route-title mapping functio
 
 ## Resolving a navigation target
 
-`navigate(to)` accepts anything a browser address resolves, and all three navigators resolve it the
+`navigate(to)` takes a target inside the app: a path, a relative path, a query-only or
+fragment-only target, or an absolute URL on the current origin. All three navigators resolve it the
 same way, against the current entry, by the URL standard's relative-reference rules:
 
 | Target       | From `/projects/one?q=old#intro` | Rule                                                |
@@ -148,11 +149,24 @@ same way, against the current entry, by the URL standard's relative-reference ru
 
 A trailing-slash base (`/projects/one/`) keeps its last segment (`two` → `/projects/one/two`). The
 History and Navigation API navigators get this from the browser. `createMemoryNavigator` has no
-`window`, so it applies the same algorithm with `URL` over a fixed placeholder origin (the origin is
-discarded, and an initial entry resolves against the root); it never reads `window` or `document`.
-Pinned by `navigator.test.ts`, whose table is cross-checked against `new URL`. This is unrelated to
-the host-level `resolveTo()` helper, which is a path-joining utility and does not implement this
+`window`, so it applies the same algorithm with `URL` over the fixed origin `http://memory.invalid`
+(an initial entry resolves against the root); it never reads `window` or `document`. Pinned by
+`navigator.test.ts`, whose table is cross-checked against `new URL`. This is unrelated to the
+host-level `resolveTo()` helper, which is a path-joining utility and does not implement this
 contract.
+
+**Targets on another origin throw.** When `to` resolves to a different origin, `navigate(to)` and
+`createHref(to)` throw a `TypeError` in all three navigators, before any history entry changes or
+`pushState`/`navigation.navigate()` is called. That covers a network-path reference (`//host/x`,
+and `/\host/x` or `\\host/x`, which the URL parser reads the same way), an absolute URL on another
+origin (`https://other.example/x`), and a non-http scheme (`javascript:`, `data:`). The message names
+the origin the target resolves to, not the target, so credentials in it are not repeated. The
+current origin is `window.location.origin` for the History and Navigation API navigators, with the
+target resolved against `document.baseURI` as the browser resolves it, and `http://memory.invalid`
+for `createMemoryNavigator`, which applies the check to its initial entries too. A value taken
+from the URL, such as `?next=//evil.example`, therefore cannot send the app to another site through
+the router. The router navigates within the app only: leave the site with `location.assign(url)` or a
+plain `<a href>`. `resolveTo()` throws the same `TypeError` when its result starts with `//` or `/\`.
 
 ## Scroll restoration across the three navigators
 

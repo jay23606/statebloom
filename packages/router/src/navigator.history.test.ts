@@ -39,6 +39,58 @@ describe('createHistoryNavigator', () => {
   });
 });
 
+// `pushState` would throw a `SecurityError` for some of these and accept others the URL parser
+// reads as a path; the navigator rejects all of them with one `TypeError` before calling it.
+describe('createHistoryNavigator — targets on another origin', () => {
+  const rejected = [
+    '//evil.example/x',
+    'https://evil.example/x',
+    String.raw`/\evil.example/x`,
+    String.raw`\\evil.example/x`,
+    'javascript:alert(1)',
+    'data:text/html,x',
+  ];
+
+  for (const target of rejected) {
+    for (const replace of [false, true]) {
+      it(`${replace ? 'replace' : 'push'} ${JSON.stringify(target)} throws before touching history`, () => {
+        window.history.replaceState(null, '', '/a');
+        const nav = createHistoryNavigator();
+        const push = vi.spyOn(window.history, 'pushState');
+        const replaceState = vi.spyOn(window.history, 'replaceState');
+        const listener = vi.fn();
+        nav.subscribe(listener);
+        expect(() => nav.navigate(target, { replace })).toThrow(TypeError);
+        expect(() => nav.createHref(target)).toThrow(TypeError);
+        expect(push).not.toHaveBeenCalled();
+        expect(replaceState).not.toHaveBeenCalled();
+        expect(listener).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/a');
+        expect(nav.getLocation().pathname).toBe('/a');
+      });
+    }
+  }
+
+  it('names the origin the target resolves to', () => {
+    const nav = createHistoryNavigator();
+    expect(() => nav.navigate('//evil.example/x')).toThrow(
+      `resolves to ${window.location.protocol}//evil.example, not the current origin`
+    );
+    expect(() => nav.navigate('javascript:alert(1)')).toThrow('resolves to a javascript: URL');
+  });
+
+  it('accepts an absolute URL on the current origin and ordinary paths', () => {
+    window.history.replaceState(null, '', '/a/b');
+    const nav = createHistoryNavigator();
+    nav.navigate(`${window.location.origin}/same?q=1`);
+    expect(nav.getLocation()).toMatchObject({ pathname: '/same', search: '?q=1' });
+    for (const target of ['/abs', 'rel', '../up', '?q=2', '#frag']) {
+      expect(() => nav.navigate(target)).not.toThrow();
+    }
+    expect(nav.createHref('/x?y#z')).toBe('/x?y#z');
+  });
+});
+
 // A navigator's window listener must be removable.
 describe('createHistoryNavigator dispose', () => {
   it('dispose() removes the popstate listener the navigator added', () => {

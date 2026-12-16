@@ -1,3 +1,5 @@
+import { PLACEHOLDER_ORIGIN, resolveSameOrigin } from './sameOrigin.js';
+
 /** A history entry as the router sees it: the URL parts, the `state` passed to the navigation that
  * made it (`null` when none was), and a `key` minted fresh for every navigation. */
 export interface Location {
@@ -59,7 +61,8 @@ export function stripBasename(pathname: string, basename: string): string {
 }
 
 /** Resolves `to` against `fromPathname`: an absolute pathname is kept, a relative one is appended to
- * `fromPathname` (no `..` handling), and an empty one keeps `fromPathname`. */
+ * `fromPathname` (no `..` handling), and an empty one keeps `fromPathname`. Throws a `TypeError` when
+ * the result would name another host, as a pathname starting with `//` or `/\` does. */
 export function resolveTo(to: To, fromPathname: string): string {
   const parts =
     typeof to === 'string'
@@ -72,5 +75,7 @@ export function resolveTo(to: To, fromPathname: string): string {
     const base = fromPathname.endsWith('/') ? fromPathname.slice(0, -1) : fromPathname;
     pathname = joinPaths([base, pathname]);
   }
-  return createPath({ pathname, search: parts.search, hash: parts.hash });
+  const path = createPath({ pathname, search: parts.search, hash: parts.hash });
+  resolveSameOrigin(path, `${PLACEHOLDER_ORIGIN}/`, PLACEHOLDER_ORIGIN);
+  return path;
 }
