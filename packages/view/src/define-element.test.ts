@@ -73,7 +73,7 @@ describe('defineElement', () => {
 
       defineElement(name, FirstCtor);
       expect(() => defineElement(name, SecondCtor)).toThrow(
-        /https:\/\/statebloom-docs\.pages\.dev\/diagnostics\/#custom-element-registration-safety/
+        /https:\/\/docs\.statebloom\.dev\/diagnostics\/#custom-element-registration-safety/
       );
     });
 
@@ -174,7 +174,7 @@ describe('defineElement', () => {
 
       defineElement(firstName, SharedCtor);
       expect(() => defineElement(secondName, SharedCtor)).toThrow(
-        /https:\/\/statebloom-docs\.pages\.dev\/diagnostics\/#custom-element-registration-safety/
+        /https:\/\/docs\.statebloom\.dev\/diagnostics\/#custom-element-registration-safety/
       );
     });
 
