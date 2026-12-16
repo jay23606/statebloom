@@ -233,19 +233,80 @@ export function releaseCheck(workspace, { dryRun }, publicNames = PUBLIC_PACKAGE
 }
 
 /**
- * The arguments of `pnpm release`: `--dry-run` alone, or arguments for `changeset publish`
- * (for example `--otp 123456`). A dry run publishes nothing, so it takes no publish argument.
+ * @typedef {{ mode: 'publish', publishArgs: string[] }
+ *   | { mode: 'dry-run' }
+ *   | { mode: 'pack-only', dir: string }
+ *   | { mode: 'publish-packed', dir: string }} ReleaseMode
+ */
+
+/**
+ * The arguments of `pnpm release`, read as its mode:
+ * - none, or arguments for `changeset publish` (for example `--otp 123456`): a publish;
+ * - `--dry-run` alone: a dry run, which publishes nothing and so takes no publish argument;
+ * - `--pack-only <dir>`: every check of a real publish, then `changeset pack` into `<dir>`;
+ * - `--publish-packed <dir>`: `npm publish` for each tarball `--pack-only` wrote into `<dir>`.
  *
  * @param {readonly string[]} args
- * @returns {{ dryRun: boolean, publishArgs: string[] }}
+ * @returns {ReleaseMode}
  */
 export function releaseArguments(args) {
-  if (!args.includes('--dry-run')) return { dryRun: false, publishArgs: [...args] };
-  const rest = args.filter((arg) => arg !== '--dry-run');
-  if (rest.length > 0) {
-    throw new Error(`\`--dry-run\` takes no other arguments; got ${rest.join(' ')}.`);
+  if (args.includes('--dry-run')) {
+    const rest = args.filter((arg) => arg !== '--dry-run');
+    if (rest.length > 0) {
+      throw new Error(`\`--dry-run\` takes no other arguments; got ${rest.join(' ')}.`);
+    }
+    return { mode: 'dry-run' };
   }
-  return { dryRun: true, publishArgs: [] };
+  const flag = ['--pack-only', '--publish-packed'].find((name) => args.includes(name));
+  if (flag === undefined) return { mode: 'publish', publishArgs: [...args] };
+  if (args.length !== 2 || args[0] !== flag || args[1].startsWith('-')) {
+    throw new Error(`\`${flag}\` takes one other argument, a directory; got ${args.join(' ')}.`);
+  }
+  return flag === '--pack-only'
+    ? { mode: 'pack-only', dir: args[1] }
+    : { mode: 'publish-packed', dir: args[1] };
+}
+
+/**
+ * @typedef {{
+ *   name: string,
+ *   version: string,
+ *   access: string,
+ *   tag: string,
+ *   tarball: string,
+ * }} PackedRelease
+ * @typedef {Omit<PackedRelease, 'tarball'> & { kind: string, tarball: { path: string } }} PlanEntry
+ */
+
+/**
+ * The packages a `pnpm release --pack-only` directory publishes, read from the
+ * `publish-plan.json` that `changeset pack` writes there: every `publish` entry, in plan order.
+ * The plan lists each package whose version is not on the registry yet, grouped in the dependency
+ * levels `changeset publish` publishes in, each level after the levels it depends on. `tarball` is
+ * relative to the directory. The plan's `tag-only` entries (git tags for private packages) are
+ * left out: no release step creates git tags in the workflow.
+ *
+ * @param {unknown} planFile The parsed `publish-plan.json`.
+ * @returns {PackedRelease[]}
+ */
+export function packedReleases(planFile) {
+  const file = /** @type {{ version?: unknown, plan?: unknown } | null} */ (planFile);
+  if (file?.version !== 1 || !Array.isArray(file.plan)) {
+    throw new Error(
+      'publish-plan.json is not a version 1 publish plan written by `changeset pack`.'
+    );
+  }
+  /** @type {PlanEntry[]} */
+  const entries = file.plan.flat();
+  return entries
+    .filter((entry) => entry.kind === 'publish')
+    .map(({ name, version, access, tag, tarball }) => ({
+      name,
+      version,
+      access,
+      tag,
+      tarball: tarball.path,
+    }));
 }
 
 /**
@@ -263,28 +324,44 @@ export function githubOwnerRepo(url) {
   return match[1];
 }
 
+/** The one ref a real publish runs from inside GitHub Actions, as `GITHUB_REF` gives it. */
+export const PUBLISH_REF = 'refs/heads/main';
+
 /**
- * The repository gate of a real publish: inside GitHub Actions (`GITHUB_ACTIONS` is `true`) it
- * runs only in the repository `publicRepo` names. The registry accepts a provenance attestation
- * only when the source repository is public and every manifest's `repository.url` names it, and a
- * trusted publisher names that repository too, so a run anywhere else would publish without
- * provenance or fail half-way through. Outside GitHub Actions (a maintainer's machine, the first
- * publish of a name) there is no repository to check.
+ * The source gate of a real publish: inside GitHub Actions (`GITHUB_ACTIONS` is `true`) it runs
+ * only in the repository `publicRepo` names and only from `PUBLISH_REF`. The registry accepts a
+ * provenance attestation only when the source repository is public and every manifest's
+ * `repository.url` names it, and a trusted publisher names that repository too, so a run anywhere
+ * else would publish without provenance or fail half-way through. A run from another branch or a
+ * tag would publish code that was never merged to `main`. Outside GitHub Actions (a maintainer's
+ * machine, the first publish of a name) there is no repository or ref to check.
  *
  * @param {Record<string, string | undefined>} env The process environment.
  * @param {string} [publicRepo]
- * @returns {string | null} The finding, or `null` when the publish may run here.
+ * @returns {string[]} One finding per check that fails; empty when the publish may run here.
  */
-export function publishRepositoryFinding(env, publicRepo = PUBLIC_REPO) {
+export function publishSourceFindings(env, publicRepo = PUBLIC_REPO) {
   const expected = githubOwnerRepo(publicRepo);
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY === expected) return null;
-  const actual = env.GITHUB_REPOSITORY ?? 'an unnamed repository';
-  return (
-    `This workflow runs in ${actual}, but StateBloom publishes only from ${expected} ` +
-    "(PUBLIC_REPO in site/scripts/lib/public-repo.mjs), the repository every manifest's " +
-    '`repository.url` names and npm checks the provenance attestation against. Run the publish ' +
-    `job in ${expected}, or run it with \`dry-run\` ticked here.`
-  );
+  if (env.GITHUB_ACTIONS !== 'true') return [];
+  const findings = [];
+  if (env.GITHUB_REPOSITORY !== expected) {
+    const actual = env.GITHUB_REPOSITORY ?? 'an unnamed repository';
+    findings.push(
+      `This workflow runs in ${actual}, but StateBloom publishes only from ${expected} ` +
+        "(PUBLIC_REPO in site/scripts/lib/public-repo.mjs), the repository every manifest's " +
+        '`repository.url` names and npm checks the provenance attestation against. Run the ' +
+        `publish job in ${expected}, or run it with \`dry-run\` ticked here.`
+    );
+  }
+  if (env.GITHUB_REF !== PUBLISH_REF) {
+    const actual = env.GITHUB_REF ?? 'an unnamed ref';
+    findings.push(
+      `This workflow runs on ${actual}, but StateBloom publishes only from ${PUBLISH_REF}, the ` +
+        'one branch the `npm-publish` environment allows. Dispatch the workflow from main, or ' +
+        'run it with `dry-run` ticked.'
+    );
+  }
+  return findings;
 }
 
 /**
