@@ -156,6 +156,17 @@ With several tabs on one `dataDir`:
   when the core throws on boot"). A leader that never answers is bounded by `createStore`'s
   `bootTimeoutMs` (default 60 s), after which the boot rejects (`client.owner.test.ts`, "rejects
   when no ready arrives in time, as for a follower whose leader never answers").
+- The store core's `handle` may reject, for example when an `emit` cannot be persisted. The leader
+  goes on with the next request from every tab, and the tab that sent the rejected one receives an
+  `error` (seen through `onWorkerError`) with fixed text, `context.failure` `'request'`,
+  `context.request` the request's kind and, for an emit, `context.intentId`; a sync's
+  `applyChanges` rejects. A rejected emit is not accepted: a follower tab does not replay it to a
+  later leader, so emitting it again is the application's choice, as in a single tab where the
+  coordinator rolls the write back (`multitab/leader.test.ts`, "createLeader with a core that
+  rejects a request"; `multitab/runtime.handoff.test.ts`, "a follower emit the leader's core
+  rejected is reported to its tab and not replayed to the next leader"). `destroy()` still closes
+  the engine after a rejection, and a rejected `wipe` is an `error` with `context.failure` `'wipe'`,
+  after which the engine is closed and the other tabs close as for a wipe that succeeded.
 - A tab promoted to leader boots the store itself. If the store refuses its user, that tab gets the
   error, stops leading and gives up the lock, so a tab of the store's user takes over and answers
   the waiting tabs ("B promoted before any leader judged it: its boot is refused, it steps down and
