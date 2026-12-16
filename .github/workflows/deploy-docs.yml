@@ -1,7 +1,11 @@
 # Builds the docs site and deploys it to the Cloudflare Pages project `statebloom-docs`
-# (served at https://docs.statebloom.dev, the origin site/scripts/lib/site-url.mjs names), on a manual
-# dispatch only. Nothing deploys on a push: the site changes when a maintainer dispatches this
-# workflow from the Actions tab.
+# (served at https://docs.statebloom.dev, the origin site/scripts/lib/site-url.mjs names), on every
+# push to `main` and on a manual dispatch from the Actions tab.
+#
+# The ruleset on `main` admits a change only through a pull request whose CI jobs passed, the
+# `docs-site` job among them, so a push to `main` has already built this site once. Runs queue
+# one at a time (`concurrency` below); when several wait, GitHub keeps the newest, so the site
+# ends at the latest `main`.
 #
 # It deploys `main` only. A dispatch from another branch fails at its first step, before anything
 # is built, because the upload below always targets the project's production branch.
@@ -21,6 +25,8 @@
 name: Deploy docs
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
