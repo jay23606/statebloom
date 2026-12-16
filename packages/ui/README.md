@@ -1,9 +1,9 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 27 generic styled primitives (the table under
+The **installable styled component layer**, providing 29 generic styled primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 27 generic, **domain-free** primitives that render with a real look.
+ships 29 generic, **domain-free** primitives that render with a real look.
 
 **No app-domain coupling crosses this boundary**: no host app, no i18n, no
 `scanForCoerciveLanguage`, no signals/experiment/notice domain type. What ships is generic; what is
@@ -58,35 +58,37 @@ Kind: **element** = custom element, call the `define*` first, then set `.configu
 string for your own markup; **handle** = imperative function returning a handle (mounts its own element).
 Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/ui/<module>`.
 
-| Module / subpath    | Kind     | Entry point(s)                                | Default tag      |
-| ------------------- | -------- | --------------------------------------------- | ---------------- |
-| `avatar`            | element  | `defineAvatar`                                | `sb-avatar`      |
-| `checkbox`          | element  | `defineCheckbox`                              | `sb-checkbox`    |
-| `date-picker`       | element  | `defineDatePicker`                            | `sb-date-picker` |
-| `input`             | element  | `defineInput`                                 | `sb-input`       |
-| `input-otp`         | element  | `defineInputOtp`                              | `sb-input-otp`   |
-| `slider`            | element  | `defineSlider`                                | `sb-slider`      |
-| `switch`            | element  | `defineSwitch`                                | `sb-switch`      |
-| `tabs`              | element  | `defineTabs`                                  | `sb-tabs`        |
-| `textarea`          | element  | `defineTextarea`                              | `sb-textarea`    |
-| `badge`             | template | `badge`, `badgeClass`                         | n/a              |
-| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`               | n/a              |
-| `button`            | template | `button`, `buttonClass`                       | n/a              |
-| `card`              | template | `card`, `cardClass`                           | n/a              |
-| `data-list`         | template | `dataList`, `dataListClass`                   | n/a              |
-| `emptyState`        | template | `emptyState`, `emptyStateClass`               | n/a              |
-| `errorState`        | template | `errorState`, `errorStateClass`               | n/a              |
-| `item`              | template | `item`, `itemClass`                           | n/a              |
-| `pagination`        | template | `pagination`, `paginationRange`               | n/a              |
-| `progress`          | template | `progress`, `progressClass`                   | n/a              |
-| `skeleton`          | template | `skeleton`, `skeletonClass`                   | n/a              |
-| `sparkline`         | template | `sparkline`                                   | n/a              |
-| `spinner`           | template | `spinner`, `spinnerClass`                     | n/a              |
-| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`       | n/a              |
-| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass` | n/a              |
-| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`  | n/a              |
-| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`         | n/a              |
-| `drawer`            | handle   | `drawer`                                      | n/a              |
+| Module / subpath    | Kind     | Entry point(s)                                                                                                  | Default tag      |
+| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `avatar`            | element  | `defineAvatar`                                                                                                  | `sb-avatar`      |
+| `checkbox`          | element  | `defineCheckbox`                                                                                                | `sb-checkbox`    |
+| `date-picker`       | element  | `defineDatePicker`                                                                                              | `sb-date-picker` |
+| `input`             | element  | `defineInput`                                                                                                   | `sb-input`       |
+| `input-otp`         | element  | `defineInputOtp`                                                                                                | `sb-input-otp`   |
+| `slider`            | element  | `defineSlider`                                                                                                  | `sb-slider`      |
+| `switch`            | element  | `defineSwitch`                                                                                                  | `sb-switch`      |
+| `tabs`              | element  | `defineTabs`                                                                                                    | `sb-tabs`        |
+| `textarea`          | element  | `defineTextarea`                                                                                                | `sb-textarea`    |
+| `badge`             | template | `badge`, `badgeClass`                                                                                           | n/a              |
+| `breadcrumb`        | template | `breadcrumb`, `breadcrumbClass`                                                                                 | n/a              |
+| `button`            | template | `button`, `buttonClass`                                                                                         | n/a              |
+| `card`              | template | `card`, `cardClass`                                                                                             | n/a              |
+| `data-list`         | template | `dataList`, `dataListClass`                                                                                     | n/a              |
+| `emptyState`        | template | `emptyState`, `emptyStateClass`                                                                                 | n/a              |
+| `errorState`        | template | `errorState`, `errorStateClass`                                                                                 | n/a              |
+| `item`              | template | `item`, `itemClass`                                                                                             | n/a              |
+| `pagination`        | template | `pagination`, `paginationRange`                                                                                 | n/a              |
+| `progress`          | template | `progress`, `progressClass`                                                                                     | n/a              |
+| `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                     | n/a              |
+| `sparkline`         | template | `sparkline`                                                                                                     | n/a              |
+| `spinner`           | template | `spinner`, `spinnerClass`                                                                                       | n/a              |
+| `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass` | n/a              |
+| `radio-card`        | class    | `radioCardClass`, `radioGroupCardClass`                                                                         | n/a              |
+| `resizable`         | class    | `resizableClass`, `resizablePaneClass`, `resizableGutterClass`, `resizableHandleClass`, `resizableStepClass`    | n/a              |
+| `segmented-control` | class    | `segmentedControlClass`, `segmentedItemClass`                                                                   | n/a              |
+| `checkbox-group`    | handle   | `checkboxGroup`, `checkboxGroupSummaryState`                                                                    | n/a              |
+| `dialog`            | handle   | `dialog`, `alertDialog`, `dialogBody`                                                                           | n/a              |
+| `drawer`            | handle   | `drawer`                                                                                                        | n/a              |
 
 `cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
 primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
@@ -119,7 +121,8 @@ model (`guides/design_system_authoring.md`):
 
 Tailwind 4 ships no built-in `state-*` variant, so **import `variants.css` alongside your Tailwind
 entry** or the `state-checked:`/`state-on:`/`state-open:`/`state-selected:`/`state-disabled:`
-utilities that `radioCardClass()` and `segmentedItemClass()` emit will compile to **nothing, silently**:
+utilities that `radioCardClass()`, `segmentedItemClass()` and `accordionTriggerClass()` emit will
+compile to **nothing, silently**:
 
 ```css
 @import 'tailwindcss';
@@ -719,6 +722,25 @@ and `description` take `string | TemplateResult`, as `emptyState`'s do: a string
 title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
 the outline needs.
 
+## `accordion` and `resizable`: the markup the class functions expect
+
+Both modules style elements of `@statebloom/view` (`defineAccordion()`, `defineResizable()`); you
+register those and write their markup, then put one class function on each part.
+
+- `accordion`: put `accordionClass()` on `<sb-accordion>`, `accordionItemClass()` on each
+  `<sb-accordion-item>`, `accordionTriggerClass()` on each `<sb-accordion-trigger>` and
+  `accordionPanelClass()` on each `<sb-accordion-panel>`. Wrap each trigger in a heading of the level
+  your outline needs and give it `accordionHeadingClass()`, which removes the browser's heading margin
+  and size. The open/closed chevron is the trigger's own `::after`; you add no icon.
+- `resizable`: put `resizableClass()` on `<sb-resizable>`, `resizablePaneClass()` on both
+  `[data-resizable-pane]` elements and `resizableHandleClass()` on `[data-resizable-handle]`. To style
+  the step buttons, write them yourself as `<button type="button">` elements with
+  `data-resizable-step="decrease"` or `"increase"`, an `aria-label` and `resizableStepClass()`,
+  inside a `[data-resizable-gutter]` wrapper with `resizableGutterClass()`. The buttons the element
+  generates when you write none take no class. With
+  `orientation="horizontal"` the panes are stacked and size from the host's height, which
+  `resizableClass()` sets to `h-64`; pass another height through `class`.
+
 ## Typed tags
 
 Every element in this package declares its default `sb-*` tag on `HTMLElementTagNameMap`, so
@@ -727,7 +749,7 @@ the tag. An element registered under another tag or prefix needs your own declar
 
 ## Scope: what ships, what stays
 
-**Ships (27 generic primitives):** every module in the "Components" table under "Quick start".
+**Ships (29 generic primitives):** every module in the "Components" table under "Quick start".
 Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
 element registers its tag only when you call its `define*()`.
 
@@ -762,6 +784,8 @@ leaked per instance.
 - `@statebloom/ui::data-list`
 - `@statebloom/ui::radio-card`
 - `@statebloom/ui::segmented-control`
+- `@statebloom/ui::accordion`
+- `@statebloom/ui::resizable`
 - `@statebloom/ui::progress`
 - `@statebloom/ui::switch`
 - `@statebloom/ui::input-otp`

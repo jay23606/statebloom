@@ -4,6 +4,44 @@ This document records why the package's source files are built the way they are:
 and rejected alternatives that the file headers leave out. The consumer contract is in
 [README.md](./README.md); each section here names the source file it explains.
 
+## accordion.ts
+
+`accordion.ts` in `@statebloom/view` ships no CSS, and its four parts render nothing, so this module
+follows `radio-card.ts`: class-string functions the consumer applies through `class`, with no option
+on the primitive and no change to it. There is one function per part, plus
+`accordionHeadingClass()` for the heading the consumer wraps each trigger in. The APG pattern asks
+for that heading and the primitive renders none, and without preflight a bare `<h3>` brings the
+browser's margin and font size, which would break the row. The heading level stays the consumer's.
+
+The trigger is the full-width row and the one focusable element of its item, so the ring sits on it
+directly. The ring is inset: the row is flush with the Root's border, and an offset ring would draw
+over the border and the neighbouring rows. The Root clips its children to its radius so a hovered
+first or last row keeps the rounded corners; panel content keeps the panel's `px-4` of room inside
+that clip.
+
+The open/closed indicator is a chevron drawn by the trigger's own `::after` from a right and a bottom
+border, rotated 45 degrees (pointing down) when closed and 225 degrees (pointing up) when open. A
+pseudo-element is the only way a class string can add a glyph without adding an element, and it has
+no content, so assistive technology reads only the trigger's text and `aria-expanded`. Direction is a
+shape change, so it survives forced colors, where a colour or background change would be replaced;
+the borders are `currentColor`, so the chevron takes the forced text colour, and `GrayText` on a
+disabled row. Only `rotate` and `translate` transition, both compositor properties, and
+`motion-reduce:after:transition-none` makes the change instant. The panel itself shows and hides
+instantly: the primitive switches `hidden="until-found"`, and animating the height is ruled out
+(`pnpm run check:layout-animations`).
+
+States are the trigger's `:state(open)` and `:state(disabled)`, both already declared in
+`variants.css`. The item also sets `:state(open)`, but the trigger carries every state the look
+needs, so the item class has no state selector. Disabled is muted text and, under forced colors,
+`GrayText` plus `line-through`, for the reason `segmented-control.ts` gives: `GrayText` alone does
+not resolve to a distinct value under emulation. The trigger keeps the block floor from
+`target-size.ts`; its padding already exceeds 24 CSS px in both densities, and the floor makes that
+hold for a `class` override that removes the padding.
+
+The panel's padding applies only while it is open. The primitive writes `padding: 0` inline on a
+collapsed panel (its `content-visibility: hidden` does not contain padding) and clears it on expand,
+so the class padding returns with the content.
+
 ## breadcrumb.ts
 
 Breadcrumb is a template function, not a custom element: its whole render is a pure function of the
@@ -492,6 +530,39 @@ its own container.
 Tailwind v4 generates a utility only for a theme key that exists. The accent tokens are
 `accent-soft`, `accent-strong`, `accent-soft-border`, `accent-soft-text` and `accent-contrast`, with no
 plain `accent`, so `border-accent` would compile to nothing.
+
+## resizable.ts
+
+`resizable.ts` in `@statebloom/view` writes only structural inline style (flex layout, pane sizes,
+the handle's 24 CSS-px floor, cursor, `touch-action`) and leaves colour and the forced-colors channel
+to the caller, so this module supplies the look as class strings, in the shape of `radio-card.ts`.
+The element sets no custom state. The hooks are the attributes it writes itself: `data-orientation`
+on the host, `aria-orientation` and `data-dragging` on the handle. A consumer could forge them, but
+doing so changes only the look; the element reads its orientation from the `orientation` attribute
+and its drag state from its own fields.
+
+Nothing here sets `display`, `flex-direction` or a pane's flex sizing, because the element's inline
+style would override it. That includes the handle's `flex-grow: 0`, which is why the gutter is a grid
+rather than a flex box: in a flex gutter the handle could not grow along the split. The grid puts
+the handle in a `minmax(0, 1fr)` track and the step buttons in `auto` tracks after it, in a column
+for side-by-side panes and a row for stacked panes. The gutter reads the orientation as
+`[data-orientation=horizontal] > &`, a child combinator from its own host, so a nested splitter of the
+other orientation inside a pane does not change it.
+
+The divider is a line drawn by the handle's `::before`, centred with zero size and auto margins and
+given its thickness by a border. A border, unlike a background, stays visible under forced colors,
+where it takes the forced text colour. While a drag is in progress the line doubles in width (a
+non-colour change) and turns `--accent-strong`, or `Highlight` under forced colors. The handle and
+each step button take focus and carry a `focus-visible:` ring without offset, so the ring stays
+inside the gutter's padding. Both repeat the `target-size.ts` floor as a class, beside the floor the
+element writes inline, so it holds whatever happens to the inline style.
+
+The step buttons the element generates when the consumer writes none are native buttons with no
+class passthrough, and they keep the user agent's look; `resizableStepClass()` styles buttons the
+consumer writes. Panes scroll (`overflow-auto`) rather than clip, so content larger than a pane at its
+current size stays reachable. Stacked panes size as a percentage of the host's height, so
+`resizableClass()` gives the host `h-64` in that orientation only; side-by-side panes size from its
+width and need no height.
 
 ## segmented-control.ts
 

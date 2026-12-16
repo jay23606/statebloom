@@ -62,6 +62,14 @@ export * from './radio-card.js';
 // variant without any change to that primitive (its `type="single"` mode is deselectable, which is
 // the segmented-control behavior; see `segmented-control.ts`'s file header).
 export * from './segmented-control.js';
+// `accordionClass()` and its part functions: pure class-string functions for `@statebloom/view`'s
+// headless `accordion.js` (bordered item list, chevron drawn by the trigger's own `::after`) without
+// any change to that primitive; see `accordion.ts`'s file header.
+export * from './accordion.js';
+// `resizableClass()` and its part functions: pure class-string functions for `@statebloom/view`'s
+// headless `resizable.js` split pane, keyed off the attributes it writes (`data-orientation`,
+// `aria-orientation`, `data-dragging`); see `resizable.ts`'s file header.
+export * from './resizable.js';
 export * from './date-picker.js';
 // `dialog()` / `alertDialog()`: the generic imperative modal factories, composing
 // `@statebloom/view`'s headless `OverlayElement` (focus trap, Escape, backdrop hit-test) and adding
