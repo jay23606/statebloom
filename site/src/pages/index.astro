@@ -4,7 +4,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 // sample (the counter); the reasons to use it, each beside its evidence (the SB201 exchange an agent
 // gets, adopting one element at a time inside eight tested hosts, leaving one component at a time,
 // what ships beside the renderer, the size budget and the no-build page); when to use it and when to
-// pick something else; where to go next. Every fact here is stated in more depth elsewhere.
+// pick something else; where to start, by reader, and a reading order. Every fact here is stated in
+// more depth elsewhere.
 //
 // README.md follows the same order; keep the two in step. The definition, the code sample, the
 // SB201 exchange and the size budget are read at build time from the files below, through
@@ -141,18 +142,49 @@ const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.h
     <a href="/comparison/">Compared with Lit, Solid and Preact Signals</a> gives the reasons for each.
   </p>
 
-  <h2>Where to go next</h2>
+  <h2>Where to start</h2>
   <ul>
+    <li>
+      <strong>New to StateBloom:</strong> <a href="/getting-started/">Getting Started</a> installs
+      it and renders a first element. <a href="/concepts/">StateBloom Concepts</a> describes the
+      model without assuming a framework.
+    </li>
+    <li>
+      <strong>Coming from a framework:</strong> read the page for yours,
+      <a href="/coming-from-react/">React</a>, <a href="/coming-from-vue/">Vue</a>,
+      <a href="/coming-from-svelte/">Svelte</a>, <a href="/coming-from-angular/">Angular</a> or
+      <a href="/coming-from-solid/">Solid</a>. <a href="/context/">Where's context?</a> answers the
+      question most of them raise.
+    </li>
+    <li>
+      <strong>Using a coding agent:</strong> Getting Started has
+      <a href="/getting-started/#agent-prompt">a starter prompt</a> to paste into the agent, and
+      <a href="/diagnostics/">Diagnostics</a> lists the coded errors it will meet, each with its
+      rewrite.
+    </li>
+  </ul>
+
+  <h2>A reading order</h2>
+  <ol>
     <li><a href="/getting-started/">Getting Started</a>: install and render your first element.</li>
     <li><a href="/concepts/">StateBloom Concepts</a>: the mental model, framework-neutral.</li>
     <li>
       <a href="/tutorial/">Tutorial</a>: the one-spectrum path from <code>defineView()</code> to a
       controller to an ejected, fully owned element.
     </li>
-    <li><a href="/api-reference/">API Reference</a>: the runtime's public surface.</li>
+    <li>
+      The guides, when you need them: <a href="/accessibility/">Accessible Components</a>,
+      <a href="/content-projection/">Content &amp; Slots</a>,
+      <a href="/theming/">Theming &amp; Tokens</a> and <a href="/overrides/">Overrides</a>.
+    </li>
     <li>
       <a href="/components/">Component Gallery</a>: the installable styled primitives, rendered
       live in eight themes.
     </li>
-  </ul>
+    <li>
+      <a href="/api-reference/">API Reference</a>, <a href="/diagnostics/">Diagnostics</a>,
+      <a href="/security/">Security model</a>, <a href="/local-first-sync/">Sync Policy</a> and
+      <a href="/editor-support/">Editor Support</a>: look these up as questions come.
+    </li>
+  </ol>
 </DocsLayout>

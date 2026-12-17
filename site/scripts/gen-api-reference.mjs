@@ -440,6 +440,7 @@ function planParts(pkg, entries, examples) {
       .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
       .map((m) => ({
         entries: m.entries,
+        file: m.file,
         label: `${group.label} in \`${m.file.replace(/^packages\//, '')}\``,
         slug: `${group.slug}/${m.slug}`,
       }));
@@ -459,10 +460,19 @@ function planParts(pkg, entries, examples) {
 // ── Markdown emission — API pages ────────────────────────────────────────────
 
 /** `depth` is how many directories up from the page file Astro resolves `src/layouts/`: the page
- * file's path segments below `src/pages/` (`api/view.md` is 2, `api/view/signals.md` is 3). */
-function frontmatterFor(title, description, depth) {
+ * file's path segments below `src/pages/` (`api/view.md` is 2, `api/view/signals.md` is 3).
+ * `source` is the repo-relative file the page is built from; its "Edit this page" link goes there
+ * (src/layouts/MarkdownDocsLayout.astro). */
+function frontmatterFor(title, description, depth, source) {
   const layoutPath = `${'../'.repeat(depth)}layouts/MarkdownDocsLayout.astro`;
-  return ['---', `layout: ${layoutPath}`, `title: '${title}'`, `description: '${description}'`, '---'].join('\n');
+  return [
+    '---',
+    `layout: ${layoutPath}`,
+    `title: '${title}'`,
+    `description: '${description}'`,
+    `source: '${source}'`,
+    '---',
+  ].join('\n');
 }
 
 const usedPagePaths = new Set();
@@ -565,12 +575,16 @@ function generateReference(pkg, subpath, { checker, program }, examples) {
 
   const parts = planParts(pkg, entries, examples);
   const pages = [];
-  const frontmatter = (title, segments) =>
-    frontmatterFor(`${title} — API Reference`, description, segments.length + 1);
+  // The "Edit this page" target. A package's index and kind pages are described by its README; an
+  // entry point that is a subpath, or a single page, by its entry source file; a page for one source
+  // file by that file.
+  const indexSource = subpath ? sourceRelative : `packages/${pkg}/README.md`;
+  const frontmatter = (title, segments, source = indexSource) =>
+    frontmatterFor(`${title} — API Reference`, description, segments.length + 1, source);
 
   if (parts.length === 1 && parts[0].slug === null) {
     const content = [
-      frontmatter(importPath, baseSegments),
+      frontmatter(importPath, baseSegments, sourceRelative),
       '',
       note,
       '',
@@ -602,7 +616,11 @@ function generateReference(pkg, subpath, { checker, program }, examples) {
     const pageRoute = `${route}${part.slug}/`;
     const names = part.entries.map((e) => e.name);
     const content = [
-      frontmatter(`${importPath} ${part.label.toLowerCase().replaceAll('`', '')}`, segments),
+      frontmatter(
+        `${importPath} ${part.label.toLowerCase().replaceAll('`', '')}`,
+        segments,
+        part.file && part.file !== 'external' ? part.file : indexSource
+      ),
       '',
       note,
       '',
@@ -717,12 +735,14 @@ function extractTitle(markdown) {
 }
 
 function frontmatterForTutorial(title) {
+  // `source`: the page's "Edit this page" link goes to the guide (src/layouts/MarkdownDocsLayout.astro).
   const safeTitle = title.replace(/'/g, "''");
   return [
     '---',
     'layout: ../layouts/MarkdownDocsLayout.astro',
     `title: '${safeTitle}'`,
     `description: 'The one-spectrum tutorial — defineView() through controllers to the eject path, rendered from guides/one_spectrum_tutorial.md.'`,
+    `source: '${TUTORIAL_SRC_REPO_RELATIVE}'`,
     '---',
   ].join('\n');
 }

@@ -23,6 +23,29 @@ npx astro preview          # serve dist/ locally
 
 The generated pages and `public/gallery/` are gitignored; never edit them by hand.
 
+## Navigation
+
+`src/nav.mjs` lists the pages in sidebar order, grouped (Start, Concepts, Guides, Coming from,
+Components, Reference). It is the one place a page is listed:
+
+- To add a page, write `src/pages/<slug>.astro` and add one line to its group in `src/nav.mjs`:
+  `{ href: '/<slug>/', title: 'Title' }`. A page that belongs under another goes in that entry's
+  `children`. The sidebar and the previous/next links at the foot of each page follow the order of
+  the list.
+- `astro build` fails when a page under `src/pages/` is not in the list, or an entry has no page
+  (`scripts/lib/docs-nav.mjs`, run from `astro.config.mjs`; `scripts/docs-nav.test.mjs` runs the
+  same check in `pnpm run test:guards`). The generated pages `api/**` and `404` are the exception.
+  The generated `tutorial`, `tokens` and `override-contract` pages are listed like any other.
+- The generated API pages are not listed one by one. For a route under `SECTIONS` in `src/nav.mjs`
+  the sidebar marks the "API Reference" entry as the current section.
+- "On this page" is generated from a page's `h2` and `h3` headings when it has three or more `h2`
+  (`scripts/lib/page-contents.mjs`, called from `src/layouts/DocsLayout.astro`); a page writes no
+  list of its own.
+- "Edit this page" links to the page's file under `site/src/pages/`. A generated page links to the
+  file it is built from, which its generator writes into the page's `source` frontmatter.
+- On a narrow screen the sidebar and the contents collapse into `<details>` elements, so they work
+  without a script.
+
 ## Component gallery
 
 `/components/` (`src/pages/components.astro`) embeds the component gallery in an iframe, with a

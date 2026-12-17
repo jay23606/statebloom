@@ -11,16 +11,23 @@
 // `src/pages/**/*.md` file 1:1 by construction). Deriving the sibling URL from
 // `Astro.url.pathname` here, rather than passing it from each page, gives any `.md`-authored page
 // the `<link rel="alternate">` with no extra wiring.
+//
+// "Edit this page" links to `source`, the repo-relative path of the README, guide or source file a
+// generated page is built from, which its generator writes into the frontmatter. A hand-written
+// Markdown page has none, so it links to its own file under site/src/pages/.
 import DocsLayout from './DocsLayout.astro';
 
 interface Frontmatter {
   title: string;
   description?: string;
+  source?: string;
 }
 
 const { frontmatter } = Astro.props as { frontmatter: Frontmatter };
 const mdSourceHref = `${Astro.url.pathname.replace(/\/$/, '')}.md`;
+const slug = Astro.url.pathname.replace(/^\/|\/$/g, '');
+const source = frontmatter.source ?? `site/src/pages/${slug === '' ? 'index' : slug}.md`;
 ---
-<DocsLayout title={frontmatter.title} description={frontmatter.description} mdSourceHref={mdSourceHref}>
+<DocsLayout title={frontmatter.title} description={frontmatter.description} mdSourceHref={mdSourceHref} source={source}>
   <slot />
 </DocsLayout>
