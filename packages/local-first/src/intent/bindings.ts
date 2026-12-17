@@ -340,7 +340,7 @@ export function createSyncBackSink<V extends object>(
         // A `reset` empties the store table, so rows before the last one are gone and the
         // coordinator base drops them too; only what follows it is adopted.
         const lastReset = changes.findLastIndex((change) => change.op === 'reset');
-        if (lastReset >= 0) removeSyncedRows(coordinator, 'all');
+        if (lastReset >= 0) removeSyncedRows(coordinator);
         let unusable = 0;
         const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
           if (index < lastReset) return [];

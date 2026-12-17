@@ -433,6 +433,13 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   the next boot of the workspace sends it").
 - A confirmed access withdrawal (`reason` `'revoked'`) deletes the workspace's intents, unsent
   writes included, and its synced rows (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
+- Revoking one project (`evict-project`): `evictProject` (`@statebloom/local-first/internal`)
+  deletes, in one transaction, the project's rows and the intents for its entities, unsent writes
+  included: the entities of its rows, and its creates that have not synced yet, found by the
+  project column or pivot key in their `change`. It returns those entities, and the store core
+  passes them to the coordinator's `evictEntities`, so none of their writes is sent, overlays or is
+  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). An edit of an entity
+  with no row and no create left in the log names no project and is not evicted.
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
   "wipeStore").

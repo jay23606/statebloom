@@ -1,7 +1,7 @@
 // Permission/eviction: on access change, scoped rows are deleted so a revoked workspace's data can
 // never surface in a projection. The workspace id is always a bound param.
-import type { ProjectId, WorkspaceId } from '@statebloom/core';
-import type { PgliteEngine } from './engine.js';
+import { asEntityId, type EntityId, type ProjectId, type WorkspaceId } from '@statebloom/core';
+import type { PgliteEngine, PgliteTransaction } from './engine.js';
 
 /**
  * The eviction allowlist: each workspace-scoped table mapped to the column holding its workspace
@@ -50,11 +50,22 @@ export interface ProjectPivot {
  *   endpoint resolves to the project, not only when both do: an edge is unusable once either side
  *   is unreachable. Anything narrower leaves the client holding an edge that names a row it can no
  *   longer see.
+ *
+ * The rows of a `self`, `direct` or `via-pivot` table are entities the intent log may hold writes
+ * for, keyed by `idColumn` (for `direct` and `via-pivot`, default `'id'`, the overlay's default
+ * key). An edge table's rows are not. A create the server has not synced yet has no row, so its
+ * project is read from its intent's `change` instead, which carries the full row under the same
+ * column names, as the create overlay reads it.
  */
 export type ProjectScopedResolution =
   | { readonly idColumn: string; readonly kind: 'self' }
-  | { readonly column: string; readonly kind: 'direct' }
-  | { readonly column: string; readonly kind: 'via-pivot'; readonly pivot: ProjectPivot }
+  | { readonly column: string; readonly idColumn?: string; readonly kind: 'direct' }
+  | {
+      readonly column: string;
+      readonly idColumn?: string;
+      readonly kind: 'via-pivot';
+      readonly pivot: ProjectPivot;
+    }
   | {
       readonly columns: readonly [string, string];
       readonly kind: 'pivot-endpoints';
@@ -129,43 +140,128 @@ function pivotSubquery(pivot: ProjectPivot): string {
 }
 
 /**
- * The DELETE for one entry. Table and column identifiers come from the compile-time constant map,
- * never from user input; the project id is always a bound param, as in `evictWorkspace`.
+ * The WHERE condition matching one entry's rows of the project. Table and column identifiers come
+ * from the compile-time constant map, never from user input; the project id is always a bound
+ * param, as in `evictWorkspace`.
  */
-function deleteStatement(table: string, resolution: ProjectScopedResolution): string {
+function projectRows(resolution: ProjectScopedResolution): string {
   switch (resolution.kind) {
     case 'self':
-      return `DELETE FROM "${table}" WHERE "${resolution.idColumn}" = $1`;
+      return `"${resolution.idColumn}" = $1`;
     case 'direct':
-      return `DELETE FROM "${table}" WHERE "${resolution.column}" = $1`;
+      return `"${resolution.column}" = $1`;
     case 'via-pivot':
-      return `DELETE FROM "${table}" WHERE "${resolution.column}" IN ${pivotSubquery(resolution.pivot)}`;
+      return `"${resolution.column}" IN ${pivotSubquery(resolution.pivot)}`;
     case 'pivot-endpoints': {
       const [first, second] = resolution.columns;
       const subquery = pivotSubquery(resolution.pivot);
-      return `DELETE FROM "${table}" WHERE "${first}" IN ${subquery} OR "${second}" IN ${subquery}`;
+      return `"${first}" IN ${subquery} OR "${second}" IN ${subquery}`;
     }
   }
 }
 
+/** The entity key of an entry's rows; `undefined` for an edge table, whose rows are not entities. */
+function entityKey(resolution: ProjectScopedResolution): string | undefined {
+  return resolution.kind === 'pivot-endpoints' ? undefined : (resolution.idColumn ?? 'id');
+}
+
 /**
- * Delete every row belonging to one project, leaving the rest of the workspace in place.
+ * The condition matching an unsynced create of the project in the `intents` table, read from its
+ * `change` as the create overlay reads a create (`expected_revision = 0`): for `direct`, its
+ * project column; for `via-pivot`, a foreign key naming a pivot row of the project or a pivot
+ * create of it; for `self`, the project's own create. `undefined` for an edge table.
+ */
+function projectCreates(resolution: ProjectScopedResolution): string | undefined {
+  switch (resolution.kind) {
+    case 'self':
+      return `entity_id::text = $1`;
+    case 'direct':
+      return `change->>'${resolution.column}' = $1`;
+    case 'via-pivot': {
+      const { pivot } = resolution;
+      return (
+        `change->>'${resolution.column}' IN (` +
+        `SELECT "${pivot.idColumn}"::text FROM "${pivot.table}" WHERE "${pivot.projectColumn}"::text = $1 ` +
+        `UNION SELECT entity_id::text FROM intents ` +
+        `WHERE expected_revision = 0 AND change->>'${pivot.projectColumn}' = $1)`
+      );
+    }
+    case 'pivot-endpoints':
+      return undefined;
+  }
+}
+
+/**
+ * The entities of the project the intent log may hold writes for: the keys of its rows in every
+ * entity table, and the entities of its creates not synced yet. Read before any row is deleted,
+ * since a `via-pivot` table and an unsynced create of a dependent row both resolve through the
+ * pivot's rows. One query per table and one for the creates: the project id is compared with each
+ * table's own column type there, and with text in a `change` payload.
+ */
+async function projectEntities(
+  tx: PgliteTransaction,
+  projectId: ProjectId,
+  scopedTables: EvictProjectScopedTables
+): Promise<ReadonlyArray<EntityId>> {
+  const ids = new Set<string>();
+  const creates: string[] = [];
+  for (const [table, resolution] of Object.entries(scopedTables)) {
+    const key = entityKey(resolution);
+    if (key !== undefined) {
+      const rows = await tx.query<{ id: string }>(
+        `SELECT "${key}"::text AS id FROM "${table}" WHERE ${projectRows(resolution)}`,
+        [projectId]
+      );
+      for (const row of rows.rows) ids.add(row.id);
+    }
+    const create = projectCreates(resolution);
+    if (create !== undefined) creates.push(`(${create})`);
+  }
+  if (creates.length > 0) {
+    const rows = await tx.query<{ id: string }>(
+      `SELECT entity_id::text AS id FROM intents WHERE expected_revision = 0 AND (${creates.join(' OR ')})`,
+      [projectId]
+    );
+    for (const row of rows.rows) ids.add(row.id);
+  }
+  return [...ids].map((id) => asEntityId(id));
+}
+
+/**
+ * Delete every row belonging to one project, and every intent for its entities, leaving the rest
+ * of the workspace in place.
  *
  * The narrow sibling of `evictWorkspace`: the primitive a host calls when the application's server
- * withdraws the user's access to one project.
+ * withdraws the user's access to one project. In one transaction it reads the project's entities
+ * (see {@link ProjectScopedResolution}), deletes their rows in the store's `intents` table, queued
+ * and unsent writes included, then deletes the project's rows table by table. It returns those
+ * entities: the host passes them to the write-path coordinator's `evictEntities`, which drops them
+ * from its log in memory, so none of their writes is sent, overlays or is listed as a reject.
+ *
+ * Not covered: an edit of an entity that has no row here and whose create has left the log (a
+ * confirmed create collected before its row synced). Its `change` names only the fields it edits,
+ * so nothing ties it to the project; it stays, and its server refuses it.
  *
  * Idempotent, like `evictWorkspace`: every statement is a DELETE against an id, so a retry after a
- * partial failure is safe.
+ * failure is safe; a failure rolls back the whole eviction.
  */
 export async function evictProject(
   engine: PgliteEngine,
   projectId: ProjectId,
   scopedTables: EvictProjectScopedTables
-): Promise<void> {
-  for (const table of projectEvictionOrder(scopedTables)) {
-    const resolution = scopedTables[table];
-    // `projectEvictionOrder` only ever emits keys it read out of this same map.
-    if (resolution === undefined) continue;
-    await engine.query(deleteStatement(table, resolution), [projectId]);
-  }
+): Promise<ReadonlyArray<EntityId>> {
+  const order = projectEvictionOrder(scopedTables);
+  return engine.transaction(async (tx) => {
+    const entities = await projectEntities(tx, projectId, scopedTables);
+    if (entities.length > 0) {
+      await tx.query('DELETE FROM intents WHERE entity_id = ANY($1)', [entities]);
+    }
+    for (const table of order) {
+      const resolution = scopedTables[table];
+      // `projectEvictionOrder` only ever emits keys it read out of this same map.
+      if (resolution === undefined) continue;
+      await tx.query(`DELETE FROM "${table}" WHERE ${projectRows(resolution)}`, [projectId]);
+    }
+    return entities;
+  });
 }

@@ -122,6 +122,16 @@ export interface WritePathCoordinator<V extends object> {
    */
   emit(spec: NewIntent<V>): Promise<void>;
   /**
+   * Project eviction: drop everything this coordinator holds for `entityIds`, the entities
+   * `evictProject` returned: their intents, surfaced conflicts and rejects, retry bookkeeping and
+   * `base` rows. None of their writes is sent, overlays or is listed after this, and a flush parked
+   * on a submit of one of them drops the server's answer and goes on with the other writes. Their
+   * durable rows were deleted in `evictProject`'s transaction; this deletes the rows of the dropped
+   * intents again, behind every emit's durable write already under way, so an insert that was still
+   * being written does not outlive the eviction. Idempotent.
+   */
+  evictEntities(entityIds: ReadonlyArray<EntityId>): Promise<void>;
+  /**
    * Stop serving `workspaceId`. Either way the coordinator drops everything it holds in memory for
    * it (every intent, every surfaced conflict and reject, every `base` row), and a flush parked on a
    * submit abandons its batch when the submit settles, writing nothing more. `reason` decides the
@@ -264,11 +274,8 @@ export function isSemanticAuditLabel(label: string): boolean {
   return AUDIT_LABEL.test(label);
 }
 
-/** Each coordinator's private hard-delete path, for `removeSyncedRows`. */
-const syncedRowRemovers = new WeakMap<
-  object,
-  (entityIds: ReadonlyArray<EntityId> | 'all') => void
->();
+/** Each coordinator's private path that drops every synced base row, for `removeSyncedRows`. */
+const syncedRowRemovers = new WeakMap<object, () => void>();
 
 export function createWritePathCoordinator<V extends object>(
   options: CoordinatorOptions<V>
@@ -403,26 +410,20 @@ export function createWritePathCoordinator<V extends object>(
     await persistence.remove(collected);
   }
 
-  // Drops synced base rows; intents are untouched either way. `createSyncBackSink` reaches it
-  // through `removeSyncedRows` for a snapshot `reset` (`'all'`): every synced row is dropped, and
-  // the batch re-adds the rows the new snapshot delivers. A hard delete reaches `applySyncBatch`
-  // instead, which also collects the entity's confirmed intents.
-  function removeBaseRows(entityIds: ReadonlyArray<EntityId> | 'all'): void {
-    if (entityIds === 'all') {
-      if (log.base.size === 0) return;
-      ownedBase = new Map();
-      log = {
-        base: ownedBase,
-        intents: log.intents,
-        conflicts: log.conflicts,
-        rejects: log.rejects,
-      };
-      return;
-    }
-    if (!entityIds.some((id) => log.base.has(id))) return;
-    const base = writableBase();
-    for (const id of entityIds) base.delete(id);
-    log = { base, intents: log.intents, conflicts: log.conflicts, rejects: log.rejects };
+  // Drops every synced base row; intents are untouched. `createSyncBackSink` reaches it through
+  // `removeSyncedRows` for a snapshot `reset`, and the batch re-adds the rows the new snapshot
+  // delivers. A hard delete reaches `applySyncBatch` instead, which also collects the entity's
+  // confirmed intents.
+  function removeBaseRows(): void {
+    if (log.base.size === 0) return;
+    ownedBase = new Map();
+    log = { base: ownedBase, intents: log.intents, conflicts: log.conflicts, rejects: log.rejects };
+  }
+
+  // True iff `id`, claimed by a flush, has left the log while that flush awaited: only an eviction
+  // removes a `pending` intent, so its server's answer is dropped.
+  function evictedWhilePending(id: IntentId): boolean {
+    return !log.intents.some((next) => next.id === id);
   }
 
   // True iff an earlier write to `it`'s entity is still queued: one a flush skipped (waiting out a
@@ -545,6 +546,7 @@ export function createWritePathCoordinator<V extends object>(
         throw error;
       }
       if (evictionGeneration !== generation) return;
+      if (evictedWhilePending(it.id)) continue;
       let result;
       try {
         result = await inSpan('submit', 'sync', intentTraces.get(it.id), () =>
@@ -555,6 +557,8 @@ export function createWritePathCoordinator<V extends object>(
         // is nothing to requeue or report. Revoked: its durable row went too (removeByWorkspace).
         // Torn down: its row stays `pending`, and the next boot of the workspace queues it again.
         if (evictionGeneration !== generation) return;
+        // Its project was evicted: its row is gone too, so it is not queued again or reported.
+        if (evictedWhilePending(it.id)) continue;
         // Transport failure: no verdict, so it is not rejected, but the server may have applied
         // the write before the response was lost. Revert pending to queued in memory, marked sent
         // so that no later write supersedes it and a later flush replays it by `intent_id`. The
@@ -576,6 +580,7 @@ export function createWritePathCoordinator<V extends object>(
       // durable row into a table just cleared by column. The server's answer is simply moot.
       if (evictionGeneration !== generation) return;
       answered = true;
+      if (evictedWhilePending(it.id)) continue;
 
       if (result.type === 'retry') {
         // Load shed: not a rejection. `applyServerResult` reverts pending to queued, marked sent,
@@ -804,6 +809,34 @@ export function createWritePathCoordinator<V extends object>(
 
     applySyncBatch,
 
+    async evictEntities(entityIds) {
+      const evicted = new Set(entityIds);
+      const dropped = log.intents.filter((it) => evicted.has(it.entityId)).map((it) => it.id);
+      // Their base rows go as for a synced delete; every intent of theirs goes below, not only the
+      // confirmed ones a synced delete collects.
+      log = syncBaseInto(
+        log,
+        writableBase(),
+        entityIds.map((entityId) => ({ entityId, deleted: true as const }))
+      );
+      log = {
+        base: log.base,
+        intents: log.intents.filter((it) => !evicted.has(it.entityId)),
+        conflicts: log.conflicts.filter((conflict) => !evicted.has(conflict.entityId)),
+        rejects: log.rejects.filter((reject) => !evicted.has(reject.entityId)),
+      };
+      sampleQueued();
+      for (const id of dropped) {
+        retryAttempts.delete(id);
+        intentTraces.delete(id);
+        retrying.delete(id);
+        backoff.delete(id);
+        forgetUnanswered(id);
+        heldWrites.delete(id);
+      }
+      if (dropped.length > 0) await onPersistChain(() => persistence.remove(dropped));
+    },
+
     async evictWorkspace(evicted, reason) {
       if (evicted !== workspaceId) return;
       // Whole-log discard, `base` included. `base` holds last-synced field values (title,
@@ -853,16 +886,13 @@ export function createWritePathCoordinator<V extends object>(
 }
 
 /**
- * Drop synced base rows from the coordinator's base map without touching intents. Kernel-internal
- * (not exported from the package): `createSyncBackSink` forwards an overlay table's `reset` here
- * as `'all'`; its hard deletes go to `applySyncBatch`. A no-op for an object
+ * Drop every synced base row from the coordinator's base map without touching intents.
+ * Kernel-internal (not exported from the package): `createSyncBackSink` calls it for an overlay
+ * table's `reset`; its hard deletes go to `applySyncBatch`. A no-op for an object
  * `createWritePathCoordinator` did not build, such as a test double of `applySyncBatch`.
  */
-export function removeSyncedRows(
-  coordinator: object,
-  entityIds: ReadonlyArray<EntityId> | 'all'
-): void {
-  syncedRowRemovers.get(coordinator)?.(entityIds);
+export function removeSyncedRows(coordinator: object): void {
+  syncedRowRemovers.get(coordinator)?.();
 }
 
 /**

@@ -121,7 +121,9 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   // Project-granular eviction: unlike `evict`, there is no `teardown` variant and no multi-tab
   // skip. A project revocation must clear every tab's copy of that one project's rows regardless of
   // who else has the workspace open. `multitab/leader.ts`'s `route()` only special-cases
-  // `req.kind === 'evict'`, so this kind is unconditionally forwarded by construction.
+  // `req.kind === 'evict'`, so this kind is unconditionally forwarded by construction. The store
+  // core runs `evictProject`, which deletes the project's rows and the intents for its entities,
+  // unsent writes included, and passes the entities it returns to the coordinator's `evictEntities`.
   traced({
     kind: z.literal('evict-project'),
     scope: z.object({ projectId: z.string().transform(asProjectId) }),

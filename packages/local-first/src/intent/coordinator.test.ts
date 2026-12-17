@@ -1264,6 +1264,43 @@ describe('eviction while a flush is parked mid-submit', () => {
     expect(scheduled).toHaveLength(0);
   });
 
+  it('a project eviction while a write is on the wire drops its answer and goes on with the other writes', async () => {
+    const B = asEntityId('B');
+    const { ops, persistence } = fakePersistence();
+    const held = deferred<ServerResult<Task>>();
+    const submit = recordingPort(ops, (intent) =>
+      intent.id === I1 ? held.promise : { type: 'ack', serverRevision: 2, rebaseSiblings: true }
+    );
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit,
+      initial: createLog<Task>({
+        A: { value: { status: 'todo' }, revision: 1 },
+        B: { value: { status: 'todo' }, revision: 1 },
+      }),
+    });
+    await c.emit(spec);
+    await c.emit({ ...spec, id: asIntentId('i2'), entityId: B });
+    const inFlight = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+      timeout: scaledTimeout(1000),
+    });
+
+    await c.evictEntities([A]);
+    held.resolve({ type: 'reject' });
+    await inFlight;
+
+    expect(c.listRejects()).toEqual([]);
+    expect(c.project(A)).toBeUndefined(); // neither the intent nor the base row is left
+    expect(ops.slice(ops.indexOf('remove:i1'))).toEqual([
+      'remove:i1',
+      'update:i2:pending:-',
+      'submit:i2',
+      'update:i2:confirmed:2',
+    ]);
+  });
+
   it('a teardown while a write is on the wire writes nothing after it and does not send it again', async () => {
     const { ops, persistence } = fakePersistence();
     const held = deferred<ServerResult<Task>>();
