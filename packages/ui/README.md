@@ -173,9 +173,9 @@ only**; the `@statebloom/view` core takes no `tailwind-merge` dependency (it shi
 `dialog` 9,667 → ≤ 11,100; the merge entry alone is 9,904. The test also fails if any of these
 entries contains `tailwind-merge`.
 
-`cn` is configured with this package's own `@theme` tokens (`shadow-raised`/`shadow-overlay`/`shadow-toast`,
-`z-raised`/`z-overlay`/`z-toast`, `text-2xs`, `duration-fast`, `ease-standard`), so a consumer
-`shadow-none`, `text-xs`, `duration-200` or z-index class
+`cn` is configured with this package's own `@theme` tokens (the four `shadow-*` and six `z-*` tiers,
+`text-2xs`, `duration-fast`, `ease-standard`, `rounded-control`, `rounded-surface`), so a consumer
+`shadow-none`, `text-xs`, `duration-200`, `rounded-none` or z-index class
 replaces the default instead of sitting beside it. Every factory with a `class` option, including
 `skeleton`, `spinner`, `emptyState` and `errorState`, merges through it.
 
@@ -194,8 +194,9 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
 equivalents of a calm-light palette (a coherent, accessible baseline), plus a dark and a
 high-contrast variant of the same token names. It is a **starting point, not a design system**: no
-density or motion scales, no layer tiers beyond the three the primitives use, no 12-step ramps, no
-named brand themes. An adopter re-points a single
+density or motion scales, no 12-step ramps, no named brand themes. It does define the full layer
+scale (six `z-*` tiers and four `shadow-*` tiers, see "Structure" below) so a host's sticky header
+or debug overlay stacks in the same order as the primitives. An adopter re-points a single
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
 richer theme stylesheet (named themes, 12-step OKLCH ramps, a density knob) as the source of
 truth and point Tailwind's `@source` at this package so the extracted utilities are still generated
@@ -325,7 +326,8 @@ itself references. A utility whose `@theme` variable is not in `tokens.css` is n
 Tailwind's JIT scanner regardless of consumption path; that is a question of `tokens.css` coverage,
 not of `styles.css`. The micro type step `text-2xs` and the `duration-fast` / `ease-standard` motion
 tokens that `badge()` and `button()` use are defined in `tokens.json` (and so in `tokens.css` and
-`styles.css`); `styles.test.ts` fails if a slice factory emits a class with no rule.
+`styles.css`); `styles.test.ts` fails if a slice factory emits a class with no rule, or if any
+named `z-*` or `shadow-*` class in either source tree has no rule.
 
 An app running its own Tailwind build uses `@source` as documented above in "Quick start" **instead
 of** also loading `styles.css`; `styles.css` is not additive for that case. Its two theme
@@ -393,9 +395,22 @@ first-class Tailwind utility, so `bg-success`, `text-app-fg`, `border-border-con
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.
 
-Elevation (`--shadow-raised`, `--shadow-overlay`, `--shadow-toast`), the layer tiers
-(`--z-index-raised` 10, `--z-index-overlay` 50, `--z-index-toast` 100) and the radii sit outside the
-theme columns: those are theme-independent literals.
+Elevation (`--shadow-raised`, `--shadow-sticky`, `--shadow-overlay`, `--shadow-toast`), the layer
+tiers and the radii sit outside the theme columns: those are theme-independent literals. The layer
+tiers, in one total order:
+
+| Utility     | Token               | Value      | Use                                                                 |
+| ----------- | ------------------- | ---------- | ------------------------------------------------------------------- |
+| `z-base`    | `--z-index-base`    | 0          | Normal flow, stated explicitly                                      |
+| `z-raised`  | `--z-index-raised`  | 10         | Local lift above siblings (the one-time-code input)                 |
+| `z-sticky`  | `--z-index-sticky`  | 30         | Pinned page chrome (`position: sticky` headers)                     |
+| `z-overlay` | `--z-index-overlay` | 50         | Popups (date-picker, select, combobox)                              |
+| `z-toast`   | `--z-index-toast`   | 100        | The toast stack and the skip link                                   |
+| `z-dev`     | `--z-index-dev`     | 2147483000 | Debugging overlays; `@statebloom/devtools` falls back to this value |
+
+`pnpm run check:design-tokens` fails on a numeric `z-*` class in `packages/ui/src` or
+`packages/view/src`, and on a named `z-*` or `shadow-*` class there that compiles to nothing
+because no theme key backs it. `guides/design_system_tokens.md` gives the reasons for the values.
 
 **Radii.** The steps are `--sb-radius-sm` (6px), `--sb-radius-md` (10px), `--sb-radius-lg` (16px)
 and `--sb-radius-xl` (24px). The `sb-` prefix keeps them out of Tailwind's own `--radius-*` keys, so

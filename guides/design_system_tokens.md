@@ -454,6 +454,11 @@ app's source is checked too, only its changed and untracked files are scanned. I
   polyline primitive `packages/ui/src/sparkline.ts`, and `*.test.ts` files (a11y/render tests assert against
   rendered `<svg>` output).
 - **z-index** — raw `z-*` / `z-[...]` utilities outside the six named layer tiers below.
+- **Theme key** — a named `z-<name>` or `shadow-<name>` class (with or without a variant) that
+  compiles to nothing. The guard compiles every such class in shipped source with Tailwind, against
+  Tailwind's default theme plus `packages/ui/tokens.css`, and fails when there is no rule, which
+  happens when no `--z-index-<name>` or `--shadow-<name>` key exists. `packages/ui/styles.test.ts`
+  checks the same classes against the compiled `styles.css`.
 - **Logical properties** — physical `ml-*`/`mr-*`/`pl-*`/`pr-*` utilities in the primitive layer
   (the host app's `ui` layer and `packages/ui/src`); use `ms-*`/`me-*`/`ps-*`/`pe-*`.
   `packages/view/src` is excluded: it is headless behaviour, not the styled primitive layer.
@@ -481,7 +486,8 @@ theme, so both are declared once in the same `@theme` block in `index.css`, righ
 
 ### Layer tiers (`--z-index-*` → `z-<name>`)
 
-Six named tiers, ascending, with a single clear total order:
+Six named tiers, ascending, with a single clear total order. `@statebloom/ui` defines all six in
+`packages/ui/tokens.json` (the `layer` group), so `tokens.css` and `styles.css` carry the same values:
 
 | Tier      | Value        | Role                                                                                        |
 | --------- | ------------ | ------------------------------------------------------------------------------------------- |
@@ -494,6 +500,15 @@ Six named tiers, ascending, with a single clear total order:
 
 `base < raised < sticky < overlay < toast < dev`.
 
+**Why these values.** `raised`, `overlay` and `toast` keep the values the primitives shipped with.
+`sticky` at 30 sits 20 from each neighbour, so a host can add a tier between `raised` and
+`sticky` or between `sticky` and `overlay` without renumbering. `dev` is 2147483000, 647 below the
+largest 32-bit z-index, because a debugging aid has to stay above host code that sets its own
+`z-[9999]` outside this scale; it is also the value `@statebloom/devtools` falls back to when
+`--z-index-dev` is not defined, so its panels stack the same with or without `tokens.css`. The
+devtools panels are plain CSS injected at runtime, not Tailwind classes, so they read
+`var(--z-index-dev, 2147483000)` rather than the `z-dev` utility.
+
 **Native `<dialog>` and the top layer.** `OverlayElement` (the owned modal primitive `TaskDetailPanelElement`,
 `CommandPaletteElement`, etc. build on) calls `.showModal()`, which renders the dialog in the browser's **top
 layer**, a distinct stacking structure defined by the HTML/CSS spec, entirely separate from the normal z-index
@@ -505,9 +520,9 @@ tier above `dev` that CSS does not name.
 
 ### Elevation (shadow) tokens (`--shadow-*` → `shadow-<name>`)
 
-Four tokens, named after the **same tiers** they conceptually pair with, and deliberately **not** `sm/md/lg/xl`,
-which would silently override Tailwind's own built-in shadow scale (`shadow-sm`/`shadow-md`/`shadow-lg`) that
-existing components use:
+Four tokens, all defined in `packages/ui/tokens.json` (the `shadow` group), named after the **same tiers** they
+conceptually pair with, and deliberately **not** `sm/md/lg/xl`, which would silently override Tailwind's own
+built-in shadow scale (`shadow-sm`/`shadow-md`/`shadow-lg`) that existing components use:
 
 | Token              | Pairs with tier | Reasoning                                                              |
 | ------------------ | --------------- | ---------------------------------------------------------------------- |

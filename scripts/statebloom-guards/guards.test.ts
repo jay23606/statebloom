@@ -48,7 +48,12 @@ function guard(name: string, args: string[], env: NodeJS.ProcessEnv = process.en
 }
 
 describe('design-tokens', () => {
-  const ok = { 'packages/ui/src/a.ts': "export const c = 'bg-success-soft z-overlay ms-2';\n" };
+  // The shipped tokens.css: every named z-*/shadow-* utility is compiled against it.
+  const tokensCss = readFileSync(join(REPO_ROOT, 'packages/ui/tokens.css'), 'utf8');
+  const ok = {
+    'packages/ui/tokens.css': tokensCss,
+    'packages/ui/src/a.ts': "export const c = 'bg-success-soft z-overlay ms-2';\n",
+  };
 
   it('passes semantic utilities, comments that name a banned one, and the icon registry', () => {
     const root = fixture({
@@ -57,6 +62,43 @@ describe('design-tokens', () => {
       'packages/view/src/icon.ts': 'export const i = `<svg viewBox="0 0 24 24"></svg>`;\n',
     });
     expect(guard('design-tokens', ['--root', root]).status).toBe(0);
+  });
+
+  it('passes every layer tier and elevation token tokens.css defines, and Tailwind defaults', () => {
+    const root = fixture({
+      ...ok,
+      'packages/view/src/b.ts': [
+        "export const z = 'z-base z-raised z-sticky md:z-overlay z-toast z-dev z-auto';",
+        "export const s = 'shadow-raised shadow-sticky shadow-overlay shadow-toast';",
+        "export const t = 'hover:shadow-md shadow-none shadow-black/20 shadow-accent-strong';",
+        "export const css = 'z-index: 1; box-shadow: none';",
+        "export const f = 'drop-shadow-md inset-shadow-sm';",
+        '',
+      ].join('\n'),
+      // Test files do not ship and are not compiled into styles.css.
+      'packages/view/src/b.test.ts': "export const c = 'z-foo';\n",
+    });
+    const result = guard('design-tokens', ['--root', root]);
+    expect(result.out).toContain('OK design-tokens');
+    expect(result.status).toBe(0);
+  });
+
+  it.each([
+    ['a layer tier', 'z-foo'],
+    ['a layer tier behind a variant', 'md:z-foo'],
+    ['an elevation token', 'shadow-foo'],
+  ])('fails on %s with no theme key (%s)', (_, cls) => {
+    const rel = 'packages/view/src/x.ts';
+    const root = fixture({ ...ok, [rel]: `export const a = 1;\nexport const c = '${cls} p-2';\n` });
+    const result = guard('design-tokens', ['--root', root]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`[design-token-theme-key] ${rel}:2`);
+    expect(result.out).toContain(`: ${cls}\n`);
+  });
+
+  it('refuses to report green with no tokens.css to compile a named z-*/shadow-* utility against', () => {
+    const root = fixture({ 'packages/ui/src/a.ts': "export const c = 'z-overlay';\n" });
+    expect(guard('design-tokens', ['--root', root]).status).toBe(2);
   });
 
   it.each([
