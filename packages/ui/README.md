@@ -780,7 +780,10 @@ handling of non-ISO strings is implementation-defined, so it produces silent wro
 out-of-`min`/`max` input all raise an inline `role="alert"` message (`[data-dp-error]`), set
 `aria-invalid="true"`, commit nothing, and **leave the typed text in the field** for the user to
 correct. The error is raised on commit (Enter, or leaving the field), never keystroke by keystroke,
-and is retracted as soon as the user resumes typing.
+and is retracted as soon as the user resumes typing. Enter inside a `<form>` commits in place and,
+once the text is accepted (or the field is empty or unchanged), submits the form with
+`requestSubmit()`, as Enter does in any other text field; a rejected entry keeps the form from
+submitting. The range fields do the same.
 
 **Typed text survives a re-render that did not change the value.** Re-assigning `configuration` with
 the same committed `value` (a store tick, a sibling field's edit, a locale refresh) keeps the
@@ -939,6 +942,18 @@ the classic WCAG 3.2.1 "On Focus" complaint. So the primitive overrides the inhe
 `HTMLElement.focus()` to delegate to its native `<input>` and leaves the _timing_ with the consumer,
 which is where a legitimate focus move (after a failed submit, on a deliberate step change)
 belongs.
+
+`focus()` is overridden the same way on `sb-textarea`, `sb-input-otp`, `sb-slider` (the first thumb),
+`sb-date-picker` (the text-entry input, or the trigger button without `textEntry`) and
+`sb-declarative-form` (the first enabled control). Clicking a slider's label, or a picker-only date
+picker's label, focuses that same target; a click on the label of a text-entry date picker already
+did, through `for`.
+
+**Adding or removing an addon keeps focus.** `prefixAddon` and `suffixAddon` render into slots of one
+template, so the `<input>` is the same node whether or not an addon is configured. A clear button
+that appears on the first keystroke, or an icon that comes and goes, no longer replaces the focused
+input and drops the caret. The wrapper `<div>` around the `<input>` is always present; without an
+addon it carries no classes and the `<input>` keeps its own border.
 
 **There is no id override, and callers should not need one.** The generated `sb-input-{n}` id is
 internal wiring for `<label for>` and `aria-describedby`. Pinning a caller-chosen id turns into a

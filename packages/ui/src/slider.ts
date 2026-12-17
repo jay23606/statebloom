@@ -291,6 +291,20 @@ export class SliderElement extends HTMLElementBase {
     if (this.#config) this.#renderView();
   }
 
+  /**
+   * Focus the first thumb. This host is a light-DOM custom element with no `tabindex`, so the
+   * inherited `focus()` does nothing; a "focus the first invalid field" routine or a step change
+   * can call it like it calls `focus()` on `sb-input`. The label's click goes to the same thumb.
+   */
+  public override focus(options?: FocusOptions): void {
+    const thumb = this.#thumb();
+    if (thumb === null) {
+      super.focus(options);
+      return;
+    }
+    thumb.focus(options);
+  }
+
   #thumb(): HTMLElement | null {
     return this.querySelector<HTMLElement>('[data-slider-thumb]');
   }
@@ -573,7 +587,8 @@ export class SliderElement extends HTMLElementBase {
   // No `for` attribute. The thumb is a `div[role="slider"]`, which is not a labelable form control,
   // so `<label for>` pointing at it would be invalid HTML (`valid-for`) and inert: browsers apply
   // `for` only to labelable elements. The accessible name comes from `aria-labelledby` on the thumb,
-  // pointing back at this label's `id`.
+  // pointing back at this label's `id`. Without a `for` the label cannot forward a click, so the
+  // click handler focuses the first thumb, the same target as `focus()`.
   #labelTemplate(
     config: SliderSharedConfiguration,
     labelId: string | undefined // parse-once-exempt: DOM element id for aria wiring, not a branded domain entity id
@@ -584,6 +599,7 @@ export class SliderElement extends HTMLElementBase {
         config.hideLabel ? visuallyHiddenClass() : 'mb-2 block text-sm font-semibold text-app-fg'
       )}
       id=${ifDefined(labelId)}
+      @click=${(): void => this.focus()}
     >
       ${config.label}
     </label>`;

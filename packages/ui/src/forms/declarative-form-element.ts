@@ -307,6 +307,23 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     super.configuration = value;
   }
 
+  /**
+   * Focus the form's first enabled control, in document order. This host is a light-DOM custom
+   * element with no `tabindex`, so the inherited `focus()` does nothing; a step change or a "focus
+   * the form" routine can call it like it calls `focus()` on `sb-input`. A nested `sb-input` or
+   * `sb-textarea` is reached through the native control it renders.
+   */
+  public override focus(options?: FocusOptions): void {
+    const control = this.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
+    );
+    if (control === null) {
+      super.focus(options);
+      return;
+    }
+    control.focus(options);
+  }
+
   protected override cancel(configuration: DeclarativeFormConfiguration): void {
     configuration.onCancel();
   }

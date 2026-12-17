@@ -32,6 +32,11 @@
 //   - Derive each row's `field()` id from its current index so derived ids never collide.
 //   - Pass `key` when a row holds state its template does not rewrite on every render; without it
 //     rows match DOM by position and removing a row leaves that state on the next item.
+//   - Focus follows the list. After Remove (once the caller's `onRemove` has re-rendered, at the
+//     latest in the next microtask) focus moves to the Remove button of the row that took the
+//     removed row's place, the previous row's when the last row went, and the Add button when the
+//     list is empty; after Add it moves to the first control of the new last row. A removed row
+//     would otherwise drop focus to `<body>` (WCAG 2.4.3).
 // - Imports only `lit-html` and `keyedRepeat`. Copy is
 //     caller-supplied; the defaults ('Add' / `Remove item N`) stay calm and neutral.
 import { html, type TemplateResult } from 'lit-html';
@@ -75,6 +80,49 @@ export interface FieldArrayOptions<T> {
 const DEFAULT_ADD_LABEL = 'Add';
 const defaultRemoveLabel = (index: number): string => `Remove item ${index + 1}`;
 
+// Anything a row's `renderItem` may render that takes focus. A custom element that delegates focus
+// (`sb-input`) is reached through the native control inside it.
+const FOCUSABLE =
+  'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+/** The direct children of `parent` carrying `attribute`. Rows and buttons are direct children, so
+ * a nested field array inside a row's content is never matched. */
+function childrenWith(parent: Element, attribute: string): HTMLElement[] {
+  return [...parent.children].filter((child): child is HTMLElement =>
+    child.hasAttribute(attribute)
+  );
+}
+
+/** After a Remove click: the clicked row is gone once the caller has re-rendered, so hand focus to
+ * the row now at that index (the previous row when the last one went), or to Add when none is left. */
+function focusAfterRemove(fieldset: Element, removeButton: Element, index: number): void {
+  queueMicrotask(() => {
+    // A positional (unkeyed) list can keep this very button for the next item; it still has focus.
+    if (removeButton.isConnected) {
+      return;
+    }
+    const rows = childrenWith(fieldset, 'data-field-array-row');
+    const row = rows[Math.min(index, rows.length - 1)];
+    const target =
+      row === undefined
+        ? childrenWith(fieldset, 'data-field-array-add')[0]
+        : childrenWith(row, 'data-field-array-remove')[0];
+    target?.focus();
+  });
+}
+
+/** After an Add click: if the caller appended a row, focus its first control. */
+function focusAfterAdd(fieldset: Element, rowsBefore: number): void {
+  queueMicrotask(() => {
+    const rows = childrenWith(fieldset, 'data-field-array-row');
+    if (rows.length <= rowsBefore) {
+      return;
+    }
+    const content = childrenWith(rows.at(-1)!, 'data-field-array-content')[0];
+    content?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  });
+}
+
 /**
  * The field-array primitive: a `<fieldset>` of repeated row groups with Add/Remove controls.
  * Stateless: the caller supplies `items` and reacts to `onAdd`/`onRemove` by updating its own draft
@@ -105,13 +153,22 @@ export function fieldArray<T>(options: FieldArrayOptions<T>): TemplateResult {
   const row = (item: T, index: number): TemplateResult => html`
     <div
       class="flex items-center gap-3 rounded-control has-[:user-invalid]:ring-1 has-[:user-invalid]:ring-[color:var(--danger-strong)]"
+      data-field-array-row
     >
-      <div class="flex-1">${renderItem(item, index)}</div>
+      <div class="flex-1" data-field-array-content>${renderItem(item, index)}</div>
       <button
         aria-label=${resolveRemoveLabel(index)}
         class=${cx(formClasses.button, formClasses.buttonGhost)}
+        data-field-array-remove
         type="button"
-        @click=${() => onRemove(index)}
+        @click=${(event: Event) => {
+          const button = event.currentTarget as HTMLElement;
+          const fieldset = button.closest('fieldset');
+          onRemove(index);
+          if (fieldset !== null) {
+            focusAfterRemove(fieldset, button, index);
+          }
+        }}
       >
         Remove
       </button>
@@ -124,8 +181,17 @@ export function fieldArray<T>(options: FieldArrayOptions<T>): TemplateResult {
       ${key === undefined ? items.map(row) : keyedRepeat(items, key, row)}
       <button
         class=${cx(formClasses.button, formClasses.buttonOutline)}
+        data-field-array-add
         type="button"
-        @click=${onAdd}
+        @click=${(event: Event) => {
+          const fieldset = (event.currentTarget as HTMLElement).closest('fieldset');
+          const rowsBefore =
+            fieldset === null ? 0 : childrenWith(fieldset, 'data-field-array-row').length;
+          onAdd();
+          if (fieldset !== null) {
+            focusAfterAdd(fieldset, rowsBefore);
+          }
+        }}
       >
         ${addLabel ?? DEFAULT_ADD_LABEL}
       </button>
