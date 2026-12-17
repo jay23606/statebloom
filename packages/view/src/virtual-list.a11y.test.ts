@@ -4,9 +4,9 @@
 //  2. `aria-colcount`/`aria-colindex` give cells real column identity.
 //  3. A labeled `role="columnheader"` row.
 //  4. The live-region announcer is injectable (`announce`), not hardcoded English.
-// Left/Right do not move between cells: the widget keeps row-level roving focus as a recognized
-// reduced `role="grid"` pattern — see the rationale comment on the DOM-scaffold block in
-// `virtual-list.ts`. That behavior is asserted below.
+// A list with no editable column keeps row-level focus only: Left/Right do not move between cells
+// (see the comment on `mountVirtualListScaffold` in `vlist-scaffold.ts`). That behavior is asserted
+// below; the active cell of an editable list is covered in `virtual-list.keyboard.test.ts`.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
@@ -110,7 +110,7 @@ describe('VirtualList — ARIA grid multiselect + column identity', () => {
   });
 });
 
-describe('VirtualList — row-level roving focus is an intentional reduced grid pattern', () => {
+describe('VirtualList — a list with no editable column keeps row-level focus', () => {
   it('ignores Left/Right — no cell-level navigation, cursor/activedescendant/selection unchanged', () => {
     const list = mount();
     list.apply(reset(0, mkRows(0, 3), 3));

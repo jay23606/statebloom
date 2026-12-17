@@ -1,11 +1,12 @@
 // Keyboard and pointer input for `createVirtualList`. `virtual-list.ts` attaches these handlers to
 // the container and removes them on destroy.
 import { measureBudget } from './latency-budget.js';
-import { beginEdit } from './vlist-editing.js';
+import { beginEdit, moveActiveColumn } from './vlist-editing.js';
 import { isSelectionEmpty } from './vlist-identity.js';
 import {
   clearSelection,
   extendSelection,
+  moveFocus,
   selectAll,
   selectIndex,
   selectRange,
@@ -47,26 +48,41 @@ export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
   // (selectIndex/extendSelection/etc. call `emitWindow`/`renderWindow` inline) so the budget
   // covers the whole keypress-to-paint window, not just the dispatch.
   measureBudget('grid-keypress-to-paint', 16, () => {
-    // F2 begins editing the focused row's editable cell (the conventional spreadsheet edit key).
+    const modifier = e.ctrlKey || e.metaKey;
+    // F2 begins editing the active cell, or the focused row's first editable cell (the
+    // conventional spreadsheet edit key).
     if (e.key === 'F2') {
       e.preventDefault();
       beginEdit(s);
       return;
     }
-    // Enter activates (opens the row); Space toggles the focused row's selection — the conventional
-    // grid split so opening a row and (de)selecting it are distinct gestures.
+    // Enter edits the active cell; on the row itself it activates (opens the row). Space toggles
+    // the focused row's selection: opening a row and (de)selecting it are distinct gestures.
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (s.activeColumn.peek() !== null) {
+        beginEdit(s);
+        return;
+      }
       const rank = s.selected.peek();
       s.options.onActivate?.(rank, rowAt(s, rank));
       return;
     }
     if (e.key === ' ') {
       e.preventDefault();
-      toggleSelection(s);
+      // Shift+Space selects the band from the anchor to the cursor (after Ctrl+Arrow moved the
+      // cursor away from it); Space and Ctrl/Cmd+Space toggle the cursor row.
+      if (e.shiftKey && !modifier) selectRange(s, s.selected.peek());
+      else toggleSelection(s);
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+    // Left/Right move the active cell among the focused row's editable columns. With no editable
+    // column they mean nothing here and keep their default action (scrolling the container).
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (moveActiveColumn(s, e.key === 'ArrowLeft' ? -1 : 1)) e.preventDefault();
+      return;
+    }
+    if (modifier && (e.key === 'a' || e.key === 'A')) {
       e.preventDefault();
       selectAll(s);
       return;
@@ -89,8 +105,15 @@ export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
     const delta = moves[e.key];
     if (delta === undefined) return;
     e.preventDefault();
-    // Shift+Arrow range-extends the selection from the anchor; a bare arrow collapses it.
-    if (e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    // Ctrl/Cmd+Arrow moves the cursor and leaves the selection alone, so Space can then add a row
+    // that is not next to the others.
+    if (modifier && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      moveFocus(s, s.selected.peek() + delta);
+      return;
+    }
+    // Shift with any move key (arrows, Page Up/Down, Home/End) range-extends the selection from the
+    // anchor; a bare move key collapses it.
+    if (e.shiftKey) {
       extendSelection(s, delta);
       return;
     }

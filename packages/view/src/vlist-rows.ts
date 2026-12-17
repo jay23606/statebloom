@@ -14,6 +14,7 @@ import { computeRenderRange } from './vlist-layout.js';
 import { styleProperties } from './template-directives.js';
 import { CELL_STYLE, layoutGridRow } from './vlist-scaffold.js';
 import {
+  cellDomId,
   emitWindow,
   isRendered,
   rowAt,
@@ -99,6 +100,31 @@ function rowTemplate<Row>(s: VListState<Row>, row: Row, rank: number, editingKey
   })}`;
 }
 
+/**
+ * Give the cell at `colIndex` the active cell's id and `data-active-cell`, and take both off every
+ * other cell of `host` (all of them when `colIndex` is -1). The cells are the host's element
+ * children, in column order. The template binds neither attribute, so writing them here never
+ * fights lit-html, and a hidden host sheds them as it sheds its row id.
+ */
+function markActiveCell<Row>(
+  s: VListState<Row>,
+  host: HTMLElement,
+  rank: number,
+  colIndex: number
+): void {
+  const cells = host.children;
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i] as HTMLElement;
+    if (i === colIndex) {
+      cell.id = cellDomId(s, rank, i);
+      cell.toggleAttribute('data-active-cell', true);
+    } else if (cell.hasAttribute('data-active-cell')) {
+      cell.removeAttribute('id');
+      cell.removeAttribute('data-active-cell');
+    }
+  }
+}
+
 function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
   const { options, rowHeight } = s;
   const host = document.createElement('div');
@@ -129,7 +155,14 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
     const edit = s.editing();
     return edit !== null && edit.rank === entry.pos() ? edit.columnKey : null;
   });
-  s.disposers.push(isCursor.dispose, isSelected.dispose, editingKey.dispose);
+  // The column index of this row's active cell: -1 unless the row has the cursor and a cell of it
+  // is active (see `VListState.activeColumn`).
+  const activeCell = computed(() => {
+    if (!isCursor()) return -1;
+    const key = s.activeColumn();
+    return key === null ? -1 : s.columns.findIndex((c) => c.key === key);
+  });
+  s.disposers.push(isCursor.dispose, isSelected.dispose, editingKey.dispose, activeCell.dispose);
   // Keys this pooled host currently carries via rowAttrs, so they can be cleared when the host
   // is reused for a different row or hidden.
   let appliedRowAttrKeys: string[] = [];
@@ -152,6 +185,7 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
         // land on the stale hidden host instead of the visible one.
         host.removeAttribute('id');
         delete host.dataset.rowindex;
+        markActiveCell(s, host, pos, -1);
         return;
       }
       host.style.display = 'grid'; // the layout `layoutGridRow` gave it
@@ -198,6 +232,7 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
       host.toggleAttribute('data-cursor', cursor);
       const editing = editingKey();
       render(rowTemplate(s, row, pos, editing), host);
+      markActiveCell(s, host, pos, activeCell());
       // When this row just entered edit mode, move focus to its <select> editor (keyboard
       // activation). Guarded so subsequent re-renders during an edit don't steal focus back.
       if (editing !== null) {

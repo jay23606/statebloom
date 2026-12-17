@@ -1,0 +1,266 @@
+// @vitest-environment happy-dom
+// Keyboard selection and cell navigation of the grid: Ctrl/Cmd+Arrow moves the cursor without
+// touching the selection so Space can build a non-contiguous one, Shift extends the range with every
+// move key, and Left/Right move an active cell among the editable columns, which F2/Enter edit.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectionDelta } from '@statebloom/boundaries';
+import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
+
+interface Row {
+  id: string;
+  priority: string;
+  status: string;
+  title: string;
+}
+
+const editor = (field: 'priority' | 'status') => ({
+  value: (r: Row) => r[field],
+  options: [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ],
+});
+
+const plainColumns: Column<Row>[] = [
+  { key: 'id', cell: (r) => r.id },
+  { key: 'title', cell: (r) => r.title },
+];
+
+const editableColumns: Column<Row>[] = [
+  { key: 'title', header: 'Title', cell: (r) => r.title },
+  { key: 'status', header: 'Status', cell: (r) => r.status, edit: editor('status') },
+  { key: 'id', cell: (r) => r.id },
+  { key: 'priority', header: 'Priority', cell: (r) => r.priority, edit: editor('priority') },
+];
+
+const ROW_H = 20;
+let container: HTMLElement;
+let currentList: VirtualList<Row> | undefined;
+
+function mount(opts: Partial<Parameters<typeof createVirtualList<Row>>[0]> = {}) {
+  container = document.createElement('div');
+  document.body.append(container);
+  currentList = createVirtualList<Row>({
+    container,
+    rowHeight: ROW_H,
+    columns: plainColumns,
+    viewportHeight: 200,
+    overscan: 2,
+    ...opts,
+  });
+  return currentList;
+}
+
+function mkRows(n: number): Row[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `t${i}`,
+    title: `Task ${i}`,
+    status: 'a',
+    priority: 'a',
+  }));
+}
+
+const reset = (rows: Row[]): ProjectionDelta<Row> => ({
+  type: 'reset',
+  result: { rows, start: 0, count: rows.length },
+});
+
+/** Dispatches a keydown on the grid and returns it, so a test can read `defaultPrevented`. */
+const key = (k: string, mods: Partial<KeyboardEventInit> = {}): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods });
+  container.dispatchEvent(event);
+  return event;
+};
+
+const ariaSelected = (rank: number): string | null =>
+  container.querySelector(`[data-rowindex="${rank}"]`)?.getAttribute('aria-selected') ?? null;
+
+/** The element `aria-activedescendant` names, resolved through the DOM. */
+const activeDescendant = (): HTMLElement | null => {
+  const id = container.getAttribute('aria-activedescendant');
+  return id === null ? null : document.getElementById(id);
+};
+
+afterEach(() => {
+  currentList?.destroy();
+  currentList = undefined;
+  container?.remove();
+  for (const el of document.querySelectorAll('[aria-live="polite"]')) el.remove();
+});
+
+describe('VirtualList keyboard: non-contiguous selection', () => {
+  it.each([['ctrlKey'], ['metaKey']] as const)(
+    'Space, %s+ArrowDown twice, Space selects two rows that are not next to each other',
+    (mod) => {
+      const list = mount();
+      list.apply(reset(mkRows(8)));
+      key(' ');
+      key('ArrowDown', { [mod]: true });
+      key('ArrowDown', { [mod]: true });
+      expect(list.selectedRank).toBe(2);
+      expect(list.selectedRanks).toEqual([0]); // the move left the selection alone
+      key(' ');
+      expect(list.selectedRanks).toEqual([0, 2]);
+      expect(ariaSelected(1)).toBe('false');
+    }
+  );
+
+  it('Ctrl+Arrow keeps the row the cursor selected and does not select the row it lands on', () => {
+    const changes: number[][] = [];
+    const list = mount({ onSelectionChange: (ranks) => changes.push(ranks) });
+    list.apply(reset(mkRows(8)));
+    key('ArrowDown'); // row 1 is selected through the single-select fallback
+    expect(ariaSelected(1)).toBe('true');
+    key('ArrowDown', { ctrlKey: true });
+    key('ArrowDown', { ctrlKey: true });
+    expect(list.selectedRank).toBe(3);
+    expect(ariaSelected(1)).toBe('true');
+    expect(ariaSelected(3)).toBe('false');
+    expect(list.selectedRanks).toEqual([1]);
+    expect(changes).toEqual([[1]]);
+    key(' ', { ctrlKey: true });
+    expect(list.selectedRanks).toEqual([1, 3]);
+  });
+
+  it('Ctrl+Space toggles the cursor row in and out', () => {
+    const list = mount();
+    list.apply(reset(mkRows(5)));
+    key('ArrowDown', { ctrlKey: true });
+    key(' ', { ctrlKey: true });
+    expect(list.selectedRanks).toEqual([0, 1]);
+    key(' ', { ctrlKey: true });
+    expect(list.selectedRanks).toEqual([0]);
+  });
+
+  it('Shift+Space selects the band from the anchor to the cursor', () => {
+    const list = mount();
+    list.apply(reset(mkRows(8)));
+    key('ArrowDown'); // anchor at 1
+    key('ArrowDown', { ctrlKey: true });
+    key('ArrowDown', { ctrlKey: true });
+    key('ArrowDown', { ctrlKey: true });
+    key(' ', { shiftKey: true });
+    expect(list.selectedRanks).toEqual([1, 2, 3, 4]);
+  });
+
+  it('a bare arrow still collapses the selection', () => {
+    const list = mount();
+    list.apply(reset(mkRows(6)));
+    key(' ');
+    key('ArrowDown');
+    key('ArrowDown');
+    key(' ');
+    expect(list.selectedRanks).toEqual([2]);
+  });
+});
+
+describe('VirtualList keyboard: Shift extends the range with every move key', () => {
+  it('Shift+End and Shift+Home extend from the anchor to the ends', () => {
+    const list = mount();
+    list.apply(reset(mkRows(6)));
+    list.selectIndex(2);
+    expect(key('End', { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(list.selectedRanks).toEqual([2, 3, 4, 5]);
+    expect(list.selectedRank).toBe(5);
+    key('Home', { shiftKey: true });
+    expect(list.selectedRanks).toEqual([0, 1, 2]);
+    expect(list.selectedRank).toBe(0);
+  });
+
+  it('Shift+PageDown and Shift+PageUp extend by a page', () => {
+    // 100px viewport over 20px rows: a page is 5 rows.
+    const list = mount({ viewportHeight: 100 });
+    list.apply(reset(mkRows(20)));
+    list.selectIndex(3);
+    key('PageDown', { shiftKey: true });
+    expect(list.selectedRanks).toEqual([3, 4, 5, 6, 7, 8]);
+    key('PageUp', { shiftKey: true });
+    key('PageUp', { shiftKey: true });
+    expect(list.selectedRanks).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('VirtualList keyboard: active cell among editable columns', () => {
+  it('Right/Left move the active cell over the editable columns only, and Left returns to the row', () => {
+    const list = mount({ columns: editableColumns });
+    list.apply(reset(mkRows(4)));
+    list.selectIndex(1);
+    const row = container.querySelector('[data-rowindex="1"]') as HTMLElement;
+    expect(activeDescendant()).toBe(row);
+
+    expect(key('ArrowRight').defaultPrevented).toBe(true);
+    let cell = activeDescendant();
+    expect(cell?.parentElement).toBe(row);
+    expect(cell?.classList.contains('status')).toBe(true);
+    expect(cell?.getAttribute('role')).toBe('gridcell');
+    expect(cell?.hasAttribute('data-active-cell')).toBe(true);
+
+    key('ArrowRight'); // skips the read-only `id` column
+    cell = activeDescendant();
+    expect(cell?.classList.contains('priority')).toBe(true);
+    expect(row.querySelectorAll('[id]')).toHaveLength(1); // only the active cell has an id
+    key('ArrowRight'); // stays on the last editable column
+    expect(activeDescendant()?.classList.contains('priority')).toBe(true);
+
+    key('ArrowLeft');
+    key('ArrowLeft');
+    expect(activeDescendant()).toBe(row);
+    expect(row.querySelector('[data-active-cell]')).toBeNull();
+    expect(list.selectedRank).toBe(1);
+  });
+
+  it('the active column follows the cursor to the next row', () => {
+    const list = mount({ columns: editableColumns });
+    list.apply(reset(mkRows(4)));
+    key('ArrowRight');
+    key('ArrowDown');
+    const cell = activeDescendant();
+    expect(cell?.closest('[data-rowindex]')?.getAttribute('data-rowindex')).toBe('1');
+    expect(cell?.classList.contains('status')).toBe(true);
+    // The row the cursor left sheds its cell id.
+    expect(container.querySelector('[data-rowindex="0"] [id]')).toBeNull();
+  });
+
+  it('F2 and Enter edit the active cell, not the first editable column', () => {
+    const onActivate = vi.fn();
+    const list = mount({ columns: editableColumns, onActivate });
+    list.apply(reset(mkRows(4)));
+    key('ArrowRight');
+    key('ArrowRight');
+    key('F2');
+    expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
+    list.cancelEdit();
+    key('Enter');
+    expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('Enter on the row itself still activates it, and F2 there edits the first editable column', () => {
+    const onActivate = vi.fn();
+    const list = mount({ columns: editableColumns, onActivate });
+    list.apply(reset(mkRows(4)));
+    key('Enter');
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(list.editing).toBeNull();
+    key('F2');
+    expect(list.editing).toEqual({ rank: 0, columnKey: 'status' });
+  });
+
+  it('beginEdit(columnKey) edits that column, and ignores a column that is not editable', () => {
+    const list = mount({ columns: editableColumns });
+    list.apply(reset(mkRows(4)));
+    list.beginEdit('id');
+    expect(list.editing).toBeNull();
+    list.beginEdit('priority');
+    expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
+  });
+
+  it('a list with no editable column leaves Left/Right alone', () => {
+    const list = mount();
+    list.apply(reset(mkRows(4)));
+    list.selectIndex(1);
+    expect(key('ArrowRight').defaultPrevented).toBe(false);
+    expect(key('ArrowLeft').defaultPrevented).toBe(false);
+    expect(activeDescendant()).toBe(container.querySelector('[data-rowindex="1"]'));
+  });
+});

@@ -136,6 +136,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     rows: [],
     count: 0,
     selected: signal(0),
+    activeColumn: signal<string | null>(null),
     cursorSelects: signal(true),
     selection: signal(EMPTY_SELECTION),
     anchor: 0,
@@ -177,7 +178,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     moveSelection(delta) {
       selectIndex(s, s.selected.peek() + delta);
     },
-    beginEdit: () => beginEdit(s),
+    beginEdit: (columnKey) => beginEdit(s, columnKey),
     cancelEdit: () => cancelEdit(s),
     clearSelection: () => clearSelection(s),
     extendSelection: (delta) => extendSelection(s, delta),

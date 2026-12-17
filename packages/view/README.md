@@ -776,6 +776,35 @@ so on `pointerup` instead, and only when the contact moved at most 10 CSS px, th
 scroll and no `pointercancel` arrived, so scrolling the list by touch never opens the row the
 finger started on. A non-primary touch is not a tap and cancels a pending one.
 
+## Grid keyboard
+
+`createVirtualList` and `createTable` keep focus on the grid container and name the focused row with
+`aria-activedescendant`.
+
+| Key                           | Action                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| Arrow Up/Down, Page Up/Down   | Move the cursor and select that row; a multi-selection collapses.       |
+| Home, End                     | Move the cursor to the first or last row, the same way.                 |
+| Shift + any of the keys above | Extend the selection from the anchor to where the cursor moves.         |
+| Ctrl/Cmd + Arrow Up/Down      | Move the cursor and leave the selection as it is.                       |
+| Space, Ctrl/Cmd + Space       | Toggle the cursor row in or out of the selection.                       |
+| Shift + Space                 | Select the rows from the anchor to the cursor.                          |
+| Ctrl/Cmd + A, Escape          | Select every row; clear the selection.                                  |
+| Arrow Left/Right              | Move the active cell among the editable columns (lists with an editor). |
+| F2                            | Edit the active cell, or the row's first editable column.               |
+| Enter                         | Edit the active cell; on the row itself, fire `onActivate`.             |
+
+To select rows that are not next to each other, select one, move with Ctrl/Cmd + Arrow, and press
+Space on each further row. While nothing is selected the cursor row counts as selected, so the first
+Ctrl/Cmd + Arrow writes that row into the selection rather than dropping it.
+
+Columns with an `edit` config have an active cell. Arrow Right from the row moves it to the first
+editable column and on to the next; Arrow Left moves back, and from the first editable column puts
+focus back on the row. While a cell is active, `aria-activedescendant` names that cell, which carries
+an id and the `data-active-cell` attribute for styling, and Up/Down keep the same column. In a list
+with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
+on the handle opens a given column's editor.
+
 ## Grid column layout needs no stylesheet
 
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header

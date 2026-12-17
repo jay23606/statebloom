@@ -13,7 +13,13 @@ import {
 } from './vlist-identity.js';
 import { clamp } from './vlist-layout.js';
 import { followViewport } from './vlist-rows.js';
-import { announce, rowAt, scrollIntoView, type VListState } from './vlist-state.js';
+import {
+  activeDescendantId,
+  announce,
+  rowAt,
+  scrollIntoView,
+  type VListState,
+} from './vlist-state.js';
 
 /**
  * The selection as ranks, sorted ascending (`VirtualList.selectedRanks`). In the normal mode: every
@@ -106,7 +112,9 @@ export function remapCursorByIdentity<Row>(
   );
   if (result.cursorChanged) {
     s.selected.set(result.cursor);
-    if (s.count > 0) s.container.setAttribute('aria-activedescendant', s.rowDomId(result.cursor));
+    if (s.count > 0) {
+      s.container.setAttribute('aria-activedescendant', activeDescendantId(s, result.cursor));
+    }
   }
   s.anchor = result.anchor; // unconditional self-assignment is free (plain field).
 }
@@ -167,6 +175,31 @@ function moveCursor<Row>(s: VListState<Row>, rank: number): void {
     announce(s, next);
     s.options.onSelect?.(next, rowAt(s, next));
     followViewport(s);
+  });
+}
+
+/**
+ * Move the cursor to `rank` and leave the selection as it is (Ctrl/Cmd+Arrow), so Space can then
+ * toggle a row that is not next to the others. While the selection is empty the cursor row counts
+ * as selected (the single-select fallback); that row is first written into the selection, so the
+ * move neither unselects it nor selects the row the cursor lands on.
+ */
+export function moveFocus<Row>(s: VListState<Row>, rank: number): void {
+  if (s.count === 0) return;
+  batch(() => {
+    const sel = s.selection.peek();
+    const from = s.selected.peek();
+    const keep = isSelectionEmpty(sel) && s.cursorSelects.peek() && from < s.count;
+    if (keep) {
+      const id = idAt(s, sel, from);
+      s.selection.set(
+        id === undefined
+          ? { all: false, ids: new Map(), ranks: new Set([from]) }
+          : { all: false, ids: new Map([[id, from]]), ranks: new Set() }
+      );
+    }
+    moveCursor(s, rank);
+    if (keep) emitSelection(s);
   });
 }
 
