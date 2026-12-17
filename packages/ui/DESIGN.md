@@ -759,6 +759,14 @@ rather than leaving them at the global range. The APG example does the same, and
 and End on the lower thumb go to the upper thumb's value, which makes sense mechanically and to
 assistive technology. `largeStep` defaults to `step * 10`, as in Base UI.
 
+The two thumbs are named apart, as the APG example does: `lowerLabel` and `upperLabel` (default
+`Minimum` and `Maximum`; the package has no i18n, so a caller translates them) follow the slider's own
+name, giving "Price Minimum" and "Price Maximum". With `ariaLabel` the two are joined in each thumb's
+`aria-label`. With a name from `ariaLabelledby` or `label`, a thumb is `aria-labelledby="<name id>
+<own id>"` with its own `aria-label` set to the thumb label, so the visible label stays the source of
+the first half. `valueText` takes `(value, index)` in range mode and has no string form there: one
+fixed string would be announced on both thumbs.
+
 All parts of the geometry have to mirror together under right-to-left
 (`design_system_authoring.md` §5j). Positions use the logical `inset-inline-start`, so the markup is
 identical in both directions (`slider.rtl.test.ts` compares the rendered HTML), and the single-thumb

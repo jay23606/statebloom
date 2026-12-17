@@ -88,8 +88,6 @@ interface SliderSharedConfiguration {
   readonly name?: string;
   readonly step?: number;
   readonly testId?: string;
-  /** Optional `aria-valuetext` override for when the plain numeric value is not a useful announcement. */
-  readonly valueText?: string;
 }
 
 /** Single-thumb configuration: `value`/`onChange` carry a number. A config whose `value` is not an
@@ -99,16 +97,29 @@ export interface SingleSliderConfiguration extends SliderSharedConfiguration {
   readonly onChange?: (value: number) => void;
   /** The current value (controlled). */
   readonly value: number;
+  /** Optional `aria-valuetext` for when the plain numeric value is not a useful announcement: a
+   * fixed string, or a function of the current value. */
+  readonly valueText?: string | ((value: number) => string);
 }
 
 /** Two-thumb range configuration. `value`/`onChange` carry a `[lower, upper]` tuple instead of a bare
  * number; the element picks this mode at runtime via `Array.isArray(config.value)`. */
 export interface RangeSliderConfiguration extends SliderSharedConfiguration {
+  /** Name of the lower thumb, in the caller's language. Screen readers announce it after the
+   * slider's own name (`ariaLabel`, `ariaLabelledby` or `label`), so "Price" and "Minimum" read as
+   * "Price Minimum". Defaults to `Minimum`. */
+  readonly lowerLabel?: string;
   /** Called with the new `[lower, upper]` tuple on every committed change, always sorted ascending,
    * never a crossed pair (no-crossover is enforced before `onChange` fires). */
   readonly onChange?: (value: [number, number]) => void;
+  /** Name of the upper thumb; see `lowerLabel`. Defaults to `Maximum`. */
+  readonly upperLabel?: string;
   /** The current `[lower, upper]` value (controlled). */
   readonly value: readonly [number, number];
+  /** Optional `aria-valuetext` for a thumb, called with that thumb's value and its index (`0` lower,
+   * `1` upper). A single fixed string would announce the same text on both thumbs, so range mode
+   * takes a function only. */
+  readonly valueText?: (value: number, index: 0 | 1) => string;
 }
 
 /** Configuration for `<sb-slider>`, single or range mode. */
@@ -147,6 +158,19 @@ const denoise = (raw: number, ...operands: readonly number[]): number => {
 
 const percentOf = (value: number, min: number, max: number): number =>
   max === min ? 0 : ((value - min) / (max - min)) * 100;
+
+/** The accessible-name attributes of one range thumb: the slider's own name followed by the thumb's
+ * (`Price Minimum`). With an external `aria-labelledby`, the thumb references itself after it, so
+ * its `aria-label` is the second part; otherwise `aria-label` carries both. */
+const rangeThumbName = (
+  ariaLabel: string | undefined,
+  labelledby: string | undefined,
+  thumbId: string,
+  thumbLabel: string
+): { readonly ariaLabel: string; readonly ariaLabelledby: string | undefined } =>
+  labelledby
+    ? { ariaLabel: thumbLabel, ariaLabelledby: `${labelledby} ${thumbId}` }
+    : { ariaLabel: ariaLabel ? `${ariaLabel} ${thumbLabel}` : thumbLabel, ariaLabelledby: undefined };
 
 const trackBase =
   'relative flex h-2 w-full cursor-pointer items-center rounded-full bg-[color:var(--surface-muted)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
@@ -609,7 +633,9 @@ export class SliderElement extends HTMLElementBase {
           aria-valuemax=${max}
           aria-valuemin=${min}
           aria-valuenow=${value}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${(typeof config.valueText === 'function'
+            ? config.valueText(value)
+            : config.valueText) ?? nothing}
           class=${thumbBase}
           data-slider-thumb
           data-testid=${config.testId ?? nothing}
@@ -640,6 +666,18 @@ export class SliderElement extends HTMLElementBase {
     const upperPercent = percentOf(upper, min, max);
     const lowerTestId = config.testId ? `${config.testId}-lower` : undefined;
     const upperTestId = config.testId ? `${config.testId}-upper` : undefined;
+    const lowerName = rangeThumbName(
+      config.ariaLabel,
+      ariaLabelledby,
+      lowerId,
+      config.lowerLabel ?? 'Minimum'
+    );
+    const upperName = rangeThumbName(
+      config.ariaLabel,
+      ariaLabelledby,
+      upperId,
+      config.upperLabel ?? 'Maximum'
+    );
 
     return html`
       ${this.#labelTemplate(config, labelId)}
@@ -661,13 +699,13 @@ export class SliderElement extends HTMLElementBase {
         ></div>
         <div
           aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
-          aria-label=${config.ariaLabel ?? nothing}
-          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-label=${lowerName.ariaLabel}
+          aria-labelledby=${lowerName.ariaLabelledby ?? nothing}
           aria-orientation="horizontal"
           aria-valuemax=${upper}
           aria-valuemin=${min}
           aria-valuenow=${lower}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${config.valueText?.(lower, 0) ?? nothing}
           class=${thumbBase}
           data-slider-thumb
           data-testid=${lowerTestId ?? nothing}
@@ -683,13 +721,13 @@ export class SliderElement extends HTMLElementBase {
         ></div>
         <div
           aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
-          aria-label=${config.ariaLabel ?? nothing}
-          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-label=${upperName.ariaLabel}
+          aria-labelledby=${upperName.ariaLabelledby ?? nothing}
           aria-orientation="horizontal"
           aria-valuemax=${max}
           aria-valuemin=${lower}
           aria-valuenow=${upper}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${config.valueText?.(upper, 1) ?? nothing}
           class=${thumbBase}
           data-slider-thumb
           data-testid=${upperTestId ?? nothing}

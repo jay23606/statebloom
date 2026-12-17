@@ -353,6 +353,79 @@ describe('SliderElement range mode', () => {
   });
 });
 
+/** The accessible name a screen reader computes for a thumb, for the two forms this element uses:
+ * `aria-label`, or `aria-labelledby` ids resolved in order (a thumb referencing itself contributes
+ * its own `aria-label`). */
+function accessibleName(thumb: HTMLElement): string {
+  const ids = thumb.getAttribute('aria-labelledby');
+  if (!ids) return thumb.getAttribute('aria-label') ?? '';
+  return ids
+    .split(' ')
+    .map((id) => {
+      const target = document.getElementById(id);
+      return target === thumb ? thumb.getAttribute('aria-label') : target?.textContent?.trim();
+    })
+    .join(' ');
+}
+
+describe('SliderElement range thumb names and value text', () => {
+  it('names the two thumbs apart, after the slider name, whichever way the slider is named', () => {
+    const byLabel = mountRange({ ariaLabel: 'Price' });
+    expect(accessibleName(byLabel.lower)).toBe('Price Minimum');
+    expect(accessibleName(byLabel.upper)).toBe('Price Maximum');
+
+    const byOwnLabel = mountRange({ label: 'Price' });
+    expect(accessibleName(byOwnLabel.lower)).toBe('Price Minimum');
+    expect(accessibleName(byOwnLabel.upper)).toBe('Price Maximum');
+
+    const external = document.createElement('span');
+    external.id = 'price-heading';
+    external.textContent = 'Price';
+    document.body.append(external);
+    const byExternal = mountRange({ ariaLabelledby: 'price-heading' });
+    expect(accessibleName(byExternal.lower)).toBe('Price Minimum');
+    expect(accessibleName(byExternal.upper)).toBe('Price Maximum');
+
+    expect(accessibleName(mountRange().lower)).toBe('Minimum');
+  });
+
+  it('uses the caller supplied thumb copy', () => {
+    const { lower, upper } = mountRange({
+      ariaLabel: 'Prix',
+      lowerLabel: 'minimum',
+      upperLabel: 'maximum',
+    });
+    expect(accessibleName(lower)).toBe('Prix minimum');
+    expect(accessibleName(upper)).toBe('Prix maximum');
+  });
+
+  it('computes aria-valuetext per thumb from its value and index', () => {
+    const valueText = vi.fn(
+      (value: number, index: 0 | 1) => `${index === 0 ? 'from' : 'to'} $${value}`
+    );
+    const { lower, upper } = mountRange({ value: [20, 60], valueText });
+    expect(lower).toHaveAttribute('aria-valuetext', 'from $20');
+    expect(upper).toHaveAttribute('aria-valuetext', 'to $60');
+    key(lower, 'ArrowRight');
+    expect(lower).toHaveAttribute('aria-valuetext', 'from $30');
+    expect(upper).toHaveAttribute('aria-valuetext', 'to $60');
+  });
+
+  it('omits aria-valuetext in range mode without valueText', () => {
+    const { lower, upper } = mountRange();
+    expect(lower).not.toHaveAttribute('aria-valuetext');
+    expect(upper).not.toHaveAttribute('aria-valuetext');
+  });
+
+  it('keeps a single slider valueText as a string and also takes a function', () => {
+    expect(mount({ valueText: 'Forty' }).thumb).toHaveAttribute('aria-valuetext', 'Forty');
+    expect(mount({ value: 40, valueText: (v) => `${v}%` }).thumb).toHaveAttribute(
+      'aria-valuetext',
+      '40%'
+    );
+  });
+});
+
 describe('SliderElement marks/ticks', () => {
   it('renders one tick per mark, positioned by value, aria-hidden and pointer-events-none', () => {
     const { el } = mount({
