@@ -236,7 +236,12 @@ jobs:
     # buttons and links unless the system's keyboard navigation setting is on. So the real-browser
     # checks that matter for Safari run again here, in WebKit on `macos-latest` (free on a public
     # repository), against the site and gallery the docs-site job built:
-    #   - check:gallery --browser webkit: every check the browser-conformance job runs.
+    #   - check:gallery --browser webkit, with keyboard navigation on (AppleKeyboardUIMode 2, how a
+    #     Mac keyboard user usually has it): every check the browser-conformance job runs.
+    #   - check:gallery --browser webkit --theme light, with keyboard navigation off (the macOS
+    #     default): the light-theme checks again, keyboard included, under Safari's default Tab.
+    #     Its known failures are the `"when": "macos-default-tab"` entries in
+    #     scripts/gallery-check-exceptions.json, and that run judges whether they went stale.
     #   - check:docs-search: the mouse-click cases are the ones only this run can fail.
     # The docs-site job builds the gallery as part of the site, so neither is built again here;
     # only @statebloom/testing, whose Tab-walk helpers check:gallery imports, is built.
@@ -258,8 +263,18 @@ jobs:
           path: .
       - run: pnpm --filter @statebloom/testing... run build
       - run: pnpm exec playwright install chromium firefox webkit
-      - run: pnpm run check:gallery --skip-build --browser webkit
-      - run: pnpm run check:docs-search
+      - name: check:gallery in WebKit, keyboard navigation on
+        run: |
+          defaults write -g AppleKeyboardUIMode -int 2
+          pnpm run check:gallery --skip-build --browser webkit
+      # Each check runs even when the one before it failed, so one run reports all three.
+      - name: check:gallery in WebKit, light theme, keyboard navigation off (the macOS default)
+        if: ${{ !cancelled() }}
+        run: |
+          defaults write -g AppleKeyboardUIMode -int 0
+          pnpm run check:gallery --skip-build --browser webkit --theme light
+      - if: ${{ !cancelled() }}
+        run: pnpm run check:docs-search
 
   smoke-minimum-node:
     # The `engines.node` floor in every manifest is `^22.18 || ^24 || >=26`: Vite 8 and Vitest 5 refuse
