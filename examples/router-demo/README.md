@@ -13,6 +13,12 @@ whole router loop with **no domain coupling** (no stores, no framework, no host 
 See `src/router-demo.ts` for the ~60-line walkthrough and `src/router-demo.test.ts` for it exercised
 end to end.
 
+`src/router-shell.ts` runs the same table in a page: it renders each route's view into `<main>`
+with `@statebloom/view`, intercepts same-origin link clicks, and calls `createRouteTransition` after
+each render, so focus moves to the new heading, the page is announced and `document.title` is set. A
+query-only change leaves focus where it is. `src/router-shell.test.ts` checks this in happy-dom. The
+docs site's [Routing guide](https://docs.statebloom.dev/routing/) walks through both files.
+
 ```bash
 pnpm -C examples/router-demo test    # run the demo's assertions
 pnpm -C examples/router-demo build   # type-check + emit

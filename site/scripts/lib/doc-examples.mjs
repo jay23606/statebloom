@@ -26,6 +26,12 @@
 // no matching `end` (or vice versa) is an authoring bug in the marked-up file, not a soft skip: it
 // fails the build (see `collectExamples`'s `fail` callback) rather than shipping a missing or
 // truncated example.
+//
+// Hand-written pages read a block without the registry: a page imports the file with `?raw` and
+// calls `exampleFromText`. The Local-first data, Routing and Testing guides read their samples
+// this way from the scaffold template, examples/router-demo, examples/reference-consumer and
+// packages/local-first/src/sync/sync-source.ts, which have no registry entry; a missing or
+// unbalanced block fails the build when the page renders.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

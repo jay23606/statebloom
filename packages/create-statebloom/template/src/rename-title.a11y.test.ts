@@ -11,6 +11,9 @@
 // - `axe-core` checks the rendered markup for missing names, invalid ARIA and similar rules.
 //   happy-dom has no layout engine, so axe reports color contrast as "incomplete" rather than
 //   failing it; check contrast in a real browser.
+//
+// The docs site's Testing guide prints the code between the docgen-example markers.
+// docgen-example:start keyboard-setup
 import { within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -30,6 +33,7 @@ function setup() {
   const { el } = mount(RENAME_TITLE_TAG);
   return { el, view: within(el), user: userEvent.setup() };
 }
+// docgen-example:end keyboard-setup
 
 async function expectNoAxeViolations(el: Element): Promise<void> {
   const results = await axe.run(el);
@@ -37,6 +41,7 @@ async function expectNoAxeViolations(el: Element): Promise<void> {
 }
 
 describe('rename-title (keyboard and focus)', () => {
+  // docgen-example:start keyboard-test
   it('is reached with Tab and opened with Enter, which moves focus into the named field', async () => {
     const { view, user } = setup();
 
@@ -65,6 +70,7 @@ describe('rename-title (keyboard and focus)', () => {
       )
     );
   });
+  // docgen-example:end keyboard-test
 
   it('keeps the announcement out of the page: the live region is hidden with no stylesheet', async () => {
     const { user } = setup();

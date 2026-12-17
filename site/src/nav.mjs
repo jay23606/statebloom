@@ -42,6 +42,9 @@ export const NAV = [
   {
     group: 'Guides',
     pages: [
+      { href: '/local-first-data/', title: 'Local-first data' },
+      { href: '/routing/', title: 'Routing' },
+      { href: '/testing/', title: 'Testing components' },
       { href: '/accessibility/', title: 'Accessible Components' },
       { href: '/content-projection/', title: 'Content & Slots' },
       {

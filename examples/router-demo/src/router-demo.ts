@@ -2,6 +2,7 @@
 // two-route table, matches a URL against it, drives back/forward navigation, and publishes the
 // active match into the shared `currentMatch` signal: the loop a real host runs, with none of a real
 // host's stores or framework. Everything here is generic router API; nothing imports a host app type.
+// The docs site's Routing guide prints the code between the docgen-example markers.
 import { z } from 'zod';
 import {
   createMemoryNavigator,
@@ -13,6 +14,7 @@ import {
   type RouterNavigator,
 } from '@statebloom/router';
 
+// docgen-example:start routes
 // This demo's own closed dependency-key union, bound into the generic `RouteObject<TDepKey>` so the
 // router package never sees a name from here. A real host would name its stores/services instead.
 export type DemoDepKey = 'clock' | 'logger';
@@ -34,6 +36,7 @@ export function resolve(pathname: string): RouteMatch<DemoDepKey>[] | null {
   if (leaf) setCurrentMatch(leaf.params, leaf.pathnameBase);
   return matches;
 }
+// docgen-example:end routes
 
 export interface RouterDemoResult {
   /** The navigator the demo drove, exposed so a caller (or test) can inspect final location/history. */

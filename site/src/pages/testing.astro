@@ -1,0 +1,162 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Testing components with @statebloom/testing: mount, settle, cleanup, a keyboard test, and where
+// happy-dom differs from a browser. Every code sample is a docgen-example block of the scaffold's
+// own test files (site/scripts/lib/doc-examples.mjs), read at build time; the scaffold smoke runs
+// them. The happy-dom limits are stated in full in packages/testing/README.md, "Where happy-dom
+// differs from a browser"; keep the summary below in step with it.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import counterTestSource from '../../../packages/create-statebloom/template/src/hello-counter.test.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as counterTestSource above.
+import a11yTestSource from '../../../packages/create-statebloom/template/src/rename-title.a11y.test.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const TEMPLATE = 'packages/create-statebloom/template';
+const COUNTER_TEST = `${TEMPLATE}/src/hello-counter.test.ts`;
+const A11Y_TEST = `${TEMPLATE}/src/rename-title.a11y.test.ts`;
+
+const mountSample = exampleFromText(counterTestSource, COUNTER_TEST, 'mount-test');
+const keyboardSetup = exampleFromText(a11yTestSource, A11Y_TEST, 'keyboard-setup');
+const keyboardTest = exampleFromText(a11yTestSource, A11Y_TEST, 'keyboard-test');
+const TESTING_README = publicSourceUrl('packages/testing/README.md');
+---
+<DocsLayout
+  title="Testing components"
+  description="Test a StateBloom component with @statebloom/testing: mount it, wait for its render with settle, clean up after each test, drive it from the keyboard, and know where happy-dom differs from a browser."
+>
+  <h1>Testing components</h1>
+
+  <p>
+    Write component tests with <code>@statebloom/testing</code> and Vitest. A project made by the
+    scaffold (<a href="/getting-started/#install">Getting Started</a>) has them set up, with
+    happy-dom, Testing Library's <code>user-event</code> and <code>axe-core</code>. Run
+    <code>npm test</code> for every test, or <code>npm run verify</code>, which also runs the
+    <code>*.a11y.test.ts</code> files after the type check, the lint and a boot of the page.
+  </p>
+
+  <h2 id="mount">Mount a component</h2>
+
+  <p>
+    A test file that needs a DOM starts with <code>// @vitest-environment happy-dom</code> on line 1;
+    the scaffold's <code>vitest.config.ts</code> keeps every other file in Node. Then import the
+    module that defines the element, mount it, and query what it rendered.
+    <a href={publicSourceUrl(COUNTER_TEST)}><code>src/hello-counter.test.ts</code></a>:
+  </p>
+
+  <pre><code>{mountSample}</code></pre>
+
+  <ul>
+    <li>
+      <code>mount(tag)</code> creates the element, appends it to <code>document.body</code> and
+      returns <code>{'{'} el, unmount {'}'}</code>. <code>el</code> has the type
+      <code>HTMLElementTagNameMap</code> gives the tag, so declaring your element there, as the
+      scaffold's components do, types it. <code>mount(Class)</code> mounts an instance of a
+      registered class with the class's type, and <code>mountElement(el)</code> mounts an element
+      you built.
+    </li>
+    <li>
+      <code>cleanup()</code> removes every element mounted since the last call.
+      <code>registerAutoCleanup()</code> runs it after each test through the global
+      <code>afterEach</code>, which Vitest has with <code>globals: true</code> (set in the
+      scaffold's <code>vitest.config.ts</code>); it throws when there is none. Without globals,
+      write <code>afterEach(cleanup)</code>.
+    </li>
+    <li>
+      A tag can be defined only once per document, and Vitest runs each file in a fresh one, so
+      importing the module that calls <code>defineView</code> is enough. When a test defines an
+      element itself, take its tag from <code>freshTag()</code>, which never returns a tag already
+      defined.
+    </li>
+  </ul>
+
+  <h2 id="settle">Wait for a render</h2>
+
+  <p>
+    <code>await settle()</code> waits until a render that a write scheduled has reached the DOM.
+    With <code>defineView</code>'s default schedule a write renders before <code>set()</code> or the
+    click returns, so <code>settle</code> changes nothing there; it keeps the test right when an
+    element uses a scheduler that renders on a microtask. A scheduler that renders on an animation
+    frame needs fake timers instead: <code>vi.useFakeTimers()</code>, then
+    <code>vi.advanceTimersToNextFrame()</code>.
+  </p>
+
+  <h2 id="keyboard">Test it from the keyboard</h2>
+
+  <p>
+    Drive the component the way a keyboard user does, and check where focus is after each step.
+    <code>user.tab()</code> moves focus as the Tab key does, and <code>user.keyboard('{'{Enter}'}')</code>
+    fires the key events and the browser's default action, such as activating a button or
+    submitting a form. <code>button.click()</code> skips all of that, so a test that clicks proves
+    nothing about the keyboard.
+    <a href={publicSourceUrl(A11Y_TEST)}><code>src/rename-title.a11y.test.ts</code></a> sets up:
+  </p>
+
+  <pre><code>{keyboardSetup}</code></pre>
+
+  <p>and tests opening, saving and the announcement:</p>
+
+  <pre><code>{keyboardTest}</code></pre>
+
+  <ul>
+    <li>
+      <code>within(el)</code> scopes Testing Library's queries to the mounted element, and
+      <code>getByRole</code> finds controls by role and accessible name, so the test fails when a
+      name is missing.
+    </li>
+    <li>
+      <code>announce()</code> writes into one shared live region after a short delay, so the test
+      waits for the text with <code>vi.waitFor</code>, and <code>teardownAnnouncer()</code> removes
+      the region after each test.
+    </li>
+    <li>
+      The same file runs <code>axe-core</code> over each state the component can be in. Name the file
+      <code>&lt;component&gt;.a11y.test.ts</code> and <code>npm run verify</code> runs it.
+    </li>
+  </ul>
+
+  <h2 id="happy-dom">Where happy-dom differs from a browser</h2>
+
+  <p>
+    happy-dom 21 departs from the DOM specification in three ways that change the order or count of
+    custom-element callbacks:
+  </p>
+
+  <ul>
+    <li>
+      It calls <code>connectedCallback</code> twice for an element that was created before its tag
+      was defined and is connected after. <code>mount(tag)</code> after the module has run creates
+      the element after the definition, so it gets one call.
+    </li>
+    <li>It upgrades nested elements of one tag inner first.</li>
+    <li>It connects an appended subtree's children before its root.</li>
+  </ul>
+
+  <p>
+    It also has no <code>attachInternals()</code>: a <code>defineView</code> element's
+    <code>host.ariaDefaults</code> (its default role and ARIA states) and <code>host.cssStates</code>
+    (<code>:state()</code> hooks) do nothing there. Test connect order and ARIA defaults in jsdom,
+    which follows the specification for the three callbacks and has <code>attachInternals()</code>:
+    add the <code>jsdom</code> package and put <code>// @vitest-environment jsdom</code> on line 1.
+    Test <code>:state()</code> hooks in a real browser.
+  </p>
+
+  <p>
+    Neither happy-dom nor jsdom has layout or a visible focus indicator. <code>user.tab()</code>
+    finds the next control from the DOM, so it cannot show that a control is visible when focused,
+    and <code>axe-core</code> reports color contrast as incomplete there. For those, load the page in
+    a real browser: <code>expectTabWalk(page)</code> presses Tab through a Playwright page and fails
+    on a stop with no visible focus change, outside the viewport, or a focus trap, and
+    <code>expectFocusContained(page, selector)</code> checks that a modal keeps focus.
+    With <code>@playwright/test</code> installed, <code>npm run verify -- --browser</code> also loads
+    the dev server in Chromium and runs axe there.
+  </p>
+
+  <p>
+    The <a href={TESTING_README}>package README</a> has the full list, the DOM shims in
+    <code>@statebloom/testing/setup</code>, and <code>renderSnapshot</code> for checking that nothing
+    else in a subtree changed. The <a href="/api/testing/"><code>@statebloom/testing</code> API
+    reference</a> lists every export.
+  </p>
+</DocsLayout>

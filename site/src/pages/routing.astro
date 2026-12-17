@@ -1,0 +1,228 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Routing with @statebloom/router: a route table and matchRoutes, the currentMatch signal read by a
+// view, a navigator, and focus, title and announcement on each navigation (createRouteTransition).
+// Every code sample is a docgen-example block of examples/router-demo (site/scripts/lib/
+// doc-examples.mjs), read at build time: router-demo.ts (tested by router-demo.test.ts) and
+// router-shell.ts (tested by router-shell.test.ts, which the focus sample comes from). The
+// behaviour stated here is pinned in packages/router/README.md and its tests.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import routerDemoSource from '../../../examples/router-demo/src/router-demo.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as routerDemoSource above.
+import routerShellSource from '../../../examples/router-demo/src/router-shell.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as routerDemoSource above.
+import routerShellTestSource from '../../../examples/router-demo/src/router-shell.test.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const DEMO = 'examples/router-demo/src';
+const ROUTER_DEMO = `${DEMO}/router-demo.ts`;
+const ROUTER_DEMO_TEST = `${DEMO}/router-demo.test.ts`;
+const ROUTER_SHELL = `${DEMO}/router-shell.ts`;
+const ROUTER_SHELL_TEST = `${DEMO}/router-shell.test.ts`;
+
+const routesSample = exampleFromText(routerDemoSource, ROUTER_DEMO, 'routes');
+const pageSample = exampleFromText(routerShellSource, ROUTER_SHELL, 'thing-page');
+const loopSample = exampleFromText(routerShellSource, ROUTER_SHELL, 'router-loop');
+const focusSample = exampleFromText(routerShellTestSource, ROUTER_SHELL_TEST, 'focus-test');
+const ROUTER_README = publicSourceUrl('packages/router/README.md');
+---
+<DocsLayout
+  title="Routing"
+  description="Add @statebloom/router to an app: match a route table, read the active match in a view, drive a navigator, and move focus, title and announcement on each navigation."
+>
+  <h1>Routing</h1>
+
+  <p>
+    Add <code>@statebloom/router</code> to a project made by the scaffold
+    (<a href="/getting-started/#install">Getting Started</a>), then write one small loop that
+    connects its parts: a route table and <code>matchRoutes</code>, the <code>currentMatch</code>
+    <a href="/glossary/#signal">signal</a>, a navigator, and <code>createRouteTransition</code> for
+    focus, title and announcement.
+    The router subscribes to nothing on its own, so the loop is yours to change.
+    <a href={publicSourceUrl('examples/router-demo', { tree: true })}><code>examples/router-demo</code></a>
+    holds the code below with its tests.
+  </p>
+
+  <h2 id="install">Install</h2>
+
+  <p>
+    In the project, run <code>pnpm add @statebloom/router zod</code>. A project made by
+    <code>pnpm create:local</code> installs the router packed from your checkout; after the first
+    release, <code>npm install @statebloom/router zod</code> does the same. <code>zod</code> is an
+    optional peer: you need it only for a route's <code>paramsSchema</code>.
+  </p>
+
+  <h2 id="routes">Define and match routes</h2>
+
+  <p>
+    A route table is an array of <code>RouteObject</code>s. <code>matchRoutes(routes, pathname)</code>
+    returns the matched chain, outermost route first, or <code>null</code>; the last entry is the
+    route that matched, with its <code>params</code>. <code>setCurrentMatch</code> publishes it.
+    <a href={publicSourceUrl(ROUTER_DEMO)}><code>router-demo.ts</code></a>, which imports
+    <code>z</code> from <code>zod</code> and the rest from <code>@statebloom/router</code>:
+  </p>
+
+  <pre><code>{routesSample}</code></pre>
+
+  <ul>
+    <li>
+      <code>deps</code> is metadata the matcher carries through untouched. Its type is your own
+      union of names, so the router never names a store of yours.
+    </li>
+    <li>
+      A <code>paramsSchema</code> that rejects the params makes the route not match, and matching
+      falls through to the next route, here the <code>*</code> catch-all.
+      <a href={publicSourceUrl(ROUTER_DEMO_TEST)}><code>router-demo.test.ts</code></a> checks each
+      case.
+    </li>
+    <li>
+      <code>matchRoutes</code> caches the compiled table by the array's identity: treat the table
+      as fixed, and build a new array to change it.
+    </li>
+  </ul>
+
+  <h2 id="current-match">Read the active match in a view</h2>
+
+  <p>
+    <code>currentMatch</code> is a signal holding the active match's
+    <code>params</code> and <code>pathnameBase</code>. A template that reads it renders again when it
+    changes, also when only a param changes and the same element stays on the page.
+    <a href={publicSourceUrl(ROUTER_SHELL)}><code>router-shell.ts</code></a>:
+  </p>
+
+  <pre><code>{pageSample}</code></pre>
+
+  <p>
+    The <code>HTMLElementTagNameMap</code> entry tells TypeScript and the scaffold's template
+    diagnostics that <code>&lt;sb-thing-page&gt;</code> exists, as the scaffold's own components do.
+  </p>
+
+  <h2 id="loop">Run the router loop</h2>
+
+  <p>
+    On each navigation the loop matches the location, renders the route's view into the page's
+    <code>&lt;main&gt;</code>, and then calls <code>transition.apply</code>. It also turns clicks on
+    same-origin links into navigations, so a plain <code>&lt;a href&gt;</code> works.
+    <a href={publicSourceUrl(ROUTER_SHELL)}><code>router-shell.ts</code></a>, which imports
+    <code>resolve</code> from <code>router-demo.ts</code>:
+  </p>
+
+  <pre><code>{loopSample}</code></pre>
+
+  <ul>
+    <li>
+      Call <code>startRouter</code> once at startup with a navigator and the element the routes
+      render into. A page uses <code>createHistoryNavigator()</code> (the History API) or
+      <code>createNavigationApiNavigator()</code>; a test uses <code>createMemoryNavigator(['/'])</code>,
+      which never touches <code>window</code>. All three have the same methods:
+      <code>getLocation</code>, <code>navigate</code>, <code>go</code>, <code>subscribe</code>,
+      <code>createHref</code> and <code>dispose</code>.
+    </li>
+    <li>
+      Give the routes an element that holds only what the loop renders: <code>render</code> adds its
+      output after any markup already there, and the transition focuses the first
+      <code>&lt;h1&gt;</code> it finds in the element. In the scaffold that is
+      <code>&lt;main id="main-content"&gt;</code> in <code>index.html</code>, emptied of the demo
+      sections.
+    </li>
+    <li>
+      <code>shouldHandleLinkClick</code> leaves a click to the browser when a modifier key is held,
+      the button is not the primary one, or the link has <code>download</code> or another
+      <code>target</code>. <code>navigate</code> throws a <code>TypeError</code> for a target on
+      another origin; leave the site with a plain link or <code>location.assign</code>.
+    </li>
+    <li>
+      A route's title is a string in your app's language, so the loop passes it to
+      <code>apply</code>; there is no title field on a route.
+    </li>
+  </ul>
+
+  <h2 id="focus">Focus, title and announcement on navigation</h2>
+
+  <p>
+    When a click replaces the view, the link that was clicked leaves the page and focus falls to
+    <code>&lt;body&gt;</code>, so a keyboard or screen-reader user does not learn that anything
+    happened. <code>createRouteTransition({'{'} getContainer {'}'})</code> handles this. Call its
+    <code>apply(location, {'{'} title {'}'})</code> once per navigation, after the new view is in the
+    DOM:
+  </p>
+
+  <ul>
+    <li>
+      Focus moves to the container's <code>&lt;h1&gt;</code>, or to the container itself when it has
+      none. The heading gets <code>tabindex="-1"</code> for the move, removed again on blur, and
+      focus does not scroll the page. The scaffold's <code>&lt;main&gt;</code> already has
+      <code>tabindex="-1"</code>.
+    </li>
+    <li>
+      <code>document.title</code> is set to <code>title</code>. <code>announcement</code> (the page
+      name in the loop above; it defaults to <code>title</code>) is spoken through
+      <code>announce()</code> from <code>@statebloom/view</code> only when the focused element's
+      text does not already contain it, so a screen reader does not read the name twice.
+    </li>
+    <li>
+      The first <code>apply</code>, at page load, only sets the title. A change of the query alone
+      (a filter or a sort order bound to the URL), of the fragment alone, or no change at all moves
+      nothing, so a field the user is typing in keeps focus. Pass
+      <code>searchIsNavigation: true</code> when a query change shows a different view on the same
+      path. <code>apply</code> returns what it did, with <code>skipped</code> naming why it did
+      nothing.
+    </li>
+    <li>
+      A route can choose another target with <code>focus</code> in the second argument:
+      <code>'container'</code>, <code>'none'</code> (then the page is always announced), an element,
+      or a function that returns one.
+    </li>
+    <li>
+      <code>createHistoryNavigator</code> scrolls to the element a URL's fragment names and moves
+      focus there too, so the next Tab continues from that section. The Navigation API navigator
+      leaves fragments to the browser.
+    </li>
+  </ul>
+
+  <h2 id="test">Test it</h2>
+
+  <p>
+    Drive the loop with a memory navigator in a DOM test, and check where focus is after each step.
+    <a href={publicSourceUrl(ROUTER_SHELL_TEST)}><code>router-shell.test.ts</code></a> runs in
+    happy-dom (<code>// @vitest-environment happy-dom</code> on line 1):
+  </p>
+
+  <pre><code>{focusSample}</code></pre>
+
+  <p>
+    happy-dom has no layout, so the test proves which element has focus, not that it is visible or
+    scrolled into view; see the <a href="/testing/">Testing guide</a> for a check in a real
+    browser.
+  </p>
+
+  <h2 id="limits">Limits</h2>
+
+  <ul>
+    <li>
+      No data loaders or route actions: a route matches a URL to what you render, and fetching data
+      for it is the same <a href="/concepts/#async">async resource</a> or store read as anywhere
+      else in the app.
+    </li>
+    <li>
+      No navigation blocking: nothing can veto a navigation (an "unsaved changes" guard), and the
+      History navigator's <code>go()</code> cannot be cancelled. Put such a guard above the router.
+    </li>
+    <li>
+      No rendering of nested layouts: <code>matchRoutes</code> returns the whole chain, and the loop
+      decides what each level renders.
+    </li>
+    <li>
+      The package is pre-release and has no outside adopter yet; every export can still change.
+    </li>
+  </ul>
+
+  <p>
+    The <a href={ROUTER_README}>package README</a> covers URL-state codecs
+    (<code>urlCodec</code>, <code>bindUrlCodec</code>), how each navigator restores scroll, and how a
+    navigation target is resolved. The <a href="/api/router/"><code>@statebloom/router</code> API
+    reference</a> lists every export.
+  </p>
+</DocsLayout>

@@ -752,9 +752,9 @@ async function main() {
     // for a production build. It also keeps the two steps that consume `dist/` (build-template,
     // verify-no-hmr) adjacent.
     //
-    // This step is the only gate that runs the template's two suites (src/hello-counter.test.ts,
-    // src/todo-store.test.ts). A devDependency that is installed but never run cannot be told
-    // apart from one that does not work.
+    // This step is the only gate that runs the template's suites (src/*.test.ts, the
+    // *.a11y.test.ts files included). A devDependency that is installed but never run cannot be
+    // told apart from one that does not work.
     failedStep = 'test';
     console.log('\n[test] pnpm run test');
     runInherit('pnpm', ['run', 'test'], projectDir);
