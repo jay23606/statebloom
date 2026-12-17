@@ -71,8 +71,9 @@ const DOCS_BUNDLE_FILES = ['README.md', 'API.md'];
 // Per-package docs a tarball must also carry, non-empty, at its root. `@statebloom/view` ships
 // `AGENT_GUIDE.md` (`packages/view/AGENT_GUIDE.md`, maintained by hand; no generator writes it) so
 // an adopter's coding agent has a version-matched guide in `node_modules`, the StateBloom skill
-// (`skills/statebloom/SKILL.md`, `packages/view/skills/statebloom/SKILL.md`, also maintained by
-// hand), and `help-exports.json` (written by site/scripts/gen-api-reference.mjs), the export index its
+// (`skills/statebloom/SKILL.md`, `packages/view/skills/statebloom/SKILL.md`, written by hand except
+// its `generated:` regions, which `pnpm gen:docs` stamps), and `help-exports.json` (written by
+// site/scripts/gen-api-reference.mjs), the export index its
 // `statebloom-help` command reads offline. Not part of the global
 // `DOCS_BUNDLE_FILES`, because no other package ships one.
 const PACKAGE_EXTRA_DOCS = {
