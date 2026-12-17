@@ -7,9 +7,9 @@ looks here as it looks in a consumer's page. The docs site embeds the built page
 `/components/`, with a theme switcher.
 
 The page reads `?theme=<id>` and sets `data-theme` on `<html>` before the first paint
-(`public/theme.js`). The ids are `system`, `light`, `dark`, `high-contrast`, `latte`, `frappe`,
-`macchiato` and `mocha`; a missing or unknown id means `system`, which follows the operating
-system.
+(`public/theme.js`). The ids are `system`, `light`, `dark`, `high-contrast`,
+`dark-high-contrast`, `latte`, `frappe`, `macchiato` and `mocha`; a missing or unknown id means
+`system`, which follows the operating system.
 
 It is a private workspace package; nothing here is published.
 

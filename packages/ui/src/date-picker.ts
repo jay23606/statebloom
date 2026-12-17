@@ -614,8 +614,8 @@ const dialogBase =
 // `color-scheme` and puts the muted text below 4.5:1.
 const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-2 focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
-// in every theme `catppuccin-contrast.test.ts` covers (light, dark, high-contrast and the four
-// Catppuccin flavors). It is used via `var()`
+// in every theme `catppuccin-contrast.test.ts` covers (light, dark, high-contrast,
+// dark-high-contrast and the four Catppuccin flavors). It is used via `var()`
 // arbitrary values because, unlike `accent-soft`/`app-fg`, those two are not registered as bare
 // Tailwind color utilities in this config (the same reason `slider.ts` uses
 // `bg-[color:var(--accent-strong)]`).

@@ -364,7 +364,8 @@ export const formClasses = {
   // (step 9). `-strong` is a solid-action token: it is guaranteed readable only as a fill behind
   // `--danger-contrast` (guarantee G5) or as a border/shape (G4/G7), not as text on `--danger-soft`
   // (step 3), where it measures 4.21:1 in the default theme and also fails Catppuccin Latte. Step 11
-  // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast and the four Catppuccin flavors by
+  // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast, dark-high-contrast and the four
+  // Catppuccin flavors by
   // `packages/ui/src/catppuccin-contrast.test.ts` and measures 6.09:1 in the default theme;
   // `field.ts` and `errorState.ts` use the same pairing. The
   // border stays `--danger-strong`: a non-text pairing, so it keeps the error's visual prominence

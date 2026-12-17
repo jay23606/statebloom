@@ -143,6 +143,14 @@ theme: importing it changes no colours, only which selectors compile. Note the s
 **presence-only**: there is a `state-open` variant and no `state-closed`, because a `CSSStateSet` has
 no values; style the "closed" case as the base rule.
 
+`variants.css` also replaces Tailwind's `dark` variant. Tailwind's own `dark:` reads only
+`prefers-color-scheme`, so it ignores `data-theme`. With `variants.css`, `dark:` applies inside
+`data-theme="dark"` or `"dark-high-contrast"` (and the Catppuccin dark flavors `frappe`,
+`macchiato` and `mocha`), and, when the OS asks for dark, under `data-theme="system"` or an
+`<html>` with no `data-theme`. A selector cannot tell which `data-theme` ancestor is nearest, so
+inside a light subtree nested in a dark one `dark:` still applies. The colour tokens always follow
+the nearest `data-theme`; prefer them to `dark:` where subtrees mix.
+
 This headless, zero-CSS, light-DOM posture is also why CSS `@scope` is on watch-only status rather
 than adopted as a scoping mechanism here: the descendant-bleed problem `@scope` solves does not arise
 when there is no authored CSS to bleed.
@@ -192,9 +200,10 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 ```
 
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
-equivalents of a calm-light palette (a coherent, accessible baseline), plus a dark and a
-high-contrast variant of the same token names. It is a **starting point, not a design system**: no
-density or motion scales, no 12-step ramps, no named brand themes. It does define the full layer
+equivalents of a calm-light palette (a coherent, accessible baseline), plus dark, high-contrast and
+dark high-contrast variants of the same token names. It is a **starting point, not a design
+system**: no density or motion scales, no 12-step ramps, no named brand themes (a brand accent is a
+recipe, see "A brand accent" below). It does define the full layer
 scale (six `z-*` tiers and four `shadow-*` tiers, see "Structure" below) so a host's sticky header
 or debug overlay stacks in the same order as the primitives. An adopter re-points a single
 `:root` custom property to re-theme every bridged utility. A consuming application can supply its own
@@ -218,15 +227,20 @@ runtime helper: setting the attribute is the whole API.
 | `data-theme`         | Result                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | _absent_ on `<html>` | Same as `system`.                                                                                                                          |
-| `system`             | The OS preference: `prefers-contrast: more` → high-contrast, else `prefers-color-scheme: dark` → dark, else light. Tracks OS changes live. |
+| `system`             | The OS preference, in the order given below the table. Tracks OS changes live.                                                             |
 | `light`              | The light theme (each token's `$value` in `tokens.json`).                                                                                  |
 | `dark`               | The dark theme.                                                                                                                            |
 | `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                                               |
+| `dark-high-contrast` | A dark-appearance theme for users who ask for both dark and more contrast.                                                                 |
 | `latte`              | Catppuccin Latte, a light theme. Needs `@statebloom/ui/themes/catppuccin.css` (see "Catppuccin themes" below).                             |
 | `frappe`             | Catppuccin Frappé, a dark theme. Needs `themes/catppuccin.css`.                                                                            |
 | `macchiato`          | Catppuccin Macchiato, a dark theme. Needs `themes/catppuccin.css`.                                                                         |
 | `mocha`              | Catppuccin Mocha, a dark theme. Needs `themes/catppuccin.css`.                                                                             |
 | _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.                                   |
+
+Under `system`, `prefers-contrast: more` together with `prefers-color-scheme: dark` gives
+`dark-high-contrast`, `prefers-contrast: more` alone `high-contrast`, `prefers-color-scheme: dark`
+alone `dark`, and anything else `light`.
 
 Every theme also sets `color-scheme`, so native controls and scrollbars follow it. The attribute
 works on any element, not only `<html>`: the tokens are literal custom properties, so a nested
@@ -234,11 +248,17 @@ works on any element, not only `<html>`: the tokens are literal custom propertie
 
 **Overriding.** Every theme selector is wrapped in `:where()` (zero specificity), so your own
 `:root { --accent-strong: … }` beats the shipped value in **every** theme, whatever the load order.
-To override one theme only, target it where it is pinned (`[data-theme='dark'] { … }`) and where
-the OS picks it (the same declarations inside `@media (prefers-color-scheme: dark)` on
-`:root:not([data-theme]), [data-theme='system']`). To pin a page to one theme regardless of the OS
-(for example a light-only host page embedding the island stylesheet), set `data-theme="light"` on
-`<html>`.
+That is rarely what you want for a colour: one value then has to work on the light and the dark
+surfaces. To override one theme only, target it where it is pinned (`[data-theme='dark'] { … }`)
+and where the OS picks it (the same declarations inside `@media (prefers-color-scheme: dark)` on
+`:root:not([data-theme]), [data-theme='system']`). "A brand accent" below does this for every
+theme. To pin a page to one theme regardless of the OS (for example a light-only host page
+embedding the island stylesheet), set `data-theme="light"` on `<html>`.
+
+The focus ring follows the accent: `--focus-ring` is `var(--accent-strong)` in every theme, so an
+override of `--accent-strong` moves the ring too. Override `--focus-ring` itself only to give the
+ring a colour of its own, and then in every theme block you override; it needs 3:1 against
+`--app-bg`, `--surface` and `--surface-muted` (WCAG 1.4.11).
 
 **Persisting a choice** is application policy, so it stays in your code. Render the attribute from
 the server when you can (no flash, no script); otherwise set it from a small synchronous script in
@@ -249,7 +269,94 @@ document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'syste
 ```
 
 The values live in `tokens.json` as `$extensions["app.statebloom.themes"]` on each colour token
-(`dark`, `high-contrast`); `tokens.css` is generated from it (see "Design tokens" below).
+(`dark`, `high-contrast`, `dark-high-contrast`); `tokens.css` is generated from it (see "Design
+tokens" below).
+
+### A brand accent
+
+A brand is not a fifth `data-theme` value: `data-theme` picks the mode (light, dark, high
+contrast), and a brand has to look right in each of them. So a brand recipe re-points the seven
+`--accent-*` properties once per mode, in the same selectors `tokens.css` uses, in a stylesheet
+loaded after it (or after `styles.css`, whose tokens sit in `@layer theme`):
+
+| Mode               | Pinned by                         | Picked by the OS (no `data-theme`, or `system`)           |
+| ------------------ | --------------------------------- | --------------------------------------------------------- |
+| light              | `:root`, `data-theme="light"`     | no preference                                             |
+| dark               | `data-theme="dark"`               | `prefers-color-scheme: dark`                              |
+| high-contrast      | `data-theme="high-contrast"`      | `prefers-contrast: more`                                  |
+| dark-high-contrast | `data-theme="dark-high-contrast"` | `prefers-color-scheme: dark` and `prefers-contrast: more` |
+
+Each mode sets `--accent-soft`, `--accent-soft-border`, `--accent-soft-text`, `--accent-strong`,
+`--accent-strong-hover`, `--accent-strong-fg` and `--accent-contrast`. Keep the lightness of the
+shipped values for that mode and change hue and chroma: the lightness is what carries the contrast.
+The focus ring needs nothing, as it follows `--accent-strong`. This violet example (hue 300)
+reaches 7:1 or more for every text pair and for the focus ring in all four modes:
+
+```css
+/* brand.css: load after @statebloom/ui/tokens.css or styles.css */
+:where(:root, [data-theme='light'], [data-theme='system']) {
+  --accent-soft: oklch(0.9428 0.02 300);
+  --accent-soft-border: oklch(0.8915 0.04 300);
+  --accent-soft-text: oklch(0.3546 0.1 300);
+  --accent-strong: oklch(0.4414 0.14 300);
+  --accent-strong-hover: oklch(0.3866 0.13 300);
+  --accent-strong-fg: oklch(0.9854 0.005 300);
+  --accent-contrast: oklch(0.9854 0.005 300);
+}
+
+:where([data-theme='dark']) {
+  --accent-soft: oklch(0.254 0.03 300);
+  --accent-soft-border: oklch(0.413 0.07 300);
+  --accent-soft-text: oklch(0.771 0.1 300);
+  --accent-strong: oklch(0.766 0.12 300);
+  --accent-strong-hover: oklch(0.816 0.1 300);
+  --accent-strong-fg: oklch(0.2429 0.0304 283.91);
+  --accent-contrast: oklch(0.2429 0.0304 283.91);
+}
+
+:where([data-theme='high-contrast']) {
+  --accent-soft: oklch(0.955 0.025 300);
+  --accent-soft-border: oklch(0.72 0.08 300);
+  --accent-soft-text: oklch(0.26 0.1 300);
+  --accent-strong: oklch(0.4 0.14 300);
+  --accent-strong-hover: oklch(0.34 0.12 300);
+  --accent-strong-fg: oklch(0.99 0.002 264);
+  --accent-contrast: oklch(0.99 0.002 264);
+}
+
+:where([data-theme='dark-high-contrast']) {
+  --accent-soft: oklch(0.25 0.03 300);
+  --accent-soft-border: oklch(0.62 0.08 300);
+  --accent-soft-text: oklch(0.93 0.03 300);
+  --accent-strong: oklch(0.87 0.06 300);
+  --accent-strong-hover: oklch(0.92 0.035 300);
+  --accent-strong-fg: oklch(0.15 0.005 264);
+  --accent-contrast: oklch(0.15 0.005 264);
+}
+
+/* The OS-picked modes: the same values, in the same order as tokens.css, so the last match wins. */
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme]), [data-theme='system']) {
+    /* the seven dark declarations above */
+  }
+}
+@media (prefers-contrast: more) {
+  :where(:root:not([data-theme]), [data-theme='system']) {
+    /* the seven high-contrast declarations above */
+  }
+}
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  :where(:root:not([data-theme]), [data-theme='system']) {
+    /* the seven dark-high-contrast declarations above */
+  }
+}
+```
+
+Every selector is zero-specificity, as in `tokens.css`, so the order decides: the light block
+first, the media blocks last, and the whole file after the package's stylesheet. The Catppuccin
+flavors keep their own accent; add `[data-theme='mocha']` (and the others) blocks to brand them
+too. Check a brand palette the way the package checks its own: `guides/design_system_tokens.md`
+lists the pairs and the ratios they need.
 
 ### Catppuccin themes
 
@@ -386,8 +493,9 @@ token to one list and forgetting the other would silently produce a utility that
 
 Raw semantic custom properties live in the light-theme block (`:where(:root, [data-theme='light'],
 [data-theme='system'])`), so arbitrary utilities like `bg-[color:var(--surface-muted)]` resolve.
-The dark and high-contrast blocks re-declare the colour properties only, each twice: once pinned by
-`data-theme`, once inside its `prefers-*` media query for an element with no theme pinned. A
+The dark, high-contrast and dark-high-contrast blocks re-declare the colour properties only, each
+twice: once pinned by `data-theme`, once inside its `prefers-*` media query for an element with no
+theme pinned. A
 `@media print` block re-declares the light colours for every element. The generator writes all of
 these blocks from one entry per token in `tokens.json`. `@theme inline` then bridges each onto a
 first-class Tailwind utility, so `bg-success`, `text-app-fg`, `border-border-control` and
@@ -432,16 +540,17 @@ of those tools stays a choice rather than a prerequisite.
 
 ### Exporting the themes as modes (Figma Variables, Tokens Studio, Style Dictionary)
 
-A DTCG tool reads `$value`, which is the light theme. The dark and high-contrast values sit in
-`$extensions["app.statebloom.themes"]` (see "Vendor metadata" below), which those tools keep but do
-not read. To get one mode per theme, split the file into one DTCG file per theme first:
+A DTCG tool reads `$value`, which is the light theme. The dark, high-contrast and
+dark-high-contrast values sit in `$extensions["app.statebloom.themes"]` (see "Vendor metadata"
+below), which those tools keep but do not read. To get one mode per theme, split the file into one
+DTCG file per theme first:
 
 ```js
 // split-modes.mjs: node split-modes.mjs node_modules/@statebloom/ui/tokens.json
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const source = readFileSync(process.argv[2], 'utf8');
-for (const mode of ['light', 'dark', 'high-contrast']) {
+for (const mode of ['light', 'dark', 'high-contrast', 'dark-high-contrast']) {
   const tokens = JSON.parse(source, (key, node) => {
     const value = node?.$extensions?.['app.statebloom.themes']?.[mode];
     return value === undefined ? node : { ...node, $value: value };
@@ -450,12 +559,13 @@ for (const mode of ['light', 'dark', 'high-contrast']) {
 }
 ```
 
-It writes `tokens.light.json`, `tokens.dark.json` and `tokens.high-contrast.json`, with the same
-token names in each. Aliases such as `{accent.strong}` stay aliases, so they resolve to the right
-mode's value inside each file. Then:
+It writes `tokens.light.json`, `tokens.dark.json`, `tokens.high-contrast.json` and
+`tokens.dark-high-contrast.json`, with the same token names in each. Aliases such as
+`{accent.strong}` stay aliases, so they resolve to the right mode's value inside each file. Then:
 
-- **Figma Variables:** create a collection with three modes (light, dark, high-contrast) and import
-  each file into its mode from the Variables view. Figma variables hold colours and numbers only, so
+- **Figma Variables:** create a collection with four modes (light, dark, high-contrast,
+  dark-high-contrast) and import each file into its mode from the Variables view. Figma variables
+  hold colours and numbers only, so
   import the colour groups (`structural`, `accent`, `success`, `warning`, `danger`, `info`,
   `neutral`) and leave out shadows, motion and typography.
 - **Tokens Studio:** set the token format to W3C DTCG, load each file as a token set, and create
@@ -476,14 +586,20 @@ default convention:
 | `bridge: false`  | emit no `@theme inline` utility                         | `sb-radius` (bridged through `radius` instead)       |
 | `rootVar: false` | emit no `:root` custom property                         | `destructive`, `radius` (bridge-only aliases)        |
 | `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `shadow`, `layer`            |
+| `follow: true`   | on one alias token: emit `var(--<target>)`, not a copy  | `structural.focus-ring` (`var(--accent-strong)`)     |
+
+`follow: true` is the one field set on a token rather than a group. Its custom property is
+`var()` of its alias target in every theme block, so an override of the target moves it too. Any
+other alias on `:root` is written as a copy of its target's value.
 
 A bridged colour gets Tailwind's `--color-*` key (`--color-accent-soft: var(--accent-soft)`). Any
 other bridged token is a `rootVar: false` alias whose own name is the Tailwind key, pointing at its
 target's custom property (`radius.control` gives `--radius-control: var(--sb-radius-md)`).
 
-`app.statebloom.themes` carries the colour token's `dark` and `high-contrast` values (`$value` is
-`light`). Every literal colour token must carry both (the generator fails otherwise), so a dark
-theme can never silently show a light colour. Aliases (`focus-ring`, `destructive`) carry none and
+`app.statebloom.themes` carries the colour token's `dark`, `high-contrast` and
+`dark-high-contrast` values (`$value` is `light`). Every literal colour token must carry all three
+(the generator fails otherwise), so a dark theme can never silently show a light colour. Aliases
+(`focus-ring`, `destructive`) carry none and
 follow their target into every theme. Only colours vary per theme; the generator rejects the
 extension on any other type.
 

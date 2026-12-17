@@ -41,28 +41,53 @@ segment (`destructive.DEFAULT` → `--color-destructive`). Two tokens that would
 fail the generator.
 
 **Emission.** `tokens.css` has these blocks: the light block (every token with `rootVar !== false`
-and no `theme: true`, as a fully resolved literal); the dark and high-contrast colour values, each
-pinned by `data-theme` and again inside its `prefers-*` media query; `@theme inline` (colours with
+and no `theme: true`, as a fully resolved literal, except `--focus-ring`, see below); the dark,
+high-contrast and dark-high-contrast colour values, each pinned by `data-theme` and again inside its
+`prefers-*` media query, written in that order so that dark plus `prefers-contrast: more` picks
+dark-high-contrast; `@theme inline` (colours with
 `bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, shadows and layer
 tiers, theme-independent literals, so not routed through a runtime swap); and `@media print`, which
 re-declares the light colours.
 
-**One rule that looks like a tidy-up but is not.** Aliases resolve to **literals** in `:root`, not
-`var()`. `--focus-ring` aliases `{accent.strong}` and the two values are byte-identical, so
-emitting `--focus-ring: var(--accent-strong)` looks equivalent — it is not. It would mean an
-adopter overriding `--accent-strong` silently starts moving the focus ring too. The bridge is the
-opposite case: `--color-destructive: var(--danger-strong)` is correct, because `destructive` is
-`rootVar: false` and has no custom property of its own to point at. The generator's rule is "point
-at whichever `:root` variable actually exists".
+**Aliases on `:root` are literals, except the focus ring.** An alias with a `:root` custom property
+of its own is written as a copy of its target's value, so overriding the target does not move it.
+`--focus-ring` is the one exception: it carries `follow: true` and is
+`--focus-ring: var(--accent-strong)` in every theme block, because a brand that re-points the
+accent wants the ring re-pointed with it, and a ring left on the shipped accent beside brand-coloured
+buttons and checkboxes reads as a different control. The ring stays legible because the accent's
+`-strong` fill already has to reach 3:1 against the surfaces (it is the primary button's boundary);
+the second generated table below checks the ring against `app-bg`, `surface` and `surface-muted` in
+every theme, and `packages/ui/tokens.test.ts` fails under 3:1. The bridge is a different case:
+`--color-destructive: var(--danger-strong)` points at `--danger-strong` because `destructive` is
+`rootVar: false` and has no custom property of its own.
+
+**Brand accent: which tokens per mode.** A brand re-points the seven `--accent-*` properties
+(`-soft`, `-soft-border`, `-soft-text`, `-strong`, `-strong-hover`, `-strong-fg`, `-contrast`) once
+per mode, in the selectors `tokens.css` uses, and leaves `--focus-ring` alone:
+
+| Mode                 | Pinned selector                             | OS selector (on `:root:not([data-theme]), [data-theme='system']`)  |
+| -------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| `light`              | `:where(:root, [data-theme='light'], …)`    | none (the light block is the default)                              |
+| `dark`               | `:where([data-theme='dark'])`               | `@media (prefers-color-scheme: dark)`                              |
+| `high-contrast`      | `:where([data-theme='high-contrast'])`      | `@media (prefers-contrast: more)`                                  |
+| `dark-high-contrast` | `:where([data-theme='dark-high-contrast'])` | `@media (prefers-color-scheme: dark) and (prefers-contrast: more)` |
+
+Keep each mode's shipped lightness and change hue and chroma, then check the brand values against
+the pairs in the tables below. `packages/ui/README.md` § "A brand accent" has a complete stylesheet
+with values that pass in all four modes.
 
 **The dark lightness ladder.** In the package's `dark` theme every tone family (`accent`, `success`,
 `warning`, `danger`, `info`, `neutral`) sits on one OKLCH lightness ladder: `-soft` 0.254 (a tint
 just above `surface`), `-soft-border` 0.413, `-soft-text` 0.771, a light `-strong` fill (0.756 to
 0.92), `-strong-hover` 0.05 lighter than `-strong`, and a dark `-contrast` for text on the fill. Only
 hue and chroma differ between tones. `neutral` uses chroma 0.004 to 0.01 at hue 264 and `info` uses
-hue 245, as in the light and high-contrast themes. `packages/ui/tokens.test.ts` fails when a tone's
-`-soft` fill stops being a tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops
-below 3:1 against `surface`, in any of the three themes.
+hue 245, as in the light and high-contrast themes. The `dark-high-contrast` theme uses a wider
+ladder on near-black surfaces (`app-bg` 0.19, `surface` 0.16, `surface-muted` 0.13): `-soft` 0.25,
+`-soft-border` 0.62, `-soft-text` 0.93, `-strong` 0.87, `-strong-hover` 0.92 and `-contrast` 0.15,
+with each chroma capped to stay inside sRGB, and borders at 0.6, 0.7 and 0.78. Its text pairs
+measure 12:1 or more. `packages/ui/tokens.test.ts` fails when a tone's `-soft` fill stops being a
+tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops below 3:1 against `surface`,
+in any of the four themes.
 
 **Contrast of the pairs `button()` and `badge()` use.** WCAG 2 contrast ratios, computed from
 `tokens.json` (OKLCH to linear sRGB to relative luminance, the model axe-core's `color-contrast`
@@ -74,23 +99,37 @@ outline or ghost button is `-soft-text` on `surface`, except `neutral`, which us
 
 <!-- generated:ui-token-contrast -->
 
-| Theme           | Tone          | Primary button text | Primary button text, hovered | Primary button fill on `surface` | Badge and subtle button text | Outline and ghost button text on `surface` |
-| --------------- | ------------- | ------------------- | ---------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------ |
-| `light`         | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
-| `light`         | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
-| `light`         | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
-| `light`         | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
-| `light`         | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
-| `dark`          | `neutral`     | 9.14:1              | 10.84:1                      | 8.50:1                           | 7.66:1                       | 13.15:1                                    |
-| `dark`          | `info`        | 10.38:1             | 12.08:1                      | 11.19:1                          | 7.70:1                       | 8.55:1                                     |
-| `dark`          | `success`     | 12.79:1             | 14.93:1                      | 11.90:1                          | 7.84:1                       | 8.75:1                                     |
-| `dark`          | `warning`     | 14.95:1             | 17.32:1                      | 13.90:1                          | 7.68:1                       | 8.52:1                                     |
-| `dark`          | `destructive` | 7.09:1              | 8.43:1                       | 7.59:1                           | 7.39:1                       | 8.15:1                                     |
-| `high-contrast` | `neutral`     | 8.95:1              | 11.43:1                      | 9.21:1                           | 13.63:1                      | 19.12:1                                    |
-| `high-contrast` | `info`        | 8.89:1              | 11.36:1                      | 9.15:1                           | 13.59:1                      | 15.45:1                                    |
-| `high-contrast` | `success`     | 8.61:1              | 11.05:1                      | 8.86:1                           | 13.35:1                      | 15.10:1                                    |
-| `high-contrast` | `warning`     | 9.06:1              | 11.53:1                      | 9.32:1                           | 13.68:1                      | 15.62:1                                    |
-| `high-contrast` | `destructive` | 9.39:1              | 11.92:1                      | 9.66:1                           | 13.93:1                      | 16.09:1                                    |
+| Theme                | Tone          | Primary button text | Primary button text, hovered | Primary button fill on `surface` | Badge and subtle button text | Outline and ghost button text on `surface` |
+| -------------------- | ------------- | ------------------- | ---------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------ |
+| `light`              | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
+| `light`              | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
+| `light`              | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
+| `light`              | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
+| `light`              | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
+| `dark`               | `neutral`     | 9.14:1              | 10.84:1                      | 8.50:1                           | 7.66:1                       | 13.15:1                                    |
+| `dark`               | `info`        | 10.38:1             | 12.08:1                      | 11.19:1                          | 7.70:1                       | 8.55:1                                     |
+| `dark`               | `success`     | 12.79:1             | 14.93:1                      | 11.90:1                          | 7.84:1                       | 8.75:1                                     |
+| `dark`               | `warning`     | 14.95:1             | 17.32:1                      | 13.90:1                          | 7.68:1                       | 8.52:1                                     |
+| `dark`               | `destructive` | 7.09:1              | 8.43:1                       | 7.59:1                           | 7.39:1                       | 8.15:1                                     |
+| `high-contrast`      | `neutral`     | 8.95:1              | 11.43:1                      | 9.21:1                           | 13.63:1                      | 19.12:1                                    |
+| `high-contrast`      | `info`        | 8.89:1              | 11.36:1                      | 9.15:1                           | 13.59:1                      | 15.45:1                                    |
+| `high-contrast`      | `success`     | 8.61:1              | 11.05:1                      | 8.86:1                           | 13.35:1                      | 15.10:1                                    |
+| `high-contrast`      | `warning`     | 9.06:1              | 11.53:1                      | 9.32:1                           | 13.68:1                      | 15.62:1                                    |
+| `high-contrast`      | `destructive` | 9.39:1              | 11.92:1                      | 9.66:1                           | 13.93:1                      | 16.09:1                                    |
+| `dark-high-contrast` | `neutral`     | 13.27:1             | 15.53:1                      | 13.10:1                          | 13.02:1                      | 18.32:1                                    |
+| `dark-high-contrast` | `info`        | 13.37:1             | 15.60:1                      | 13.19:1                          | 13.04:1                      | 15.86:1                                    |
+| `dark-high-contrast` | `success`     | 13.72:1             | 15.93:1                      | 13.54:1                          | 13.11:1                      | 16.05:1                                    |
+| `dark-high-contrast` | `warning`     | 13.33:1             | 15.58:1                      | 13.15:1                          | 13.04:1                      | 15.83:1                                    |
+| `dark-high-contrast` | `destructive` | 12.90:1             | 15.29:1                      | 12.73:1                          | 12.98:1                      | 15.58:1                                    |
+
+The focus ring (`--focus-ring`) against the surfaces it is drawn on. It needs 3:1 (SC 1.4.11).
+
+| Theme                | Focus ring on `app-bg` | Focus ring on `surface` | Focus ring on `surface-muted` |
+| -------------------- | ---------------------- | ----------------------- | ----------------------------- |
+| `light`              | 6.97:1                 | 7.55:1                  | 6.55:1                        |
+| `dark`               | 7.78:1                 | 8.32:1                  | 8.89:1                        |
+| `high-contrast`      | 8.66:1                 | 8.91:1                  | 8.29:1                        |
+| `dark-high-contrast` | 12.46:1                | 13.10:1                 | 13.58:1                       |
 
 <!-- /generated:ui-token-contrast -->
 

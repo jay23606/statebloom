@@ -124,21 +124,25 @@ export function hasRule(css, cls) {
 }
 
 /**
- * The subset of `utilities` that Tailwind compiles to no rule against its default theme plus the
- * `tokens.css` at `tokensPath`. Tailwind is the copy @tailwindcss/cli in packages/ui uses to build
- * styles.css, so the answer is the one the shipped stylesheet and an adopter's build get.
+ * Tailwind's CSS for `candidates`, compiled from its default theme followed by `stylesheets` (CSS
+ * text, such as tokens.css and variants.css) and the utilities layer. Tailwind is the copy
+ * @tailwindcss/cli in packages/ui uses to build styles.css, so the result is what the shipped
+ * stylesheet and an adopter's build get.
  */
-export async function uncompiledUtilities(utilities, tokensPath) {
+export async function compileTailwind(candidates, stylesheets) {
   const uiPackage = join(REPO_ROOT, 'packages/ui/package.json');
   const cli = createRequire(uiPackage).resolve('@tailwindcss/cli/package.json');
   const require = createRequire(cli);
   const { compile } = require('tailwindcss');
   const theme = readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8');
-  const tokens = readFileSync(tokensPath, 'utf8');
-  const compiler = await compile(`${theme}\n${tokens}\n@tailwind utilities;\n`, {
-    base: REPO_ROOT,
-  });
-  const css = compiler.build([...utilities]);
+  const source = [theme, ...stylesheets, '@tailwind utilities;'].join('\n');
+  const compiler = await compile(source, { base: REPO_ROOT });
+  return compiler.build([...candidates]);
+}
+
+/** The subset of `utilities` that compile to no rule against the `tokens.css` at `tokensPath`. */
+export async function uncompiledUtilities(utilities, tokensPath) {
+  const css = await compileTailwind(utilities, [readFileSync(tokensPath, 'utf8')]);
   return new Set([...utilities].filter((cls) => !hasRule(css, cls)));
 }
 

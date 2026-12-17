@@ -9,7 +9,9 @@
 //
 // What tokens.css gets, in this order (packages/ui/README.md § Design tokens has the rationale):
 //   - the light block on `:where(:root, [data-theme='light'], [data-theme='system'])`: every token
-//     with `rootVar !== false` and no `theme: true`, aliases resolved to literals;
+//     with `rootVar !== false` and no `theme: true`, aliases resolved to literals, except a token
+//     marked `follow: true`, which is `var(--<target>)` in every block so it moves when the
+//     target is overridden (`--focus-ring: var(--accent-strong)`);
 //   - each other theme (`THEMES` below) twice, pinned by `data-theme` and inside its `prefers-*`
 //     media query for an element with no theme pinned: the colour tokens only, with the value from
 //     the token's `$extensions["app.statebloom.themes"][theme]`;
@@ -45,10 +47,19 @@ export const UI_TOKEN_ARTIFACTS = [UI_TOKENS_CSS, UI_TOKENS_GUIDE];
 const THEMES_EXTENSION = 'app.statebloom.themes';
 const TAILWIND_EXTENSION = 'app.statebloom.tailwind';
 
-/** The themes besides light. Every literal colour token carries a value for each. */
+/**
+ * The themes besides light. Every literal colour token carries a value for each. The media blocks
+ * are written in this order and are equally specific, so a later one wins where several match:
+ * dark plus "increase contrast" gets dark-high-contrast.
+ */
 export const THEMES = [
   { name: 'dark', colorScheme: 'dark', media: '(prefers-color-scheme: dark)' },
   { name: 'high-contrast', colorScheme: 'light', media: '(prefers-contrast: more)' },
+  {
+    name: 'dark-high-contrast',
+    colorScheme: 'dark',
+    media: '(prefers-color-scheme: dark) and (prefers-contrast: more)',
+  },
 ];
 
 const LIGHT_SELECTOR = ":where(:root, [data-theme='light'], [data-theme='system'])";
@@ -62,19 +73,24 @@ const BANNER = `/*
  * Regenerate: node scripts/gen-ui-tokens.mjs
  * Rationale, scope and usage: packages/ui/README.md § Design tokens
  *
- * Themes: set data-theme="light" | "dark" | "high-contrast" | "system" on <html>
- * or on any element to theme its subtree. With no data-theme on <html>, or "system", the
- * OS preference decides: prefers-contrast: more, then prefers-color-scheme: dark, else
- * light. Every selector is zero-specificity, so your own :root overrides always win.
+ * Themes: set data-theme="light" | "dark" | "high-contrast" | "dark-high-contrast" | "system"
+ * on <html> or on any element to theme its subtree. With no data-theme on <html>, or "system",
+ * the OS preference decides: prefers-contrast: more with prefers-color-scheme: dark gives
+ * dark-high-contrast, prefers-contrast: more alone high-contrast, prefers-color-scheme: dark
+ * alone dark, else light. Every selector is zero-specificity, so your own :root overrides
+ * always win. --focus-ring is var(--accent-strong) in every theme, so it follows an accent
+ * override.
  * Print always uses the light tokens, whatever data-theme or the OS says.
  */
 `;
 
 const FLAG_DEFAULTS = { prefix: true, rootVar: true, bridge: true, theme: false };
+/** The `app.statebloom.tailwind` fields a single token may carry. */
+const TOKEN_FLAGS = new Set(['follow']);
 
 /**
  * Flatten tokens.json into its tokens, in file order:
- * `{ path, name, type, token, flags, groupDescription }`. `name` is the CSS name without `--`:
+ * `{ path, name, type, token, flags, follow, groupDescription }`. `name` is the CSS name without `--`:
  * the group and token keys joined by `-`, with no group segment under `prefix: false` and no token
  * segment for `DEFAULT`. `groupDescription` is set on a group's first token only.
  */
@@ -103,7 +119,14 @@ export function flattenTokens(tokens) {
       if (type === undefined) throw new Error(`${path}: no $type on the token or its group`);
       const segments = [flags.prefix ? groupKey : null, key === 'DEFAULT' ? null : key];
       const name = segments.filter((segment) => segment !== null).join('-');
-      list.push({ path, name, type, token, flags, groupDescription });
+      const tokenFlags = token.$extensions?.[TAILWIND_EXTENSION] ?? {};
+      for (const flag of Object.keys(tokenFlags)) {
+        if (!TOKEN_FLAGS.has(flag)) {
+          throw new Error(`${path}: unknown token-level ${TAILWIND_EXTENSION} field "${flag}"`);
+        }
+      }
+      const follow = tokenFlags.follow === true;
+      list.push({ path, name, type, token, flags, follow, groupDescription });
       groupDescription = undefined;
     }
   }
@@ -211,11 +234,27 @@ function block(selector, lines, depth = 0) {
   return [`${pad}${selector} {`, ...lines.map((line) => `${pad}  ${line}`), `${pad}}`].join('\n');
 }
 
+/**
+ * The custom property a `follow: true` token points at: its alias target, which must itself be a
+ * `:root` custom property, or the `var()` would point at nothing.
+ */
+function followTarget(entry, byPath) {
+  const target = aliasTarget(entry, byPath);
+  if (target === undefined) throw new Error(`${entry.path}: follow: true needs an alias $value`);
+  if (!target.flags.rootVar || target.flags.theme || !entry.flags.rootVar || entry.flags.theme) {
+    throw new Error(`${entry.path}: follow: true needs both it and ${target.path} on :root`);
+  }
+  return target;
+}
+
 /** Render tokens.css from the parsed tokens.json. */
 export function renderTokensCss(tokens) {
   const entries = flattenTokens(tokens);
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
-  const value = (entry, theme) => cssValue(entry.type, rawValue(entry, theme, byPath), entry.path);
+  const value = (entry, theme) =>
+    entry.follow
+      ? `var(--${followTarget(entry, byPath).name})`
+      : cssValue(entry.type, rawValue(entry, theme, byPath), entry.path);
 
   const rootVars = entries.filter(({ flags }) => flags.rootVar && !flags.theme);
   const themed = rootVars.filter(({ type }) => type === 'color');
@@ -341,28 +380,52 @@ function markdownTable(header, rows) {
   return [line(header), line(widths.map((w) => '-'.repeat(w))), ...rows.map(line)].join('\n');
 }
 
-/**
- * The per-theme WCAG 2 contrast table of the text and fill pairs `button()` and `badge()` use,
- * stamped into guides/design_system_tokens.md.
- */
-export function renderContrastTable(tokens) {
-  const rows = [];
-  for (const theme of ['light', ...THEMES.map(({ name }) => name)]) {
+/** The surfaces a focus ring is drawn against (the ring offset is `surface`). */
+export const FOCUS_RING_SURFACES = ['app-bg', 'surface', 'surface-muted'];
+
+/** `[theme, colour(name)]` for light and every `THEMES` entry. */
+function eachTheme(tokens) {
+  return ['light', ...THEMES.map(({ name }) => name)].map((theme) => {
     const colours = themeColours(tokens, theme);
     const colour = (name) => {
       const found = colours.get(name);
       if (found === undefined) throw new Error(`contrast table: no opaque --${name} in ${theme}`);
       return found;
     };
+    return [theme, colour];
+  });
+}
+
+const ratio = (fg, bg) => `${contrastRatio(fg, bg).toFixed(2)}:1`;
+
+/**
+ * The per-theme WCAG 2 contrast tables stamped into guides/design_system_tokens.md: the text and
+ * fill pairs `button()` and `badge()` use, then the focus ring against each surface.
+ */
+export function renderContrastTable(tokens) {
+  const themes = eachTheme(tokens);
+  const rows = [];
+  for (const [theme, colour] of themes) {
     for (const [tone, family] of CONTRAST_TONES) {
       const ratios = CONTRAST_COLUMNS.map(([, pair]) => {
         const [fg, bg] = pair(family);
-        return `${contrastRatio(colour(fg), colour(bg)).toFixed(2)}:1`;
+        return ratio(colour(fg), colour(bg));
       });
       rows.push([`\`${theme}\``, `\`${tone}\``, ...ratios]);
     }
   }
-  return markdownTable(['Theme', 'Tone', ...CONTRAST_COLUMNS.map(([heading]) => heading)], rows);
+  const ringRows = themes.map(([theme, colour]) => [
+    `\`${theme}\``,
+    ...FOCUS_RING_SURFACES.map((surface) => ratio(colour('focus-ring'), colour(surface))),
+  ]);
+  return [
+    markdownTable(['Theme', 'Tone', ...CONTRAST_COLUMNS.map(([heading]) => heading)], rows),
+    'The focus ring (`--focus-ring`) against the surfaces it is drawn on. It needs 3:1 (SC 1.4.11).',
+    markdownTable(
+      ['Theme', ...FOCUS_RING_SURFACES.map((surface) => `Focus ring on \`${surface}\``)],
+      ringRows
+    ),
+  ].join('\n\n');
 }
 
 // ── Output ───────────────────────────────────────────────────────────────────

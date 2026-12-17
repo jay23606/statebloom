@@ -51,6 +51,10 @@ const THEMES: ReadonlyArray<{ readonly name: string; readonly tokens: Declaratio
   },
   { name: 'dark', tokens: block(tokensCss, ":where([data-theme='dark'])") },
   { name: 'high-contrast', tokens: block(tokensCss, ":where([data-theme='high-contrast'])") },
+  {
+    name: 'dark-high-contrast',
+    tokens: block(tokensCss, ":where([data-theme='dark-high-contrast'])"),
+  },
   ...FLAVORS.map((flavor) => ({ name: flavor, tokens: flavorBlock(flavor) })),
 ];
 
@@ -59,7 +63,7 @@ const COLOUR_TOKENS = [
   ...new Set(
     [...tokensCss.values()].flatMap((declarations) =>
       [...declarations]
-        .filter(([name, value]) => name.startsWith('--') && /^(?:oklch|rgb)\(/.test(value))
+        .filter(([name, value]) => name.startsWith('--') && /^(?:oklch|rgb|var)\(/.test(value))
         .map(([name]) => name)
     )
   ),
@@ -69,6 +73,9 @@ type Oklch = readonly [l: number, c: number, h: number];
 
 function oklch(tokens: Declarations, token: string): Oklch {
   const value = tokens.get(`--${token}`);
+  // `--focus-ring: var(--accent-strong)` in tokens.css: the colour of the property it points at.
+  const alias = value === undefined ? null : /^var\(--([\w-]+)\)$/.exec(value);
+  if (alias?.[1] !== undefined) return oklch(tokens, alias[1]);
   const match = value === undefined ? null : /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(value);
   if (match === null) throw new Error(`--${token} is not an opaque oklch() colour: ${value}`);
   return [Number(match[1]), Number(match[2]), Number(match[3])];

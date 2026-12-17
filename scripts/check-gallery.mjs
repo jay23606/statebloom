@@ -102,13 +102,14 @@ const THEMES = [
   'light',
   'dark',
   'high-contrast',
+  'dark-high-contrast',
   'latte',
   'frappe',
   'macchiato',
   'mocha',
 ];
 /** Themes whose `color-scheme` is `dark`. `system` runs under an emulated light OS preference. */
-const DARK_THEMES = new Set(['dark', 'frappe', 'macchiato', 'mocha']);
+const DARK_THEMES = new Set(['dark', 'dark-high-contrast', 'frappe', 'macchiato', 'mocha']);
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE_SECTION = '(page)';
 const SECTION_SELECTOR = 'section[data-testid^="gallery.section."]';

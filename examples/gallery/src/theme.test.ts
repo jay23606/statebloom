@@ -10,6 +10,7 @@ const THEME_IDS = [
   'light',
   'dark',
   'high-contrast',
+  'dark-high-contrast',
   'latte',
   'frappe',
   'macchiato',
