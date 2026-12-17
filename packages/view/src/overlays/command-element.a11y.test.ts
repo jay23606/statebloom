@@ -189,6 +189,20 @@ describe('command primitive — keyboard navigation', () => {
     }
   });
 
+  // Focus stays on the input (active-descendant). A result button without `tabindex="-1"` is a Tab
+  // stop, so Tab would walk every result instead of leaving the palette (#115).
+  it('keeps every result button out of the Tab order, disabled ones included', () => {
+    const { el } = mount({
+      items: [
+        makeItem('open', 'Open file'),
+        makeItem('export', 'Export as CSV', { disabled: true }),
+      ],
+    });
+    const buttons = cells(el);
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button.getAttribute('tabindex')).toBe('-1');
+  });
+
   // Home/End are not handled, matching CommandPaletteElement, which composes this primitive. Pinned so
   // adding them is a deliberate act.
   it('leaves Home/End unhandled', () => {

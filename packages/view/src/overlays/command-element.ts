@@ -14,7 +14,9 @@
 //   - The results are `role="grid"`, not `role="listbox"`, with `aria-rowcount`; each result is a
 //     `role="row"` with a 1-based `aria-rowindex` wrapping a `<button role="gridcell">` carrying
 //     `aria-selected`/`aria-disabled`. `command-element.a11y.test.ts` pins this.
-//   - Focus never leaves the input (active-descendant, not roving tabindex).
+//   - Focus never leaves the input (active-descendant, not roving tabindex). The result buttons carry
+//     `tabindex="-1"`: a click still reaches them, but Tab moves from the input to the next field
+//     instead of walking every result.
 //
 // Rules:
 //   - Filtering is the {@link CommandConfiguration.filter} hook; {@link filterCommandItems}, a
@@ -290,6 +292,7 @@ class CommandView {
           class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
           id=${this.#cellId(index)}
           role="gridcell"
+          tabindex="-1"
           type="button"
           @click=${() => this.#run(item)}
           @mousemove=${() => {

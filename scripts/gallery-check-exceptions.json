@@ -21,13 +21,6 @@
   },
   {
     "check": "keyboard",
-    "section": "command",
-    "target": "composite: button#sb-command-1-cell-",
-    "issue": 115,
-    "reason": "The inline palette's result rows are Tab stops inside its grid; the input keeps focus through aria-activedescendant, so the rows should be tabindex=-1. Remove this entry when #115 lands."
-  },
-  {
-    "check": "keyboard",
     "section": "date-picker",
     "target": "tab-out: ",
     "issue": 44,
