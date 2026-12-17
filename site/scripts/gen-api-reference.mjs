@@ -741,7 +741,7 @@ function frontmatterForTutorial(title) {
     '---',
     'layout: ../layouts/MarkdownDocsLayout.astro',
     `title: '${safeTitle}'`,
-    `description: 'The one-spectrum tutorial — defineView() through controllers to the eject path, rendered from guides/one_spectrum_tutorial.md.'`,
+    `description: 'One component taken from defineView() to a hosted controller to an ejected, hand-written element, and what each stage costs.'`,
     `source: '${TUTORIAL_SRC_REPO_RELATIVE}'`,
     '---',
   ].join('\n');

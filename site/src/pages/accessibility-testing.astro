@@ -1,0 +1,89 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Testing accessibility: when a component needs its own .a11y.test.ts, what that test contains, and
+// what only a real browser can check. Split from the Accessible components guide
+// (accessibility.astro, which keeps the rules); its old #testing anchor is kept there by
+// MovedSections (scripts/lib/moved-anchors.mjs). The worked example is the create-statebloom
+// scaffold's src/rename-title.a11y.test.ts.
+const repo = 'https://github.com/statebloom/statebloom/blob/main';
+const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-title.a11y.test.ts`;
+---
+<DocsLayout
+  title="Testing accessibility"
+  description="When a StateBloom component needs its own .a11y.test.ts, what that test contains, and what only a real browser can check."
+>
+  <h1>Testing accessibility</h1>
+
+  <p>Give a component its own <code>&lt;name&gt;.a11y.test.ts</code> if it does any of these:</p>
+
+  <ul>
+    <li>handles keys beyond what its native elements already do;</li>
+    <li>moves focus;</li>
+    <li>sets an ARIA role, state or property;</li>
+    <li>shows or hides content in response to the user;</li>
+    <li>announces anything.</li>
+  </ul>
+
+  <p>
+    A component that only renders static native content does not need one; the axe scan of
+    whatever page or parent renders it covers it. The scaffold's rename control does four of the
+    five, so it has one. The counter only renders a native button, so it does not.
+  </p>
+
+  <h2 id="contents">What the test contains</h2>
+
+  <p>
+    The scaffold's <a href={scaffoldTest}><code>src/rename-title.a11y.test.ts</code></a> is the
+    template:
+  </p>
+
+  <ol>
+    <li>
+      <strong>Real interaction.</strong> Drive it with
+      <code>@testing-library/user-event</code>: <code>user.tab()</code> to move focus,
+      <code>{"user.keyboard('{Enter}')"}</code> to press keys. These send the full event sequence and the
+      browser's default action. <code>element.click()</code> skips the keyboard entirely.
+    </li>
+    <li>
+      <strong>Focus after every step.</strong> Assert <code>document.activeElement</code>, including
+      where focus lands after something closes.
+    </li>
+    <li>
+      <strong>Names through roles.</strong> Find elements with
+      <code>{"getByRole('button', { name: 'Save' })"}</code>. If that query fails, a screen
+      reader user cannot find the control either.
+    </li>
+    <li>
+      <strong>An axe scan of every state</strong> the component can be in, with
+      <code>axe-core</code>'s <code>axe.run(element)</code>.
+    </li>
+    <li>
+      <strong>One check that the scan can fail</strong>, so a misconfigured scan cannot pass by
+      checking nothing.
+    </li>
+  </ol>
+
+  <p>
+    <a href="/testing/">Testing components</a> sets up <code>mount</code>, <code>settle</code> and
+    <code>user-event</code> in Vitest and shows a keyboard test.
+  </p>
+
+  <h2 id="browser">What a unit test cannot check</h2>
+
+  <p>
+    happy-dom and jsdom have no layout engine, so axe marks color contrast as "incomplete" there
+    instead of checking it, and nothing in them can measure reflow at 320 CSS pixels, a 24×24
+    target, a visible focus ring or forced-colors rendering. Those need a real browser. In this
+    repository, <code>pnpm check:gallery</code> runs axe (WCAG 2.0, 2.1 and 2.2 levels A and AA,
+    contrast included) on the component gallery in each of its eight themes and again with each
+    overlay open, and checks that the page does not scroll horizontally at 320 CSS pixels in the
+    light theme. With forced colors emulated, it presses Tab through the gallery and its overlays
+    and checks that every focused control draws a focus outline. It measures every interactive
+    element on the page and in each overlay against a 24×24 CSS pixel target, and it applies the
+    WCAG 1.4.12 text-spacing values and fails on text they cut off or make overlap. The
+    forced-colors rendering of states other than focus is covered only by unit tests of the class
+    names a primitive emits, such as "gives every tone a forced-colors border-style class, and no
+    two tones share the same combination" in <code>packages/ui/src/badge.a11y.test.ts</code>. For
+    your own components, run axe in a browser test, and check contrast with your real theme.
+  </p>
+</DocsLayout>

@@ -1,0 +1,95 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Hot reloading and devtools: @statebloom/vite-hmr (its sample is the scaffold's own vite.config.ts)
+// and @statebloom/devtools (its sample is a docgen-example region of
+// examples/devtools-demo/src/docs/tools.ts, checked by tools.test.ts). Both samples are read at build
+// time (site/scripts/lib/doc-examples.mjs). The packages' READMEs hold the full contracts.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import viteConfigSource from '../../../packages/create-statebloom/template/vite.config.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as viteConfigSource above.
+import toolsSource from '../../../examples/devtools-demo/src/docs/tools.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const VITE_CONFIG = 'packages/create-statebloom/template/vite.config.ts';
+const TOOLS = 'examples/devtools-demo/src/docs/tools.ts';
+const viteSample = exampleFromText(viteConfigSource, VITE_CONFIG, 'vite-config');
+const devtoolsSample = exampleFromText(toolsSource, TOOLS, 'devtools');
+---
+<DocsLayout
+  title="Hot reloading and devtools"
+  description="Keep component state across edits with the @statebloom/vite-hmr Vite plugin, and inspect signals, renders and the intent log with @statebloom/devtools."
+>
+  <h1>Hot reloading and devtools</h1>
+
+  <p>
+    Two development-only packages: a Vite plugin that updates an edited component in place, and a set
+    of panels that show what the page's signals, renders and data store are doing. Neither is in a
+    production build.
+  </p>
+
+  <h2 id="hot-reloading">Hot reloading</h2>
+
+  <p>
+    A project made by <code>create-statebloom</code> already has it. To add it to an existing Vite
+    app, install the plugin with <code>npm install --save-dev @statebloom/vite-hmr</code> and add it
+    to <code>vite.config.ts</code>; this is the scaffold's file:
+  </p>
+
+  <CodeBlock lang="ts" code={viteSample} />
+
+  <p>
+    When you edit a component's template, handlers, controllers or <code>state</code>, the dev server
+    swaps the new code into the elements already on the page and keeps their state. A change to the
+    names in <code>props</code> or <code>properties</code> reloads the page instead, because a live
+    element's properties and observed attributes are fixed when it is created. At start-up the
+    plugin checks the installed <code>@statebloom/view</code> against the version it was built for
+    and stops with an error that names both if they do not match. It applies only to
+    <code>vite serve</code>. The
+    <a href={publicSourceUrl('packages/vite-hmr', { tree: true, suffix: '#readme' })}>plugin's README</a>
+    says which edits keep state.
+  </p>
+
+  <h2 id="devtools">Devtools</h2>
+
+  <p>
+    One call installs the panels. Import the package behind the development check, so a production
+    bundle leaves all of it out:
+  </p>
+
+  <CodeBlock lang="ts" code={devtoolsSample} />
+
+  <ul>
+    <li>
+      <strong>Inspector</strong> (<kbd>⌥⇧I</kbd>): the <a href="/glossary/#intent">intents</a>,
+      traces and subscriptions of the store, and the components on the page.
+    </li>
+    <li>
+      <strong>Render profiler</strong> (<kbd>⌥⇧P</kbd>): the time from input to paint, the cost of
+      passing on each signal change, and the renders per element.
+    </li>
+    <li>
+      <strong>Signal graph</strong> (<kbd>⌥⇧G</kbd>): what a <a href="/glossary/#signal">signal</a>
+      reads, what reads it and when it last changed. Give a signal a <code>name</code> option to find
+      it.
+    </li>
+    <li>
+      <strong>Time travel</strong> (<kbd>⌥⇧T</kbd>): a slider over the store's intent log. Over a
+      <code>createLocalStore</code> store it rebuilds each entity's value at every step; over a
+      store synced in a worker it steps through the log and stops at the redaction boundary, so
+      personal data never leaves the worker.
+    </li>
+  </ul>
+
+  <p>
+    If a production build calls <code>installStatebloomDevtools</code> anyway, it warns once and
+    installs nothing, unless you pass <code>allowInProduction: true</code>. Lit's DevTools browser
+    extension does not find StateBloom elements, which are plain <code>HTMLElement</code> subclasses
+    rendered with <code>lit-html</code>, not <code>LitElement</code>s; the browser's Elements panel
+    shows their markup, since they render into the light DOM. The
+    <a href={publicSourceUrl('packages/devtools/README.md')}><code>@statebloom/devtools</code> README</a>
+    covers the options.
+  </p>
+</DocsLayout>

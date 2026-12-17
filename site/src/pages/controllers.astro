@@ -1,0 +1,91 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Lifecycle and controllers: the ReactiveController protocol (ADR-0006) on a defineView element,
+// host.addDisposer for teardown that ends with the component, and MountHost for markup a component
+// does not render. The samples are docgen-example regions of
+// examples/devtools-demo/src/docs/composition.ts (site/scripts/lib/doc-examples.mjs), read at build
+// time; composition.test.ts beside it checks what this page says each one does.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/composition.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/composition.ts';
+const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
+---
+<DocsLayout
+  title="Lifecycle and controllers"
+  description="Put behavior that several components share in a reactive controller tied to the element's connect and disconnect, and end a component's own work with host.addDisposer."
+>
+  <h1>Lifecycle and controllers</h1>
+
+  <p>
+    Put behavior that several components need, such as a timer, a subscription or arrow-key
+    navigation, in a <a href="/glossary/#controller">controller</a>: a small class that attaches
+    itself to an element with <code>host.addController(this)</code>. The element calls its
+    <code>hostConnected</code> each time it connects and <code>hostDisconnected</code> each time it
+    disconnects, and <code>hostUpdate</code> and <code>hostUpdated</code> around each render. The
+    names are Lit's <code>ReactiveController</code> members, so a Lit controller runs on a
+    StateBloom element and a StateBloom controller on a Lit element, with no shared code.
+  </p>
+
+  <h2 id="write">Write a controller</h2>
+
+  <p>
+    Construct the controller in <code>state</code>, which receives the element as
+    <code>host</code>. Keep what the template reads in signals on the controller.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('controller')} />
+
+  <p>
+    Acquire in <code>hostConnected</code> and release in <code>hostDisconnected</code>. Both run on
+    every connect and disconnect, so an element that is moved or removed and put back starts its
+    timer again. <code>@statebloom/view</code> ships <code>RovingTabindexController</code>, which
+    gives a list one Tab stop and moves focus with the arrow keys, Home and End, and
+    <code>AnchorController</code>, which positions a floating element.
+    The <a href="/tutorial/">tutorial</a> adds <code>RovingTabindexController</code> to a component
+    in its second stage, and <a href="/accessibility/#keyboard">Keyboard interaction</a> lists the
+    keyboard rules it follows.
+  </p>
+
+  <h2 id="add-disposer">Work that ends with the component</h2>
+
+  <p>
+    For something that should stop once, when the component goes away, register its stop function
+    with <code>host.addDisposer()</code>. An <a href="/glossary/#effect">effect</a> created in
+    <code>state()</code> is the common case: nothing else stops it.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('add-disposer')} />
+
+  <p>
+    The disposer runs once, at the end of the microtask in which the element was removed, so moving
+    the element (a new parent, a reordered keyed list) does not run it. It does not start again on a
+    later connect, because <code>state()</code> runs only once per element. Choose a controller when
+    the work should resume on reconnect, and <code>addDisposer</code> when it should end.
+  </p>
+
+  <p>
+    Neither is the same as an effect's own cleanup, which runs before each run of that effect and
+    when the effect stops, and knows nothing about the element
+    (<a href="/signals/#effects">Effects and cleanup</a>).
+  </p>
+
+  <h2 id="mount-host">Controllers without a component</h2>
+
+  <p>
+    A controller needs a host, not a <code>defineView</code> element.
+    <a href="/glossary/#mount-host"><code>MountHost</code></a> is a host with no DOM of its own: it
+    passes connect, update and disconnect on to its controllers. Use it to add behavior to markup
+    you did not render with a template, or to drive a controller in a test without defining an
+    element. <a href="/content-projection/#profile-3">Behavior enhancement</a> shows the pattern.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>composition.ts</code></a> holds the code above, and
+    <code>composition.test.ts</code> beside it runs each sample.
+  </p>
+</DocsLayout>

@@ -28,55 +28,55 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       <tbody>
         <tr>
           <td><code>n = signal(0)</code></td>
-          <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+          <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
           <td>The closest name-and-shape match on this whole page; Angular's own <a href="/glossary/#signal">signals</a> API calls
             it a signal too, and reads it the same callable way (<code>n()</code>). Writing differs
             slightly: Angular also has <code>.update(fn)</code> alongside <code>.set(v)</code>;
-            StateBloom has <code>.set(v)</code> only (see <a href="/concepts/#signals">Signals</a>'s
-            honest non-equivalence note on the rejected functional-updater overload).</td>
+            StateBloom has <code>.set(v)</code> only (see
+            <a href="/signals/#rmw">Writing from the current value</a>).</td>
         </tr>
         <tr>
           <td><code>d = computed(() =&gt; …)</code></td>
-          <td><a href="/concepts/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
+          <td><a href="/signals/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
           <td>Same name, same laziness, same auto-tracking.</td>
         </tr>
         <tr>
           <td><code>effect(() =&gt; {'{'} … {'}'})</code></td>
-          <td><a href="/concepts/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
+          <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
           <td>Same name. Angular's <code>effect()</code> schedules its re-run through Angular's own
             change-detection/microtask machinery; StateBloom's flushes synchronously on the write
             unless wrapped in <code>batch()</code>: see the timing note on
-            <a href="/concepts/#signals">Signals</a>.</td>
+            <a href="/signals/#signals">Signals</a>.</td>
         </tr>
         <tr>
           <td><code>@Component({'{'} template {'}'})</code> class</td>
-          <td><a href="/concepts/#templates">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+          <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
           <td>No decorator, no class, no Angular template DSL (<code>*ngIf</code>/<code>*ngFor</code>/
             pipes); a template is a <code>lit-html</code> tagged template, plain JavaScript
             expressions and calls.</td>
         </tr>
         <tr>
           <td><code>@Input() x</code> / <code>input()</code> signal input</td>
-          <td><a href="/concepts/#inputs">props / properties</a></td>
+          <td><a href="/defining-components/#inputs">props / properties</a></td>
           <td>Angular's newer <code>input()</code> is itself a signal-shaped read; structurally
             close to a StateBloom <a href="/glossary/#props-and-properties"><code>props</code></a>/<code>properties</code> entry, just without the
             attribute/property channel split.</td>
         </tr>
         <tr>
           <td><code>@Output() x = new EventEmitter()</code> / <code>output()</code></td>
-          <td><a href="/concepts/#inputs">a callback <code>properties</code> entry</a></td>
+          <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
           <td>No <code>EventEmitter</code> type; an "output" is a plain callback function handed in
             as a property.</td>
         </tr>
         <tr>
           <td><code>&lt;ng-content&gt;</code> / <code>&lt;ng-content select="…"&gt;</code></td>
-          <td><a href="/concepts/#content"><code>inputs.content</code></a></td>
+          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
           <td>One unnamed, captured-once zone only: see "What doesn't map" below for
             <code>select</code>-based named projection.</td>
         </tr>
         <tr>
           <td>Dependency Injection (<code>inject()</code>, providers, tokens)</td>
-          <td><a href="/concepts/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
+          <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
           <td>The closest conceptual sibling, not an equivalent: Angular's injector is a
             whole hierarchical DI system resolved at compile/bootstrap time; StateBloom's context is a
             single DOM-tree-scoped request/response event with no injector, no providers array, no
@@ -84,7 +84,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td>a directive / injectable service used from a component</td>
-          <td><a href="/concepts/#lifecycle">Reactive controller</a></td>
+          <td><a href="/controllers/">Reactive controller</a></td>
           <td>A class attached via <code>host.addController(this)</code>;
             <code>hostConnected</code>/<code>hostDisconnected</code> replace
             <code>ngOnInit</code>/<code>ngOnDestroy</code>. No DI container resolves it: you
@@ -92,7 +92,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td><code>*ngFor="let i of items; trackBy: …"</code></td>
-          <td><a href="/concepts/#templates"><code>keyedRepeat</code></a></td>
+          <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
           <td>Angular's <code>trackBy</code> and StateBloom's <code>keyedRepeat</code> key function play
             the identical identity-preservation role. A plain <code>.map()</code> covers a static
             list; a <code>key=</code> attribute (unlike <code>trackBy</code>) is inert in an
@@ -100,26 +100,26 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td>Reactive Forms (<code>FormControl</code>) / <code>[(ngModel)]</code></td>
-          <td><a href="/concepts/#forms"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+          <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
           <td>No <code>FormGroup</code>/<code>FormControl</code> tree or validators registry; a
             control's value is a signal, and <code>FormAssociatedElement</code> validates a draft
             against a Zod-shaped schema directly.</td>
         </tr>
         <tr>
           <td>Angular Router</td>
-          <td><a href="/concepts/#routing"><code>@statebloom/router</code></a></td>
+          <td><a href="/routing/"><code>@statebloom/router</code></a></td>
           <td>A Navigation-API SPA router with zero domain coupling: no route resolvers/guards
             module, no lazy-loaded feature modules.</td>
         </tr>
         <tr>
           <td>TestBed / Angular Testing Library</td>
-          <td><a href="/concepts/#testing"><code>@statebloom/testing</code></a></td>
+          <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
           <td>No injector/module test harness to configure; lifecycle + fixture hygiene only, and
             no DI to mock.</td>
         </tr>
         <tr>
           <td>Angular DevTools</td>
-          <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
+          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
           <td>Plus <a href="/glossary/#intent">intent</a>-log time-travel, which has no Angular-DevTools equivalent.</td>
         </tr>
       </tbody>
@@ -138,7 +138,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <li>
       <strong>Dependency injection.</strong> Angular's hierarchical injector (modules, providers,
       injection tokens, multi-provider arrays) has no StateBloom equivalent. StateBloom's
-      <a href="/concepts/#context">context</a> covers the single "hand a value down the tree" need;
+      <a href="/composition/#context">context</a> covers the single "hand a value down the tree" need;
       it is not a general-purpose service locator.
     </li>
     <li>
@@ -168,8 +168,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     DOM APIs both work), so mounting one inside an existing Angular app needs no wrapper. Going the
     other direction, keep Angular for a content-first shell while a StateBloom <a href="/glossary/#island">island</a> owns one
     interactive region. Neither framework "takes over" the other; the boundary is the DOM element
-    itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and each concept's
-    honest non-equivalence note for where this reorientation costs something.
+    itself. <a href="/concepts/">Concepts</a> lists the concept pages, and each says where
+    StateBloom differs.
   </p>
 
   <h2>Verified interoperability</h2>

@@ -90,7 +90,7 @@ export interface HttpSubmitPortOptions {
  * intent, and how to read the new revision / a revision-conflict snapshot out of the response body.
  * Lifting these out keeps the port's logic (idempotency, the causal base (invariant I3), and never
  * silently applying a conflict (invariant I4)) entity-agnostic. The concrete adapter is supplied by
- * the consuming app (e.g. the host app's task/comment adapters).
+ * the consuming app (e.g. one adapter for tasks and one for comments).
  */
 export interface EntityMutationAdapter {
   /** The audit label that marks a create intent (POST). All other labels are field-update PATCHes. */
@@ -499,7 +499,7 @@ export interface SyncBackSinkEntry<V extends object> {
  * The list-form `createSyncBackSink` for N overlaid entities: fold the single-entity wrapper over
  * `base` once per entry instead of hand-nesting `createSyncBackSink(createSyncBackSink(...))` at the
  * call site. Each entry carries its own coordinator reference. Entries may share one coordinator
- * instance (the host app's tasks and comments do: one coordinator owns one intent log for every
+ * instance (an app's tasks and comments can: one coordinator owns one intent log for every
  * optimistic entity, per `createDispatchingSubmitPort`'s doc comment above), but the list shape
  * stays per-entity so an entity with a distinct coordinator needs no new API.
  *

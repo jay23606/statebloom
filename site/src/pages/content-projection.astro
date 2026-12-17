@@ -5,8 +5,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 // Content & Slots: the authoritative home for content-composition discoverability: the
 // captured-once/not-reactive contract for `inputs.content`, the "which mechanism when" map against
 // the ADR-0010 compound-parts convention, and the "coming from Lit: where's my <slot>?" answer.
-// Getting Started (getting-started.astro, "Declarative content" section) keeps its walkthrough + a
-// prominent callout that links here for the full story; this page is the one source of truth for
+// Defining components (defining-components.astro, "Children written between the tags") keeps the
+// short walkthrough and links here for the full story; this page is the one source of truth for
 // the depth, not a second copy of it. The framework migration guides cross-link this page rather
 // than restate it.
 //
@@ -136,7 +136,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
           <td>a <code>properties</code> entry typed <code>Renderable</code></td>
           <td>
             Reactive — interpolated into the template like any other <code>properties</code> value.
-            See <a href="/getting-started/#inputs">Getting Started's Inputs section</a>.
+            See <a href="/defining-components/#inputs">Attributes and properties</a>.
           </td>
         </tr>
         <tr>
@@ -254,9 +254,9 @@ customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`} />
 
   <ul>
     <li>
-      <a href="/getting-started/#inputs">Getting Started: Rich inputs</a> — the
-      <code>props</code> vs. <code>properties</code> vs. <code>inputs.content</code> table and the
-      first <code>&lt;user-card&gt;</code> walkthrough.
+      <a href="/defining-components/#inputs">Defining components</a> — the
+      <code>props</code> vs. <code>properties</code> vs. <code>inputs.content</code> table and a
+      first component that takes all three.
     </li>
     <li>
       <a href="/context/">Where's context?</a> — the other "coming from React/Lit" mental-model

@@ -33,15 +33,16 @@ import {
 } from './popover-visibility.js';
 
 /**
- * Headless menu element. Light-DOM contract:
+ * Headless menu element. Light-DOM contract (each item's own click listener runs when it is
+ * activated):
  *
  * ```html
  * <sb-menu placement="bottom-start">
  *   <button data-menu-trigger>Actions</button>
  *   <div data-menu-content>
- *     <button data-menu-item @click=…>Rename</button>
- *     <button data-menu-item @click=…>Duplicate</button>
- *     <button data-menu-item @click=…>Delete</button>
+ *     <button data-menu-item>Rename</button>
+ *     <button data-menu-item>Duplicate</button>
+ *     <button data-menu-item>Delete</button>
  *     <button data-menu-item aria-disabled="true">Archive (unavailable)</button>
  *   </div>
  * </sb-menu>

@@ -141,7 +141,7 @@
       "patterns": 0
     },
     "site/src/pages/accessibility.astro": {
-      "emDashes": 9,
+      "emDashes": 8,
       "per1000": 5.31,
       "patterns": 0
     },
@@ -186,8 +186,8 @@
       "patterns": 0
     },
     "site/src/pages/concepts.astro": {
-      "emDashes": 78,
-      "per1000": 22.25,
+      "emDashes": 0,
+      "per1000": 0,
       "patterns": 0
     },
     "site/src/pages/content-projection.astro": {
@@ -196,8 +196,8 @@
       "patterns": 0
     },
     "site/src/pages/context.astro": {
-      "emDashes": 10,
-      "per1000": 20,
+      "emDashes": 8,
+      "per1000": 16,
       "patterns": 0
     },
     "site/src/pages/diagnostics.astro": {
@@ -211,8 +211,8 @@
       "patterns": 1
     },
     "site/src/pages/getting-started.astro": {
-      "emDashes": 62,
-      "per1000": 20.55,
+      "emDashes": 0,
+      "per1000": 0,
       "patterns": 0
     },
     "site/src/pages/index.astro": {
@@ -227,7 +227,7 @@
     },
     "site/src/pages/overrides.astro": {
       "emDashes": 8,
-      "per1000": 10.37,
+      "per1000": 10.33,
       "patterns": 0
     },
     "site/src/pages/security.astro": {

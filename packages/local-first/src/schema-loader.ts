@@ -160,8 +160,8 @@ export async function stampSchema(
  * only query speed on a not-yet-indexed (and, at cold boot, empty) table.
  *
  * Boot: everything else, i.e. every `CREATE TABLE` (with its inline PRIMARY KEY) and every
- * `CREATE UNIQUE INDEX`. Unique indexes are kept synchronous because a sync apply path (the host app's
- * `sync/apply.ts`) targets them in `ON CONFLICT` for composite-keyed join tables; deferring them
+ * `CREATE UNIQUE INDEX`. Unique indexes are kept synchronous because an app's sync apply path can
+ * target them in `ON CONFLICT` for composite-keyed join tables; deferring them
  * would break the first sync batch.
  *
  * A `CREATE INDEX` statement may span lines: it runs from its `CREATE INDEX` line to the

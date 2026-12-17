@@ -29,7 +29,7 @@ export const GLOSSARY = [
     term: 'computed',
     definition:
       'A value derived from other signals. `computed(() => …)` runs again only when a signal it read has changed, and only on the next read after that.',
-    see: { title: 'Computed values', path: '/concepts/#computed' },
+    see: { title: 'Signals: computed values', path: '/signals/#computed' },
   },
   {
     id: 'content-projection',
@@ -43,14 +43,14 @@ export const GLOSSARY = [
     term: 'controller',
     definition:
       'A small class attached to a host element with `host.addController(this)`. It acquires and releases resources in `hostConnected` and `hostDisconnected`, and can hook the render cycle with `hostUpdate` and `hostUpdated`. The member names are Lit\'s, so a Lit `ReactiveController` works with a StateBloom host.',
-    see: { title: 'Lifecycle & controllers', path: '/concepts/#lifecycle' },
+    see: { title: 'Lifecycle and controllers', path: '/controllers/' },
   },
   {
     id: 'effect',
     term: 'effect',
     definition:
       'A function that runs once immediately, tracks the signals it reads and runs again when any of them changes. A function the body returns is its cleanup: it runs before the next run and when the effect is disposed.',
-    see: { title: 'Effects & cleanup', path: '/concepts/#effects' },
+    see: { title: 'Signals: effects and cleanup', path: '/signals/#effects' },
   },
   {
     id: 'eject',
@@ -64,14 +64,7 @@ export const GLOSSARY = [
     term: '`fromObject`',
     definition:
       'Turns a plain object into a set of signals, one per key, for local view state in a `state()` factory. It is one level deep and never persisted or synced; data that must be shared or durable belongs in the kernel.',
-    see: { title: 'Getting Started: `fromObject` vs. the kernel', path: '/getting-started/#from-object' },
-  },
-  {
-    id: 'host-app',
-    term: 'host app',
-    definition:
-      'The application StateBloom was extracted from, which still consumes it. Its source is not in this repository, so a mention of it names a consumer you cannot open: read it as one example of an application using a package, not as something to depend on.',
-    see: { title: 'README: The host app', repoPath: 'README.md#the-host-app' },
+    see: { title: 'Signals: several fields with `fromObject`', path: '/signals/#from-object' },
   },
   {
     id: 'intent',
@@ -92,7 +85,7 @@ export const GLOSSARY = [
     term: 'kernel',
     definition:
       "The generic data layer of an application, in `@statebloom/local-first` with its core, observe and boundaries packages: a local store, projections, an intent log and sync. State that never leaves one component does not need it; use signals or `fromObject`.",
-    see: { title: 'Getting Started: `fromObject` vs. the kernel', path: '/getting-started/#kernel' },
+    see: { title: 'Local-first data', path: '/local-first-data/' },
   },
   {
     id: 'light-dom',
@@ -112,8 +105,8 @@ export const GLOSSARY = [
     id: 'mount-star',
     term: '`mount*`',
     definition:
-      "Functions shaped `mount*(container, …) => Dispose` that build a piece of UI and return a function that removes it. They are the host app's migration adapters, not part of the authoring surface: write new components with `defineView`.",
-    see: { title: 'Getting Started: What about `mount*`?', path: '/getting-started/#mount-star' },
+      'Functions shaped `mount*(container, …) => Dispose` that put a hand-written element into a container and return a function that removes it. They belong to the eject path, where an element takes its inputs through one typed configuration; `@statebloom/view` exports none, and new components use `defineView`.',
+    see: { title: 'Tutorial: Stage 2 to Stage 3, the eject', path: '/tutorial/#stage-2--stage-3-the-eject' },
   },
   {
     id: 'ownership-profile',
@@ -134,14 +127,14 @@ export const GLOSSARY = [
     term: 'props and properties',
     definition:
       "The two input channels of `defineView`. `props` are reflected HTML attributes, limited to strings, numbers and booleans. `properties` take objects, arrays, callbacks and renderable content, assigned as DOM properties and never written to an attribute.",
-    see: { title: 'Getting Started: `properties` vs. `props`', path: '/getting-started/#inputs' },
+    see: { title: 'Defining components: attributes and properties', path: '/defining-components/#inputs' },
   },
   {
     id: 'signal',
     term: 'signal',
     definition:
       'A writable reactive cell. `signal(initial)` returns a function: calling it reads the value, and `.set(next)` writes it. A `computed`, `effect` or template that read the signal runs again when it changes.',
-    see: { title: 'Signals', path: '/concepts/#signals' },
+    see: { title: 'Signals', path: '/signals/#signals' },
   },
 ];
 

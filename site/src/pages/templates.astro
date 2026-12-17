@@ -1,0 +1,122 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Templates: lit-html bindings as @statebloom/view re-exports them, events in markup and in factory
+// calls, lists with .map() and keyedRepeat, and classes with cx. Every sample is a docgen-example
+// region of examples/devtools-demo/src/docs/templates.ts (site/scripts/lib/doc-examples.mjs), read
+// at build time; templates.test.ts beside it checks what this page says each one does.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/templates.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/templates.ts';
+const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
+---
+<DocsLayout
+  title="Templates"
+  description="Write a component's markup as an html tagged template: text, attribute, property, boolean and event bindings, lists with map() and keyedRepeat, and classes with cx."
+>
+  <h1>Templates</h1>
+
+  <p>
+    Write a component's markup in an <code>html`…`</code> tagged template and put values in
+    <code>${'{'}…{'}'}</code> slots. The templates are <code>lit-html</code>'s; import
+    <code>html</code>, <code>svg</code>, <code>render</code> and <code>nothing</code> from
+    <code>@statebloom/view</code>, which re-exports them, rather than from <code>lit-html</code>.
+    When a <a href="/glossary/#signal">signal</a> the template read changes, the template function
+    runs again and <code>lit-html</code> writes only the slots whose values changed. There is no
+    virtual DOM and no compiler.
+  </p>
+
+  <h2 id="bindings">Bindings</h2>
+
+  <p>The prefix of a slot in a tag decides what it sets:</p>
+
+  <ul>
+    <li><code>${'{'}value{'}'}</code> between tags: text, or a nested template.</li>
+    <li><code>name=${'{'}value{'}'}</code>: an attribute, as a string.</li>
+    <li><code>.name=${'{'}value{'}'}</code>: a DOM property, any value, never turned into a string.</li>
+    <li><code>?name=${'{'}value{'}'}</code>: a boolean attribute, present when the value is true.</li>
+    <li><code>@name=${'{'}handler{'}'}</code>: a listener for the DOM event <code>name</code>.</li>
+  </ul>
+
+  <CodeBlock lang="ts" code={sample('bindings')} />
+
+  <p>
+    Branches and loops are plain JavaScript: a ternary, an <code>if</code> in the template function,
+    or <code>.map()</code>. Return <code>nothing</code> to render nothing. Text slots and attribute
+    slots are escaped; <a href="/security/#escaped">What is escaped</a> lists what is not.
+  </p>
+
+  <h2 id="events">Events in markup and in factory calls</h2>
+
+  <p>
+    On an element in a template, bind a listener with <code>@event</code>. The primitives of
+    <code>@statebloom/ui</code> that are functions, such as <code>button(options, label)</code>,
+    take listeners in an <code>on</code> option instead: <code>button({'{'} on: {'{'} click: save {'}'} {'}'}, 'Save')</code>.
+    Both use the DOM's own event names, <code>click</code>, <code>dblclick</code>,
+    <code>keydown</code>, never React's <code>onDoubleClick</code>, and both hand the listener the
+    DOM event, typed: <code>on.keydown</code> receives a <code>KeyboardEvent</code>.
+    <code>button</code> has no <code>onClick</code> option.
+  </p>
+
+  <p>
+    A few options look like events and are not: <code>input</code>'s <code>onInput</code> and
+    <code>checkbox</code>'s <code>onChange</code> receive the new value, not the event, so you do not
+    read <code>.value</code> yourself. Raw DOM events always go through <code>on</code>.
+  </p>
+
+  <h2 id="lists">Lists: <code>.map()</code> and <code>keyedRepeat</code></h2>
+
+  <p>
+    A list that is only ever replaced as a whole renders with <code>.map()</code>. Its rows are
+    matched to DOM by position, which is right when no row moves.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('static-list')} />
+
+  <p>
+    When rows can be reordered, filtered, inserted or edited in place, matching by position moves
+    the wrong DOM: a focused input, a half-typed value, an open menu or a running transition stays
+    at its position and ends up on another row. Render such a list with
+    <code>keyedRepeat(items, key, row)</code>. It matches each row to its DOM by the key, so the
+    row's elements move with it.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('keyed-list')} />
+
+  <p>
+    A <code>key</code> attribute does nothing here. <code>&lt;li key=${'{'}row.id{'}'}&gt;</code>
+    sets an attribute named <code>key</code> and the list is still matched by position. It
+    type-checks and renders, so the lint preset reports it
+    (<a href="/diagnostics/#inert-key-attribute">inert key attribute</a>) and points at
+    <code>keyedRepeat</code>.
+  </p>
+
+  <h2 id="classes">Classes with <code>cx</code></h2>
+
+  <p>
+    Build a <code>class</code> attribute from conditions with <code>cx(...)</code>, which takes the
+    arguments <code>clsx</code> takes. It keeps strings and numbers other than 0, drops
+    <code>false</code>, <code>null</code>, <code>undefined</code>, <code>0</code> and
+    <code>''</code>, adds each key of an object whose value is truthy, and flattens arrays. Bind
+    the result like any attribute.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('cx')} />
+
+  <p>
+    <code>cx</code> is written in <code>@statebloom/view</code> and adds no dependency. Its result
+    is a plain string, and <code>lit-html</code> skips the write when the string has not changed,
+    so there is no <code>classMap</code> directive. <code>cx</code> does not resolve conflicting
+    Tailwind classes (<code>px-2</code> against <code>px-4</code>); if you need that, combine it
+    with <code>tailwind-merge</code> in a <code>cn</code> helper of your own.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>templates.ts</code></a> holds the code above, and
+    <code>templates.test.ts</code> beside it runs each sample.
+  </p>
+</DocsLayout>

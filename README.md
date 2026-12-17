@@ -159,8 +159,8 @@ reasons for each.
 
 1. [Getting Started](https://docs.statebloom.dev/getting-started/): install and render your first
    element.
-2. [StateBloom Concepts](https://docs.statebloom.dev/concepts/): the mental model, framework-neutral.
-3. [Tutorial](https://docs.statebloom.dev/tutorial/): the one-spectrum path from `defineView()` to a
+2. [Concepts](https://docs.statebloom.dev/concepts/): the model, one page per topic.
+3. [Tutorial](https://docs.statebloom.dev/tutorial/): one component taken from `defineView()` to a
    controller to an ejected, fully owned element.
 4. The guides, when you need them:
    [Accessible Components](https://docs.statebloom.dev/accessibility/),

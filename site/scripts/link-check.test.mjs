@@ -27,7 +27,6 @@ const REQUIRED_TERMS = [
   'island',
   'ownership profile',
   'eject',
-  'host app',
   'light DOM',
   'props and properties',
   'projection',

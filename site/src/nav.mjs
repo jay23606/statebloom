@@ -37,7 +37,16 @@ export const NAV = [
   },
   {
     group: 'Concepts',
-    pages: [{ href: '/concepts/', title: 'StateBloom Concepts' }],
+    pages: [
+      { href: '/concepts/', title: 'Overview' },
+      { href: '/signals/', title: 'Signals, computed values and effects' },
+      { href: '/templates/', title: 'Templates' },
+      { href: '/defining-components/', title: 'Defining components' },
+      { href: '/composition/', title: 'Composition and context' },
+      { href: '/controllers/', title: 'Lifecycle and controllers' },
+      { href: '/forms/', title: 'Forms' },
+      { href: '/async-resources/', title: 'Async resources' },
+    ],
   },
   {
     group: 'Guides',
@@ -45,7 +54,16 @@ export const NAV = [
       { href: '/local-first-data/', title: 'Local-first data' },
       { href: '/routing/', title: 'Routing' },
       { href: '/testing/', title: 'Testing components' },
-      { href: '/accessibility/', title: 'Accessible Components' },
+      {
+        href: '/accessibility/',
+        title: 'Accessible Components',
+        children: [
+          { href: '/accessibility-testing/', title: 'Testing accessibility' },
+          { href: '/announcements/', title: 'Announcements, toasts and focus' },
+        ],
+      },
+      { href: '/tools/', title: 'Hot reloading and devtools' },
+      { href: '/no-build/', title: 'Without a build step' },
       { href: '/content-projection/', title: 'Content & Slots' },
       {
         href: '/theming/',

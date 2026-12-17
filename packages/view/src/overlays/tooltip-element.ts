@@ -1,7 +1,7 @@
 // The headless tooltip shell: an owned, headless, accessible tooltip. Built as a behavioral custom
 // element over light-DOM children (same shape as PopoverElement): a consumer renders the trigger +
 // content declaratively and this element wires the behavior on connect. No styling of its own;
-// appearance is the consumer's, keyed off the ADR-0008 `data-state` seam. No host app coupling:
+// appearance is the consumer's, keyed off the ADR-0008 `data-state` seam. No application coupling:
 // registration is the caller-invoked {@link defineTooltip} helper rather than a module-load
 // side-effect, which would defeat tree-shaking.
 //

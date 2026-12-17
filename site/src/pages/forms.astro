@@ -1,0 +1,82 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Forms: field() for a labelled control with its help and error, and FormAssociatedElement for an
+// element that takes part in a native <form>. The field sample is a docgen-example region of
+// examples/devtools-demo/src/docs/forms-and-data.ts (site/scripts/lib/doc-examples.mjs), read at
+// build time; forms-and-data.test.ts beside it checks what this page says it does. The rest is
+// stated from packages/view/src/forms/ and its tests.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/forms-and-data.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/forms-and-data.ts';
+const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
+---
+<DocsLayout
+  title="Forms"
+  description="Label a control and connect its help and error text with field(), and build an element that submits and validates inside a native form with FormAssociatedElement."
+>
+  <h1>Forms</h1>
+
+  <p>
+    Bind a control's value to a <a href="/glossary/#signal">signal</a> yourself: set the property
+    with <code>.value=${'{'}…{'}'}</code> and write the signal from an <code>@input</code> listener.
+    There is no two-way binding such as Vue's <code>v-model</code> and no controlled-input wrapper;
+    what is left to the library is the markup around a control and taking part in a form.
+  </p>
+
+  <h2 id="field">A labelled field with <code>field()</code></h2>
+
+  <p>
+    <code>field(options, control)</code> renders a label, your control, a help text and an error,
+    and connects them: the label's <code>for</code> matches the control's <code>id</code>, the help
+    and error ids go into <code>aria-describedby</code>, and <code>aria-invalid</code> follows the
+    error. It keeps no state. The second argument is a function that receives the ids and ARIA values
+    and returns the control, so the control cannot get out of step with the text around it. The
+    error is rendered with <code>role="alert"</code> when it is set.
+  </p>
+
+  <CodeBlock lang="ts" code={fieldSample} />
+
+  <p>
+    Show an error once the user can act on it, after a submit as above or after the field loses
+    focus, not before the first keystroke. <code>formErrorSummary()</code> lists all errors with
+    links to their fields, for the top of a long form, and <code>fieldArray()</code> renders a list
+    of repeated fields. All three come from <code>@statebloom/view/forms</code>.
+  </p>
+
+  <h2 id="form-associated">An element that takes part in a form</h2>
+
+  <p>
+    To make your own element submit a value with a surrounding <code>&lt;form&gt;</code>, reset with
+    it and report its validity to the browser, extend <code>FormAssociatedElement</code> and register
+    the class with <code>defineFormElement(tag, Class)</code>. It uses
+    <code>ElementInternals</code>, so the form, <code>:invalid</code> and the browser's own validity
+    messages see the element as they see an <code>&lt;input&gt;</code>.
+  </p>
+
+  <p>
+    The element edits a draft and commits it. A subclass builds the draft from its
+    <code>configuration</code> (<code>createDraft</code>), changes it with <code>updateDraft</code>,
+    and on submit validates it in <code>parseDraft</code>, which returns a result in the shape of Zod's
+    <code>safeParse</code>; <code>commitValue</code> runs only for a valid draft. Each field's error is
+    reported on its own (<code>fieldError</code>), not as one error object, and
+    <code>isDirty</code>, read-only and submitting states are set as <code>data-*</code> attributes
+    for your styles. A form schema needs no Zod dependency: any function that returns that shape works.
+  </p>
+
+  <p>
+    The form composer in <code>@statebloom/ui/forms</code> builds a whole form from a schema with
+    these parts. The <a href="/api/view/forms/">API reference for <code>@statebloom/view/forms</code></a>
+    lists every member, and <a href="/accessibility/#names">Accessible names and descriptions</a>
+    covers labels and descriptions for controls you write without <code>field()</code>.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>forms-and-data.ts</code></a> holds the code above, and
+    <code>forms-and-data.test.ts</code> beside it runs it.
+  </p>
+</DocsLayout>

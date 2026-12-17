@@ -1,0 +1,103 @@
+// The code samples of the docs site's Forms and "Async resources" pages
+// (site/src/pages/forms.astro, site/src/pages/async-resources.astro), each a `docgen-example`
+// region (site/scripts/lib/doc-examples.mjs) the page prints as is. forms-and-data.test.ts checks
+// what the pages say each one does.
+import {
+  computed,
+  createAsyncResource,
+  createLazyComponent,
+  defineView,
+  html,
+  nothing,
+  signal,
+} from '@statebloom/view';
+import { field } from '@statebloom/view/forms';
+
+// docgen-example:start field
+export const TitleForm = defineView({
+  tag: 'docs-title-form',
+  state: () => {
+    const title = signal('');
+    const submitted = signal(false);
+    const error = computed(() =>
+      submitted() && title().trim() === '' ? 'Enter a title.' : undefined
+    );
+    return { title, submitted, error };
+  },
+  template: ({ title, submitted, error }) => html`
+    <form
+      novalidate
+      @submit=${(event: SubmitEvent) => {
+        event.preventDefault();
+        submitted.set(true);
+      }}
+    >
+      ${field(
+        { id: 'docs-title', label: 'Title', required: true, error: error() },
+        ({ id, describedBy, ariaInvalid }) =>
+          html`<input
+            id=${id}
+            .value=${title()}
+            aria-describedby=${describedBy ?? nothing}
+            aria-invalid=${ariaInvalid}
+            @input=${(event: Event) => title.set((event.target as HTMLInputElement).value)}
+          />`
+      )}
+      <button type="submit">Save</button>
+    </form>
+  `,
+});
+// docgen-example:end field
+
+// docgen-example:start async-resource
+const loadItems = (signal: AbortSignal): Promise<string[]> =>
+  fetch('/api/items', { signal }).then((response) => response.json());
+
+export const ItemList = defineView({
+  tag: 'docs-item-list',
+  state: (_inputs, host) => {
+    const items = createAsyncResource<string[]>();
+    host.addDisposer(() => items.dispose());
+    const reload = () => void items.run(loadItems);
+    reload();
+    return { items, reload };
+  },
+  template: ({ items, reload }) => html`
+    ${items.loading() ? html`<p role="status">Loading the items…</p>` : nothing}
+    ${
+      items.error() === undefined
+        ? nothing
+        : html`<p role="alert">The items could not be loaded.</p>`
+    }
+    <ul>
+      ${(items.data() ?? []).map((item) => html`<li>${item}</li>`)}
+    </ul>
+    <button type="button" @click=${reload}>Reload</button>
+  `,
+});
+// docgen-example:end async-resource
+
+// docgen-example:start lazy
+const reportChart = createLazyComponent(async () => {
+  // A separate chunk, fetched the first time load() is called.
+  const { defineReportChart } = await import('./report-chart.js');
+  return defineReportChart();
+});
+
+export const ReportPanel = defineView({
+  tag: 'docs-report-panel',
+  state: () => ({ show: () => void reportChart.load().catch(() => {}) }),
+  template: ({ show }) => {
+    if (reportChart.loading()) return html`<p role="status">Loading the chart…</p>`;
+    if (reportChart.data() !== undefined) return html`<docs-report-chart></docs-report-chart>`;
+    return html`
+      ${
+        reportChart.error() === undefined
+          ? nothing
+          : html`<p role="alert">The chart could not be loaded.</p>`
+      }
+      <button type="button" @click=${show}>Show the chart</button>
+    `;
+  },
+});
+// docgen-example:end lazy

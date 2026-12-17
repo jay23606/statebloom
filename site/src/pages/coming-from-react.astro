@@ -1,625 +1,196 @@
 ---
-import CodeBlock from '../components/CodeBlock.astro';
+import MovedSections from '../components/MovedSections.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
-// "Coming from React": the React → StateBloom translation page, sourced from the positioning
-// report's Lens 4 idiom review. The other framework guides follow its structure, but /concepts/ is
-// the canonical source of truth for each concept's definition: this page is one of five framework
-// translations onto it (alongside coming-from-vue/svelte/angular/solid.astro), not a second
-// competing source. Section ids below are linked from elsewhere (site/src/pages/concepts.astro
-// deep-links to several of them: #rmw, #sync-timing); do not rename one without grepping for
-// inbound links first.
+// "Coming from React": a translation from React's idioms onto the Concepts pages, in the shape of
+// the other four (coming-from-vue/svelte/angular/solid.astro): the mapping, what does not map, and
+// the interoperability suite. The worked examples live on the concept pages the table links. The
+// table rows carry the ids the old sections had (#state, #effects, #inputs, …); the two sections
+// that moved without a row (#rmw, #sync-timing) are kept at the foot by MovedSections
+// (scripts/lib/moved-anchors.mjs). #no-ssr is linked from the glossary ("island") and ADR-0017.
 ---
-
 <DocsLayout
   title="Coming from React"
-  description="How React state, effects, hooks, props, JSX, lists and forms map onto StateBloom signals, views and controllers."
+  description="How React state, effects, hooks, props, JSX, lists and forms map onto StateBloom signals, views and controllers, what does not map, and the host test that checks the two work together."
 >
   <h1>Coming from React</h1>
 
   <p>
-    Most of StateBloom will feel familiar: it borrows the market's words on purpose. This page maps the
-    React idioms you already know onto their StateBloom equivalents, and is honest about the few places
-    there is no direct equivalent. Nothing here is a framework you re-learn; it is the same reactive
-    concepts with different (usually smaller) surface area.
+    Most React habits have a StateBloom counterpart with a smaller surface. The table maps each one
+    to the concept page that teaches it, with the worked example there. The rows that need the most
+    care are lists, where <code>key</code> does nothing, and effects, which run as soon as a value
+    changes rather than after a render.
   </p>
 
-  <p class="notice">
-    <strong>This is the React-specific view.</strong> Every concept mapped below (<a href="/glossary/#signal">signal</a>, <a href="/glossary/#computed">computed</a>,
-    <a href="/glossary/#effect">effect</a>, <a href="/glossary/#controller">controller</a>, <a href="/glossary/#props-and-properties">props/properties</a>, context, and the rest) is defined once, framework-neutrally,
-    on <a href="/concepts/">StateBloom Concepts</a>. If you want the real API and the honest edges
-    without a React-shaped lens in front of them, start there instead; this page exists purely to
-    translate <em>from</em> React vocabulary <em>to</em> that canonical model, the same way
-    <a href="/coming-from-vue/">Coming from Vue</a>, <a href="/coming-from-svelte/">Svelte</a>,
-    <a href="/coming-from-angular/">Angular</a>, and <a href="/coming-from-solid/">Solid</a> pages
-    translate from theirs.
-  </p>
-
-  <h2>The whole mapping at a glance</h2>
+  <h2 id="mapping">The mapping</h2>
 
   <div class="tablewrap">
     <table>
       <thead>
-        <tr><th>React</th><th>StateBloom</th><th>Notes</th></tr>
+        <tr><th>React</th><th>StateBloom</th><th>Note</th></tr>
       </thead>
       <tbody>
-        <tr>
+        <tr id="state">
           <td><code>const [n, setN] = useState(0)</code></td>
-          <td><code>const n = signal(0)</code></td>
-          <td>Call to read (<code>n()</code>), <code>.set(v)</code> to write. Reads like Solid, writes
-            like the TC39 signals proposal.</td>
+          <td><a href="/signals/#signals"><code>const n = signal(0)</code></a></td>
+          <td>Call <code>n()</code> to read and <code>n.set(v)</code> to write. There is no updater
+            form: write <code>n.set(n.peek() + 1)</code>.</td>
         </tr>
         <tr>
-          <td><code>const d = useMemo(() =&gt; f(n), [n])</code></td>
-          <td><code>const d = computed(() =&gt; f(n()))</code></td>
-          <td>No dependency array: a <code>computed</code> tracks what it reads automatically.</td>
+          <td><code>useMemo(() =&gt; f(n), [n])</code></td>
+          <td><a href="/signals/#computed"><code>computed(() =&gt; f(n()))</code></a></td>
+          <td>No dependency array: a <a href="/glossary/#computed">computed</a> depends on what it
+            read.</td>
         </tr>
-        <tr>
+        <tr id="effects">
           <td><code>useEffect(() =&gt; {'{'} …; return cleanup {'}'}, [n])</code></td>
-          <td><code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
-          <td>The cleanup-return convention is <em>identical</em>. Deps are tracked, not declared.</td>
+          <td><a href="/signals/#effects"><code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></a></td>
+          <td>The cleanup works as in React. An effect runs again inside the <code>set()</code> that
+            changed its input, once per write unless the writes are in <code>batch()</code>.</td>
         </tr>
         <tr>
-          <td>custom hook <code>useThing()</code></td>
-          <td><code>class ThingController</code> (reactive controller)</td>
-          <td><code>hostConnected</code>/<code>hostDisconnected</code> replace mount/cleanup: Lit's
-            exact member names.</td>
+          <td><code>useEffect(fn, [])</code> in a component</td>
+          <td><a href="/controllers/#add-disposer"><code>host.addDisposer(effect(fn))</code></a></td>
+          <td>An effect is not tied to a component until you tie it.</td>
+        </tr>
+        <tr id="composition">
+          <td>A custom hook <code>useThing()</code></td>
+          <td><a href="/controllers/">A reactive controller</a></td>
+          <td>A class the element hosts; <code>hostConnected</code> and
+            <code>hostDisconnected</code> replace mount and cleanup.</td>
         </tr>
         <tr>
-          <td>function component + JSX</td>
-          <td><code>defineView({'{'} state, template {'}'})</code> + <code>html``</code></td>
-          <td>Three concepts: a tag, a <code>state</code> factory, a <code>template</code>.</td>
+          <td>A function component and JSX</td>
+          <td><a href="/defining-components/"><code>defineView({'{'} tag, state, template {'}'})</code></a>
+            and <code>html`…`</code></td>
+          <td>A tag, a <code>state</code> function that runs once, and a template. No compiler.</td>
         </tr>
-        <tr>
-          <td>one <code>props</code> object <code>function Card({'{'} user, heading {'}'})</code></td>
-          <td><code>props</code> (attributes) + <code>properties</code> (rich values)</td>
-          <td>React's single props bag splits into two channels: see <a href="#inputs">Inputs</a>.</td>
+        <tr id="inputs">
+          <td>One <code>props</code> object</td>
+          <td><a href="/defining-components/#inputs"><code>props</code> and <code>properties</code></a></td>
+          <td>Attributes (strings, numbers, booleans) in <code>props</code>; objects, arrays and
+            callbacks in <code>properties</code>.</td>
         </tr>
-        <tr>
+        <tr id="events">
           <td><code>&lt;button onClick={'{'}fn{'}'}&gt;</code></td>
-          <td><code>html`&lt;button @click=${'{'}fn{'}'}&gt;`</code></td>
-          <td>Two event idioms coexist: see <a href="#events">Templates &amp; events</a> below.</td>
+          <td><a href="/templates/#events"><code>html`&lt;button @click=${'{'}fn{'}'}&gt;`</code></a></td>
+          <td>DOM event names (<code>dblclick</code>, not <code>onDoubleClick</code>). Factory
+            functions such as <code>button()</code> take <code>on: {'{'} click {'}'}</code>.</td>
+        </tr>
+        <tr id="lists">
+          <td><code>items.map((i) =&gt; &lt;Li key={'{'}i.id{'}'} /&gt;)</code></td>
+          <td><a href="/templates/#lists"><code>keyedRepeat(items, (i) =&gt; i.id, row)</code></a></td>
+          <td>A <code>key</code> attribute does nothing in a template; the lint preset reports it.</td>
         </tr>
         <tr>
-          <td><code>{'{'}items.map((i) =&gt; &lt;Li key={'{'}i.id{'}'} /&gt;){'}'}</code></td>
-          <td><code>keyedRepeat(items, (i) =&gt; i.id, (i) =&gt; html`…`)</code></td>
-          <td><code>key=</code> is <em>inert</em> in a template: see <a href="#lists">Lists &amp; keys</a>.</td>
+          <td><code>children</code></td>
+          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
+          <td>Taken once, at first connect; content that changes goes in a property.</td>
         </tr>
         <tr>
           <td><code>useContext(Ctx)</code></td>
-          <td><code>consume(host, () =&gt; host, ctx)</code></td>
-          <td>Full mapping on the <a href="/context/">Where's context?</a> page.</td>
+          <td><a href="/composition/#context"><code>consume(host, () =&gt; host, ctx)</code></a></td>
+          <td>The Web Components context protocol; <a href="/context/">Where's context?</a> maps
+            each call.</td>
         </tr>
-        <tr>
+        <tr id="forms">
+          <td>A controlled input and <code>onChange</code></td>
+          <td><a href="/forms/"><code>field()</code> and <code>FormAssociatedElement</code></a></td>
+          <td>Bind <code>.value</code> and write a signal on <code>@input</code>; the element takes
+            part in the native form.</td>
+        </tr>
+        <tr id="classes">
           <td><code>className={'{'}clsx('btn', {'{'} active {'}'}){'}'}</code></td>
-          <td><code>class=${'{'}cx('btn', {'{'} active {'}'}){'}'}</code></td>
-          <td>Same <code>clsx</code> shape, shipped dependency-free: see <a href="#styling">Styling</a>.</td>
+          <td><a href="/templates/#classes"><code>class=${'{'}cx('btn', {'{'} active {'}'}){'}'}</code></a></td>
+          <td>The same arguments as <code>clsx</code>, with no dependency.</td>
         </tr>
-        <tr>
+        <tr id="styling">
           <td>cva <code>variant="destructive"</code></td>
-          <td><code>variant:'primary', tone:'destructive'</code></td>
-          <td>Weight and intent are split into orthogonal axes: see <a href="#styling">Styling</a>.</td>
+          <td><code>button({'{'} variant: 'primary', tone: 'destructive' {'}'}, 'Delete')</code></td>
+          <td>Weight (<code>variant</code>) and intent (<code>tone</code>) are separate options;
+            <code>data-state</code> and <code>data-disabled</code> work as in Radix.</td>
         </tr>
         <tr>
-          <td>controlled input + <code>onChange</code></td>
-          <td><code>field()</code> / <code>FormAssociatedElement</code></td>
-          <td>Native form participation: see <a href="#forms">Forms</a>.</td>
+          <td>React DevTools</td>
+          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
+          <td>Adds a slider over the data store's <a href="/glossary/#intent">intent</a> log.</td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <h2 id="state">State: <code>useState</code> → <code>signal</code></h2>
-
-  <p>
-    A <code>signal</code> is a callable cell: call it to read (and, inside a <code>computed</code>/
-    <code>template</code>/<code>effect</code>, to subscribe), and <code>.set()</code> to write. Derived
-    values are <code>computed</code>, which re-run when what they read changes: there is no dependency
-    array to keep in sync.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React
-const [count, setCount] = useState(0);
-const doubled = useMemo(() => count * 2, [count]);
-setCount(count + 1);
-
-// StateBloom
-const count = signal(0);
-const doubled = computed(() => count() * 2);
-count.set(count() + 1);`} />
-
-  <h3 id="rmw">Updating from the current value: no functional updater</h3>
-
-  <p>
-    React's <code>setCount(n => n + 1)</code> form doesn't translate directly: a <code>Signal</code>'s
-    <code>.set()</code> takes only a direct next value: there is no <code>set(prev => next)</code>
-    functional-updater overload. That is a deliberate choice, not an oversight: TC39's
-    own <code>Signal.State.prototype.set</code> takes a direct value only, and a function-typed
-    <code>T</code> would make <code>set(fn)</code> genuinely ambiguous: "store this function" vs.
-    "compute the next value from the previous one." The read-modify-write idiom is one extra call
-    instead of a callback form:
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — functional updater
-setCount((n) => n + 1);
-
-// StateBloom — read the current value, then set the computed next value
-count.set(count.peek() + 1);`} />
-
-  <p>
-    Reach for <code>.peek()</code> here, not the callable read (<code>count()</code>): inside an event
-    handler you almost always want the current value <em>without</em> subscribing to it; you're
-    computing the next value once, not creating a standing dependency that would re-run some
-    <code>effect</code>/<code>computed</code>/<code>template</code> the handler has no business tracking
-    into. <code>count()</code> (or <code>count.get()</code>) is for a tracked read <em>inside</em> one of
-    those reactive contexts; <code>count.peek()</code> is for an untracked read anywhere else, event
-    handlers included. See also <a href="#effects">the effects section below</a> for how a
-    <code>.set()</code> interacts with anything currently subscribed.
-  </p>
-
-  <h2 id="effects">Effects: <code>useEffect</code> → <code>effect</code></h2>
-
-  <p>
-    This is the single most React-recognizable thing in the runtime: an <code>effect</code> runs its
-    body, tracks the signals it reads, and re-runs when they change. The cleanup <em>return value</em>
-    works exactly as in React; return a function and it runs before the next execution and on dispose.
-    No dependency array; the tracked reads <em>are</em> the dependencies.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React
-useEffect(() => {
-  const id = setInterval(tick, 1000);
-  return () => clearInterval(id);   // cleanup
-}, []);
-
-// StateBloom — identical cleanup contract
-effect(() => {
-  const id = setInterval(tick, 1000);
-  return () => clearInterval(id);   // same convention
-});`} />
-
-  <p>
-    That cleanup contract has a narrower scope than it might look: it is a <em>per-run</em> concern,
-    not a component-disconnect concern. <code>effect()</code>'s returned (or <code>onCleanup()</code>
-    -registered) cleanup runs before every RE-RUN of that specific effect (because one of the signals
-    it reads changed) and once more on the effect's own dispose. It knows nothing about the host
-    component's lifecycle; an effect created inside <code>state()</code> and never disposed just
-    keeps re-running/cleaning-up on every dependency write, connected or not. For work that should
-    run exactly once and tear down exactly once, scoped to the component itself (the
-    <code>useEffect(fn, [])</code>-with-empty-deps shape), register it with
-    <code>host.addDisposer(...)</code> instead:
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — effect scoped to the component (empty deps), not to a re-run
-useEffect(() => {
-  const id = setInterval(tick, 1000);
-  return () => clearInterval(id);
-}, []);
-
-// StateBloom — component-lifetime-scoped teardown
-defineView({
-  tag: 'ticking-view',
-  state: (_props, host) => {
-    host.addDisposer(effect(() => {
-      const id = setInterval(tick, 1000);
-      return () => clearInterval(id);   // per-run cleanup, as above
-    }));                                 // ...and the effect itself is owned by the component
-    return { /* ... */ };
-  },
-  template: (s) => html\`…\`,
-});`} />
-
-  <p>
-    <code>host.addDisposer</code> runs its disposer once, when the element is removed (at the end
-    of that microtask), so moving the element (a re-parent, a keyed reorder) does not count as a
-    removal. It is terminal, not re-armed on a later reconnect (a <code>state()</code> factory only
-    ever runs once per element). A component that needs symmetric reacquire-on-reconnect behavior
-    instead of a terminal one-shot should reach for a <code>ReactiveController</code>, whose
-    <code>hostConnected</code>/<code>hostDisconnected</code> already fire every cycle.
-  </p>
-
-  <h3 id="sync-timing">Timing: <code>.set()</code> flushes synchronously, not on a microtask</h3>
-
-  <p>
-    The other timing difference from React (and from Solid) is more fundamental than scheduling
-    around a dependency array: a <code>signal.set()</code> call flushes any pending effects
-    synchronously, before it returns. React and Solid both batch updates onto a microtask; several
-    state writes in an event handler collapse into one re-render/re-run by the time you'd observe it.
-    StateBloom's <code>effect()</code> has no such implicit coalescing: two back-to-back <code>.set()</code>
-    calls run a subscribed effect <em>twice</em>, once per write, in the order the writes happened;
-    each one is complete (including any cleanup from the previous run) before the next <code>.set()</code>
-    is even called.
-  </p>
-
-  <CodeBlock lang="ts" code={`const count = signal(0);
-effect(() => console.log(count()));   // logs 0 immediately
-
-count.set(1);   // effect re-runs synchronously here — logs 1
-count.set(2);   // effect re-runs synchronously here too — logs 2
-// two writes, two flushes — nothing was coalesced`} />
-
-  <p>
-    Reach for <code>batch()</code> when several writes belong to one logical update and a subscribed
-    effect should only see the final state, not each intermediate one:
-  </p>
-
-  <CodeBlock lang="ts" code={`const a = signal(1);
-const b = signal(2);
-effect(() => console.log(a() + b()));   // logs 3 immediately
-
-batch(() => {
-  a.set(10);
-  b.set(20);
-});
-// one flush for both writes — logs 30 exactly once, not 12 then 30`} />
-
-  <p>
-    This is a deliberate design choice, not an unfinished scheduler: <code>signals.ts</code>'s own
-    header describes the runtime as push-pull with no virtual DOM and no diff pass, so an effect that
-    reads one signal is meant to be cheap enough to run synchronously per write. It does mean a
-    sequence of <code>.set()</code> calls outside <code>batch()</code> that you'd expect to coalesce
-    (as React would) instead runs a subscribed effect once per call: reach for <code>batch()</code>
-    whenever that matters. See <a href="#rmw">the read-modify-write note above</a> for the related
-    question of how to compute the next value from the current one inside a handler.
-  </p>
-
-  <h2 id="composition">Composition: custom hooks → controllers</h2>
-
-  <p>
-    Where React factors reusable stateful logic into a custom hook, StateBloom uses a
-    <strong>reactive controller</strong>: a small class attached to a host element. Its
-    <code>hostConnected</code> / <code>hostDisconnected</code> callbacks replace a hook's setup/cleanup.
-    A <code>defineView</code> element already implements the controller host, so
-    <code>state(props, host)</code> can construct a controller against <code>host</code> right there,
-    with no wiring at the call site.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — a custom hook
-function useRovingTabindex(ref) { /* effects, listeners */ }
-
-// StateBloom — a controller the element hosts itself
-defineView({
-  tag: 'member-picker',
-  state: (_props, host) => {
-    new RovingTabindexController(host, { /* container, items */ });
-    return { query: signal('') };
-  },
-  template: (s) => html\`…\`,
-});`} />
-
-  <p>
-    The controller name and member names are Lit's, verbatim and deliberately, so a Lit reactive
-    controller and a StateBloom one are the same shape and work with either host.
-  </p>
-
-  <h2 id="inputs">Inputs: one <code>props</code> object → <code>props</code> + <code>properties</code></h2>
-
-  <p>
-    React hands a component everything through a single <code>props</code> object: primitives,
-    objects, and callbacks alike. StateBloom splits external input into two channels you pick between
-    per input, because the platform draws a line React's props bag hides: an HTML <em>attribute</em>
-    is a string the DOM reflects and markup can set, while a rich value (object, array, callback,
-    renderable content) can only travel as a JS property. <code>props</code> is the
-    attribute-reflected, coercible-primitive channel (<code>string | number | boolean</code>);
-    <code>properties</code> is the property-only, rich-value channel, never reflected, never coerced,
-    with writes deduped by <code>Object.is</code>.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — one props object, everything mixed together
-function Card({ user, heading, onSelect }) { /* ... */ }
-
-// StateBloom — attribute-reflected primitives vs. property-only rich values
-defineView({
-  tag: 'user-card',
-  props: { heading: '' },               // string/number/boolean → observed attribute
-  properties: {
-    user: { name: '' },                 // object → JS property only
-    onSelect: (_name: string) => {},    // callback → JS property only
-  },
-  state: () => ({}),
-  template: (_s, { heading, user, onSelect }) => html\`
-    <h3>\${heading()}</h3>
-    <button @click=\${() => onSelect()(user().name)}>\${user().name}</button>
-  \`,
-});`} />
-
-  <p>
-    Which input goes in which channel is a one-line decision. The canonical decision table (plus the
-    reserved-name rule that makes a shadowing input name (<code>title</code>, <code>slot</code>, <code
-      >id</code
-    >, …) throw at definition time rather than silently hijack the real element member) lives on the
-    <a href="/getting-started/#inputs">Getting Started</a> page's "Rich inputs" section, the single
-    source of truth. There is no Lit-style <code>@property({'{'} attribute {'}'})</code> unifier here: the two
-    channels stay visibly separate so a value's reflection and coercion cost is never hidden.
-  </p>
-
-  <h2 id="events">Templates &amp; events: JSX → <code>lit-html</code>, one rule keyed to component kind</h2>
-
-  <p>
-    Templates are <code>lit-html</code> tagged templates rather than JSX. Interpolation is
-    <code>${'{'}…{'}'}</code>; a property binding is <code>.prop=${'{'}…{'}'}</code>; a boolean
-    attribute is <code>?attr=${'{'}…{'}'}</code>. Events look like they have two competing spellings,
-    but there is really only <strong>one rule, decided by what kind of thing you are handing the
-    handler to</strong>, not two arbitrary styles to memorise:
-  </p>
-
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>What you're handling the event on</th><th>How you pass the handler</th><th>Looks like</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>An <strong>element in markup</strong>, inside a <code>html``</code> template</td>
-          <td><code>@event=</code>: a lit-html template binding</td>
-          <td><code>html`&lt;button @click=${'{'}fn{'}'}&gt;`</code></td>
-        </tr>
-        <tr>
-          <td>A <strong>factory call</strong> (a typed function like <code>button(…)</code>)</td>
-          <td><code>on:</code>; an event prop keyed by the <em>real DOM event name</em></td>
-          <td><code>button({'{'} on: {'{'} click: fn {'}'} {'}'}, 'Save')</code></td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-
-  <p>
-    The rule: <strong>element in markup → <code>@event</code>; factory call → event props.</strong>
-    They read differently because they <em>are</em> different: <code>@click</code> is a binding on
-    real markup, while <code>on: {'{'} click {'}'}</code> is a typed field on a function's options
-    object. But both name the <strong>same real DOM event</strong>. The factory channel is keyed by
-    actual <code>addEventListener</code> event types (<code>click</code>, <code>dblclick</code>,
-    <code>keydown</code>, …), so there is no React-camelCase guessing game (it is <code>dblclick</code>,
-    never <code>onDoubleClick</code>) and the handler receives the real, correctly-typed platform
-    event (<code>on.keydown</code>'s argument is a <code>KeyboardEvent</code>). That is deliberately the
-    same vocabulary as the <code>@event</code> side: one set of event names, two placements.
-  </p>
-
-  <p>
-    <code>button</code> attaches click handlers through <code>on: {'{'} click {'}'}</code> only; there
-    is no <code>onClick:</code> option. Note that a few factory options that look event-shaped (<code>input</code>'s <code>onInput: (value) =&gt; …</code>, <code>checkbox</code>'s
-    <code>onChange: (checked) =&gt; …</code>) are intentionally <em>not</em> part of this channel:
-    they hand you the extracted <em>value</em>, not the DOM event, on purpose, so you don't re-read
-    <code>.value</code> yourself. Those stay value callbacks; <code>on: {'{'} … {'}'}</code> is for
-    raw DOM events.
-  </p>
-
-  <h2 id="lists">Lists &amp; keys: <code>key=</code> → <code>keyedRepeat</code></h2>
-
-  <p>
-    This is the one React idiom that <strong>looks</strong> like it translates and doesn't. In JSX,
-    <code>key</code> is a special prop the reconciler reads to track list items by identity. In a
-    <code>lit-html</code> template, <code>key=</code> is just a plain HTML attribute:
-    <strong>it is inert.</strong> Writing <code>&lt;li key=${'{'}row.id{'}'}&gt;</code> sets a
-    <code>key</code> attribute on the element and does <em>nothing</em> to key the list; a reorder,
-    filter, insert, or in-place edit still reuses DOM by position and loses focus, element state, and
-    transitions. The owned replacement is <code>keyedRepeat</code>, which takes an explicit key
-    function: the same identity role React's <code>key</code> plays, made explicit:
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — key is a prop the reconciler reads
-{rows.map((row) => (
-  <li key={row.id}>
-    <input defaultValue={row.title} />
-  </li>
-))}
-
-// StateBloom — key= would be INERT; keyedRepeat takes an explicit key function
-html\`
-  \${keyedRepeat(
-    rows,
-    (row) => row.id,                 // identity key — what React's key= meant
-    (row) => html\`<li>
-      <input .value=\${row.title} />
-    </li>\`
-  )}
-\``} />
-
-  <p>
-    The dividing line is the same one React draws, just enforced by which function you call rather
-    than by a prop: a <strong>static</strong> list renders fine with a plain
-    <code>items.map((i) =&gt; html`…`)</code> and needs no key at all; a
-    <strong>reorderable / filterable / editable</strong> list needs <code>keyedRepeat</code> to
-    preserve identity. Because the <code>key=</code> trap is invisible (it type-checks and renders,
-    it just silently doesn't reconcile), a static check (<code>inert-key-attr-check</code>) flags an inert <code>key=</code> in a template and
-    points at <code>keyedRepeat</code>.
-  </p>
-
-  <h2 id="forms">Forms: controlled inputs → <code>field()</code> / <code>FormAssociatedElement</code></h2>
-
-  <p>
-    React's controlled-input pattern (value + <code>onChange</code> threaded through state) is replaced
-    by native form participation. <code>field()</code> builds a form control whose value is a signal,
-    and <code>FormAssociatedElement</code> makes an owned element a real form participant; it submits,
-    validates, and surfaces its validity through the platform's own form APIs rather than a parallel
-    React-only state tree.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — controlled
-const [name, setName] = useState('');
-<input value={name} onChange={(e) => setName(e.target.value)} />
-
-// StateBloom — a field() control; value is a signal, and the element is form-associated
-const name = field({ name: 'title', initial: '' });
-html\`<input .value=\${name.value()} @input=\${(e) =>
-  name.value.set((e.target as HTMLInputElement).value)} />\``} />
-
-  <h2 id="styling">Styling axes: cva <code>variant</code> → <code>variant</code> / <code>tone</code></h2>
-
-  <p>
-    shadcn/cva mixes weight and intent into one <code>variant</code> axis (<code>destructive</code> is a
-    <em>variant</em>). StateBloom splits them into orthogonal axes so the combinations are explicit: a
-    <strong>variant</strong> (weight: <code>primary</code>/<code>outline</code>/<code>ghost</code>), a
-    <strong>tone</strong> (intent: <code>success</code>/<code>warning</code>/<code>destructive</code>/
-    <code>info</code>/<code>neutral</code>), and a <strong>size</strong>. The <em>values</em> are
-    verbatim market vocabulary; only the factoring differs.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// cva / shadcn
-<Button variant="destructive" size="sm">Delete</Button>
-
-// StateBloom — weight and intent are separate axes
-button({ variant: 'primary', tone: 'destructive', size: 'sm' }, 'Delete')`} />
-
-  <p>
-    The <code>data-state</code> / <code>data-selected</code> / <code>data-disabled</code> styling
-    contract is identical to Radix / Headless UI: that part needs no translation.
-  </p>
-
-  <h3 id="classes">Dynamic classes: <code>clsx</code> / <code>classMap</code> → <code>cx</code></h3>
-
-  <p>
-    Building a conditional <code>class</code> string translates almost verbatim. React's
-    <code>clsx</code>/<code>classnames</code>, and the <code>:class</code> (Vue), <code>class:</code>
-    (Svelte), and <code>classMap</code> (lit) directives that play the same role in other libraries,
-    all land on one owned helper: <code>cx</code>. It takes the exact <code>clsx</code> shape (strings,
-    truthy numbers, <code>{'{'} name: truthy {'}'}</code> object maps, and nested arrays), and you bind
-    the result with a plain <code>class=${'{'}…{'}'}</code> interpolation; there is no
-    <code>classMap</code> directive to reach for, because lit-html already skips the DOM write when the
-    composed string is unchanged.
-  </p>
-
-  <CodeBlock lang="tsx" code={`// React — clsx into className
-<button className={clsx('btn', { 'btn--active': active }, size === 'lg' && 'btn--lg')} />
-
-// StateBloom — same shape, dependency-free, plain class= interpolation
-html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' && 'btn--lg')} />\``} />
-
-  <p>
-    One deliberate difference: <code>cx</code> is <strong>dependency-free</strong> (a small from-scratch
-    reimplementation of <code>clsx</code>'s shape, not the package) and does <em>not</em> resolve
-    conflicting Tailwind utilities. If you rely on <code>twMerge</code>-style conflict resolution
-    (<code>px-2</code> vs <code>px-4</code> → last wins), keep that app-side: compose <code>cx</code>
-    with <code>tailwind-merge</code> in your own <code>cn</code> helper rather than pushing that
-    dependency into the runtime.
-  </p>
-
-  <h2 id="limits">Honest limits: context, Suspense, error boundaries</h2>
+  <h2 id="limits">What doesn't map</h2>
 
   <ul>
     <li>
-      <strong>Context:</strong> there <em>is</em> an equivalent: a from-scratch implementation of the
-      Web Components Community Group Context Protocol. The full <code>useContext</code> →
-      <code>consume</code> mapping lives on its own page: <a href="/context/">Where's context?</a>
+      <strong>Suspense.</strong> Nothing pauses a part of the page while data loads. A request's
+      loading, data and error are signals the template branches on
+      (<a href="/async-resources/">Async resources</a>). For writes, the
+      <a href="/glossary/#kernel">kernel</a> shows a pending change on top of the server's value
+      until the server answers.
     </li>
     <li>
-      <strong>Suspense / data-fetching orchestration:</strong> there is no <code>&lt;Suspense&gt;</code>
-      boundary. Async state is modeled explicitly: a signal for the pending/loaded/error state that the
-      template branches on. The <a href="/glossary/#kernel">kernel</a>'s optimistic overlay covers the write-side "pending" story
-      (below); read-side loading is an ordinary signal.
+      <strong>Error boundaries.</strong> No component catches a subtree's render error. An error
+      surfaces where it happens. In the data layer, a write the server rejects shows a notice and
+      is never reverted silently.
     </li>
     <li>
-      <strong>Error boundaries:</strong> there is no <code>componentDidCatch</code> equivalent that
-      swallows a subtree's render error. Errors surface where they happen; the runtime's discipline is
-      to keep failure observable rather than silently absorbed. For the kernel data layer specifically,
-      a rejected write surfaces a calm notice instead of a silent revert.
+      <strong>Server rendering.</strong> StateBloom has none (<a href="#no-ssr">below</a>).
+    </li>
+    <li>
+      <strong>DOM ownership.</strong> Inside a React tree, the element writes what its template
+      rendered and React owns the element's tag, its props and its position;
+      <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a> has the
+      rules.
     </li>
   </ul>
 
-  <p>
-    One more deliberate absence gets its own section rather than a bullet here, because it isn't a
-    limits gap so much as a positioning choice: <a href="#no-ssr">Zero-hydration islands, not SSR</a>,
-    below.
-  </p>
-
-  <h2 id="no-ssr">Zero-hydration islands, not SSR</h2>
+  <h2 id="no-ssr">Islands, not server rendering</h2>
 
   <p>
-    StateBloom does not do server-side rendering, and that is a design decision, not an unfinished
-    feature; see <a href="#limits">Honest limits</a> above for the neighboring "not built" list. For
-    the full DOM-ownership rules this implies once a StateBloom element is embedded in a React tree,
-    which region React may safely rerender, and what the devtools demo does and does not prove about
-    host-side rerenders, see
-    <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a>. In short:
-    the nodes an element's template rendered are written only by StateBloom, so React must not patch
-    them, while setting the element's properties from React is fine
-    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#why-this-is-not-ssr-hydration">ADR-0017</a>).
-    The recommended hosting model instead is <strong>zero-hydration custom-element <a href="/glossary/#island">islands</a></strong>:
-    embed a StateBloom element as a plain custom element inside a static-site host (Astro, or any
-    static/SSG generator) with <em>no framework-renderer adapter</em>: no <code>client:load</code>,
-    no <code>client:only</code>, no island runtime involved at all. The element upgrades itself the
-    same way any custom element upgrades: its own <code>connectedCallback</code> runs against markup
-    that is already sitting in the page. There is no server render of its <a href="/glossary/#light-dom">light DOM</a> to reconcile
-    against; the host ships plain HTML with the tag in it, and the element's own module does the
-    rest once it loads.
-  </p>
-
-  <CodeBlock lang="html" code={`<!-- a StateBloom element as a static-site island — no renderer adapter, no client:* directive -->
-<sb-hello-counter></sb-hello-counter>
-<script type="module">
-  import { defineView, html, signal } from '@statebloom/view';
-  defineView({            // customElements.define(...) — upgrades the tag already in the HTML
-    tag: 'sb-hello-counter',
-    state: () => ({ count: signal(0) }),
-    template: ({ count }) => html\`<button type="button" @click=\${() => count.set(count() + 1)}>count is \${count()}</button>\`,
-  });
-</script>`} />
-
-  <p>
-    This is proven, not asserted: a real static site that embeds the real, prebuilt
-    <code>@statebloom/view</code> package (built from <code>packages/view</code>) on a purely static
-    page and inside a client-side app-shell route, with no SSR of StateBloom in either shape (a bare
-    custom element upgrading with no framework-renderer adapter), was verified against a real
-    headless browser, not just by build-artifact inspection. The written go/no-go verdict, including
-    the verified build/browser evidence, is preserved in the internal docs-site design note.
+    StateBloom does not render on a server and has no hydration. To use an element in a page that
+    Astro or another static site generator builds, write its tag in the HTML and load its module: the
+    element upgrades itself, as any custom element does, with no renderer adapter and no
+    <code>client:*</code> directive. That element is an <a href="/glossary/#island">island</a>;
+    <a href="/no-build/">Without a build step</a> shows the shape in one file. A static site that
+    embeds the built <code>@statebloom/view</code> on a plain page and in a client-side route has
+    been checked this way in a headless browser
+    (<a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#why-this-is-not-ssr-hydration">ADR-0017</a>).
   </p>
 
   <p>
-    This is a deliberate scope choice tied to StateBloom's <strong>local-first, desktop-class</strong>
-    positioning, not a gap StateBloom is racing to close. The runtime's other perf axis (first-load /
-    cold-start) is already a measured claim (inline pre-theme boot, per-package vendor
-    splitting, a build-hash-versioned service-worker precache; no CI check enforces a bundle-size
-    budget in this repository). SSR is deferred by the same decision that
-    scoped StateBloom's v0.1 to "runtime + data layer + a few headless primitives, SPA-only, no SSR":
-    for an app-shell where the whole page is already
-    client-side and first-load weight is measured rather than left to chance, SSR buys
-    such an app little, so its absence is scope, not a missing capability.
+    The reason is the target: applications behind a login that run on the client already, where
+    the first load is measured and kept small. StateBloom does not fit pages whose text must be in
+    the first HTML for a search engine or a reader without JavaScript, such as a marketing site, a
+    blog or a docs site. Build those with Astro, Next or SvelteKit and add a StateBloom island where
+    the page needs an application.
   </p>
 
+  <h2 id="demo">A React app with the kernel</h2>
+
   <p>
-    Be honest about what that rules out. StateBloom does not, and does not intend to, produce
-    server-rendered HTML for content that must be crawlable or readable with no JavaScript:
-    SEO-critical, content-first pages such as a marketing site, a blog, a docs site whose prose has to be in
-    the initial HTML for a crawler or a no-JS reader. If that's your page, reach for Astro, Next, or
-    SvelteKit as the host and embed a StateBloom island only where you need real app interactivity inside
-    otherwise-static content, the zero-hydration island pattern above. It does not rule out
-    StateBloom's actual target: an app-shell behind auth, where the whole surface is already client-side. That means local-first, desktop-class applications, not content-first
-    sites.
+    <code>examples/react-kernel-demo</code> is a React 19 app that hosts one StateBloom element
+    whose state lives entirely in the <a href="/glossary/#kernel">kernel</a>'s store; React passes it
+    nothing. Run <code>pnpm -C examples/react-kernel-demo dev</code>, toggle the todo, then confirm or
+    force a reject of the stubbed server's answer. A reject reverts the change and shows a notice, and
+    the slider steps back through the store's log. None of that comes from React. The store is
+    <code>createLocalStore</code>, and the same intents work with the synced store
+    (<a href="/local-first-data/">Local-first data</a>).
   </p>
 
-  <h2 id="demo">See it in a real React app: the kernel-in-React demo</h2>
+  <h2 id="interop">Verified interoperability</h2>
 
   <p>
-    The one thing with no React equivalent at all is StateBloom's <strong>kernel data layer</strong>: an
-    <a href="/glossary/#intent">intent</a>-log store giving you optimistic writes, a server reject that <em>surfaces</em> rather than
-    silently reverting, and time-travel over the log. The runnable proof is a React 19 app that embeds a
-    single StateBloom element whose entire state flows through that store: the React host provides none of
-    it:
-  </p>
-
-  <CodeBlock lang="bash" code={`# examples/react-kernel-demo — a React host embedding a kernel-backed StateBloom element
-pnpm -C examples/react-kernel-demo dev`} />
-
-  <p>
-    Toggle the todo for an optimistic write, then <em>Confirm</em> or <em>Force reject</em> the stubbed
-    server verdict. On reject, the change reverts <em>and</em> a notice appears (never a silent
-    revert). Then scrub the time-travel slider to read any prior step. That is the moat React cannot
-    reach: the host app manifestly does not provide optimistic overlay, surfaced rejects, or
-    time-travel. The store itself is the shipped kernel-lite tier (<code>createLocalStore</code>), and
-    the same intents plug into the full synced tier unchanged.
-  </p>
-
-  <h2>Verified interoperability</h2>
-
-  <p>
-    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
-    eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
-    StateBloom element: a host rerender that must not reset the element's own state, a keyed
-    replacement that is replacement rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a> with node
-    identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
-    state → element input) asserted to converge inside an explicit bound, including the degenerate
-    case where the host writes back the value it was just handed. Sixteen of the eighteen run on every
-    push; all eighteen run in chromium, webkit and firefox on demand. The rule they test is the same for every host: at any moment one party, the element or the host, writes a given DOM region, so a host rerender must not patch nodes the element rendered
-    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
+    One conformance specification runs eighteen cases against eight hosts (plain DOM as a control,
+    plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same StateBloom element: a host
+    rerender that must not reset the element's own state, a keyed replacement that is replacement
+    rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a>
+    with node identity kept, disconnect and reconnect cleanup, and a round trip (element callback,
+    host state, element input) that must settle within a set bound, including when the host writes
+    back the value it was just handed. Sixteen of the eighteen run on every push; all eighteen run
+    in Chromium, WebKit and Firefox on demand. The rule they test is the same for every host: at any
+    moment one party, the element or the host, writes a given DOM region, so a host rerender must not
+    patch nodes the element rendered (<a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the
+    one-writer rule in ADR-0017</a>).
   </p>
 
   <div class="tablewrap">
@@ -660,44 +231,38 @@ pnpm -C examples/react-kernel-demo dev`} />
     every callback prop that crosses the boundary, and in React you subscribe to it by writing the
     name verbatim after <code>on</code>: <code>&lt;sb-count-button oncount-change=&#123;handler&#125; /&gt;</code>.
     That is the path that works, and it is the one to reach for first. Which events an element
-    declares is a fact you can look up rather than guess: they are listed in the package's
-    <code>custom-elements.json</code>.
+    declares is listed in the package's <code>custom-elements.json</code>.
   </p>
 
   <p>
     <strong>Why the callback prop does not work, and what to do when there is no event.</strong>
-    React 19 turns any <code>on*</code> prop on a custom element into an event listener (<code>onCountChange</code> becomes <code>addEventListener('CountChange')</code>) so the element's
-    property never receives it and the callback never fires. In a development build StateBloom says
-    so: the console names the element, the property and the <code>CountChange</code> listener it
-    found. For a callback prop with no paired event, assign it through a <code>ref</code>:
+    React 19 turns any <code>on*</code> prop on a custom element into an event listener
+    (<code>onCountChange</code> becomes <code>addEventListener('CountChange')</code>), so the
+    element's property never receives it and the callback never fires. In a development build
+    StateBloom says so: the console names the element, the property and the
+    <code>CountChange</code> listener it found. For a callback prop with no paired event, assign it
+    through a <code>ref</code>:
     <code>ref=&#123;(el) =&gt; &#123; if (el) el.onCountChange = handler; &#125;&#125;</code>.
     Data props are unaffected: React writes <code>label</code> and a rich <code>config</code> object
     straight to the DOM property, by reference, with no serialisation.
   </p>
 
   <p>
-    <strong>Intentional limits, all asserted rather than assumed.</strong> Before the element's tag is
-    defined React, Vue and Svelte fall back to the attribute channel, so a rich object would be stringified to
+    <strong>Limits the suite asserts.</strong> Before the element's tag is defined React, Vue and
+    Svelte fall back to the attribute channel, so a rich object would become the string
     <code>[object Object]</code>; assign it through the element reference and StateBloom replays it
-    on upgrade. A conditional block (<code>&#123;#if&#125;</code> / <code>v-if</code> / a React conditional)
-    <em>re-creates</em> the element with fresh state when it comes back; the reconnect contract that
-    preserves state applies to the same node being re-inserted, which no vdom host does on its own.
-    A changed identity key is likewise replacement, not state loss. Content projection is one-time:
-    children you author between the tags are moved into the rendered region on first connect and
-    never re-captured. Nothing here ships an adapter or wrapper library; where a framework needs an
-    escape hatch, it is the three lines above.
+    on upgrade. A conditional block (<code>&#123;#if&#125;</code>, <code>v-if</code>, a React
+    conditional) <em>re-creates</em> the element with fresh state when it comes back; the reconnect
+    contract that preserves state applies to the same node being re-inserted, which no vdom host does
+    on its own. A changed identity key is likewise replacement, not state loss. Content projection
+    is one-time: children you author between the tags are moved into the rendered region on first
+    connect and never re-captured. Nothing here ships an adapter or wrapper library; where a
+    framework needs an escape hatch, it is the three lines above.
   </p>
 
+  <MovedSections page="/coming-from-react/" />
+
   <style>
-    .notice {
-      display: block;
-      margin: 1rem 0 1.5rem;
-      padding: 0.85rem 1rem;
-      border: 1px solid var(--docs-border);
-      border-left: 3px solid var(--docs-accent);
-      border-radius: 4px;
-      background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
-    }
     .tablewrap {
       overflow-x: auto;
     }
