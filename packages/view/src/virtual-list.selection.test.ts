@@ -213,7 +213,8 @@ describe('VirtualList — multi-selection set (a11y)', () => {
         ctrlKey: true,
       })
     );
-    expect(list.selectedRanks).toEqual([1]);
+    // Nothing was selected, so the cursor row (0) stays selected beside the clicked one.
+    expect(list.selectedRanks).toEqual([0, 1]);
     expect(activates).toHaveLength(0); // modifier-select does not open the row
 
     rowHost(4).dispatchEvent(

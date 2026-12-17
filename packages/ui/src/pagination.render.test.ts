@@ -43,12 +43,12 @@ describe('pagination — visible Previous/Next text', () => {
 });
 
 describe('pagination — zero pages', () => {
-  it('pageCount 0 renders no "of 0" and disables both controls', () => {
+  it('pageCount 0 renders no "of 0" and marks both controls aria-disabled', () => {
     const c = mount({ page: 1, pageCount: 0 });
     expect(c.textContent).not.toContain('of 0');
     expect(c.querySelector('[data-pagination-compact]')).toBeNull();
-    expect(byName(c, 'Previous page')?.disabled).toBe(true);
-    expect(byName(c, 'Next page')?.disabled).toBe(true);
+    expect(byName(c, 'Previous page')?.getAttribute('aria-disabled')).toBe('true');
+    expect(byName(c, 'Next page')?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('still shows "Page N of M" when there are pages', () => {

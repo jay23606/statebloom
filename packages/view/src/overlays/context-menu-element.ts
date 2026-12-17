@@ -19,6 +19,11 @@
 // </sb-context-menu>
 // ```
 //
+// Pointer and touch access. The trigger is announced as a button, so a click on it opens the menu too
+// (a second click closes it). Touch has no right-click, and iOS Safari sends no `contextmenu` on a
+// long press, so a touch or pen contact held for `LONG_PRESS_MS` without moving more than
+// `LONG_PRESS_SLOP_PX` opens it at the contact point; the click that follows that press is swallowed.
+//
 // Keyboard access. Right-click, the ContextMenu key and Shift+F10 all open the menu. `onContextMenu`
 // must tolerate being called while open (close, then reopen at the new reference), because browsers
 // also synthesize `contextmenu` for those keys; `onTriggerKeydown` is still required.
@@ -36,12 +41,19 @@ import { AnchorController, type Placement, type VirtualElement } from '../anchor
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent } from './menu-level.js';
+import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
   setPopoverVisible,
 } from './popover-visibility.js';
+
+/** How long a touch or pen contact must be held on the trigger to open the menu. */
+const LONG_PRESS_MS = 500;
+/** How far (CSS px) the contact may move during that time and still count as a long press. */
+const LONG_PRESS_SLOP_PX = 10;
+/** Controls inside the trigger that keep their own click and press (a row with a button in it). */
+const NESTED_CONTROL = 'a[href], button, input, select, textarea, summary, [role="button"]';
 
 /** A floating-ui virtual element pinned at a fixed viewport point: the right-click anchor. `x`/`y`
  * are `MouseEvent.clientX`/`clientY` (already viewport-relative, matching `AnchorController`'s default
@@ -70,6 +82,17 @@ export class ContextMenuElement extends HTMLElementBase {
   // The anchor's `reference` below reads it to pick pointer-point vs. trigger-box anchoring for this
   // open. See the module header's "Anchoring" section.
   private pointerRef: VirtualElement | null = null;
+  // The touch or pen contact that may become a long press: its pointer and where it started.
+  private press: { readonly id: number; readonly x: number; readonly y: number } | null = null;
+  private pressTimer: ReturnType<typeof setTimeout> | undefined;
+  // Set when a long press opened the menu, so the click that ends the same contact does not toggle it
+  // shut again. Cleared by that click, or by the next `pointerdown`.
+  private swallowClick = false;
+  // The target of the last pointer press the outside-dismissal looked at while the menu was open. A
+  // press on the trigger closes the menu on `pointerdown`, before the click it starts; the trigger's
+  // own `pointerdown` handler reads this to know that click must not open the menu again.
+  private outsidePress: Node | null = null;
+  private pressClosedMenu = false;
 
   private readonly anchor = new AnchorController(null, {
     floating: () => this.content,
@@ -125,12 +148,17 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-expanded', 'false');
 
     for (const item of this.items()) {
-      item.setAttribute('role', 'menuitem');
+      ensureMenuItemRole(item);
       item.setAttribute('tabindex', '-1');
     }
 
     this.trigger.addEventListener('contextmenu', this.onContextMenu);
     this.trigger.addEventListener('keydown', this.onTriggerKeydown);
+    this.trigger.addEventListener('click', this.onTriggerClick);
+    this.trigger.addEventListener('pointerdown', this.onPointerDown);
+    this.trigger.addEventListener('pointermove', this.onPointerMove);
+    this.trigger.addEventListener('pointerup', this.cancelPress);
+    this.trigger.addEventListener('pointercancel', this.cancelPress);
     this.disposeContent?.();
     this.disposeContent = bindMenuContent(this.content, {
       close: (restoreFocus) => this.close(restoreFocus),
@@ -143,6 +171,13 @@ export class ContextMenuElement extends HTMLElementBase {
   public disconnectedCallback(): void {
     this.trigger?.removeEventListener('contextmenu', this.onContextMenu);
     this.trigger?.removeEventListener('keydown', this.onTriggerKeydown);
+    this.trigger?.removeEventListener('click', this.onTriggerClick);
+    this.trigger?.removeEventListener('pointerdown', this.onPointerDown);
+    this.trigger?.removeEventListener('pointermove', this.onPointerMove);
+    this.trigger?.removeEventListener('pointerup', this.cancelPress);
+    this.trigger?.removeEventListener('pointercancel', this.cancelPress);
+    this.cancelPress();
+    this.swallowClick = false;
     this.disposeContent?.();
     this.disposeContent = null;
     this.disposeOutside?.();
@@ -164,6 +199,71 @@ export class ContextMenuElement extends HTMLElementBase {
     event.preventDefault();
     if (this.open) this.close(false);
     this.pointerRef = pointerReference(event.clientX, event.clientY, this.trigger ?? undefined);
+    this.openMenu(0);
+  };
+
+  // A click on the trigger opens the menu. A pointer press on the trigger while the menu is open
+  // already closed it on `pointerdown` (the outside-press dismissal), so that click is swallowed: the
+  // trigger toggles. A click with no pointer press (`detail` 0: assistive technology, `click()`) on an
+  // open menu closes it. Anchored at the pointer for a real click, at the trigger's box for a click with no position (a
+  // synthetic `click()`, or assistive technology). Ctrl+click is the macOS right-click, which also
+  // sends `contextmenu`; a click on a control nested in the trigger belongs to that control.
+  private readonly onTriggerClick = (event: MouseEvent): void => {
+    const swallow = this.swallowClick || (event.detail > 0 && this.pressClosedMenu);
+    this.swallowClick = false;
+    this.pressClosedMenu = false;
+    if (swallow) return;
+    if (event.ctrlKey || this.isNestedControl(event.target)) return;
+    if (this.open) {
+      this.close(true);
+      return;
+    }
+    this.pointerRef =
+      event.detail > 0
+        ? pointerReference(event.clientX, event.clientY, this.trigger ?? undefined)
+        : null;
+    this.openMenu(0);
+  };
+
+  private isNestedControl(target: EventTarget | null): boolean {
+    const control = (target as Element | null)?.closest?.(NESTED_CONTROL);
+    return Boolean(control && control !== this.trigger && this.trigger?.contains(control));
+  }
+
+  // Long press, touch and pen only: a held mouse button is not a context-menu gesture.
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    this.swallowClick = false;
+    this.pressClosedMenu =
+      this.outsidePress !== null && Boolean(this.trigger?.contains(this.outsidePress));
+    this.outsidePress = null;
+    this.cancelPress();
+    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+    if (!event.isPrimary || event.button !== 0 || this.isNestedControl(event.target)) return;
+    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    this.pressTimer = setTimeout(this.onLongPress, LONG_PRESS_MS);
+  };
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    const { press } = this;
+    if (!press || event.pointerId !== press.id) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP_PX) {
+      this.cancelPress();
+    }
+  };
+
+  private readonly cancelPress = (): void => {
+    clearTimeout(this.pressTimer);
+    this.pressTimer = undefined;
+    this.press = null;
+  };
+
+  private readonly onLongPress = (): void => {
+    const { press } = this;
+    this.cancelPress();
+    if (!press) return;
+    this.swallowClick = true;
+    if (this.open) this.close(false);
+    this.pointerRef = pointerReference(press.x, press.y, this.trigger ?? undefined);
     this.openMenu(0);
   };
 
@@ -207,7 +307,10 @@ export class ContextMenuElement extends HTMLElementBase {
     setPopoverVisible(content, true);
     this.anchor.start();
     this.disposeOutside ??= listenOutsidePointer(
-      (target) => content.contains(target),
+      (target) => {
+        this.outsidePress = target;
+        return content.contains(target);
+      },
       () => this.close(false)
     );
     applyRovingHighlight(this.items(), focusIndex);

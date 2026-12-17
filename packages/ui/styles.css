@@ -1698,11 +1698,20 @@
 .has-\[\:user-invalid\]\:ring-\[color\:var\(--danger-strong\)\]:has(:is(:user-invalid)) {
   --tw-ring-color: var(--danger-strong);
 }
+.aria-disabled\:pointer-events-none[aria-disabled='true'] {
+  pointer-events: none;
+}
 .aria-disabled\:cursor-not-allowed[aria-disabled='true'] {
   cursor: not-allowed;
 }
+.aria-disabled\:border-transparent[aria-disabled='true'] {
+  border-color: transparent;
+}
 .aria-disabled\:text-text-muted[aria-disabled='true'] {
   color: var(--text-muted);
+}
+.aria-disabled\:opacity-50[aria-disabled='true'] {
+  opacity: 50%;
 }
 @media (hover: hover) {
   .aria-disabled\:hover\:bg-transparent[aria-disabled='true']:hover {

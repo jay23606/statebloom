@@ -72,24 +72,37 @@ describe('pagination — aria-current on exactly the current page', () => {
 });
 
 describe('pagination — prev/next disabled state at the ends', () => {
-  it('disables Previous on page 1, enables it otherwise', () => {
+  const ariaDisabled = (el: HTMLElement | null | undefined): string | null | undefined =>
+    el?.getAttribute('aria-disabled');
+
+  it('marks Previous aria-disabled on page 1, and not otherwise', () => {
     const first = mount(pagination({ page: 1, pageCount: 10 }));
     const prevOnFirst = first.querySelector<HTMLButtonElement>('[aria-label="Previous page"]');
-    expect(prevOnFirst?.disabled).toBe(true);
+    expect(ariaDisabled(prevOnFirst)).toBe('true');
 
     const middle = mount(pagination({ page: 5, pageCount: 10 }));
     const prevOnMiddle = middle.querySelector<HTMLButtonElement>('[aria-label="Previous page"]');
-    expect(prevOnMiddle?.disabled).toBe(false);
+    expect(ariaDisabled(prevOnMiddle)).toBeNull();
   });
 
-  it('disables Next on the last page, enables it otherwise', () => {
+  it('marks Next aria-disabled on the last page, and not otherwise', () => {
     const last = mount(pagination({ page: 10, pageCount: 10 }));
     const nextOnLast = last.querySelector<HTMLButtonElement>('[aria-label="Next page"]');
-    expect(nextOnLast?.disabled).toBe(true);
+    expect(ariaDisabled(nextOnLast)).toBe('true');
 
     const middle = mount(pagination({ page: 5, pageCount: 10 }));
     const nextOnMiddle = middle.querySelector<HTMLButtonElement>('[aria-label="Next page"]');
-    expect(nextOnMiddle?.disabled).toBe(false);
+    expect(ariaDisabled(nextOnMiddle)).toBeNull();
+  });
+
+  it('keeps the end controls focusable: aria-disabled, never the native disabled attribute', () => {
+    const el = mount(pagination({ page: 1, pageCount: 1 }));
+    for (const name of ['Previous page', 'Next page']) {
+      const button = el.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+      expect(button.disabled).toBe(false);
+      button.focus();
+      expect(document.activeElement).toBe(button);
+    }
   });
 
   it('accepts caller-supplied prev/next labels', () => {
@@ -127,10 +140,12 @@ describe('pagination — click wiring calls onPageChange with the right number',
     expect(onPageChange).toHaveBeenCalledWith(6);
   });
 
-  it('a disabled Previous/Next never fires a click handler (native disabled semantics)', () => {
+  it('a disabled Previous/Next never fires a click handler', () => {
     const onPageChange = vi.fn();
-    const el = mount(pagination({ page: 1, pageCount: 10, onPageChange }));
-    el.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')?.click();
+    const first = mount(pagination({ page: 1, pageCount: 10, onPageChange }));
+    first.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')?.click();
+    const last = mount(pagination({ page: 10, pageCount: 10, onPageChange }));
+    last.querySelector<HTMLButtonElement>('[aria-label="Next page"]')?.click();
     expect(onPageChange).not.toHaveBeenCalled();
   });
 });

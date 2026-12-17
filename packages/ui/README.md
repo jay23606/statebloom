@@ -1077,7 +1077,13 @@ three.
   child is the label, with `menuLabelClass()`. `<sb-menubar>` finds its items as direct children of
   each popup, so it takes separators but not groups.
 
-The elements have no checkbox or radio items, so there are no classes for them.
+For a checkbox or radio item, set `role="menuitemcheckbox"` or `role="menuitemradio"` on the item and
+keep its `aria-checked` current in your click handler. The elements keep that role (every other item
+becomes `menuitem`), and activating such an item runs your handler without closing the menu, so a
+"Show grid" toggle or a "Sort by" set can be changed more than once. `menuItemClass()` styles them like
+any other item; it draws no check mark, so add one from `aria-checked`. In all three menus, typing a
+character moves to the next item whose label starts with it; typing it again cycles through the
+matches.
 
 ## `popover` and `tooltip`: the markup the class functions expect
 

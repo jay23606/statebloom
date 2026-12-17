@@ -3,7 +3,7 @@
 import { LATENCY_BUDGET_EXCEEDED } from './diagnostic-registry.js';
 import { emitDiagnostic } from './diagnostics.js';
 import { type BudgetOptions, type BudgetReport, measureBudget } from './latency-budget.js';
-import { beginEdit, moveActiveColumn } from './vlist-editing.js';
+import { beginEdit, moveActiveColumn, setActiveColumn } from './vlist-editing.js';
 import { isSelectionEmpty } from './vlist-identity.js';
 import {
   clearSelection,
@@ -13,6 +13,7 @@ import {
   selectIndex,
   selectRange,
   toggleSelection,
+  toggleSelectionFromPointer,
 } from './vlist-selection.js';
 import { announce, rowAt, viewportHeight, type VListState } from './vlist-state.js';
 
@@ -222,6 +223,8 @@ export interface PointerInput {
 
 /** A touch or pen contact on a row, waiting for its `pointerup` to become a tap. */
 interface PendingTap {
+  /** The key of the editable column the contact started on, or null (another cell, or not a cell). */
+  readonly columnKey: string | null;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly pointerId: number;
@@ -241,7 +244,7 @@ function pressRow<Row>(s: VListState<Row>, rank: number, mods: PressModifiers): 
   if (rank < 0 || rank >= s.count) return;
   // Modifier-clicks build a multi-selection without opening the row.
   if (mods.ctrlKey || mods.metaKey) {
-    toggleSelection(s, rank);
+    toggleSelectionFromPointer(s, rank);
     return;
   }
   if (mods.shiftKey) {
@@ -251,6 +254,38 @@ function pressRow<Row>(s: VListState<Row>, rank: number, mods: PressModifiers): 
   selectIndex(s, rank);
   // A plain tap both moves the cursor and opens the row: touch has no separate "activate" gesture.
   s.options.onActivate?.(s.selected.peek(), rowAt(s, s.selected.peek()));
+}
+
+/** The editable cell `target` sits in: its row's rank and its column's key, or null when the
+ * target is not inside a row, or the cell is not editable. The cells are the row host's element
+ * children, in column order. */
+function editableCellAt<Row>(
+  s: VListState<Row>,
+  target: EventTarget | null
+): { readonly key: string; readonly rank: number } | null {
+  let cell = target as Element | null;
+  const host = cell?.closest<HTMLElement>('[data-rowindex]');
+  if (!cell || !host) return null;
+  while (cell && cell.parentElement !== host) cell = cell.parentElement;
+  if (!cell) return null;
+  const column = s.columns[Array.prototype.indexOf.call(host.children, cell)];
+  const rank = Number(host.dataset.rowindex);
+  return column?.edit && rank >= 0 && rank < s.count ? { key: column.key, rank } : null;
+}
+
+/**
+ * A double-click on an editable cell opens its editor (the mouse counterpart of F2): the click's
+ * `pointerdown` already moved the cursor to the row, and this makes the cell the active one and edits
+ * it. A click with a modifier, or on the open editor or another field in a cell, is not this gesture.
+ */
+export function handleDoubleClick<Row>(s: VListState<Row>, e: MouseEvent): void {
+  if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (s.editing.peek() !== null || fromRowField(e)) return;
+  const hit = editableCellAt(s, e.target);
+  if (hit === null) return;
+  if (hit.rank !== s.selected.peek()) selectIndex(s, hit.rank);
+  setActiveColumn(s, hit.key);
+  beginEdit(s, hit.key);
 }
 
 /**
@@ -283,7 +318,26 @@ export function createPointerInput<Row>(s: VListState<Row>, container: HTMLEleme
     if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) return;
     // A scroll during the contact (a pan, or a tap that only stopped momentum) is not a tap.
     if (container.scrollTop !== tap.scrollTop) return;
+    tapRow(tap);
+  };
+
+  // A tap on an editable cell makes it the active cell; a tap on the active cell of the cursor row
+  // edits it (touch has no double-click or F2). The editing tap does not select or activate the row
+  // again: it is already the cursor row.
+  const tapRow = (tap: PendingTap): void => {
+    const plain = !tap.ctrlKey && !tap.metaKey && !tap.shiftKey;
+    const key = plain ? tap.columnKey : null;
+    if (
+      key !== null &&
+      s.editing.peek() === null &&
+      tap.rank === s.selected.peek() &&
+      s.activeColumn.peek() === key
+    ) {
+      beginEdit(s, key);
+      return;
+    }
     pressRow(s, tap.rank, tap);
+    if (key !== null) setActiveColumn(s, key);
   };
 
   const onCancel = (e: PointerEvent): void => {
@@ -320,6 +374,7 @@ export function createPointerInput<Row>(s: VListState<Row>, container: HTMLEleme
     }
     cancel();
     pending = {
+      columnKey: editableCellAt(s, e.target)?.key ?? null,
       pointerId: e.pointerId,
       rank,
       x: e.clientX,

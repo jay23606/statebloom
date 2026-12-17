@@ -8,13 +8,18 @@
 //   - Buttons are native `<button>`s styled with `buttonClass({ variant, size })`, not `button()`,
 //     which cannot set `aria-current`.
 //   - The current page has `aria-current="page"` and no extra `data-*` (ADR-0008).
+//   - Previous/Next at the first/last page (or with no pages) carry `aria-disabled="true"`, never the
+//     native `disabled`, and bind no click: a button the user just pressed keeps keyboard focus
+//     instead of dropping it to `<body>`, as `button({ loading })` does.
+//   - The page buttons are keyed by page number, so when the window shifts (1 … 5 6 7 … 12 after
+//     choosing 7 becomes 1 … 6 7 8 … 12) focus stays on the button for the page that was chosen.
 //   - Previous/Next are text labels, not icons. Default copy is neutral and never contains "!";
 //     every label is caller-overridable.
 //   - Reflow: the `<nav>` is a full-width `@container`. The numbered range and the compact
 //     "Page N of M" `<li>` are both always rendered; container-query variants hide one with
 //     `display: none`, never `visibility: hidden`. Previous/Next stay visible at every width. The
 //     compact label is text, not a button.
-import { html, ifDefined, nothing, type TemplateResult } from '@statebloom/view/view';
+import { html, ifDefined, keyedRepeat, nothing, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 import { buttonClass } from './button.js';
 
@@ -183,6 +188,11 @@ const ellipsisClass = 'inline-flex min-w-8 items-center justify-center px-1 text
 // `data-pagination-compact`); above it, the reverse. Two opposite variants of one threshold, so
 // exactly one group is visible/operable at a time; Previous/Next carry neither class and are
 // always visible.
+// Previous/Next at the ends stay focusable (`aria-disabled`, not the native `disabled`, which drops
+// focus from a button the user just pressed), so they get the native disabled look here and their
+// click is not bound.
+const endButtonDisabledClass =
+  'aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:border-transparent';
 const rangeItemClass = 'hidden @sb-sm:list-item';
 const compactItemClass = '@sb-sm:hidden';
 
@@ -218,40 +228,48 @@ export function pagination(options: PaginationOptions): TemplateResult {
   const clampedPage = Math.min(Math.max(page, 1), Math.max(pageCount, 1));
   const isFirst = clampedPage <= 1;
   const isLast = clampedPage >= pageCount;
-  const items = paginationRange({ page: clampedPage, pageCount, siblingCount });
+  // Keyed by page number, so a page's button is the same element before and after the window shifts
+  // and keyboard focus stays on the page the user chose. The ellipses are keyed by the page they
+  // follow.
+  const keyedItems = paginationRange({ page: clampedPage, pageCount, siblingCount }).map(
+    (item, i, all) => ({ item, key: item === 'ellipsis' ? `…${all[i - 1]}` : item })
+  );
 
   return html`<nav aria-label=${label} class=${cn(navBase, extra)} data-testid=${testId ?? nothing}>
     <ul class=${listBase}>
       <li>
         <button
+          aria-disabled=${ifDefined(isFirst ? 'true' : undefined)}
           aria-label=${prevLabel}
-          class=${buttonClass({ size: 'sm', variant: 'ghost' })}
-          ?disabled=${isFirst}
+          class=${buttonClass({ class: endButtonDisabledClass, size: 'sm', variant: 'ghost' })}
           type="button"
-          @click=${() => onPageChange?.(clampedPage - 1)}
+          @click=${isFirst ? nothing : () => onPageChange?.(clampedPage - 1)}
         >
           ${prevText}
         </button>
       </li>
-      ${items.map((item) =>
-        item === 'ellipsis'
-          ? html`<li class=${rangeItemClass} data-pagination-range>
-              <span aria-hidden="true" class=${ellipsisClass}>&hellip;</span>
-            </li>`
-          : html`<li class=${rangeItemClass} data-pagination-range>
-              <button
-                aria-current=${ifDefined(item === clampedPage ? 'page' : undefined)}
-                aria-label=${pageLabel(item)}
-                class=${buttonClass({
-                  size: 'sm',
-                  variant: item === clampedPage ? 'primary' : 'outline',
-                })}
-                type="button"
-                @click=${() => onPageChange?.(item)}
-              >
-                ${item}
-              </button>
-            </li>`
+      ${keyedRepeat(
+        keyedItems,
+        (entry) => entry.key,
+        ({ item }) =>
+          item === 'ellipsis'
+            ? html`<li class=${rangeItemClass} data-pagination-range>
+                <span aria-hidden="true" class=${ellipsisClass}>&hellip;</span>
+              </li>`
+            : html`<li class=${rangeItemClass} data-pagination-range>
+                <button
+                  aria-current=${ifDefined(item === clampedPage ? 'page' : undefined)}
+                  aria-label=${pageLabel(item)}
+                  class=${buttonClass({
+                    size: 'sm',
+                    variant: item === clampedPage ? 'primary' : 'outline',
+                  })}
+                  type="button"
+                  @click=${() => onPageChange?.(item)}
+                >
+                  ${item}
+                </button>
+              </li>`
       )}
       ${
         pageCount < 1
@@ -262,11 +280,11 @@ export function pagination(options: PaginationOptions): TemplateResult {
       }
       <li>
         <button
+          aria-disabled=${ifDefined(isLast ? 'true' : undefined)}
           aria-label=${nextLabel}
-          class=${buttonClass({ size: 'sm', variant: 'ghost' })}
-          ?disabled=${isLast}
+          class=${buttonClass({ class: endButtonDisabledClass, size: 'sm', variant: 'ghost' })}
           type="button"
-          @click=${() => onPageChange?.(clampedPage + 1)}
+          @click=${isLast ? nothing : () => onPageChange?.(clampedPage + 1)}
         >
           ${nextText}
         </button>
