@@ -386,7 +386,7 @@ export const formClasses = {
     'rounded-control border border-[color:var(--danger-strong)] bg-[color:var(--danger-soft)] p-3 text-sm text-[color:var(--danger-soft-text)]',
   help: 'text-xs text-[color:var(--text-muted)]',
   input:
-    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   invalid: 'border-[color:var(--danger-strong)]',
   // The same visual treatment as `.invalid` above, but selector-gated rather than JS-toggled:
   // static in the class string, painted only while the browser's own `:user-invalid` matches
@@ -402,9 +402,9 @@ export const formClasses = {
   invalidText: 'text-xs font-medium text-[color:var(--danger-soft-text)]',
   label: 'text-sm font-semibold text-[color:var(--app-fg)]',
   select:
-    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   textarea:
-    'flex min-h-[110px] w-full resize-y rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex min-h-[110px] w-full resize-y rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
 } as const;
 
 /**
