@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit-html';
 import { createLazyComponent } from './lazy-component.js';
+import { effect } from './signals.js';
 import { defineElement } from './define-element.js';
 import { defineView } from './define-view.js';
 import {
@@ -50,6 +51,38 @@ describe('createLazyComponent', () => {
     expect(lazy.loading()).toBe(false);
     expect(lazy.data()).toBe('widget');
     expect(lazy.error()).toBeUndefined();
+  });
+
+  // #94: `data` and `loading` (and `error` and `loading`) are written as pairs. A reader of both
+  // must run once per transition and never see the new value while `loading` is still stale.
+  it('a reader of data and loading runs once when a load commits, never with new data and loading still true (#94)', async () => {
+    const lazy = createLazyComponent<string>(() => Promise.resolve('widget'));
+    const seen: Array<[string | undefined, boolean]> = [];
+    const dispose = effect(() => {
+      seen.push([lazy.data(), lazy.loading()]);
+    });
+    await lazy.load();
+    dispose();
+    expect(seen).toEqual([
+      [undefined, false],
+      [undefined, true],
+      ['widget', false],
+    ]);
+  });
+
+  it('a reader of error and loading runs once when a load fails, never with the error set and loading still true (#94)', async () => {
+    const lazy = createLazyComponent<string>(() => Promise.reject(new Error('boom')));
+    const seen: Array<[boolean, boolean]> = [];
+    const dispose = effect(() => {
+      seen.push([lazy.error() !== undefined, lazy.loading()]);
+    });
+    await expect(lazy.load()).rejects.toThrow('boom');
+    dispose();
+    expect(seen).toEqual([
+      [false, false],
+      [false, true],
+      [true, false],
+    ]);
   });
 
   it('load() passes the loader a fresh, non-aborted AbortSignal', async () => {

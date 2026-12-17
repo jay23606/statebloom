@@ -42,6 +42,7 @@ import { CompoundHostElement } from '../compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from '../context.js';
 import { defineElement, getTagPrefix } from '../define-element.js';
 import {
+  batch,
   computed,
   effect,
   readonly,
@@ -450,8 +451,10 @@ export class SelectElement extends CompoundHostElement {
       const nextValues = current.includes(value)
         ? current.filter((v) => v !== value)
         : [...current, value];
-      this.#selectedSig.set(nextValues);
-      this.#highlightedSig.set(value);
+      batch(() => {
+        this.#selectedSig.set(nextValues);
+        this.#highlightedSig.set(value);
+      });
       this.#emitChange(value);
       // Multiple keeps the listbox open (APG multi-select); anchor stays live.
     } else {
