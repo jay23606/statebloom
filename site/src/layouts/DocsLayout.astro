@@ -42,9 +42,15 @@
 //   - "Accessible Components" -> src/pages/accessibility.astro, served at /accessibility/: the
 //     adopter-facing guide to building components that clear the bar the shipped primitives meet.
 //     Getting Started's "Where to next" links it too.
-// A new top-level doc page needs its own src/pages/<slug>.astro and a matching <a> below (or one
-// in the "Concepts & Migrating" group, if it is another framework translation); nothing else in
-// this layout needs to change.
+// A new top-level doc page needs its own src/pages/<slug>.astro and a matching entry in `links`
+// below (or one in the "Concepts & Migrating" group, if it is another framework translation);
+// nothing else in this layout needs to change.
+//
+// Bypass blocks (SC 2.4.1): the first focusable element on every page is the "Skip to content"
+// link, which targets `<main id="main" tabindex="-1">`. The header nav is labelled "Primary" and
+// marks the link for the current page with `aria-current="page"`.
+// scripts/statebloom-guards/docs-site-build-output.mjs checks both in the built pages. The site has
+// no runtime dependency on @statebloom/view, so this is plain markup rather than its `skipLink()`.
 import { PUBLIC_REPO } from '../../scripts/lib/public-repo.mjs';
 
 interface Props {
@@ -60,6 +66,39 @@ const {
   description = "StateBloom is a standalone frontend runtime and component library: custom elements, lit-html and signals. Pre-release, not yet on npm.",
   mdSourceHref,
 } = Astro.props;
+
+type NavLink = { href: string; label: string };
+const links: Array<NavLink | { group: string; links: NavLink[] }> = [
+  { href: '/', label: 'Home' },
+  { href: '/components/', label: 'Component Gallery' },
+  { href: '/getting-started/', label: 'Getting Started' },
+  { href: '/context/', label: "Where's context?" },
+  { href: '/diagnostics/', label: 'Diagnostics' },
+  { href: '/security/', label: 'Security model' },
+  {
+    group: 'Concepts & Migrating',
+    links: [
+      { href: '/concepts/', label: 'StateBloom Concepts' },
+      { href: '/coming-from-react/', label: 'Coming from React' },
+      { href: '/coming-from-vue/', label: 'Coming from Vue' },
+      { href: '/coming-from-svelte/', label: 'Coming from Svelte' },
+      { href: '/coming-from-angular/', label: 'Coming from Angular' },
+      { href: '/coming-from-solid/', label: 'Coming from Solid' },
+      { href: '/comparison/', label: 'Compared with Lit, Solid, Preact' },
+    ],
+  },
+  { href: '/theming/', label: 'Theming & Tokens' },
+  { href: '/content-projection/', label: 'Content & Slots' },
+  { href: '/overrides/', label: 'Overrides' },
+  { href: '/editor-support/', label: 'Editor Support' },
+  { href: '/accessibility/', label: 'Accessible Components' },
+  { href: '/local-first-sync/', label: 'Sync Policy' },
+  { href: '/api-reference/', label: 'API Reference' },
+  { href: '/tutorial/', label: 'Tutorial' },
+];
+// Compare with a trailing slash on both sides so `/theming` and `/theming/` both match.
+const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
+const isCurrent = (href: string) => withSlash(Astro.url.pathname) === href;
 const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
 ---
 <!doctype html>
@@ -74,37 +113,25 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
     )}
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
       <a class="brand" href="/">StateBloom docs</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/components/">Component Gallery</a>
-        <a href="/getting-started/">Getting Started</a>
-        <a href="/context/">Where's context?</a>
-        <a href="/diagnostics/">Diagnostics</a>
-        <a href="/security/">Security model</a>
-        <span class="nav-group" role="group" aria-label="Concepts & Migrating">
-          <span class="nav-group-label">Concepts &amp; Migrating</span>
-          <a href="/concepts/">StateBloom Concepts</a>
-          <a href="/coming-from-react/">Coming from React</a>
-          <a href="/coming-from-vue/">Coming from Vue</a>
-          <a href="/coming-from-svelte/">Coming from Svelte</a>
-          <a href="/coming-from-angular/">Coming from Angular</a>
-          <a href="/coming-from-solid/">Coming from Solid</a>
-          <a href="/comparison/">Compared with Lit, Solid, Preact</a>
-        </span>
-        <a href="/theming/">Theming & Tokens</a>
-        <a href="/content-projection/">Content & Slots</a>
-        <a href="/overrides/">Overrides</a>
-        
-        <a href="/editor-support/">Editor Support</a>
-        <a href="/accessibility/">Accessible Components</a>
-        <a href="/local-first-sync/">Sync Policy</a>
-        <a href="/api-reference/">API Reference</a>
-        <a href="/tutorial/">Tutorial</a>
+      <nav aria-label="Primary">
+        {links.map((item) =>
+          'group' in item ? (
+            <span class="nav-group" role="group" aria-label={item.group}>
+              <span class="nav-group-label">{item.group}</span>
+              {item.links.map((link) => (
+                <a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>{link.label}</a>
+              ))}
+            </span>
+          ) : (
+            <a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
+          )
+        )}
       </nav>
     </header>
-    <main>
+    <main id="main" tabindex="-1">
       <slot />
     </main>
     <footer class="site-footer">
@@ -144,6 +171,24 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
           sans-serif;
         color: var(--docs-fg);
         background: var(--docs-bg);
+      }
+      /* Bypass link: off-screen until it takes focus, then pinned to the top start corner above
+         everything else. */
+      .skip {
+        position: absolute;
+        inset-block-start: 0.5rem;
+        inset-inline-start: 0.5rem;
+        z-index: 10;
+        padding: 0.5rem 1rem;
+        border: 2px solid var(--docs-accent);
+        border-radius: 4px;
+        background: var(--docs-bg);
+        color: var(--docs-fg);
+        font-weight: 600;
+        transform: translateY(-200%);
+      }
+      .skip:focus {
+        transform: none;
       }
       .site-header {
         display: flex;
@@ -185,6 +230,11 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
       }
       a {
         color: var(--docs-accent);
+      }
+      /* The skip link's target takes programmatic focus only; a ring around the whole page body
+         would not mark anything useful. */
+      main:focus {
+        outline: none;
       }
       main {
         max-width: 64rem;
