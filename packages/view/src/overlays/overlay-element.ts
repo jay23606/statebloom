@@ -224,16 +224,39 @@ function focusMainLandmark(): void {
 // Chrome), so every open overlay holds a counted lock on the root's inline `overflow`: the first
 // holder saves the author's value and writes `hidden`, the last release restores it. Counted, not
 // per-instance save/restore, so nested modals closing in any order never restore a stale `hidden`.
+//
+// `overflow: hidden` removes a classic (space-taking) scrollbar, which would widen the page and
+// shift its content sideways on every open and close. When the page shows one, the first holder
+// also writes `scrollbar-gutter: stable`, which keeps the scrollbar's space reserved while it is
+// gone. It reserves the space for the viewport itself, so in-flow, sticky and fixed content all stay
+// put, on whichever side the engine draws the scrollbar; a `padding-inline-end` of the scrollbar's
+// width would still let `position: fixed` content (a header with `right: 0`) move. Overlay
+// scrollbars take no space, so nothing is written for them. `scrollbar-gutter` is Baseline newly
+// available: an engine without it keeps the shift
+// (scripts/statebloom-guards/baseline-fallback-expiries.tsv).
 let scrollLocks = 0;
 let savedRootOverflow = '';
+/** The author's inline `scrollbar-gutter`, saved when the lock wrote its own; `null` when it did
+ * not. */
+let savedRootGutter: string | null = null;
 function acquireScrollLock(): void {
-  if (scrollLocks++ === 0) {
-    savedRootOverflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
+  if (scrollLocks++ !== 0) return;
+  const root = document.documentElement;
+  savedRootOverflow = root.style.overflow;
+  if (window.innerWidth > root.clientWidth && 'scrollbarGutter' in root.style) {
+    savedRootGutter = root.style.getPropertyValue('scrollbar-gutter');
+    root.style.setProperty('scrollbar-gutter', 'stable');
   }
+  root.style.overflow = 'hidden';
 }
 function releaseScrollLock(): void {
-  if (--scrollLocks === 0) document.documentElement.style.overflow = savedRootOverflow;
+  if (--scrollLocks !== 0) return;
+  const root = document.documentElement;
+  root.style.overflow = savedRootOverflow;
+  if (savedRootGutter !== null) {
+    root.style.setProperty('scrollbar-gutter', savedRootGutter);
+    savedRootGutter = null;
+  }
 }
 
 const SIZE_CLASS: Record<OverlaySize, string> = {
