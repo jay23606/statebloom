@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +48,53 @@ describe('styles.css (no-build island stylesheet)', () => {
     // see that file's comment for why it is safe alongside "reset-free by design".
     const css = readFileSync(stylesPath, 'utf8');
     expect(css).toMatch(/\*,\s*::before,\s*::after\s*\{[^}]*box-sizing:\s*border-box/);
+  });
+
+  it('builds only from the component sources, never from prose in the directory it is run from', () => {
+    // Tailwind's automatic source detection scans the directory the CLI runs in. The entry turns it
+    // off (`source(none)` on the utilities import), so a class written only in a README there must
+    // not become a rule, while the classes the components emit still do. The scratch directory
+    // stands in for the package root; the real entry is imported from it by absolute path.
+    const dir = mkdtempSync(join(tmpdir(), 'statebloom-ui-source-scan-'));
+    try {
+      writeFileSync(
+        join(dir, 'README.md'),
+        'A class named only here: `px-77` and `bg-accent-strong`.\n'
+      );
+      writeFileSync(
+        join(dir, 'planted.test.ts'),
+        "export const planted = 'z-dev duration-slow';\n"
+      );
+      const entry = fileURLToPath(new URL('./styles.entry.css', import.meta.url));
+      writeFileSync(join(dir, 'entry.css'), `@import ${JSON.stringify(entry)};\n`);
+      const tailwindcss = fileURLToPath(
+        new URL('./node_modules/.bin/tailwindcss', import.meta.url)
+      );
+      const built = spawnSync(tailwindcss, ['-i', 'entry.css', '-o', '-'], {
+        cwd: dir,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      expect(built.status, built.stderr).toBe(0);
+      expect(built.stdout).not.toMatch(/\.px-77\b/);
+      expect(built.stdout).not.toMatch(/\.bg-accent-strong\b/);
+      expect(built.stdout).not.toMatch(/\.z-dev\b/);
+      expect(built.stdout).not.toMatch(/\.duration-slow\b/);
+      // Component classes (packages/ui/src and packages/view/src) still reach the output.
+      expect(built.stdout).toMatch(/\.px-3\s*\{/);
+      expect(built.stdout).toMatch(/\.ps-5\s*\{/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('does not contain classes that only the README and DESIGN.md mention', () => {
+    // `px-10`, `bg-accent-strong`, `duration-slow` and `z-dev` appear in packages/ui prose as
+    // examples of classes the closed island stylesheet does not carry.
+    const css = readFileSync(stylesPath, 'utf8');
+    for (const name of ['px-10', 'bg-accent-strong', 'duration-slow', 'z-dev']) {
+      expect(css).not.toMatch(new RegExp(`\\.${name}\\s*\\{`));
+    }
   });
 
   it('carries the generated-file banner (scripts/gen-ui-styles.mjs prepends it)', () => {
