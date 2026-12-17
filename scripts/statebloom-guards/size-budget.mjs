@@ -1,31 +1,36 @@
 #!/usr/bin/env node
-// scripts/statebloom-guards/size-budget.mjs — hold `@statebloom/view/view` to the gzip budget in
-// `packages/view/size-budget.json` (`entryGzipBytes`).
+// scripts/statebloom-guards/size-budget.mjs — hold each budgeted package entry point to its gzip
+// budget. A package's budgets are in its `size-budget.json` (`packages/view/size-budget.json`,
+// `packages/ui/size-budget.json`): `{ "entries": { "<exports subpath>": <gzip bytes>, … } }`.
 //
 // Usage: node scripts/statebloom-guards/size-budget.mjs [--root <dir>]   (pnpm run check:size-budget)
-// Exit: 0 within the budget; 1 over budget, or so far under it that the budget no longer binds;
-//       2 the check could not run (no built entry, a malformed budget file).
-// Needs `packages/view` built (`pnpm --filter @statebloom/view build`): it measures `dist/view.js`.
+// Exit: 0 every entry within its budget; 1 an entry over budget, or so far under it that the budget
+//       no longer binds; 2 the check could not run (a missing built entry, a malformed budget file,
+//       a subpath the package does not export).
+// Needs the budgeted packages built (`pnpm --filter @statebloom/ui... build`): it measures their
+// `dist/` files.
 //
-// What is measured, defined here once (the view README and DESIGN.md say the same): esbuild bundles
-// `packages/view/dist/view.js` for the browser as one ES module with nothing external (so `lit-html`
-// is counted), minified, `import.meta.env.DEV` false and `PROD` true as in a production build; the
-// size is that output gzipped at level 9.
+// What is measured, defined here once (the view README and DESIGN.md say the same): the file the
+// package's `exports` map resolves the subpath to (its `default` condition) is bundled by esbuild for
+// the browser as one ES module with nothing external (so `lit-html`, `motion` and the
+// `@statebloom/view` entries a `@statebloom/ui` module imports are counted), minified,
+// `import.meta.env.DEV` false and `PROD` true as in a production build; the size is that output
+// gzipped at level 9.
 //
 // Rules: the size may not exceed the budget (remedy: cut the bytes, or raise the budget in the same
 // change and say why). The budget may not exceed the size by more than 10%, so it keeps constraining
-// growth (remedy: lower `entryGzipBytes` to the suggested value, which is the size plus 5%, rounded up
-// to 50 bytes).
+// growth (remedy: lower the entry's budget to the suggested value, which is the size plus 5%, rounded
+// up to 50 bytes).
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { parseOptions, rootFrom, runGuard, UsageError } from './lib.mjs';
 
-const ENTRY = 'packages/view/dist/view.js';
-const BUDGET_FILE = 'packages/view/size-budget.json';
+/** The packages with budgets, each a `size-budget.json` beside its `package.json`. */
+const BUDGET_FILES = ['packages/view/size-budget.json', 'packages/ui/size-budget.json'];
 /** The budget may exceed the measured size by at most this fraction of the size. */
 export const MAX_SLACK = 0.1;
 /** A suggested replacement budget leaves this fraction of headroom above the size. */
@@ -33,21 +38,53 @@ const SUGGESTED_HEADROOM = 0.05;
 const ROUND_TO = 50;
 
 /**
- * The `entryGzipBytes` of a budget file's text; a positive integer or a thrown `UsageError`.
+ * The budgets in a budget file's text, keyed by `exports` subpath; each a positive integer, or a
+ * thrown `UsageError` naming `file`.
  * @param {string} text
+ * @param {string} file
+ * @returns {Map<string, number>}
  */
-export function parseBudget(text) {
+export function parseBudget(text, file) {
   let data;
   try {
     data = JSON.parse(text);
   } catch (error) {
-    throw new UsageError(`${BUDGET_FILE} is not valid JSON: ${error.message}`);
+    throw new UsageError(`${file} is not valid JSON: ${error.message}`);
   }
-  const bytes = data?.entryGzipBytes;
-  if (!Number.isInteger(bytes) || bytes <= 0) {
-    throw new UsageError(`${BUDGET_FILE}: "entryGzipBytes" must be a positive integer.`);
+  const entries = data?.entries;
+  if (entries === null || typeof entries !== 'object' || Array.isArray(entries)) {
+    throw new UsageError(`${file}: "entries" must map exports subpaths to gzip byte budgets.`);
   }
-  return bytes;
+  const budgets = new Map(Object.entries(entries));
+  if (budgets.size === 0) throw new UsageError(`${file}: "entries" names no entry point.`);
+  for (const [subpath, bytes] of budgets) {
+    if (subpath !== '.' && !subpath.startsWith('./')) {
+      throw new UsageError(`${file}: "${subpath}" is not an exports subpath ("." or "./…").`);
+    }
+    if (!Number.isInteger(bytes) || bytes <= 0) {
+      throw new UsageError(`${file}: the budget of "${subpath}" must be a positive integer.`);
+    }
+  }
+  return budgets;
+}
+
+/**
+ * The package-relative file an `exports` map resolves `subpath` to (the `default` condition),
+ * matching an exact key first and then a single-`*` pattern; `undefined` when none matches.
+ * @param {Record<string, unknown>} exportsMap
+ * @param {string} subpath
+ */
+export function resolveExport(exportsMap, subpath) {
+  const targetOf = (value) => (typeof value === 'string' ? value : value?.default);
+  if (subpath in exportsMap) return targetOf(exportsMap[subpath]);
+  for (const [pattern, value] of Object.entries(exportsMap)) {
+    const [prefix, suffix, ...rest] = pattern.split('*');
+    if (suffix === undefined || rest.length > 0) continue;
+    if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+    const match = subpath.slice(prefix.length, subpath.length - suffix.length);
+    return targetOf(value)?.replace('*', match);
+  }
+  return undefined;
 }
 
 /** The budget to record for a measured size: the size plus 5%, rounded up to 50 bytes. */
@@ -56,24 +93,26 @@ export function suggestedBudget(measured) {
 }
 
 /**
- * Compares a measured gzip size with the budget.
+ * Compares a measured gzip size with the budget. `where` names the budget in the message, e.g.
+ * `"./view" in packages/view/size-budget.json`.
  * @param {number} measured
  * @param {number} budget
+ * @param {string} where
  * @returns {{ ok: boolean, message: string }}
  */
-export function evaluateBudget(measured, budget) {
+export function evaluateBudget(measured, budget, where) {
   const fmt = (n) => n.toLocaleString('en-US');
   const diff = measured - budget;
   if (diff > 0) {
     return {
       ok: false,
-      message: `over budget: ${fmt(measured)} bytes gzip, budget ${fmt(budget)}, ${fmt(diff)} over. Cut bytes, or raise entryGzipBytes in ${BUDGET_FILE} and justify it.`,
+      message: `over budget: ${fmt(measured)} bytes gzip, budget ${fmt(budget)}, ${fmt(diff)} over. Cut bytes, or raise ${where} and justify it.`,
     };
   }
   if (budget > measured * (1 + MAX_SLACK)) {
     return {
       ok: false,
-      message: `budget too loose: ${fmt(measured)} bytes gzip, budget ${fmt(budget)}, ${fmt(-diff)} under (more than ${MAX_SLACK * 100}%). Lower entryGzipBytes in ${BUDGET_FILE} to ${fmt(suggestedBudget(measured))}.`,
+      message: `budget too loose: ${fmt(measured)} bytes gzip, budget ${fmt(budget)}, ${fmt(-diff)} under (more than ${MAX_SLACK * 100}%). Lower ${where} to ${fmt(suggestedBudget(measured))}.`,
     };
   }
   return {
@@ -82,14 +121,10 @@ export function evaluateBudget(measured, budget) {
   };
 }
 
-/** Gzip level 9 size of the minified production bundle of the built entry. */
-export async function measureEntry(root) {
-  const entry = join(root, ENTRY);
-  if (!existsSync(entry)) {
-    throw new UsageError(`${ENTRY} is missing; build packages/view first.`);
-  }
+/** Gzip level 9 size of the minified production bundle of the built entry `file`. */
+export async function measureEntry(file) {
   const { outputFiles } = await build({
-    entryPoints: [entry],
+    entryPoints: [file],
     bundle: true,
     minify: true,
     format: 'esm',
@@ -103,12 +138,29 @@ export async function measureEntry(root) {
 
 async function main(argv) {
   const root = rootFrom(parseOptions(argv, ['root']));
-  const file = join(root, BUDGET_FILE);
-  if (!existsSync(file)) throw new UsageError(`${BUDGET_FILE} is missing.`);
-  const budget = parseBudget(readFileSync(file, 'utf8'));
-  const { ok, message } = evaluateBudget(await measureEntry(root), budget);
-  (ok ? console.log : console.error)(`size-budget: ${message}`);
-  return ok ? 0 : 1;
+  let failed = false;
+  for (const budgetFile of BUDGET_FILES) {
+    const file = join(root, budgetFile);
+    if (!existsSync(file)) throw new UsageError(`${budgetFile} is missing.`);
+    const packageDir = dirname(budgetFile);
+    const manifest = JSON.parse(readFileSync(join(root, packageDir, 'package.json'), 'utf8'));
+    for (const [subpath, budget] of parseBudget(readFileSync(file, 'utf8'), budgetFile)) {
+      const target = resolveExport(manifest.exports ?? {}, subpath);
+      if (target === undefined) {
+        throw new UsageError(`${budgetFile}: ${manifest.name} exports no "${subpath}".`);
+      }
+      const entry = join(packageDir, target);
+      if (!existsSync(join(root, entry))) {
+        throw new UsageError(`${entry} is missing; build ${manifest.name} first.`);
+      }
+      const where = `"${subpath}" in ${budgetFile}`;
+      const { ok, message } = evaluateBudget(await measureEntry(join(root, entry)), budget, where);
+      const name = subpath === '.' ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
+      (ok ? console.log : console.error)(`size-budget: ${name}: ${message}`);
+      if (!ok) failed = true;
+    }
+  }
+  return failed ? 1 : 0;
 }
 
 if (isEntryPoint(import.meta.url)) await runGuard('size-budget', () => main(process.argv.slice(2)));

@@ -690,10 +690,11 @@ shaking fixes this for a bundled consumer but not for a direct CDN or import-map
 A source-text grep cannot catch an edit that re-routes one of the leaf modules through the barrel,
 which is why `pnpm check:create-statebloom-nobuild` checks the built output: it loads the entry in a
 real browser whose import map resolves only `lit-html`, so any other external package fails the
-load. The gzip budget in `size-budget.json` is a proxy for the rule, and the proxy is what gets
-raised when reach is worth the bytes. `pnpm check:size-budget` measures it (the minified production
-bundle of the built entry with `lit-html` included, gzip level 9) and also fails when the budget sits
-more than 10% above the size, so the budget is lowered whenever the entry shrinks.
+load. The `./view` gzip budget in `size-budget.json` is a proxy for the rule, and the proxy is what
+gets raised when reach is worth the bytes. `pnpm check:size-budget` measures it (the minified
+production bundle of the built entry with `lit-html` included, gzip level 9) and also fails when the
+budget sits more than 10% above the size, so the budget is lowered whenever the entry shrinks. The
+same file budgets the root barrel and the other runtime subpaths the same way.
 `text-direction.ts` and `define-element.ts` import nothing, `visually-hidden.ts` imports `cx.js`, and
 `icon.ts` imports `lit-html` and `cx.js`, both already in the graph.
 

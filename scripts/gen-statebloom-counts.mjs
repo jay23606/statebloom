@@ -4,8 +4,8 @@
 //   - `exports`: the documented export count (total and per package), from
 //     `packages/view/help-exports.json`, the index `site/scripts/gen-api-reference.mjs` writes from
 //     the packages' barrels, so it must run after `gen:api`. Stamped into `site/public/llms.txt`.
-//   - `view-entry-budget`: the `@statebloom/view/view` gzip budget in bytes, from
-//     `packages/view/size-budget.json`, the budget the README's "Size budget" section quotes
+//   - `view-entry-budget`: the `@statebloom/view/view` gzip budget in bytes, from the `./view`
+//     entry of `packages/view/size-budget.json`, the budget the README's "Size budget" section quotes
 //     (`pnpm check:size-budget` measures the bundle against it; this script only copies the number). Stamped into `packages/view/README.md`.
 // Run as `gen:counts` in `site/` (so `node scripts/check-statebloom-generated.mjs --write` covers it
 // and `check-statebloom-generated` compares the result to the committed files). A region the file
@@ -34,7 +34,7 @@ const breakdown = [...perPackage]
   .join(', ');
 const exportsText = `${exportsIndex.length} documented exports (${breakdown})`;
 
-const budgetBytes = readJson('packages/view/size-budget.json').entryGzipBytes;
+const budgetBytes = readJson('packages/view/size-budget.json').entries['./view'];
 const budgetText = budgetBytes.toLocaleString('en-US');
 
 const targets = [

@@ -665,16 +665,18 @@ second copy logs one `console.warn` naming both versions; production bundles con
 
 ## Size budget
 
-One entry point carries a byte budget: `@statebloom/view/view`, <!-- generated:view-entry-budget -->15,850<!-- /generated:view-entry-budget --> bytes
-minified + gzip level 9, recorded in `size-budget.json`. `pnpm check:size-budget` measures it: esbuild
-bundles the built `dist/view.js` for the browser as one ES module with nothing external (`lit-html` is
-counted), minified, with `import.meta.env.DEV` false, and the size is that output gzipped at level 9.
-The check fails when the size is over the budget, and when the budget is more than 10% above the size,
-so a shrink gets recorded: lower `entryGzipBytes` to the value the message suggests (the size plus 5%,
-rounded up to 50 bytes). `pnpm check:create-statebloom-nobuild` loads the built entry in a real browser and
+Each entry point that matters carries a byte budget, minified + gzip level 9, recorded per `exports`
+subpath in `size-budget.json`: the root barrel, `/view` (<!-- generated:view-entry-budget -->15,850<!-- /generated:view-entry-budget --> bytes), `/overlays`,
+`/virtual-list`, `/table`, `/context`, `/announcer` and `/anchor`. `@statebloom/ui`'s
+`size-budget.json` does the same for its root entry and for `/input`, the no-build island's graph.
+`pnpm check:size-budget` measures each: esbuild bundles the built file the `exports` map names for the
+browser as one ES module with nothing external (`lit-html`, `motion` and `@floating-ui/dom` are
+counted when the entry reaches them), minified, with `import.meta.env.DEV` false, and the size is that
+output gzipped at level 9. The check fails when a size is over its budget, and when a budget is more
+than 10% above its size, so a shrink gets recorded: lower that entry's budget to the value the message
+suggests (the size plus 5%, rounded up to 50 bytes). `pnpm check:create-statebloom-nobuild` loads the built `/view` entry in a real browser and
 fails when its module graph reaches any external package other than `lit-html` (so
-`@floating-ui/dom` and `motion` stay out), and the `src/*.prod-bundle.test.ts` files fail when a
-dev-only diagnostic reaches a production bundle.
+`@floating-ui/dom` and `motion` stay out), and the `src/*.prod-bundle.test.ts` files fail when a dev-only diagnostic reaches a production bundle.
 
 Numbers from a packaging measurement:
 
@@ -684,7 +686,7 @@ Numbers from a packaging measurement:
 - The package's `exports` map + `sideEffects: false` add nothing to a host bundle: the measured host
   bundle stayed at exactly 1,353,533 bytes, same content hash, with and without them.
 
-No other subpath (`virtual-list`, `signals`, `latency-budget`, the root barrel) has a byte budget.
+`/signals`, `/latency-budget` and `/forms` have no byte budget.
 Release and compatibility rules:
 [ADR-0040, the StateBloom changelog and breaking-change policy](../../adrs/0040-statebloom-changelog-and-pre-1-0-breaking-changes.md).
 

@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // scripts/statebloom-guards/layout-animations.mjs — StateBloom animates composited and paint
 // properties only (opacity, transform, filter, stroke-dashoffset); see packages/view/DESIGN.md.
-// Animating a layout property (width, height, top, left, right, bottom, margin, padding) re-runs
-// layout on every frame instead of compositing a layer.
+// Animating a layout property re-runs layout on every frame instead of compositing a layer.
 //
 // Usage: node scripts/statebloom-guards/layout-animations.mjs [--root <dir>]   (pnpm run check:layout-animations)
 // Exit: 0 clean; 1 a violation; 2 the guard could not run (no source files found).
@@ -11,9 +10,16 @@
 // generated from the sources scanned here) and their .ts/.tsx sources (not tests). It flags:
 //   1. a CSS `transition:` / `transition-property:` declaration naming a layout property;
 //   2. a CSS `@keyframes` block that sets one;
-//   3. a Tailwind `transition-[<layout property>]` utility in a .ts/.tsx file.
-// `min-`/`max-` sizes are not flagged, and neither is `transition-all`, which cannot be told apart
-// statically from a safe use (documented as discouraged, not blocked).
+//   3. a Tailwind `transition-[<layout property>]` utility in a .ts/.tsx file;
+//   4. an object literal in the arguments of an `animate(` call (`el.animate(…)`, Motion's
+//      `animate(…)`, `AnimationController.animate(…)`) with a layout property as a key, in camelCase
+//      (`maxHeight`) or quoted kebab-case (`'max-height'`). Keyframes built elsewhere and passed by
+//      name are not seen.
+// The layout properties: `width`, `height`, `inline-size`, `block-size` and their `max-` forms,
+// `top`/`left`/`right`/`bottom`, `inset`, `margin` and `padding` with their longhands, and
+// `grid-template` with its longhands. `min-` sizes are not flagged, and neither is
+// `transition-all`, which cannot be told apart statically from a safe use (documented as
+// discouraged, not blocked).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +28,14 @@ import { isTestFile, lineOf, listFiles, parseOptions, rootFrom, runGuard } from 
 
 const ROOTS = ['packages/ui', 'packages/view'];
 const GENERATED = new Set(['packages/ui/styles.css']);
-const LAYOUT_PROP = /(?<!min-)(?<!max-)\b(?:width|height|top|left|right|bottom|margin|padding)\b/;
+/** A layout property name, kebab-case. See the header for the list. */
+const LAYOUT_PROPERTY =
+  /^(?:(?:max-)?(?:width|height|inline-size|block-size)|top|left|right|bottom|(?:inset|margin|padding)(?:-[a-z]+)*|grid-template(?:-[a-z]+)?)$/;
+
+/** Whether any whitespace-separated word of `text` is a layout property name. */
+function namesLayoutProperty(text) {
+  return text.split(/[\s,]+/).some((word) => LAYOUT_PROPERTY.test(word));
+}
 
 /**
  * Each `transition`/`transition-property` declaration, at a line start or after `{`/`;`, up to the
@@ -32,7 +45,7 @@ function cssTransitions(source) {
   const hits = [];
   for (const m of source.matchAll(/(?:^|[{;])\s*(transition(?:-property)?\s*:[^;}]*)/gm)) {
     const decl = m[1];
-    if (LAYOUT_PROP.test(decl)) {
+    if (namesLayoutProperty(decl.slice(decl.indexOf(':') + 1))) {
       hits.push({
         line: lineOf(source, m.index + m[0].indexOf(decl)),
         snippet: decl.replaceAll(/\s+/g, ' ').trim(),
@@ -59,7 +72,8 @@ function cssKeyframes(source) {
       }
     }
     const body = source.slice(m.index, i + 1);
-    if (LAYOUT_PROP.test(body.slice(m[0].length))) {
+    const properties = body.slice(m[0].length).matchAll(/([a-z-]+)\s*:/g);
+    if (properties.some(([, name]) => LAYOUT_PROPERTY.test(name))) {
       hits.push({ line: lineOf(source, m.index), snippet: body.replaceAll(/\s+/g, ' ').trim() });
     }
   }
@@ -69,8 +83,47 @@ function cssKeyframes(source) {
 /** Each Tailwind arbitrary transition utility naming a layout property. */
 function tailwindTransitions(source) {
   const hits = [];
-  for (const m of source.matchAll(/\btransition-\[[a-zA-Z0-9,_-]+\]/g)) {
-    if (LAYOUT_PROP.test(m[0])) hits.push({ line: lineOf(source, m.index), snippet: m[0] });
+  for (const m of source.matchAll(/\btransition-\[([a-zA-Z0-9,_-]+)\]/g)) {
+    if (namesLayoutProperty(m[1].replaceAll('_', ' '))) {
+      hits.push({ line: lineOf(source, m.index), snippet: m[0] });
+    }
+  }
+  return hits;
+}
+
+/** `source` with each comment's characters blanked and its line breaks kept, so a call or a key
+ * named in prose is not scanned and every offset keeps its line. */
+function blankComments(source) {
+  return source.replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (comment) =>
+    comment.replaceAll(/[^\n]/g, ' ')
+  );
+}
+
+/** Each `animate(` call whose argument list holds an object key naming a layout property. */
+function animateKeyframes(source) {
+  const code = blankComments(source);
+  const hits = [];
+  for (const m of code.matchAll(/\banimate\s*\(/g)) {
+    let depth = 0;
+    let end = m.index + m[0].length - 1;
+    for (; end < code.length; end += 1) {
+      if (code[end] === '(') depth += 1;
+      else if (code[end] === ')') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const args = code.slice(m.index + m[0].length, end);
+    const keys = args.matchAll(/(?:^|[{,\s])['"]?([a-zA-Z][a-zA-Z-]*)['"]?\s*:/g);
+    const layout = keys.find(([, key]) =>
+      LAYOUT_PROPERTY.test(key.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))
+    );
+    if (layout !== undefined) {
+      hits.push({
+        line: lineOf(source, m.index),
+        snippet: `${m[0]}${args}) sets ${layout[1]}`.replaceAll(/\s+/g, ' ').trim(),
+      });
+    }
   }
   return hits;
 }
@@ -78,7 +131,7 @@ function tailwindTransitions(source) {
 /** Findings for one file: `{ line, snippet }`. */
 export function findViolations(rel, source) {
   if (rel.endsWith('.css')) return [...cssTransitions(source), ...cssKeyframes(source)];
-  return tailwindTransitions(source);
+  return [...tailwindTransitions(source), ...animateKeyframes(source)];
 }
 
 function main(argv) {
