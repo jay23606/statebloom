@@ -1,6 +1,6 @@
 # StateBloom runtime authoring contract
 
-**Scope:** `packages/@statebloom/view` (the future `@statebloom/view`): the reactivity core
+**Scope:** `packages/view` (the future `@statebloom/view`): the reactivity core
 (`signals.ts`) and the owned renderer/controller layer (`reactive-controller.ts`, `define-view.ts`,
 `render.ts`). This page collects two pieces of authoring know-how in one place: **when a write
 reaches the screen** (the two-clock scheduling model), and **how a component talks to the outside
