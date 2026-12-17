@@ -481,6 +481,12 @@ describe('a queued intent that was sent before', () => {
     expect(findIntent(log, I1)?.status).toBe('superseded');
   });
 
+  it('is not superseded when a later claim is undone: it was sent on an earlier attempt', () => {
+    const log = edit(sentOnce((l) => unsubmit(submit(requeue(l, I1), I1), I1)));
+    expect(findIntent(log, I1)?.status).toBe('queued');
+    expect(findIntent(log, I2)?.status).toBe('queued');
+  });
+
   it('acks on replay and rebases the newer write onto the revision it produced', () => {
     let log = edit(sentOnce((l) => requeue(l, I1)));
     log = submit(log, I1);

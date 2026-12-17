@@ -1743,6 +1743,45 @@ describe('retrying records and failed claims', () => {
     expect(ops).not.toContain('submit:i1');
   });
 
+  it('a write whose response was lost keeps its place when its next claim fails to persist', async () => {
+    const { ops, persistence } = fakePersistence();
+    let claims = 0;
+    const flaky: IntentPersistence<Task> = {
+      ...persistence,
+      async update(id, status, serverRevision, conflict) {
+        if (status === 'pending' && ++claims === 2) throw new Error('pglite: disk full');
+        return persistence.update(id, status, serverRevision, conflict);
+      },
+    };
+    let sends = 0;
+    const submit = recordingPort(ops, (intent) => {
+      sends += 1;
+      if (sends === 1) throw new Error('network timeout'); // the server applied i1; no answer
+      return { type: 'ack', serverRevision: intent.id === I1 ? 2 : 3, rebaseSiblings: true };
+    });
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: flaky,
+      submit,
+      initial: base(),
+    });
+
+    await c.emit(spec(I1, 'blocked'));
+    await c.flush(); // sent, response lost: requeued
+    await expect(c.flush()).rejects.toThrow(/disk full/); // the second claim does not persist
+    await c.emit(spec(I2, 'done'));
+
+    expect(statusOf(c, I1)).toBe('queued');
+    expect(statusOf(c, I2)).toBe('queued');
+    await c.flush();
+    expect(ops.filter((op) => op.startsWith('submit:'))).toEqual([
+      'submit:i1',
+      'submit:i1',
+      'submit:i2',
+    ]);
+    expect(statusOf(c, I2)).toBe('confirmed');
+  });
+
   it('a failed durable claim is requeued in memory, so the next flush submits the intent once and later writes are not held', async () => {
     const { ops, persistence } = fakePersistence();
     let failNextPending = true;
