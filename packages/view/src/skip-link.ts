@@ -19,7 +19,7 @@
 // with it:
 //   1. `createHistoryNavigator` subscribes to `popstate` only, which a fragment navigation does not
 //      fire.
-//   2. `createRouteTransition.apply()` dedupes on `pathname + search` only, so a hash-only change is
+//   2. `createRouteTransition.apply()` dedupes on `pathname` by default, so a hash-only change is
 //      `skipped: 'hash-only'` and never moves focus.
 //
 // Rationale and trade-offs: packages/view/DESIGN.md, `skip-link.ts`.

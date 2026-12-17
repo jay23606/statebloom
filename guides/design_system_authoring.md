@@ -1132,7 +1132,7 @@ shell wrapper, before the sidebar, before the mobile header, before anything els
 `RouterNavigator.navigate()`. `createHistoryNavigator` subscribes to `popstate` only, never
 `hashchange`, so the app's router loop never re-evaluates from this click; and even a navigator
 that did treat a fragment change as an emitted location would still hit
-`createRouteTransition.apply()`'s dedupe (pathname+search only: a hash-only change is
+`createRouteTransition.apply()`'s dedupe (pathname only by default: a hash-only change is
 `skipped: 'hash-only'` and never moves focus). The host app's
 `skipToContent.test.ts` is the end-to-end proof against the real
 `createAppRouter` + `createRouteTransition` composition.

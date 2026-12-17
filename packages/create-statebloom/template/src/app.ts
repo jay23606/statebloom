@@ -13,10 +13,17 @@
 // registers it (the two imports below), `ElementOf<typeof X>` gives its element type, and
 // `@statebloom/vite-hmr` makes the module its own hot-reload boundary. To add a component, create a
 // module like hello-counter.ts and import it here; nothing else needs editing.
-import { defineView, html, installUnregisteredElementCheck } from '@statebloom/view';
+import { defineView, html, installUnregisteredElementCheck, skipLink } from '@statebloom/view';
 import './hello-counter';
 import './rename-title';
 import { createTodoStore } from './todo-store';
+
+// The first tab stop on the page: "Skip to content" moves focus to `<main id="main-content">` in
+// index.html, which carries `tabindex="-1"` so script can focus it. When you add a router, call
+// `createRouteTransition` from `@statebloom/router` after each navigation so focus, the document
+// title and a spoken announcement follow the route change; a change to the query string alone
+// does not count as one.
+document.body.prepend(skipLink({ href: '#main-content', label: 'Skip to content' }));
 
 export const TodoView = defineView({
   tag: 'sb-todo-view',

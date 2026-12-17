@@ -1,6 +1,7 @@
 import { createPath, parsePath, type Location } from './location.js';
 import { shouldInterceptNavigateEvent } from './intercept.js';
 import { PLACEHOLDER_ORIGIN, resolveSameOrigin } from './sameOrigin.js';
+import { focusTransiently } from './transientFocus.js';
 
 export interface RouterNavigator {
   /**
@@ -94,6 +95,10 @@ function scrollToFragment(fragment: string, sameDocument: boolean): void {
   const target = fragment === '' ? null : findFragmentTarget(fragment);
   if (target !== null) {
     target.scrollIntoView();
+    // Natively, a fragment navigation also moves the sequential-focus starting point to the target;
+    // `pushState` does not, so the next Tab would continue from the activated link. Focus without
+    // scrolling again.
+    if ('focus' in target) focusTransiently(target as HTMLElement);
   } else if (fragment === '' || fragment.toLowerCase() === 'top' || !sameDocument) {
     scrollToDocumentStart();
   }

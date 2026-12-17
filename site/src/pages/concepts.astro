@@ -75,6 +75,24 @@ count.peek();      // reads WITHOUT tracking — use inside event handlers
 count.set(1);       // writes; flushes any subscribed effects before returning`}</code></pre>
 
   <p>
+    <strong>Focus, title and announcement on navigation.</strong> A route change is an event a
+    keyboard or screen-reader user has to be told about: the link they activated is usually gone
+    with the old view, and focus falls to <code>&lt;body&gt;</code>. <code>createRouteTransition</code>
+    from <code>@statebloom/router</code> does the three things after each navigation. It moves focus
+    to the new view's <code>&lt;h1&gt;</code> (or the container), writes <code>document.title</code>
+    and speaks the change through the shared <code>announce()</code> live region, once. Your router
+    loop calls <code>apply(location, {'{'} title {'}'})</code> after the next view has mounted. A change of
+    path is a navigation. A change of only the query string or only the fragment is not, so a
+    filter bound to the URL keeps focus in its field; pass <code>searchIsNavigation: true</code> if
+    a query change shows a different view. The first call, at page load, writes the title and moves
+    nothing. <code>createHistoryNavigator</code> also moves focus to a fragment target after it
+    scrolls there, so the next Tab continues from that section. Pair this with a
+    <code>skipLink()</code> as the first element on the page and a
+    <code>&lt;main tabindex="-1"&gt;</code> for it to land on; the <code>create-statebloom</code>
+    scaffold has both.
+  </p>
+
+  <p>
     <strong>Honest non-equivalence:</strong> <code>.set()</code> takes a direct next value only —
     there is no <code>set(prev =&gt; next)</code> functional-updater overload (a deliberate
     rejection, not an oversight: a function-typed <code>T</code> would make <code>set(fn)</code>

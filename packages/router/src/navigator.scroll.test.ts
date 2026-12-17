@@ -138,3 +138,54 @@ describe('createHistoryNavigator — a redirect during emit cancels the fragment
     document.body.replaceChildren();
   });
 });
+
+// A platform fragment navigation also moves the sequential-focus starting point to the target;
+// pushState does not, so the navigator does it, without a second scroll.
+describe('createHistoryNavigator — fragment target takes the focus starting point', () => {
+  it('focuses a non-focusable target transiently and without scrolling again', async () => {
+    document.body.innerHTML =
+      '<a id="toc" href="#section">Section</a><h2 id="section">Section</h2>';
+    const target = document.getElementById('section')!;
+    vi.spyOn(target, 'scrollIntoView').mockImplementation(() => undefined);
+    const focus = vi.spyOn(target, 'focus');
+    document.getElementById('toc')!.focus();
+    const nav = createHistoryNavigator();
+    nav.navigate('/projects');
+    nav.navigate('#section');
+    await Promise.resolve();
+    expect(document.activeElement).toBe(target);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(target.getAttribute('tabindex')).toBe('-1');
+    document.getElementById('toc')!.focus();
+    expect(target.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('leaves the tabindex of an already focusable target alone', async () => {
+    document.body.innerHTML = '<a name="anchor" id="anchor" tabindex="0">Anchor</a>';
+    const target = document.getElementById('anchor')!;
+    vi.spyOn(target, 'scrollIntoView').mockImplementation(() => undefined);
+    const nav = createHistoryNavigator();
+    nav.navigate('#anchor');
+    await Promise.resolve();
+    expect(document.activeElement).toBe(target);
+    expect(target.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('does not move focus when the fragment has no element, or for a redirected navigation', async () => {
+    document.body.innerHTML = '<button id="b">B</button><h2 id="orig">Orig</h2>';
+    const button = document.getElementById('b')!;
+    button.focus();
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const nav = createHistoryNavigator();
+    nav.navigate('#missing');
+    await Promise.resolve();
+    expect(document.activeElement).toBe(button);
+    nav.subscribe(() => {
+      if (nav.getLocation().hash === '#orig') nav.navigate('/login', { replace: true });
+    });
+    nav.navigate('/page#orig');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(button);
+  });
+});
