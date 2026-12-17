@@ -70,7 +70,10 @@
 @import 'tailwindcss/theme.css' layer(theme); /* Tailwind's default scale: spacing, font-size,
    radius, etc. tokens.css below defines only StateBloom's own colour tokens; generic utilities like
    `px-3`/`rounded-lg`/`text-sm` need this file's scale to resolve. */
-@import 'tailwindcss/utilities.css' layer(statebloom.components); /* See the header above. */
+@import 'tailwindcss/utilities.css' layer(statebloom.components) source(none); /* Layer: see the header
+   above. `source(none)` turns off Tailwind's automatic source detection, which otherwise scans the
+   package directory (README.md, DESIGN.md, test files) and compiles every class-like word in that
+   prose into the shipped sheet. Only the `@source` lines at the end of this file feed the scan. */
 @import './variants.css'; /* :state() variants (ADR-0008) */
 @import './tokens.css' layer(theme); /* StateBloom's own colour tokens. Layered for the same reason
    as the Tailwind scale above: an adopter overriding `--accent-strong` in their own `:root` must
@@ -116,7 +119,8 @@
 }
 
 /* Content sources: Tailwind v4 declares these in CSS, not via a CLI flag (v3's --content has no
-   v4 equivalent). Test files are excluded: `@source not` matches any suffix ending `.test.ts`,
+   v4 equivalent). These are the only sources: `source(none)` on the utilities import above
+   disables the automatic scan. Test files are excluded: `@source not` matches any suffix ending `.test.ts`,
    which also covers `*.a11y.test.ts` (both end in `.test.ts`). */
 @source './src/**/*.ts';
 @source not './src/**/*.test.ts';
