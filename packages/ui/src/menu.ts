@@ -154,7 +154,7 @@ export function menuTriggerClass(options: MenuTriggerClassOptions = {}): string 
  */
 export function contextMenuTriggerClass(options: ContextMenuTriggerClassOptions = {}): string {
   return cn(
-    'flex min-h-24 w-full min-w-0 cursor-context-menu items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-border-control bg-surface-muted p-6 text-center text-sm text-app-fg transition-colors duration-fast ease-standard select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface aria-expanded:border-solid aria-expanded:border-[color:var(--accent-strong)] forced-colors:aria-expanded:border-2 forced-colors:aria-expanded:[border-color:Highlight]',
+    'flex min-h-24 w-full min-w-0 cursor-context-menu items-center justify-center rounded-surface border border-dashed border-border-control bg-surface-muted p-6 text-center text-sm text-app-fg transition-colors duration-fast ease-standard select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface aria-expanded:border-solid aria-expanded:border-[color:var(--accent-strong)] forced-colors:aria-expanded:border-2 forced-colors:aria-expanded:[border-color:Highlight]',
     options.class
   );
 }
@@ -165,7 +165,7 @@ export function contextMenuTriggerClass(options: ContextMenuTriggerClassOptions 
  */
 export function menubarClass(options: MenubarClassOptions = {}): string {
   return cn(
-    'flex w-fit max-w-full min-w-0 flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 text-app-fg',
+    'flex w-fit max-w-full min-w-0 flex-wrap items-center gap-1 rounded-control border border-border bg-surface p-1 text-app-fg',
     options.class
   );
 }
@@ -177,7 +177,7 @@ export function menubarClass(options: MenubarClassOptions = {}): string {
  */
 export function menubarTriggerClass(options: MenubarTriggerClassOptions = {}): string {
   return cn(
-    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--radius-md)-4px)] bg-transparent px-3 py-1.5 text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
+    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--sb-radius-md)-4px)] bg-transparent px-3 py-1.5 text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
     options.class
   );
 }
@@ -190,7 +190,7 @@ export function menubarTriggerClass(options: MenubarTriggerClassOptions = {}): s
  */
 export function menuContentClass(options: MenuContentClassOptions = {}): string {
   return cn(
-    'm-0 min-w-40 rounded-[var(--radius-md)] border border-border bg-surface p-1 text-sm font-normal text-app-fg shadow-overlay',
+    'm-0 min-w-40 rounded-control border border-border bg-surface p-1 text-sm font-normal text-app-fg shadow-overlay',
     options.class
   );
 }
@@ -204,7 +204,7 @@ export function menuContentClass(options: MenuContentClassOptions = {}): string 
  */
 export function menuItemClass(options: MenuItemClassOptions = {}): string {
   return cn(
-    `flex w-full min-w-0 ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center gap-2 rounded-[calc(var(--radius-md)-4px)] border-0 bg-transparent px-2 py-1.5 text-start font-[family-name:inherit] text-sm font-normal text-app-fg outline-none transition-colors duration-fast ease-standard select-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text forced-colors:data-[highlighted]:outline-solid forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:[outline-color:Highlight] aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through aria-[haspopup=menu]:after:ms-auto aria-[haspopup=menu]:after:block aria-[haspopup=menu]:after:size-2 aria-[haspopup=menu]:after:shrink-0 aria-[haspopup=menu]:after:-rotate-45 aria-[haspopup=menu]:after:border-r-2 aria-[haspopup=menu]:after:border-b-2 aria-[haspopup=menu]:after:border-current aria-[haspopup=menu]:after:content-[''] rtl:aria-[haspopup=menu]:after:rotate-[135deg]`,
+    `flex w-full min-w-0 ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center gap-2 rounded-[calc(var(--sb-radius-md)-4px)] border-0 bg-transparent px-2 py-1.5 text-start font-[family-name:inherit] text-sm font-normal text-app-fg outline-none transition-colors duration-fast ease-standard select-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text forced-colors:data-[highlighted]:outline-solid forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:[outline-color:Highlight] aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through aria-[haspopup=menu]:after:ms-auto aria-[haspopup=menu]:after:block aria-[haspopup=menu]:after:size-2 aria-[haspopup=menu]:after:shrink-0 aria-[haspopup=menu]:after:-rotate-45 aria-[haspopup=menu]:after:border-r-2 aria-[haspopup=menu]:after:border-b-2 aria-[haspopup=menu]:after:border-current aria-[haspopup=menu]:after:content-[''] rtl:aria-[haspopup=menu]:after:rotate-[135deg]`,
     options.class
   );
 }

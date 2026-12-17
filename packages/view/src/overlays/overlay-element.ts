@@ -224,11 +224,11 @@ function drawerSurfaceClass(
 ): string {
   switch (placement) {
     case 'inline-start':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 h-full w-full ${widthClass} rounded-e-[var(--radius-lg)]`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 h-full w-full ${widthClass} rounded-e-surface`;
     case 'inline-end':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 end-0 h-full w-full ${widthClass} rounded-s-[var(--radius-lg)]`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 end-0 h-full w-full ${widthClass} rounded-s-surface`;
     case 'block-end':
-      return `${DRAWER_SURFACE_BASE} inset-x-0 bottom-0 w-full rounded-t-[var(--radius-lg)]`;
+      return `${DRAWER_SURFACE_BASE} inset-x-0 bottom-0 w-full rounded-t-surface`;
   }
 }
 
@@ -595,7 +595,7 @@ export class OverlayElement extends HTMLElementBase {
     // branch is reached only for the three edge values.
     const surfaceClass =
       placement === 'center'
-        ? `m-auto w-full ${size} overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
+        ? `m-auto w-full ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
         : drawerSurfaceClass(placement, size);
     return html`
       <dialog

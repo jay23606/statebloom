@@ -62,6 +62,28 @@ describe('styles.css (no-build island stylesheet)', () => {
     expect(css).toMatch(/\.ease-standard\s*\{[^}]*--tw-ease/);
   });
 
+  it("leaves Tailwind's own --radius-md and --radius-lg at Tailwind's values", () => {
+    // The package's radii are --sb-radius-*. Redeclaring Tailwind's md/lg radius keys would resize
+    // every md/lg rounded utility in an adopter's app that loads this stylesheet or tokens.css.
+    // The class names are only described in words: Tailwind's source detection reads this file.
+    const declared = (css: string, name: string): string[] =>
+      [...css.matchAll(new RegExp(`(?<![\\w-])${name}:\\s*([^;]+);`, 'g'))].map(([, v]) => v ?? '');
+    const css = readFileSync(stylesPath, 'utf8');
+    const tokens = readFileSync(fileURLToPath(new URL('./tokens.css', import.meta.url)), 'utf8');
+    for (const [name, tailwindValue] of [
+      ['--radius-md', '0.375rem'],
+      ['--radius-lg', '0.5rem'],
+    ] as const) {
+      expect(declared(tokens, name), `tokens.css ${name}`).toEqual([]);
+      for (const value of declared(css, name)) {
+        expect(value, `styles.css ${name}`).toBe(tailwindValue);
+      }
+    }
+    // The components' radii come from the bridged utilities instead.
+    expect(css).toMatch(/\.rounded-control\s*\{\s*border-radius:\s*var\(--sb-radius-md\)/);
+    expect(css).toMatch(/\.rounded-surface\s*\{\s*border-radius:\s*var\(--sb-radius-lg\)/);
+  });
+
   it('has a rule for every class a slice factory can emit', () => {
     const css = readFileSync(stylesPath, 'utf8');
     const tones = ['neutral', 'info', 'success', 'warning', 'destructive'] as const;

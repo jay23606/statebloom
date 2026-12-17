@@ -46,7 +46,7 @@ describe('cardClass — tone mapping (bridged @theme utilities only)', () => {
     const cls = cardClass({});
     expect(cls).toContain('bg-surface');
     expect(cls).toContain('border-border');
-    expect(cls).toContain('rounded-[var(--radius-lg)]');
+    expect(cls).toContain('rounded-surface');
   });
 
   it('maps each tone to its token family', () => {

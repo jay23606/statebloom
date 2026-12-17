@@ -6,9 +6,9 @@ import type { GallerySection } from '../section.js';
 // `<sb-tabs>` renders only the tab strip and ships no appearance. These are utility classes that
 // the package's own modules already emit, keyed off `data-selected`.
 const TAB_LIST_CLASS =
-  'inline-flex flex-wrap gap-1 rounded-[var(--radius-md)] border border-border bg-surface-muted p-1';
+  'inline-flex flex-wrap gap-1 rounded-control border border-border bg-surface-muted p-1';
 const TAB_CLASS =
-  'inline-flex items-center gap-1 rounded-[var(--radius-md)] bg-transparent px-3 py-1.5 text-sm text-app-fg hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[selected]:font-medium';
+  'inline-flex items-center gap-1 rounded-control bg-transparent px-3 py-1.5 text-sm text-app-fg hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[selected]:font-medium';
 
 interface Panel {
   readonly body: string;

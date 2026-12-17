@@ -33,7 +33,7 @@ export interface CardOptions {
 }
 
 // `print:break-inside-avoid`: a card is never split across printed pages.
-const cardBase = 'rounded-[var(--radius-lg)] border shadow-raised print:break-inside-avoid';
+const cardBase = 'rounded-surface border shadow-raised print:break-inside-avoid';
 
 // size → padding, all on the existing 4px spacing rhythm (`--spacing: 0.25rem`, index.css).
 const cardSizes: Record<CardSize, string> = {

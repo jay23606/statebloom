@@ -37,7 +37,8 @@ export interface ItemOptions {
   /** Secondary content under the title: a string (rendered as a muted paragraph) or the caller's own
    * markup, e.g. a description `<p>` or a metadata row. */
   readonly description?: string | TemplateResult;
-  /** A leading icon/avatar. Wrapped in the shared icon box (`p-2 bg-surface-muted rounded-lg shrink-0`). */
+  /** A leading icon/avatar. Wrapped in the shared icon box
+   * (`p-2 bg-surface-muted rounded-surface shrink-0`). */
   readonly media?: TemplateResult;
   readonly testId?: string;
   /** The row's primary line: a string (rendered as a non-heading title line), or a `TemplateResult`
@@ -54,7 +55,7 @@ const itemContainerClass = '@container';
 const itemRowClass =
   'flex flex-col @min-[48rem]:flex-row @min-[48rem]:items-center justify-between gap-4';
 const itemLeadingClass = 'flex items-start gap-4 min-w-0';
-const itemMediaClass = 'p-2 bg-surface-muted rounded-lg shrink-0';
+const itemMediaClass = 'p-2 bg-surface-muted rounded-surface shrink-0';
 const itemTextStackClass = 'min-w-0';
 const itemActionsClass =
   'flex items-center justify-between @min-[48rem]:justify-end gap-6 shrink-0';

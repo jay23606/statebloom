@@ -1,9 +1,8 @@
 /*
- * @statebloom/ui — design tokens.
+ * @statebloom/ui — design tokens. GENERATED FILE — DO NOT EDIT.
  *
- * Companion of packages/ui/tokens.json (DTCG 2025.10), which describes the same tokens in a
- * tool-neutral format. Both files are edited by hand: no generator writes this one and no check
- * compares the two, so a token change edits both in the same commit.
+ * Source:     packages/ui/tokens.json (DTCG 2025.10)
+ * Regenerate: node scripts/gen-ui-tokens.mjs
  * Rationale, scope and usage: packages/ui/README.md § Design tokens
  *
  * Themes: set data-theme="light" | "dark" | "high-contrast" | "system" on <html>
@@ -73,9 +72,11 @@
   --neutral-strong: oklch(0.4489 0.008 264);
   --neutral-strong-hover: oklch(0.399 0.008 264);
   --neutral-contrast: oklch(0.985 0.002 264);
-  /* Radii (referenced via `rounded-[var(--radius-md)]` arbitrary utilities, so no Tailwind bridge is emitted). */
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  /* Radii, named --sb-radius-* so they never redeclare Tailwind's own --radius-* keys. */
+  --sb-radius-sm: 6px;
+  --sb-radius-md: 10px;
+  --sb-radius-lg: 16px;
+  --sb-radius-xl: 24px;
 }
 
 :where([data-theme='dark']) {
@@ -116,18 +117,18 @@
   --danger-strong: oklch(0.756 0.13 3);
   --danger-strong-hover: oklch(0.806 0.122 3);
   --danger-contrast: oklch(0.2429 0.0304 283.91);
-  --info-soft: oklch(0.254 0.01 220);
-  --info-soft-border: oklch(0.413 0.031 220);
-  --info-soft-text: oklch(0.771 0.05 220);
-  --info-strong: oklch(0.85 0.07 220);
-  --info-strong-hover: oklch(0.9 0.066 220);
+  --info-soft: oklch(0.254 0.01 245);
+  --info-soft-border: oklch(0.413 0.031 245);
+  --info-soft-text: oklch(0.771 0.05 245);
+  --info-strong: oklch(0.85 0.07 245);
+  --info-strong-hover: oklch(0.9 0.066 245);
   --info-contrast: oklch(0.2429 0.03 245);
-  --neutral-soft: oklch(0.953 0.005 264);
-  --neutral-soft-border: oklch(0.817 0.009 264);
-  --neutral-soft-text: oklch(0.476 0.006 264);
-  --neutral-strong: oklch(0.449 0.008 264);
-  --neutral-strong-hover: oklch(0.399 0.008 264);
-  --neutral-contrast: oklch(1 0 0);
+  --neutral-soft: oklch(0.254 0.004 264);
+  --neutral-soft-border: oklch(0.413 0.008 264);
+  --neutral-soft-text: oklch(0.771 0.01 264);
+  --neutral-strong: oklch(0.771 0.01 264);
+  --neutral-strong-hover: oklch(0.821 0.009 264);
+  --neutral-contrast: oklch(0.178 0.006 264);
 }
 
 :where([data-theme='high-contrast']) {
@@ -221,18 +222,18 @@
     --danger-strong: oklch(0.756 0.13 3);
     --danger-strong-hover: oklch(0.806 0.122 3);
     --danger-contrast: oklch(0.2429 0.0304 283.91);
-    --info-soft: oklch(0.254 0.01 220);
-    --info-soft-border: oklch(0.413 0.031 220);
-    --info-soft-text: oklch(0.771 0.05 220);
-    --info-strong: oklch(0.85 0.07 220);
-    --info-strong-hover: oklch(0.9 0.066 220);
+    --info-soft: oklch(0.254 0.01 245);
+    --info-soft-border: oklch(0.413 0.031 245);
+    --info-soft-text: oklch(0.771 0.05 245);
+    --info-strong: oklch(0.85 0.07 245);
+    --info-strong-hover: oklch(0.9 0.066 245);
     --info-contrast: oklch(0.2429 0.03 245);
-    --neutral-soft: oklch(0.953 0.005 264);
-    --neutral-soft-border: oklch(0.817 0.009 264);
-    --neutral-soft-text: oklch(0.476 0.006 264);
-    --neutral-strong: oklch(0.449 0.008 264);
-    --neutral-strong-hover: oklch(0.399 0.008 264);
-    --neutral-contrast: oklch(1 0 0);
+    --neutral-soft: oklch(0.254 0.004 264);
+    --neutral-soft-border: oklch(0.413 0.008 264);
+    --neutral-soft-text: oklch(0.771 0.01 264);
+    --neutral-strong: oklch(0.771 0.01 264);
+    --neutral-strong-hover: oklch(0.821 0.009 264);
+    --neutral-contrast: oklch(0.178 0.006 264);
   }
 }
 
@@ -339,6 +340,8 @@
   --color-neutral-strong: var(--neutral-strong);
   --color-neutral-strong-hover: var(--neutral-strong-hover);
   --color-neutral-contrast: var(--neutral-contrast);
+  --radius-control: var(--sb-radius-md);
+  --radius-surface: var(--sb-radius-lg);
   --color-destructive: var(--danger-strong);
   --color-destructive-hover: var(--danger-strong-hover);
   --color-destructive-contrast: var(--danger-contrast);
@@ -355,7 +358,6 @@
   --shadow-raised: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08);
   --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --shadow-toast: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-  /* Layer tiers, ascending: local lift, page-level popups, transient notifications. */
   --z-index-raised: 10;
   --z-index-overlay: 50;
   --z-index-toast: 100;

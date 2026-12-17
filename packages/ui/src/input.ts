@@ -320,7 +320,7 @@ interface InputDraft {
 // vertically clip. This was checked by hand under the four SC 1.4.12 overrides at 320/667/1024px;
 // no automated check in this repository applies them.
 const inputBase =
-  'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-control border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 // The segmented-wrapper classes, used only on the addon path (see the safety property note above
 // `InputAddon`). Not derived from `inputBase` above: the wrapper owns the border/background/ring
@@ -343,8 +343,7 @@ const inputBase =
 //     no-addon path satisfies via `inputBase`.
 //   - `overflow-hidden` would only clip addon backgrounds to this radius. The addons have no
 //     background of their own, so it would clip nothing, but it would clip the input's ring.
-const inputGroupWrapperBase =
-  'flex w-full items-center rounded-[var(--radius-md)] border bg-surface';
+const inputGroupWrapperBase = 'flex w-full items-center rounded-control border bg-surface';
 
 // The `<input>` inside a segmented wrapper: no border and no background of its own (the wrapper's
 // `border`/`bg-surface` show around and through it instead), but it keeps `inputBase`'s

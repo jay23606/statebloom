@@ -74,7 +74,7 @@ describe('drawer() a11y', () => {
       expect(el.className).toContain('inset-y-0');
       expect(el.className).toContain('start-0');
       expect(el.className).toContain('h-full');
-      expect(el.className).toContain('rounded-e-[var(--radius-lg)]');
+      expect(el.className).toContain('rounded-e-surface');
       expect(el.className).not.toContain('end-0');
       expect(el.className).not.toContain('m-auto');
     });
@@ -85,7 +85,7 @@ describe('drawer() a11y', () => {
       expect(el.className).toContain('inset-y-0');
       expect(el.className).toContain('end-0');
       expect(el.className).toContain('h-full');
-      expect(el.className).toContain('rounded-s-[var(--radius-lg)]');
+      expect(el.className).toContain('rounded-s-surface');
       expect(el.className).not.toContain('start-0');
     });
 
@@ -94,7 +94,7 @@ describe('drawer() a11y', () => {
       const el = dialogOf();
       expect(el.className).toContain('inset-x-0');
       expect(el.className).toContain('bottom-0');
-      expect(el.className).toContain('rounded-t-[var(--radius-lg)]');
+      expect(el.className).toContain('rounded-t-surface');
       expect(el.className).not.toContain('h-full');
     });
 
@@ -140,7 +140,7 @@ describe('drawer() a11y', () => {
     it('dialog() — the sibling primitive that never sets placement — renders the centered class string and height cap', () => {
       dialog({ onClose: () => {}, title: 'Untouched' });
       expect(dialogOf().className).toBe(
-        `m-auto w-full ${SIZE_CLASS.md} overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
+        `m-auto w-full ${SIZE_CLASS.md} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
       );
       expectCenterHeightCap(dialogOf());
     });
@@ -167,7 +167,7 @@ describe('drawer() a11y', () => {
             element.configuration = config;
             const rendered = element.querySelector('dialog')!;
             expect(rendered.className).toBe(
-              `m-auto w-full ${SIZE_CLASS[size]} overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
+              `m-auto w-full ${SIZE_CLASS[size]} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
             );
             expectCenterHeightCap(rendered);
           });

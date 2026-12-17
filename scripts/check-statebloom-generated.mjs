@@ -6,16 +6,20 @@
 //   node scripts/check-statebloom-generated.mjs           regenerate, then compare; exit 1 on drift
 //   node scripts/check-statebloom-generated.mjs --write   regenerate only (the remedy for drift)
 //
-// Regeneration is `gen:api` then `gen:counts` in `site/`, installing `site/`'s dependencies with
-// `npm ci` when they are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
+// Regeneration first writes `packages/ui/tokens.css` from `packages/ui/tokens.json` and stamps the
+// token contrast table into `guides/design_system_tokens.md` (scripts/gen-ui-tokens.mjs), then runs
+// `gen:api` and `gen:counts` in `site/`, installing `site/`'s dependencies with `npm ci` when they
+// are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
 // `packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**` (gitignored), and
 // stamps the counts into the marked regions of `site/public/llms.txt` and `packages/view/README.md`
 // (committed). The check fails when a committed file changed or a generated file was not produced.
 // Exit: 0 clean; 1 drift or a generator failure, each named with the command that fixes it.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateUiTokens, UI_TOKEN_ARTIFACTS } from './gen-ui-tokens.mjs';
 import {
   checkGenerated,
+  COMMITTED_ARTIFACTS,
   GENERATE_DOCS_COMMAND,
   generateDocs,
 } from './lib/statebloom-generated.mjs';
@@ -29,12 +33,21 @@ if (unknown.length > 0) {
   process.exit(2);
 }
 
+const generate = () => {
+  generateUiTokens({ root });
+  generateDocs({ root });
+};
+
 try {
   if (args.includes('--write')) {
-    generateDocs({ root });
+    generate();
     console.log('check-statebloom-generated: regenerated; review `git diff` and commit the result');
   } else {
-    const stale = await checkGenerated({ root, generate: () => generateDocs({ root }) });
+    const stale = await checkGenerated({
+      root,
+      generate,
+      committed: [...COMMITTED_ARTIFACTS, ...UI_TOKEN_ARTIFACTS],
+    });
     if (stale.length > 0) {
       console.error(
         `check-statebloom-generated: ${stale.length} generated artifact(s) out of date:`

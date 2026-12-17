@@ -104,7 +104,7 @@ export function fieldArray<T>(options: FieldArrayOptions<T>): TemplateResult {
   // the row's own content and could shift layout; a ring paints outside the box without reflow.
   const row = (item: T, index: number): TemplateResult => html`
     <div
-      class="flex items-center gap-3 rounded-[var(--radius-md)] has-[:user-invalid]:ring-1 has-[:user-invalid]:ring-[color:var(--danger-strong)]"
+      class="flex items-center gap-3 rounded-control has-[:user-invalid]:ring-1 has-[:user-invalid]:ring-[color:var(--danger-strong)]"
     >
       <div class="flex-1">${renderItem(item, index)}</div>
       <button

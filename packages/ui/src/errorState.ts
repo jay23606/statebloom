@@ -79,7 +79,7 @@ export interface ErrorStateOptions {
 // gets `underline` since it already carries `font-medium` as its weight signal.
 const errorStateVariants: Record<ErrorStateVariant, string> = {
   banner:
-    'rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger-soft-text forced-colors:border forced-colors:border-dashed',
+    'rounded-control bg-danger-soft p-3 text-sm text-danger-soft-text forced-colors:border forced-colors:border-dashed',
   page: 'p-8 text-center font-medium text-danger-soft-text forced-colors:underline',
 };
 

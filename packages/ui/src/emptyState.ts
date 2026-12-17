@@ -35,7 +35,7 @@ export interface EmptyStateOptions {
 }
 
 const emptyStateBase =
-  'flex flex-col items-center justify-center border border-dashed border-border rounded-[var(--radius-lg)] bg-surface text-center';
+  'flex flex-col items-center justify-center border border-dashed border-border rounded-surface bg-surface text-center';
 
 const emptyStateSizes: Record<EmptyStateSize, string> = {
   lg: 'p-12',

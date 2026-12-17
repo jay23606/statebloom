@@ -44,7 +44,7 @@ describe('popoverContentClass', () => {
     const cls = popoverContentClass();
     expect(cls).toContain('bg-surface');
     expect(cls).toContain('border-border');
-    expect(cls).toContain('rounded-[var(--radius-md)]');
+    expect(cls).toContain('rounded-control');
     expect(cls).toContain('shadow-overlay');
     expect(cls).toMatch(/(^|\s)p-4(\s|$)/);
   });

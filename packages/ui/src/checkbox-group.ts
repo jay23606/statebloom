@@ -128,7 +128,7 @@ export function checkboxGroupSummaryState(
   return 'indeterminate';
 }
 
-const fieldsetClass = 'flex flex-col gap-2 rounded-[var(--radius-md)] border border-border p-3';
+const fieldsetClass = 'flex flex-col gap-2 rounded-control border border-border p-3';
 const legendClass = 'px-1 text-sm font-semibold text-app-fg';
 
 /**
