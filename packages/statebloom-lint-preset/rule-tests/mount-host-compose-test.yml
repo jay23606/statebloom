@@ -17,6 +17,28 @@ valid:
         container.replaceChildren();
       };
     }
+  # No `MountHost` or `ReactiveController` import from `@statebloom/view`: the file has not opted
+  # into the protocol, so an exported mount* helper is not reported.
+  - |
+    import { render } from 'lit-html';
+
+    export function mountApp(root: HTMLElement) {
+      render('app', root);
+    }
+  # Imports from `@statebloom/view` but neither name the rule gates on.
+  - |
+    import { defineView } from '@statebloom/view';
+
+    export function mountApp(root: HTMLElement) {
+      root.textContent = String(defineView);
+    }
+  # `MountHost` imported from a package other than `@statebloom/view`.
+  - |
+    import { MountHost } from './my-mount-host';
+
+    export function mountApp(root: HTMLElement) {
+      root.textContent = 'app';
+    }
   # Not a mount* export at all — out of scope for this rule.
   - |
     export function renderExample(container: HTMLElement): void {
@@ -35,6 +57,8 @@ valid:
 invalid:
   # The hand-wired pattern (manual push()/teardown, no MountHost anywhere).
   - |
+    import { ReactiveController } from '@statebloom/view';
+
     export function mountExampleLegacyView(container: HTMLElement) {
       let disposed = false;
 
@@ -52,6 +76,8 @@ invalid:
     }
   # Creates an element but also wires its own effect: a hand-rolled lifecycle.
   - |
+    import { MountHost } from '@statebloom/view';
+
     export function mountExampleEffectView(container: HTMLElement) {
       const el = document.createElement('div');
       container.append(el);
@@ -62,4 +88,17 @@ invalid:
         stop();
         el.remove();
       };
+    }
+  # The gating import may be aliased, type-only or come from a subpath of the package.
+  - |
+    import type { ReactiveController as Controller } from '@statebloom/view';
+
+    export function mountAliasedView(container: HTMLElement) {
+      container.textContent = 'example';
+    }
+  - |
+    import { MountHost } from "@statebloom/view/internal";
+
+    export function mountSubpathView(container: HTMLElement) {
+      container.textContent = 'example';
     }

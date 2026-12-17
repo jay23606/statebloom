@@ -244,6 +244,8 @@ provides the binary). They catch mistakes that otherwise show only in the browse
 - a `setInterval` that polls a signal instead of an `effect()` (SB204, warning),
 - a hand-built dialog, menu, popover or tooltip instead of the library one (SB403, warning),
 - `as any` on data read from a store (SB501, error),
+- an exported `mount*` function that composes no `MountHost`, in a file that imports `MountHost` or
+  `ReactiveController` from `@statebloom/view` (SB106, error); other files are not checked,
 - a bare `customElements.define('x-tag', …)` instead of `defineElement` (error).
 
 Each message names the fix and links its section of the StateBloom diagnostics page. An error fails

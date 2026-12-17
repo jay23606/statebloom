@@ -80,3 +80,243 @@ snapshots:
         style: secondary
         start: 16
         end: 38
+  "import type { ReactiveController as Controller } from '@statebloom/view';\n\nexport function mountAliasedView(container: HTMLElement) {\n  container.textContent = 'example';\n}\n":
+    labels:
+      - source: |-
+          function mountAliasedView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: primary
+        start: 82
+        end: 172
+      - source: "'@statebloom/view'"
+        style: secondary
+        start: 54
+        end: 72
+      - source: ReactiveController
+        style: secondary
+        start: 14
+        end: 32
+      - source: ReactiveController as Controller
+        style: secondary
+        start: 14
+        end: 46
+      - source: import type { ReactiveController as Controller } from '@statebloom/view';
+        style: secondary
+        start: 0
+        end: 73
+      - source: |
+          import type { ReactiveController as Controller } from '@statebloom/view';
+
+          export function mountAliasedView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: secondary
+        start: 0
+        end: 173
+      - source: |-
+          export function mountAliasedView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: secondary
+        start: 75
+        end: 172
+      - source: mountAliasedView
+        style: secondary
+        start: 91
+        end: 107
+  "import { MountHost } from \"@statebloom/view/internal\";\n\nexport function mountSubpathView(container: HTMLElement) {\n  container.textContent = 'example';\n}\n":
+    labels:
+      - source: |-
+          function mountSubpathView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: primary
+        start: 63
+        end: 153
+      - source: '"@statebloom/view/internal"'
+        style: secondary
+        start: 26
+        end: 53
+      - source: MountHost
+        style: secondary
+        start: 9
+        end: 18
+      - source: MountHost
+        style: secondary
+        start: 9
+        end: 18
+      - source: import { MountHost } from "@statebloom/view/internal";
+        style: secondary
+        start: 0
+        end: 54
+      - source: |
+          import { MountHost } from "@statebloom/view/internal";
+
+          export function mountSubpathView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: secondary
+        start: 0
+        end: 154
+      - source: |-
+          export function mountSubpathView(container: HTMLElement) {
+            container.textContent = 'example';
+          }
+        style: secondary
+        start: 56
+        end: 153
+      - source: mountSubpathView
+        style: secondary
+        start: 72
+        end: 88
+  "import { MountHost } from '@statebloom/view';\n\nexport function mountExampleEffectView(container: HTMLElement) {\n  const el = document.createElement('div');\n  container.append(el);\n  const stop = effect(() => {\n    el.textContent = 'example';\n  });\n  return () => {\n    stop();\n    el.remove();\n  };\n}\n":
+    labels:
+      - source: |-
+          function mountExampleEffectView(container: HTMLElement) {
+            const el = document.createElement('div');
+            container.append(el);
+            const stop = effect(() => {
+              el.textContent = 'example';
+            });
+            return () => {
+              stop();
+              el.remove();
+            };
+          }
+        style: primary
+        start: 54
+        end: 300
+      - source: "'@statebloom/view'"
+        style: secondary
+        start: 26
+        end: 44
+      - source: MountHost
+        style: secondary
+        start: 9
+        end: 18
+      - source: MountHost
+        style: secondary
+        start: 9
+        end: 18
+      - source: import { MountHost } from '@statebloom/view';
+        style: secondary
+        start: 0
+        end: 45
+      - source: |
+          import { MountHost } from '@statebloom/view';
+
+          export function mountExampleEffectView(container: HTMLElement) {
+            const el = document.createElement('div');
+            container.append(el);
+            const stop = effect(() => {
+              el.textContent = 'example';
+            });
+            return () => {
+              stop();
+              el.remove();
+            };
+          }
+        style: secondary
+        start: 0
+        end: 301
+      - source: |-
+          export function mountExampleEffectView(container: HTMLElement) {
+            const el = document.createElement('div');
+            container.append(el);
+            const stop = effect(() => {
+              el.textContent = 'example';
+            });
+            return () => {
+              stop();
+              el.remove();
+            };
+          }
+        style: secondary
+        start: 47
+        end: 300
+      - source: mountExampleEffectView
+        style: secondary
+        start: 63
+        end: 85
+  "import { ReactiveController } from '@statebloom/view';\n\nexport function mountExampleLegacyView(container: HTMLElement) {\n  let disposed = false;\n\n  function push(): void {\n    if (disposed) return;\n    container.textContent = 'example';\n  }\n\n  push();\n\n  return () => {\n    disposed = true;\n    container.replaceChildren();\n  };\n}\n":
+    labels:
+      - source: |-
+          function mountExampleLegacyView(container: HTMLElement) {
+            let disposed = false;
+
+            function push(): void {
+              if (disposed) return;
+              container.textContent = 'example';
+            }
+
+            push();
+
+            return () => {
+              disposed = true;
+              container.replaceChildren();
+            };
+          }
+        style: primary
+        start: 63
+        end: 330
+      - source: "'@statebloom/view'"
+        style: secondary
+        start: 35
+        end: 53
+      - source: ReactiveController
+        style: secondary
+        start: 9
+        end: 27
+      - source: ReactiveController
+        style: secondary
+        start: 9
+        end: 27
+      - source: import { ReactiveController } from '@statebloom/view';
+        style: secondary
+        start: 0
+        end: 54
+      - source: |
+          import { ReactiveController } from '@statebloom/view';
+
+          export function mountExampleLegacyView(container: HTMLElement) {
+            let disposed = false;
+
+            function push(): void {
+              if (disposed) return;
+              container.textContent = 'example';
+            }
+
+            push();
+
+            return () => {
+              disposed = true;
+              container.replaceChildren();
+            };
+          }
+        style: secondary
+        start: 0
+        end: 331
+      - source: |-
+          export function mountExampleLegacyView(container: HTMLElement) {
+            let disposed = false;
+
+            function push(): void {
+              if (disposed) return;
+              container.textContent = 'example';
+            }
+
+            push();
+
+            return () => {
+              disposed = true;
+              container.replaceChildren();
+            };
+          }
+        style: secondary
+        start: 56
+        end: 330
+      - source: mountExampleLegacyView
+        style: secondary
+        start: 72
+        end: 94

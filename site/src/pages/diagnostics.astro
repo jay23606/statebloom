@@ -510,7 +510,9 @@ measureBudget('render-list', 50, () => renderList(rows));`;
     An exported <code>mount&lt;Name&gt;(...)</code> function is the entry point a caller uses to put a
     stateful view on the page. It must not hand-roll its own subscribe, render and teardown lifecycle:
     the lifecycle belongs to a <code>MountHost</code>, which coalesces re-renders and connects and
-    disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) reports an
+    disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) checks only a file
+    that imports <code>MountHost</code> or <code>ReactiveController</code> from
+    <code>@statebloom/view</code>; a file without either import is not checked. In such a file it reports an
     exported <code>mount*</code> function whose body never mentions <code>MountHost</code>. A function
     that only creates a custom element with <code>document.createElement()</code>, configures it and
     appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
