@@ -99,6 +99,20 @@ function extractMarkedBlocks(text, repoRelativePath, fail) {
 }
 
 /**
+ * The dedented code of the `<id>` block in `text`, the contents of the registered file
+ * `repoRelativePath`, for a caller that already has the file's text (an Astro page's `?raw` import,
+ * scripts/gen-statebloom-intro.mjs). Throws on a malformed marker pair or a missing block.
+ */
+export function exampleFromText(text, repoRelativePath, id) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const block = extractMarkedBlocks(text, repoRelativePath, fail).get(id);
+  if (block === undefined) fail(`${repoRelativePath} has no docgen-example '${id}' block.`);
+  return block.code;
+}
+
+/**
  * Scan every registered `EXAMPLE_SOURCES` entry and return `id -> { code, repoRelativePath, startLine,
  * endLine, note }`. `repoRoot` is the absolute repo root; `fail` is called (and expected to
  * exit/throw) on a malformed marker pair.

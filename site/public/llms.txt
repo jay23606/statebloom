@@ -1,6 +1,6 @@
 # StateBloom
 
-> StateBloom is a standalone frontend runtime and component library: standard custom elements written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. No virtual DOM, JSX, compiler step or SSR. Status: pre-release; every package is a private `0.1.0` and nothing is on npm yet. This file curates the pages worth reading before adopting or evaluating it; it does not list every page on the site.
+> <!-- generated:definition -->StateBloom is a frontend runtime and component library built on standard custom elements and signals, with a local-first data store.<!-- /generated:definition --> Components are written in TypeScript and rendered with `lit-html` templates. No virtual DOM, JSX, compiler step or SSR. Status: pre-release; every package is a private `0.1.0` and nothing is on npm yet. This file curates the pages worth reading before adopting or evaluating it; it does not list every page on the site.
 
 Every page linked below describes the real, shipped API and design system; none of it is
 aspirational. The "Install" section of Getting Started says what works from a source checkout

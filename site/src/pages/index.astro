@@ -1,102 +1,144 @@
 ---
 import DocsLayout from '../layouts/DocsLayout.astro';
-// First-contact page: what StateBloom is and is not, its status, why it suits coding agents,
-// how it embeds in an existing framework app, and how to leave its high-level API. Every fact here
-// is stated in more depth elsewhere; keep the two in step. The interop test counts come from
-// examples/framework-interop-conformance (`pnpm test` there reports 128 tests: 16 happy-dom cases
-// times 8 hosts; the real-browser leg runs all 18 cases).
-const ADR_0017 =
-  'https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md';
-const EXAMPLES = 'https://github.com/statebloom/statebloom/tree/main/examples/';
+// First-contact page, in this order: the definition of StateBloom and a one-line status; one code
+// sample (the counter); the reasons to use it, each beside its evidence (the SB201 exchange an agent
+// gets, adopting one element at a time inside eight tested hosts, leaving one component at a time,
+// what ships beside the renderer, the size budget and the no-build page); when to use it and when to
+// pick something else; where to go next. Every fact here is stated in more depth elsewhere.
+//
+// README.md follows the same order; keep the two in step. The definition, the code sample, the
+// SB201 exchange and the size budget are read at build time from the files below, through
+// site/scripts/lib/intro.mjs, and scripts/gen-statebloom-intro.mjs stamps the same text into the
+// README (`pnpm check:generated` fails when it drifts). The SB201 output is captured by
+// packages/view/src/sb201-exchange.test.ts, which fails when the emitted text changes. The host
+// list comes from examples/framework-interop-conformance.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import counterSource from '../../../examples/devtools-demo/src/hello-counter.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as counterSource above.
+import sb201Thrown from '../../../packages/view/src/__fixtures__/sb201-thrown.txt?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as counterSource above.
+import sb201Help from '../../../packages/view/src/__fixtures__/sb201-help.txt?raw';
+import sizeBudget from '../../../packages/view/size-budget.json';
+import {
+  counterSample,
+  DEFINITION,
+  sb201Exchange,
+  viewEntryBudget,
+} from '../../scripts/lib/intro.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const sample = counterSample(counterSource);
+const exchange = sb201Exchange(sample, sb201Thrown, sb201Help);
+const budget = viewEntryBudget(sizeBudget);
+const COUNTER_TEST = publicSourceUrl('examples/devtools-demo/src/hello-counter.test.ts');
+const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.test.ts');
+const INTEROP = publicSourceUrl('examples/framework-interop-conformance', { tree: true });
+const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.html');
 ---
 <DocsLayout title="Home">
   <h1>StateBloom</h1>
-  <p>
-    StateBloom is a standalone frontend runtime and component library. Components are standard
-    custom elements, written in TypeScript, rendered with <code>lit-html</code> templates and kept
-    up to date by signals.
-  </p>
+  <p>{DEFINITION}</p>
 
   <aside class="notice">
-    <strong>Status: pre-release, not published.</strong> Every package is versioned
-    <code>0.1.0</code> and marked private. On npm their names, including the
-    <code>create-statebloom</code> scaffolder, are reserved by empty <code>0.0.1</code> placeholders
-    that contain no code. <a href="/getting-started/">Getting Started</a> says what works from a
-    source checkout today.
+    <strong>Pre-release:</strong> nothing is on npm yet.
+    <a href="/getting-started/">Getting Started</a> says what works from a source checkout.
   </aside>
 
-  <h2>What it is not</h2>
+  <h2>A component</h2>
+  <p>
+    A counter written with <code>defineView</code>, taken from the demo source that
+    <a href={COUNTER_TEST}><code>hello-counter.test.ts</code></a> tests. The element renders into
+    light DOM and the template reads the <code>count</code> signal, so a click updates the text.
+  </p>
+  <pre><code>{sample}</code></pre>
+
+  <h2>Why use it</h2>
+
+  <h3>An agent can fix its own mistakes</h3>
+  <p>
+    StateBloom is built for code that coding agents write and people review. A mistake it can detect
+    raises a coded diagnostic that names the fix, so an agent can repair the code without asking a
+    person. This exchange is captured from a real run by
+    <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
+    the signal read but not called:
+  </p>
+  <pre><code>{exchange.wrong}</code></pre>
+  <p>Rendering the element throws:</p>
+  <pre><code>{exchange.thrown}</code></pre>
+  <p><code>npx --no statebloom-help SB201</code> prints the rewrite, offline:</p>
+  <pre><code>{exchange.help}</code></pre>
+  <p>The corrected line, as the counter has it:</p>
+  <pre><code>{exchange.corrected}</code></pre>
+  <p>
+    <a href="/diagnostics/">Diagnostics</a> lists every code with its rewrite. Strict types across the
+    public API and <code>statebloom-lint-preset</code> report problems before the code runs, and
+    <code>AGENT_GUIDE.md</code>, an authoring guide shipped inside <code>@statebloom/view</code>,
+    matches the installed version.
+  </p>
+
+  <h3>Adopt one element at a time</h3>
+  <p>
+    A StateBloom element is a custom element that an existing app renders like any other tag, and
+    <a href={INTEROP}><code>examples/framework-interop-conformance</code></a> checks inside eight hosts
+    (plain DOM, React, Vue, Svelte, Solid, Angular, Lit and Preact) that the element and the host
+    framework never write the same part of the DOM.
+  </p>
+
+  <h3>Leave one component at a time</h3>
+  <p>
+    The <a href="/tutorial/">tutorial</a> takes one component from a <code>defineView()</code> call to
+    a hosted controller, then ejects it into a hand-written <code>HTMLElement</code> subclass that you
+    own line by line. <code>signal</code>, <code>html</code>, <code>render</code>,
+    <code>effect</code> and the controller carry over unchanged, and each stage passes the same tests.
+  </p>
+
+  <h3>More than a renderer</h3>
+  <p>Beside <code>@statebloom/view</code>, the repository ships:</p>
   <ul>
-    <li>Not a virtual-DOM framework: there is no diffing pass, no JSX and no compiler step.</li>
     <li>
-      Not a server renderer: there is no SSR and no hydration. An element renders its own output in
-      the browser when it connects.
+      <code>@statebloom/ui</code>, a styled <a href="/components/">component catalog</a> that axe
+      checks against WCAG 2.2 AA in every theme;
     </li>
     <li>
-      Not a Shadow DOM library by default: components render into light DOM, and Shadow DOM is an
-      explicit opt-in.
+      <code>@statebloom/local-first</code>, a local store whose writes apply at once and
+      <a href="/local-first-sync/">sync to your server</a>;
     </li>
-    <li>Not a replacement you have to adopt all at once. One element can live inside an existing app.</li>
+    <li><code>@statebloom/router</code>, a router built on the Navigation API;</li>
+    <li><code>@statebloom/devtools</code>, an inspector, render HUD and time-travel panel;</li>
+    <li><code>@statebloom/testing</code>, fixtures and lifecycle helpers for element tests.</li>
   </ul>
-
-  <h2>Why not an existing framework?</h2>
   <p>
-    StateBloom is built for code that coding agents write and humans review. It adds no language of
-    its own: TypeScript, <code>lit-html</code> tagged templates and signals all have a large body of
-    public code that an agent has already seen. What it adds is feedback an agent can act on without
-    a person in the loop:
+    Lit, Solid and Preact Signals ship neither UI components nor a local data store
+    (<a href="/comparison/">at a glance</a>).
   </p>
+
+  <h3>Small, and runs without a build</h3>
+  <p>
+    The lean entry, <code>@statebloom/view/view</code>, has a budget of {budget} bytes minified and
+    gzipped, which CI enforces. <a href={NO_BUILD}><code>no-build.html</code></a>, shipped with
+    <code>create-statebloom</code>, runs the counter from an import map and one module script, with
+    no bundler; <a href="/getting-started/">Getting Started</a> shows it.
+  </p>
+
+  <h2>Use it when, and pick something else when</h2>
+  <p>Use StateBloom when:</p>
   <ul>
-    <li>strict TypeScript types across the public API;</li>
-    <li>
-      <code>statebloom-lint-preset</code>, an oxlint config plus ast-grep rules for StateBloom's
-      authoring patterns;
-    </li>
-    <li><code>@statebloom/testing</code>, fixtures and lifecycle helpers for testing custom elements;</li>
-    <li>
-      conformance suites that run real elements in Chromium, WebKit and Firefox, and inside other
-      frameworks;
-    </li>
-    <li>
-      <code>AGENT_GUIDE.md</code>, an authoring guide shipped inside <code>@statebloom/view</code>
-      that matches the installed version.
-    </li>
+    <li>you want components that any page or framework renders as standard elements;</li>
+    <li>you want UI components, a local store and a router from one project;</li>
+    <li>coding agents write your code and people review it;</li>
+    <li>you can take a pre-release dependency.</li>
+  </ul>
+  <p>Pick something else when:</p>
+  <ul>
+    <li>you need server rendering or hydration: Solid, SvelteKit, or Lit with its SSR package;</li>
+    <li>you publish a design system to other frameworks and want Shadow DOM encapsulation: Lit;</li>
+    <li>you already have a Preact or React app and only want signals: Preact Signals;</li>
+    <li>edits from several people must merge automatically: a CRDT library such as Yjs or Automerge;</li>
+    <li>you need a stable, published release today.</li>
   </ul>
   <p>
-    <a href="/comparison/">Compared with Lit, Solid and Preact Signals</a> says where StateBloom
-    differs from its closest relatives, when each of them is the better choice, and what StateBloom
-    is not: not a CRDT library, not a database and not a full framework. If your team already has a
-    framework it is happy with, keep it. The next section shows how a StateBloom element fits inside
-    it.
-  </p>
-
-  <h2>Using it inside React or Vue</h2>
-  <p>
-    A StateBloom element is a custom element, so a React or Vue app renders it like any other tag.
-    <a href={ADR_0017}>ADR-0017</a> states which DOM regions the element writes and which the host
-    framework may rerender: each region has exactly one writer.
-    <a href={`${EXAMPLES}framework-interop-conformance`}><code>examples/framework-interop-conformance</code></a>
-    checks that contract with one shared specification of 18 cases against eight hosts (plain DOM,
-    React, Vue, Svelte, Solid, Angular, Lit and Preact). Its happy-dom leg runs 128 tests (16 cases on each host);
-    its real-browser leg runs all 18 cases on each host in all three browser engines.
-    <a href={`${EXAMPLES}react-kernel-demo`}><code>examples/react-kernel-demo</code></a> is a React
-    19 app that embeds one StateBloom element whose state lives in a local-first store.
-  </p>
-  <p>
-    One difference to know before you start: React, Svelte and Solid treat a prop named
-    <code>onSomething</code> as an event listener, and Angular rejects it, so pass a callback by
-    setting the property through a ref. <a href="/coming-from-react/">Coming from React</a> and
-    <a href="/coming-from-vue/">Coming from Vue</a> map each framework's idioms onto StateBloom's.
-  </p>
-
-  <h2>The escape hatch</h2>
-  <p>
-    You can leave StateBloom's high-level API one component at a time. The
-    <a href="/tutorial/">one-spectrum tutorial</a> takes a single component through three stages:
-    a <code>defineView()</code> call, the same call hosting a controller, and finally an ejected,
-    hand-written <code>HTMLElement</code> subclass that you own line by line. <code>signal</code>,
-    <code>html</code>, <code>render</code>, <code>effect</code> and the controller carry over to the
-    ejected element unchanged, and each stage passes the same render and filter tests.
+    <a href="/comparison/">Compared with Lit, Solid and Preact Signals</a> gives the reasons for each.
   </p>
 
   <h2>Where to go next</h2>

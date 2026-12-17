@@ -14,12 +14,16 @@
 // are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
 // `packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**` (gitignored), and
 // stamps the counts into the marked regions of `site/public/llms.txt`, both StateBloom skill copies
-// and `packages/view/README.md` (committed). The check fails when a committed file changed or a
-// generated file was not produced.
+// and `packages/view/README.md` (committed). Last, it stamps the definition of StateBloom into
+// `README.md`, `site/public/llms.txt` and `packages/view/README.md`, and the docs home page's code
+// sample, SB201 exchange and size budget into `README.md`, after checking that the pages which render
+// the definition still import it (scripts/gen-statebloom-intro.mjs). The check fails when a committed
+// file changed or a generated file was not produced.
 // Exit: 0 clean; 1 drift or a generator failure, each named with the command that fixes it.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ELEMENT_MANIFEST_ARTIFACTS, generateElementManifests } from './gen-element-manifests.mjs';
+import { generateIntro, INTRO_ARTIFACTS } from './gen-statebloom-intro.mjs';
 import { generateUiTokens, UI_TOKEN_ARTIFACTS } from './gen-ui-tokens.mjs';
 import {
   checkGenerated,
@@ -41,6 +45,7 @@ const generate = async () => {
   generateUiTokens({ root });
   await generateElementManifests({ root });
   generateDocs({ root });
+  generateIntro({ root });
 };
 
 try {
@@ -51,7 +56,14 @@ try {
     const stale = await checkGenerated({
       root,
       generate,
-      committed: [...COMMITTED_ARTIFACTS, ...UI_TOKEN_ARTIFACTS, ...ELEMENT_MANIFEST_ARTIFACTS],
+      committed: [
+        ...new Set([
+          ...COMMITTED_ARTIFACTS,
+          ...UI_TOKEN_ARTIFACTS,
+          ...ELEMENT_MANIFEST_ARTIFACTS,
+          ...INTRO_ARTIFACTS,
+        ]),
+      ],
     });
     if (stale.length > 0) {
       console.error(
