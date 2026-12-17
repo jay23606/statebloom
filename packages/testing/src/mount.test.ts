@@ -92,3 +92,49 @@ describe('mount / cleanup isolation (AC4)', () => {
     expect(document.body.contains(healthy.el)).toBe(false); // the healthy fixture still got cleaned
   });
 });
+
+describe('mount typing', () => {
+  type Equals<A, B> =
+    (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
+  it('types el from HTMLElementTagNameMap for a listed tag', () => {
+    const { el } = mount('input');
+    const typed: Equals<typeof el, HTMLInputElement> = true;
+    el.value = 'typed';
+    expect([typed, el.tagName, el.value]).toEqual([true, 'INPUT', 'typed']);
+  });
+
+  it('types el as HTMLElement for a tag the map does not list', () => {
+    const tag = freshTag();
+    customElements.define(tag, class extends HTMLElement {});
+    const { el } = mount(tag);
+    const typed: Equals<typeof el, HTMLElement> = true;
+    expect(typed).toBe(true);
+  });
+
+  it('creates, connects and types el as the instance of a registered class', () => {
+    class Counter extends HTMLElement {
+      count = 0;
+      connects = 0;
+      connectedCallback(): void {
+        this.connects += 1;
+      }
+    }
+    customElements.define(freshTag(), Counter);
+    const { el } = mount(Counter);
+    const typed: Equals<typeof el, Counter> = true;
+    expect([
+      typed,
+      Object.getPrototypeOf(el) === Counter.prototype,
+      el.isConnected,
+      el.connects,
+      el.count,
+    ]).toEqual([true, true, true, 1, 0]);
+  });
+
+  it('mountElement keeps the element type it is given', () => {
+    const { el } = mountElement(document.createElement('select'));
+    const typed: Equals<typeof el, HTMLSelectElement> = true;
+    expect(typed).toBe(true);
+  });
+});
