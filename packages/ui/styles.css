@@ -151,11 +151,17 @@
 .start-2 {
   inset-inline-start: calc(var(--spacing) * 2);
 }
+.start-auto {
+  inset-inline-start: auto;
+}
 .end-0 {
   inset-inline-end: calc(var(--spacing) * 0);
 }
 .end-4 {
   inset-inline-end: calc(var(--spacing) * 4);
+}
+.end-auto {
+  inset-inline-end: auto;
 }
 .top-1\/2 {
   top: calc(1 / 2 * 100%);
@@ -165,6 +171,9 @@
 }
 .top-4 {
   top: calc(var(--spacing) * 4);
+}
+.top-auto {
+  top: auto;
 }
 .bottom-0 {
   bottom: 0px;
@@ -460,6 +469,9 @@
 }
 .max-w-md {
   max-width: var(--container-md);
+}
+.max-w-none {
+  max-width: none;
 }
 .max-w-sm {
   max-width: var(--container-sm);

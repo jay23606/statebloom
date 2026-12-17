@@ -310,6 +310,16 @@ Placement uses logical names because a primitive uses logical properties by defa
 bottom anchor on purpose: the block axis never mirrors under `dir`, so there is no logical block-end
 distinct from the bottom, and no `'block-start'` is needed.
 
+Setting the drawer's own edge is not enough to put it there. The UA stylesheet gives a modal
+`<dialog>` `margin: auto`, `inset: 0` on both axes and a `max-width` and `max-height` short of the
+viewport, which together centre it. Each placement therefore resets the margin (`m-0`) and the inset
+opposite its edge: `end-auto` for `'inline-start'`, `start-auto` for `'inline-end'` (both logical, so
+they mirror with the edge), and `top-auto` plus `max-w-none` for `'block-end'`, which spans the
+viewport width. The inline placements are full height (`h-full`, with a `100dvh` ceiling that
+replaces the UA `max-height`); `'block-end'` is as tall as its content up to its height cap.
+`drawer.placement.browser.test.ts` measures each placement against the viewport edges in both
+writing directions.
+
 The slide animation does not mirror on its own: `translateX()` is physical and the cascade cannot
 invert it. `drawerEnterKeyframes()` resolves it from `resolveTextDirection(element)`, the same
 approach as `slider.ts`'s pointer math and `switch.ts`'s thumb. jsdom has no Web Animations API, so
@@ -326,7 +336,8 @@ smaller API wins.
 `overlay-element.ts`'s `drawerSurfaceClass()` applies them as a `max-w-*` width cap for inline
 placements, the same as the centered dialog, so `w-full` fills a narrow viewport and the step caps a
 wide one (SC 1.4.10). `applyOverlayHeightCap()` applies the same magnitudes as a height cap for
-`block-end`, combined with the `dvh` viewport limit in one `min()`
+`block-end`, combined with the `dvh` viewport limit (the viewport height less 2rem and the safe-area
+insets) in one `min()`
 declaration, because an inline `max-height` always beats a class; that function's comment covers
 the specificity. A short
 viewport is contained either way: the step is the preferred cap and the viewport limit wins when it

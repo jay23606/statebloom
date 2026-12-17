@@ -11,7 +11,8 @@
 // Small-viewport containment:
 //   - The height cap is unconditional (no width breakpoint) and set as an inline `max-height`
 //     through the CSSOM (never a `style` attribute, which a strict `style-src` CSP blocks): one
-//     `dvh` value minus `env(safe-area-inset-*, 0px)`. There is no `vh` fallback; see DESIGN.md.
+//     `dvh` value minus `env(safe-area-inset-*, 0px)`, or `100dvh` for a full-height
+//     `inline-start`/`inline-end` drawer. There is no `vh` fallback; see DESIGN.md.
 //     Tailwind classes cannot express the composed `calc()`/`min()` value.
 //   - `overflow-y-auto` is on `[data-overlay-content]`, not the `<dialog>`: the dialog is a flex
 //     column of a `shrink-0` header and a `flex-1 min-h-0 overflow-y-auto` content region. `min-h-0`
@@ -276,8 +277,14 @@ const SIZE_CLASS: Record<OverlaySize, string> = {
 // `inset-y-0` (top:0/bottom:0) and `inset-x-0` (left:0/right:0, both sides at once) are physical
 // Tailwind utilities used here without a logical counterpart: neither expresses a single-sided inline
 // inset, and both are identical in either writing direction, a justified exception per §5j rule 2.
+//
+// The UA stylesheet gives a modal `<dialog>` `margin: auto`, `inset: 0` (both inline sides and both
+// block sides) and a `max-width` short of the viewport, which centre it. A drawer therefore resets
+// the margin (`m-0`) and the inset opposite its edge (`end-auto`, `start-auto`, `top-auto`), or it
+// lands centred or on the opposite edge; the `block-end` sheet also drops the UA `max-width`
+// (`max-w-none`) so it spans the viewport.
 const DRAWER_SURFACE_BASE =
-  'fixed overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
+  'fixed m-0 overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
 
 // Rounded only on the edge that is not flush with the viewport; the flush edge stays square.
 // `rounded-e-*`/`rounded-s-*` are logical (they mirror alongside the drawer's own `start-0`/`end-0`);
@@ -289,16 +296,19 @@ function drawerSurfaceClass(
 ): string {
   switch (placement) {
     case 'inline-start':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 h-full w-full ${widthClass} rounded-e-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 end-auto h-full w-full ${widthClass} rounded-e-surface`;
     case 'inline-end':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 end-0 h-full w-full ${widthClass} rounded-s-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 start-auto end-0 h-full w-full ${widthClass} rounded-s-surface`;
     case 'block-end':
-      return `${DRAWER_SURFACE_BASE} inset-x-0 bottom-0 w-full rounded-t-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-x-0 top-auto bottom-0 w-full max-w-none rounded-t-surface`;
   }
 }
 
 // The small-viewport height containment (see the module header) is a mandatory outer ceiling
-// regardless of placement (design_system_authoring.md §5f). It is an inline style, which always
+// (design_system_authoring.md §5f). The centred surface and the `block-end` sheet stop 2rem and the
+// safe-area insets short of the viewport height; an `inline-start`/`inline-end` drawer is full
+// height, so its ceiling is the viewport height itself (`100dvh`), which also overrides the UA's
+// `max-height` for a modal dialog. It is an inline style, which always
 // wins over a Tailwind `max-h-*` class on the same element (inline specificity beats any class
 // selector; the two do not intersect, only one wins), so a drawer's own size-driven height preference
 // cannot be a separate class; it is composed into the same `max-height` value via CSS `min()`. The
@@ -323,9 +333,20 @@ function applyOverlayHeightCap(
   size: OverlaySize | undefined,
   placement: OverlayPlacement
 ): void {
-  const sizeCap = placement === 'block-end' ? BLOCK_END_HEIGHT_REM[size ?? 'md'] : undefined;
   const viewportCap = `calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))`;
-  const cap = sizeCap === undefined ? viewportCap : `min(${sizeCap}, ${viewportCap})`;
+  let cap: string;
+  switch (placement) {
+    case 'center':
+      cap = viewportCap;
+      break;
+    case 'block-end':
+      cap = `min(${BLOCK_END_HEIGHT_REM[size ?? 'md']}, ${viewportCap})`;
+      break;
+    case 'inline-start':
+    case 'inline-end':
+      cap = '100dvh';
+      break;
+  }
   if (appliedHeightCaps.get(dialog) === cap) return;
   dialog.style.setProperty('max-height', cap);
   appliedHeightCaps.set(dialog, cap);
