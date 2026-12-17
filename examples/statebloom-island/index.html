@@ -5,13 +5,15 @@
     <title>StateBloom island — no-build</title>
     <link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
     <!--
-      This import map is the entire toolchain: no bundler, no framework. The page imports the
-      @statebloom/ui root entry, whose modules reach @statebloom/view's root barrel and overlays
-      entry, which re-export AnchorController/AnimationController and pull in @floating-ui/dom and
-      motion's full transitive graph. The keys are exactly @statebloom/ui and the dependency
-      closure of its package.json, less the workspace packages no module of the page imports:
-      @statebloom/view declares @statebloom/boundaries for types only and loads
-      @statebloom/observe only where process.env.NODE_ENV exists, which it does not on this page.
+      This import map is the entire toolchain: no bundler, no framework. The page imports only
+      @statebloom/ui/input (through the "@statebloom/ui/" key), whose modules reach the /view and
+      /forms entries of @statebloom/view, so the browser fetches neither motion nor
+      @floating-ui/dom. The keys are @statebloom/ui and the dependency closure of its package.json,
+      less the workspace packages no module of the package imports: @statebloom/view declares
+      @statebloom/boundaries for types only and loads @statebloom/observe only where
+      process.env.NODE_ENV exists, which it does not on this page. The closure is counted from the
+      package manifests, so it still lists motion and @floating-ui/* (the root entry's overlays
+      reach @floating-ui/dom); this page never loads them, and an unused key costs no request.
       scripts/check-statebloom-island-conformance.mjs fails, naming the specifier, when they differ.
       The CDN URLs/versions here are for local dev convenience only and are not the verified path:
       the check proves the island against a packed tarball with its own rewritten import map. See
@@ -29,6 +31,7 @@
       {
         "imports": {
           "@statebloom/ui": "https://esm.sh/@statebloom/ui@0.1.0",
+          "@statebloom/ui/": "https://esm.sh/@statebloom/ui@0.1.0/",
           "@statebloom/view": "https://esm.sh/@statebloom/view@0.1.0",
           "tslib": "https://esm.sh/tslib@2.9.1",
           "tailwind-merge": "https://esm.sh/tailwind-merge@3.7.0",
@@ -52,7 +55,7 @@
     <div id="name-field-mount" data-initial-value="Ada Lovelace"></div>
 
     <script type="module">
-      import { defineInput } from '@statebloom/ui';
+      import { defineInput } from '@statebloom/ui/input';
 
       defineInput(); // registers sb-input under its default tag
 

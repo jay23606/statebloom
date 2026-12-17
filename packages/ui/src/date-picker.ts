@@ -34,9 +34,9 @@
 // never commits; [D4] a reversed typed range is rejected, a reversed calendar pick is swapped;
 // [D5] `min`/`max` apply to both endpoints, on both routes.
 //
-// Imports the root barrel, not `/view`: `AnchorController` is not exported from `/view`.
+// Imports `/view` and `/anchor`, not the root barrel, whose module graph reaches `motion`.
+import { AnchorController } from '@statebloom/view/anchor';
 import {
-  AnchorController,
   cx,
   defineElement,
   html,
@@ -48,7 +48,7 @@ import {
   tag as resolveTag,
   type TemplateResult,
   visuallyHiddenClass,
-} from '@statebloom/view';
+} from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';

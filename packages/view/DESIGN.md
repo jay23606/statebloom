@@ -710,6 +710,9 @@ The included names and their reasons:
 - `fromObject` and `cx` are the small, dependency-free helpers the basic tutorial uses.
 - Manual registration, `visuallyHiddenClass`, `resolveTextDirection` and the icon functions are
   exported at root-barrel parity rather than at the minimum their callers import.
+- The `MOTION_*` timing tokens live in the dependency-free `motion-tokens.ts`, which
+  `animation-controller.ts` re-exports, so a native `Element.animate` caller (the virtual list's
+  re-rank slide, `@statebloom/ui`'s drawer) times itself by the tokens without loading `motion`.
 
 The excluded names and their reasons:
 
@@ -719,7 +722,8 @@ The excluded names and their reasons:
   controller of its own.
 - `AnchorController` and `AnimationController` are the weight this entry exists to shed.
 - Forms, overlays, table, virtual list, latency budget, context and announcer are separate concerns,
-  each with its own subpath or no need for one.
+  each with its own subpath (`/forms`, `/overlays`, `/table`, `/virtual-list`, `/latency-budget`,
+  `/context`, `/announcer`). Anchored positioning has `/anchor`.
 - Dev-only instrumentation, HMR and unregistered-element-check helpers are opt-in tooling, not part
   of this entry's contract.
 

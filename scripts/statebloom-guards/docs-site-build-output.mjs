@@ -46,10 +46,16 @@ const MIRROR_SLUGS = [
   'api/local-first',
   'api/boundaries',
   'api/view',
+  'api/view/anchor',
+  'api/view/announcer',
+  'api/view/context',
   'api/view/forms',
   'api/view/latency-budget',
   'api/view/overlays',
   'api/view/signals',
+  'api/view/table',
+  'api/view/view',
+  'api/view/virtual-list',
 ];
 
 /** The dist-relative files a build of `root` must produce, with their labels. */

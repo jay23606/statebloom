@@ -16,31 +16,35 @@
 //     be new options here, not a second primitive.
 //   - `size` reuses `OverlaySize`'s steps: a width cap on the inline axis, a height cap combined with
 //     the viewport limit on the block axis. Only the edge away from the viewport is rounded.
-//   - Motion: enter and exit both run through `AnimationController`, never a CSS transition or a
-//     `matchMedia` branch; the engine handles reduced motion. Exit runs in
-//     `OverlayConfiguration.beforeClose`, so the dialog stays open, painted and focus-trapped until
-//     the slide ends. `AnimatePresenceController` is not used (see `playExitAnimation()`). A native
-//     close the drawer did not start (`<form method="dialog">`, script calling `dialog.close()`)
-//     skips the exit slide and calls `onClose` at once: the surface is already hidden.
-//   - No `transform` outlives a slide. Motion leaves the last keyframe on the `<dialog>` as an inline
-//     `transform`, even a resting `translateX(0)`, and a transformed element is the containing
-//     block of its `position: fixed` descendants, so fixed content in an open drawer would sit
-//     against the drawer, not the viewport. Each slide therefore ends by dropping the property
-//     through the CSSOM (never a `style` attribute); the resting position is the untransformed one.
+//   - Motion: enter and exit are one native `Element.animate()` slide each (`slide()`), timed by the
+//     base motion token, never a CSS transition. Not `AnimationController`: for one transform tween
+//     it would load `motion` and the root barrel into every page that imports `@statebloom/ui`.
+//     Reduced motion is honoured as `AnimationController` honours it: under
+//     `prefers-reduced-motion: reduce`, or with no `Element.animate`, nothing runs and the slide's
+//     promise is already resolved. Exit runs in `OverlayConfiguration.beforeClose`, so the dialog
+//     stays open, painted and focus-trapped until the slide ends. `AnimatePresenceController` is not
+//     used (see `playExitAnimation()`). A native close the drawer did not start (`<form
+//     method="dialog">`, script calling `dialog.close()`) skips the exit slide and calls `onClose` at
+//     once: the surface is already hidden.
+//   - No `transform` outlives a slide. A transformed element is the containing block of its
+//     `position: fixed` descendants, so fixed content in an open drawer would sit against the
+//     drawer, not the viewport. The slide uses the default `fill: 'none'`, so its effect ends with
+//     it and nothing is written to the `<dialog>`'s style; the resting position is the untransformed
+//     one.
 //   - Tag ownership and body shape are `dialog.ts`'s: `DrawerOptions extends DialogOptions` with a
 //     required `placement`.
 //   - No tone axis, no `h-*` on a text-bearing node, no `aria-live`.
 //
-// Imports the root barrel, not `/view`: `AnimationController` and the `motion` type
-// `DOMKeyframesDefinition` are not exported from `/view`.
+// Imports `/view`, not the root barrel, so the drawer's module graph does not reach `motion`
+// (`module-graph.test.ts`).
 import {
-  AnimationController,
+  MOTION_DURATION_BASE,
+  MOTION_EASE_STANDARD,
   render,
   resolveTextDirection,
   tag as resolveTag,
-  type DOMKeyframesDefinition,
   type TextDirection,
-} from '@statebloom/view';
+} from '@statebloom/view/view';
 import {
   defineOverlay,
   type OverlayConfiguration,
@@ -119,8 +123,8 @@ function drawerSlideTransforms(
 /**
  * Pure placement+direction → enter keyframes (exported for `drawer.a11y.test.ts`'s RTL mirroring proof;
  * see the file header's anchor-naming note on why this is a pure, independently testable function
- * rather than inline logic: the animation engine is unobservable under jsdom, since jsdom implements
- * no WAAPI and `AnimationController`'s single guard short-circuits on that).
+ * rather than inline logic: the animation is unobservable under jsdom, which implements no WAAPI, so
+ * `slide()` runs nothing there).
  *
  * `block-end` never depends on direction; only the inline axis is direction-sensitive
  * (design_system_authoring.md §5j rule 4). `inline-start`/`inline-end` invert under `'rtl'` because the
@@ -129,7 +133,7 @@ function drawerSlideTransforms(
 export function drawerEnterKeyframes(
   placement: DrawerPlacement,
   direction: TextDirection
-): DOMKeyframesDefinition {
+): PropertyIndexedKeyframes {
   const { offscreen, resting } = drawerSlideTransforms(placement, direction);
   return { transform: [offscreen, resting] };
 }
@@ -147,7 +151,7 @@ export function drawerEnterKeyframes(
 export function drawerExitKeyframes(
   placement: DrawerPlacement,
   direction: TextDirection
-): DOMKeyframesDefinition {
+): PropertyIndexedKeyframes {
   const { offscreen, resting } = drawerSlideTransforms(placement, direction);
   return { transform: [resting, offscreen] };
 }
@@ -169,8 +173,7 @@ function drawerContent(options: DrawerOptions, container: HTMLElement): HTMLElem
 //
 // `beforeClose` is likewise always present: a drawer always opts into the exit seam, because sliding
 // in and then vanishing instantly would be a defect. It is supplied by `openDrawer()` rather than
-// derived from options, since it closes over the live element and the instance's
-// `AnimationController`.
+// derived from options, since it closes over the live element and the instance's slide state.
 function toOverlayConfiguration(
   options: DrawerOptions,
   beforeClose: () => Promise<void>,
@@ -189,53 +192,66 @@ function toOverlayConfiguration(
   };
 }
 
-// Runs one slide on `dialogEl` and, once it has finished, drops the inline `transform` it leaves
-// behind (see the file header). The drop waits a frame because Motion writes that value twice: when
-// the animation finishes and again from its own render step a moment later, so removing it any
-// earlier is undone. It is skipped when another slide has started by then: an exit that interrupts an
-// enter must keep its own transform. When the engine ran nothing (reduced motion, no WAAPI) nothing
-// was written and nothing is scheduled. The returned promise is the animation's own `finished`, so
-// the close that waits on an exit never waits on a frame, which a hidden tab does not deliver.
-function slide(
-  dialogEl: HTMLElement,
-  controller: AnimationController,
-  keyframes: DOMKeyframesDefinition
-): Promise<void> {
-  const { finished } = controller.animate(dialogEl, keyframes);
-  if (controller.pending > 0) {
-    void finished.then(() => {
-      requestAnimationFrame(() => {
-        if (controller.pending === 0) {
-          dialogEl.style.removeProperty('transform');
-        }
-      });
-    });
-  }
-  return finished;
+/** The base motion token (`--duration-base`, `--ease-standard`) as Web Animations timing: the
+ * timing `AnimationController` defaults to, and the one the virtual list's re-rank slide uses. */
+const SLIDE_TIMING: KeyframeAnimationOptions = {
+  duration: MOTION_DURATION_BASE * 1000,
+  easing: `cubic-bezier(${MOTION_EASE_STANDARD.join(', ')})`,
+};
+
+/** The slide a drawer is running, if any: enter and exit share it, so a new slide or `destroy()`
+ * cancels the one in flight instead of letting two fight over `transform`. */
+interface SlideState {
+  animation: Animation | undefined;
 }
 
-// Plays the enter animation on the already-opened `<dialog>`. One `AnimationController` per drawer
-// instance, `host: null` (this module has no `ReactiveControllerHost` of its own; it is an imperative
-// factory, not a component), stopped explicitly from the handle's `destroy()` rather than any lifecycle
-// callback. The same controller runs the exit (see `playExitAnimation`), so a close that interrupts an
-// in-flight enter cancels it through one owned lifecycle instead of racing a second one.
+// Cancels the drawer's slide in flight, then runs one slide on `dialogEl`. Under reduced motion, or
+// with no `Element.animate` (jsdom), nothing runs, nothing is written, and the promise is already
+// resolved, so a close waiting on it still happens. The promise resolves when the slide finishes or
+// is cancelled and never rejects (a cancelled `Animation.finished` rejects with an `AbortError`), so
+// the close that waits on an exit never hangs; it never waits on a frame either, which a hidden tab
+// does not deliver.
+function slide(
+  dialogEl: HTMLElement,
+  state: SlideState,
+  keyframes: PropertyIndexedKeyframes
+): Promise<void> {
+  state.animation?.cancel();
+  state.animation = undefined;
+  const reducedMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reducedMotion || typeof dialogEl.animate !== 'function') {
+    return Promise.resolve();
+  }
+  const animation = dialogEl.animate(keyframes, SLIDE_TIMING);
+  state.animation = animation;
+  return animation.finished.then(
+    () => undefined,
+    () => undefined
+  );
+}
+
+// Plays the enter animation on the already-opened `<dialog>`. One `SlideState` per drawer instance,
+// cancelled explicitly from the handle's `destroy()` (this module is an imperative factory, not a
+// component, so there is no lifecycle callback). The exit shares it (see `playExitAnimation`), so a
+// close that interrupts an in-flight enter cancels the enter instead of racing it.
 function playEnterAnimation(
   element: OverlayElement,
   placement: DrawerPlacement,
-  controller: AnimationController
+  state: SlideState
 ): void {
   const dialogEl = element.querySelector('dialog');
   if (dialogEl) {
     const direction = resolveTextDirection(element);
-    void slide(dialogEl, controller, drawerEnterKeyframes(placement, direction));
+    void slide(dialogEl, state, drawerEnterKeyframes(placement, direction));
   }
 }
 
 // The exit animation, run through `OverlayConfiguration.beforeClose`, which holds the `<dialog>` open
-// (and therefore painted, since its display utilities are `[open]`-gated) until this resolves. Same
-// engine as the enter, so reduced motion / no-WAAPI is inherited from `AnimationController`'s single
-// guard (design_system_authoring.md §5c) rather than re-decided here: under either, `finished` is an
-// already-resolved handle, so the close still happens, just with no visible slide.
+// (and therefore painted, since its display utilities are `[open]`-gated) until this resolves. Under
+// reduced motion or without WAAPI the promise is already resolved, so the close still happens, just
+// with no visible slide.
 //
 // Not `AnimatePresenceController.exit()`, even though this is the AnimatePresence-shaped half of §5c:
 // that helper's contract is "animate, then remove the animated element". Here the animated element is
@@ -245,21 +261,20 @@ function playEnterAnimation(
 // overlay shell mid-close. The ordering §5c cares about holds: animation completes, then the dialog
 // closes, then `onClose` removes the node.
 //
-// `controller.stop()` first: if the enter animation is still in flight (a drawer dismissed while it is
-// still sliding in), freeze it at its current position rather than letting two animations fight over the
-// same `transform`.
+// If the enter animation is still in flight (a drawer dismissed while it is still sliding in),
+// `slide()` cancels it first, and the exit starts from the resting position its first keyframe
+// names.
 function playExitAnimation(
   element: OverlayElement,
   placement: DrawerPlacement,
-  controller: AnimationController
+  state: SlideState
 ): Promise<void> {
   const dialogEl = element.querySelector('dialog');
   if (!dialogEl) {
     return Promise.resolve();
   }
-  controller.stop();
   const direction = resolveTextDirection(element);
-  return slide(dialogEl, controller, drawerExitKeyframes(placement, direction));
+  return slide(dialogEl, state, drawerExitKeyframes(placement, direction));
 }
 
 function openDrawer(options: DrawerOptions): DrawerHandle {
@@ -272,13 +287,14 @@ function openDrawer(options: DrawerOptions): DrawerHandle {
   container.style.display = 'contents';
   const element = document.createElement(tag) as OverlayElement;
   document.body.append(element);
-  // The controller is constructed before the configuration is assigned, because the `beforeClose` hook
+  // The slide state exists before the configuration is assigned, because the `beforeClose` hook
   // handed to the element closes over it. `current.placement` is read at close time, so an
   // `update({ placement })` slides out through the edge the drawer is resting against.
-  const animation = new AnimationController(null);
-  const beforeClose = (): Promise<void> => playExitAnimation(element, current.placement, animation);
+  const slideState: SlideState = { animation: undefined };
+  const beforeClose = (): Promise<void> =>
+    playExitAnimation(element, current.placement, slideState);
   element.configuration = toOverlayConfiguration(current, beforeClose, container);
-  playEnterAnimation(element, current.placement, animation);
+  playEnterAnimation(element, current.placement, slideState);
 
   let destroyed = false;
   return {
@@ -287,7 +303,7 @@ function openDrawer(options: DrawerOptions): DrawerHandle {
         return;
       }
       destroyed = true;
-      animation.stop();
+      slideState.animation?.cancel();
       element.dispose();
       element.remove();
     },

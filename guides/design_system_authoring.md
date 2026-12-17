@@ -535,12 +535,23 @@ The seam is **`OverlayConfiguration.beforeClose?: () => Promise<void> | void`**:
   dismissal and asserts it has not run.
 - **The hook is opaque, and that is a layering requirement, not a stylistic one.** `@statebloom/view`
   sits _below_ `@statebloom/ui`, so a placement-aware exit animation cannot live in the overlay shell. The
-  element awaits a promise and knows nothing about motion; `drawer()` owns its keyframes and its
-  `AnimationController` in its own layer. Do not move a Motion One import down into `overlays/`.
-- **Reduced motion needs no code at the call site.** The hook resolves through the same engine guard, so
-  under `prefers-reduced-motion` the close is immediate and the node still leaves the DOM.
+  element awaits a promise and knows nothing about motion; `drawer()` owns its keyframes and its slide
+  in its own layer. Do not move an animation import down into `overlays/`.
+- **Under reduced motion the close is immediate.** The hook's promise is already resolved, so the
+  node still leaves the DOM with no visible slide.
 
-Note that `drawer()` runs its exit through `AnimationController.animate()` directly rather than
+**The one exception to the one-engine rule: `drawer()` slides with native WAAPI.** Its enter and exit are
+each a single `transform` tween, run with `Element.animate()` in `packages/ui/src/drawer.ts`'s `slide()`,
+not through `AnimationController`. The controller is exported only from `@statebloom/view`'s root barrel
+and imports `motion`, so a page without a bundler (an import map, a CDN) that imported `@statebloom/ui`
+fetched the whole `motion` graph for that one tween (issue #92). `slide()` keeps the engine's contract:
+it is timed by the same motion tokens (`MOTION_DURATION_BASE`, `MOTION_EASE_STANDARD`, exported from
+`@statebloom/view/view`), and it honours reduced motion the same way, running nothing and resolving at
+once under `prefers-reduced-motion: reduce` or where `Element.animate` is missing. No `@statebloom/ui`
+module imports `motion` (`packages/ui/src/module-graph.test.ts`); a new ui animation follows the drawer
+or makes the case for reaching the controller through a narrower entry.
+
+Note that `drawer()` runs its exit through its own `slide()` rather than
 `AnimatePresenceController.exit()`, even though this is the AnimatePresence-shaped half. `exit()` removes
 _the element it animates_; here the animated node is the `<dialog>` **inside** the overlay while the node
 that must leave is the overlay **host**, whose removal the caller's `onClose` already owns. The §5c

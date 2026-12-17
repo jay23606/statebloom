@@ -360,10 +360,16 @@ describe('docs-site-build-output', () => {
         'gallery/index.html',
         ...[
           ...MIRRORS,
+          'api/view/anchor',
+          'api/view/announcer',
+          'api/view/context',
           'api/view/forms',
           'api/view/latency-budget',
           'api/view/overlays',
           'api/view/signals',
+          'api/view/table',
+          'api/view/view',
+          'api/view/virtual-list',
         ].map((s) => `${s}.md`),
       ]
         .map((f) => [`site/dist/${f}`, 'content\n'])

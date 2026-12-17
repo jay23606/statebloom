@@ -3,7 +3,7 @@
 // re-rank slide over those hosts.
 import { html, nothing } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
-import { MOTION_DURATION_BASE, MOTION_EASE_STANDARD } from './animation-controller.js';
+import { MOTION_DURATION_BASE, MOTION_EASE_STANDARD } from './motion-tokens.js';
 // The package's own batching `render()` wrapper, not lit-html's raw export, so each row's per-row
 // render effect gets the same auto-batched `@event=` handlers every consumer does.
 import { render } from './render.js';

@@ -333,36 +333,40 @@ is smaller.
 Only the edge away from the viewport is rounded. A flush square edge reads as part of the viewport
 frame, the right affordance for a slide-in panel.
 
-`design_system_authoring.md` §5c requires every enter and exit transition to run through the owned
-`AnimationController`, with reduced motion honoured once at the engine rather than per call site. On
-enter, `openDrawer()` animates the `<dialog>` right after `element.configuration = …` calls
-`showModal()`. Under `prefers-reduced-motion`, and under jsdom, the controller returns an
-already-resolved handle and the drawer simply appears.
+The slide is one native `Element.animate()` per direction (`slide()`), timed by the base motion
+token (`MOTION_DURATION_BASE`, `MOTION_EASE_STANDARD` from `@statebloom/view/view`). It does not run
+through `AnimationController` as `design_system_authoring.md` §5c asks: that controller is reachable
+only from `@statebloom/view`'s root barrel and loads `motion`, and a page without a bundler would
+fetch the whole `motion` graph for one transform tween as soon as it imported `@statebloom/ui`
+(`src/module-graph.test.ts` holds every ui module off it). `slide()` honours reduced motion the way
+the controller does: under `prefers-reduced-motion: reduce`, or where `Element.animate` is missing
+(jsdom), it runs nothing and returns an already-resolved promise. On enter, `openDrawer()` animates
+the `<dialog>` right after `element.configuration = …` calls `showModal()`; under reduced motion the
+drawer simply appears.
 
 Exit needs a hook before the dialog closes. `OverlayElement.handleClose()` (Escape, backdrop click
 or the close button) closes the native `<dialog>`, and the dialog's `open:flex` display utilities
 are gated on `[open]` (a bare `.flex` would outrank the UA's `dialog { display: none }` and keep a
 closed dialog visible), so once `open` drops nothing is painted. `OverlayConfiguration.beforeClose`
 is an optional async hook `handleClose()` awaits first. `openDrawer()` passes one that plays
-`drawerExitKeyframes()` through the same controller. As a result:
+`drawerExitKeyframes()` the same way. As a result:
 
 - The dialog stays open, painted and focus-trapped for the whole animation. The close event,
   `onClose()` and focus restore then run in their usual order, so a caller whose `onClose` calls
   `handle.destroy()` removes the node just after the slide, the exit-then-remove order §5c asks for.
-- Reduced motion needs no code here: the engine resolves `finished` at once.
+- Under reduced motion the hook's promise is already resolved, so the close is immediate.
 - The hook is opaque: `OverlayElement` awaits a promise and knows nothing about motion. That keeps the
   layering legal, since `@statebloom/view` sits below this package and cannot hold a placement-aware
   animation or import Motion. Every other overlay sets no hook and closes synchronously.
 
-No `transform` outlives a slide. Motion leaves the last keyframe on the `<dialog>` as an inline
-`transform` (a resting `translateX(0)` included), and a transformed element is the containing block
-of its `position: fixed` descendants, so fixed content in an open drawer would sit against the drawer
-instead of the viewport. `slide()` therefore removes the property through the CSSOM a frame after
-the animation finishes (Motion writes the value once more from its own render step, so removing it
-earlier is undone). The resting position is the untransformed one, so the exit starts where the
-enter ended. The removal is skipped when another slide has started by then, so an exit that
-interrupts an enter keeps its own transform until it ends, and it never gates the close, which a
-hidden tab (no frames) would stall. Under reduced motion nothing is written and nothing is removed.
+No `transform` outlives a slide. A transformed element is the containing block of its
+`position: fixed` descendants, so fixed content in an open drawer would sit against the drawer
+instead of the viewport. The slide uses the default `fill: 'none'`, so its effect ends with it and
+nothing is written to the `<dialog>`'s style. The resting position is the untransformed one, so the
+exit starts where the enter ended. Enter and exit share one slide state: a close during the
+slide-in cancels the enter, and `destroy()` cancels whichever slide is running. A cancelled
+animation's `finished` rejects, so `slide()` resolves on both outcomes and a close never waits on
+a frame, which a hidden tab does not deliver.
 
 `AnimatePresenceController` is not used because it removes the element it animates, which here would
 be the inner `<dialog>` rather than the host node that has to leave.
