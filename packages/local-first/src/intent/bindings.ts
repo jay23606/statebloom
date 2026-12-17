@@ -507,8 +507,10 @@ export interface BootCoordinatorOptions<V extends object> {
  * `createPgliteIntentPersistence` keeps writing every subsequent transition through. A row that
  * fails the row contract is moved to the intent quarantine instead. The result is a coordinator
  * whose optimistic, not-yet-confirmed writes and unresolved conflicts are visible immediately after
- * a reload, before any new sync arrives. With `schema`, it also discards a stale local schema,
- * restores the intents that discard preserved and flushes at the end of the boot. Before any of
+ * a reload, before any new sync arrives. The rehydrate deletes the workspace's superseded and
+ * abandoned rows, and the boot then runs the coordinator's `gc` once, so a confirmed write the seed
+ * `base` has already caught up with is collected too. With `schema`, it also discards a stale local
+ * schema, restores the intents that discard preserved and flushes at the end of the boot. Before any of
  * that it checks the store's owner (see {@link BootCoordinatorOptions.userId}). What the boot
  * preserved, discarded and quarantined goes to {@link BootCoordinatorOptions.onBootReport}.
  */
@@ -573,6 +575,7 @@ export async function bootCoordinator<V extends object>(
     ...(scheduleRetry ? { scheduleRetry } : {}),
     ...(trace ? { trace } : {}),
   });
+  await coordinator.gc();
   if (schema) {
     // Not awaited: boot must not wait on the network. A rejection means `flush()` itself threw
     // (persistence I/O), which goes to `onFlushError`; the writes stay queued and the next flush

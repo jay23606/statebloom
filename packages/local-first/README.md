@@ -263,6 +263,15 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   queued, in order, each with its own `expectedRevision` (`intent/machine.ts`, `supersededBy`;
   `intent/coordinator.test.ts`, "an offline edit survives the next edit of a different field;
   same-field edits still supersede; durable rows match memory").
+- The coordinator deletes the writes that will never be sent or shown again, from the log and from
+  `intents`, by itself: a replaced write (`superseded`) and a cancelled one (`abandoned`) at the
+  end of every `flush` and `applySyncBatch`, and at boot, where `bootCoordinator` deletes those rows
+  before it reads the log and then collects a `confirmed` write that the seed `base` already
+  holds. A write replaced by an emit that is still being stored stays until that emit succeeds. A
+  queued or in-flight write, one that was sent and not answered, and a listed conflict or reject are
+  never collected. `gc()` runs the same collection; an application does not need to call it
+  (`intent/coordinator.test.ts`, suite "automatic garbage collection"; `intent/bindings.test.ts`,
+  suite "bootCoordinator reclaims the log").
 - A write that was sent and is queued again (the transport failed, its response was lost, or the
   server answered with a retryable status) is never replaced, because the server may already have
   applied it. It is sent again with its `intent_id`, and the later write is sent after it
@@ -363,10 +372,12 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   (`examples/reference-consumer`, "a store a newer version of the app wrote is refused with a
   notice and kept as it was").
 - Before the drop it reads the intent log, the only copy of writes the server has not seen, and
-  returns the rows that parse as intents on `preservedIntents`, with the log's size on
-  `intentCount`. The application re-inserts them after `loadSchema`; they then replay
+  returns the rows that parse as intents on `preservedIntents`, with the number of rows kept or
+  quarantined on `intentCount`. The application re-inserts them after `loadSchema`; they then replay
   (`schema-loader.test.ts`, "returns the queued intents and their count; they replay after
-  loadSchema").
+  loadSchema"). `superseded` and `abandoned` rows are dropped with the table and counted nowhere
+  (`schema-loader.test.ts`, "does not preserve superseded or abandoned rows: they are dropped with
+  the table").
 - A row that does not parse as an intent (a column missing from an old-shape table, or a `status`
   that is not one of the six this version knows, which a newer build can write under an unchanged
   version with a changed DDL) is not dropped with the table. It is copied whole, as jsonb, to the

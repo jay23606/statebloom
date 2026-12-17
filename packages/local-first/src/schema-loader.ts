@@ -259,13 +259,15 @@ export interface StaleSchemaCheck {
   /** True when a version or DDL-hash mismatch was found and the local schema tables were dropped. */
   discarded: boolean;
   /**
-   * Number of rows the stale `intents` log held before the drop: the unsent, load-shed or
-   * rejected-awaiting-ack user writes the discard would otherwise lose silently. 0 when nothing was
-   * discarded or the log was empty/absent. It is `preservedIntents.length + quarantined`.
+   * Number of rows the stale `intents` log held before the drop, leaving out `superseded` and
+   * `abandoned` rows: the unsent, load-shed or rejected-awaiting-ack user writes the discard would
+   * otherwise lose silently. 0 when nothing was discarded or the log was empty/absent. It is
+   * `preservedIntents.length + quarantined`.
    */
   intentCount: number;
   /**
-   * The stale log's rows that still parse as intents, in log order. Re-insert them after
+   * The stale log's rows that still parse as intents, in log order, without the `superseded` and
+   * `abandoned` ones, which are dropped with the table. Re-insert them after
    * `loadSchema` (e.g. via `createPgliteIntentPersistence(...).insert`) to replay them, or use
    * them to warn the user.
    */
@@ -382,12 +384,16 @@ async function discardStale(
         ctid,
       }))
     : [];
-  const { parsed: rows, unparseable } = mapRows(logRows, (raw) => ({
+  const { parsed, unparseable } = mapRows(logRows, (raw) => ({
     intent: intentFromRow<Record<string, unknown>>(raw),
     // Both are validated by `intentFromRow`'s parse.
     workspaceId: raw['workspace_id'] as string,
     conflictSnapshot: raw['conflict_snapshot'] ?? null,
   }));
+  // A superseded or abandoned write is never sent and no longer overlays, so it goes with the table.
+  const rows = parsed.filter(
+    ({ intent }) => intent.status !== 'superseded' && intent.status !== 'abandoned'
+  );
   await copyStaleRowsToQuarantine(
     engine,
     unparseable.map(({ raw, reason: failure }) => ({ key: raw.ctid, reason: failure })),
@@ -404,7 +410,7 @@ async function discardStale(
       priorVersion,
       discarded: true,
       reason,
-      intentCount: logRows.length,
+      intentCount: rows.length + unparseable.length,
       preservedIntents: rows.map((row) => row.intent),
       quarantined: unparseable.length,
     },

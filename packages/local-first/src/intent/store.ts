@@ -276,6 +276,9 @@ async function mapAndQuarantine<T>(
  * already belongs to it, but this `WHERE` guarantees a row that outlived an eviction cannot
  * rehydrate into another workspace's session.
  *
+ * A `superseded` or `abandoned` row is not read: it is a write that will never be sent and no
+ * longer overlays anything, so the coordinator would only collect it again (see `collectGarbage`).
+ *
  * A row that fails the parse boundary (for example one whose `status` is not one of the six this
  * version knows) is moved from `intents` to the quarantine in one transaction, as are those of
  * `loadConflicts` and `loadRejects`; see `readQuarantinedIntents`.
@@ -295,12 +298,21 @@ async function loadIntentRows<V extends object>(
     // conflict_snapshot is selected even though intentFromRow does not read it: the
     // IntentRowSchema.parse it shares with conflictFromRow/rejectFromRow requires the key to be
     // present (a required-nullable field), not just a value, so omitting it is a ZodError.
+    // `status IS NULL` keeps a row with no status in the read, so it is quarantined like any other
+    // row that fails the contract rather than left in the table unread.
     `SELECT id, entity_id, workspace_id, change, expected_revision, audit_label, status, server_revision, conflict_snapshot, ts
-       FROM intents WHERE workspace_id = $1 ${LOG_ORDER}`,
+       FROM intents WHERE workspace_id = $1 AND (status IS NULL OR status NOT IN (${RECLAIMED_STATUSES}))
+       ${LOG_ORDER}`,
     [workspaceId]
   );
   return mapAndQuarantine(engine, res.rows, (raw) => intentFromRow<V>(raw));
 }
+
+/**
+ * The statuses of a row that is never sent and never overlays: a write a later write replaced, or a
+ * cancelled one. `rehydrateLog` deletes these rows and `loadIntents` does not read them.
+ */
+const RECLAIMED_STATUSES = "'superseded', 'abandoned'";
 
 /**
  * Rehydrate the surfaced conflicts on boot. A conflict is 1:1 with its (rejected) intent, so
@@ -362,14 +374,19 @@ export interface RehydratedLog<V extends object> {
 }
 
 /**
- * `loadIntents`, `loadConflicts` and `loadRejects` in that order, with the number of rows the three
- * moved to the quarantine. `loadIntents` reads every row of the workspace first, so the later two
- * find no unparseable row left. What `bootCoordinator` rehydrates from.
+ * Delete the workspace's `superseded` and `abandoned` rows, then `loadIntents`, `loadConflicts` and
+ * `loadRejects` in that order, with the number of rows the three moved to the quarantine.
+ * `loadIntents` reads every other row of the workspace first, so the later two find no unparseable
+ * row left. What `bootCoordinator` rehydrates from.
  */
 export async function rehydrateLog<V extends object>(
   engine: PgliteEngine,
   workspaceId: WorkspaceId
 ): Promise<RehydratedLog<V>> {
+  await engine.query(
+    `DELETE FROM intents WHERE workspace_id = $1 AND status IN (${RECLAIMED_STATUSES})`,
+    [workspaceId]
+  );
   const intents = await loadIntentRows<V>(engine, workspaceId);
   const conflicts = await loadConflictRows<V>(engine, workspaceId);
   const rejects = await loadRejectRows<V>(engine, workspaceId);
