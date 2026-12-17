@@ -11,7 +11,7 @@ import { fromObject } from './from-object.js';
 import { defineView } from './define-view.js';
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-test-from-object-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-test-from-object-${tagSeq++}`;
 
 describe('fromObject — per-key isolation', () => {
   it('a diamond over two keys recomputes the join exactly once and settles correctly', () => {

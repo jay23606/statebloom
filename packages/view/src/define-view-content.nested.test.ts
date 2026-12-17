@@ -7,7 +7,7 @@ import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@stateblo
 import { html } from 'lit-html';
 import { defineView } from './define-view.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-view');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
 afterEach(cleanup);
 

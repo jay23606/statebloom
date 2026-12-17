@@ -47,7 +47,7 @@ import {
   type ViewEventDeclaration,
 } from './view.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-barrel-types-test');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-barrel-types-test');
 
 afterEach(() => {
   cleanup();

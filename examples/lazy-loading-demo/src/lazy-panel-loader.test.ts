@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-lazy-panel-loader-test-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-lazy-panel-loader-test-${tagSeq++}`;
 
 function mount(tag: string): HTMLElement {
   const el = document.createElement(tag);

@@ -62,10 +62,17 @@ export { AriaDefaults, type AriaDefaultAttribute } from './aria-defaults.js';
 // its `state()` factory attached. Sourced from the errors leaf, which `define-view.js` already imports,
 // so it adds no module to this entry's graph.
 export { MountHostFlushLoopError } from './define-view-errors.js';
+// `untrack` is the fix SB203 and SB205 name, `batch` groups writes in a handler, `onCleanup` disposes
+// what an `effect` set up, and `readonly` hands a signal out without its setter. All four are in
+// `signals.js`, which this entry already loads.
 export {
+  batch,
   computed,
   effect,
+  onCleanup,
+  readonly,
   signal,
+  untrack,
   type Computed,
   type Dispose,
   type ReadonlySignal,
@@ -73,6 +80,10 @@ export {
 } from './signals.js';
 export { html, nothing, svg, type TemplateResult } from 'lit-html';
 export { ifDefined } from 'lit-html/directives/if-defined.js';
+// `live` binds a property a user can change (a checkbox's `.checked`, an input's `.value`) by
+// comparing against the element's current value, so a re-render restores a value the user changed.
+// Same source as the root barrel's export.
+export { live } from 'lit-html/directives/live.js';
 export { render } from './render.js';
 export {
   createRef,

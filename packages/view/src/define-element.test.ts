@@ -9,7 +9,7 @@ import { DEFAULT_TAG_PREFIX, configureTagPrefix, defineElement, tag } from './de
 import { withNodeEnv } from './environment.test.support.js';
 
 let tagSeq = 0;
-const freshName = (): string => `sb-define-element-test-${tagSeq++}`;
+const freshName = (): `${string}-${string}` => `sb-define-element-test-${tagSeq++}`;
 
 // The prefix is module-level global state (the ADR's "single source of truth"); reset it after every
 // test so a test that reconfigures the prefix never leaks into an unrelated test in this file.
@@ -263,5 +263,14 @@ describe('prefix is a single source of truth', () => {
     expect(nameA).not.toBe(nameB);
     expect(customElements.get(nameA)).toBe(CtorA);
     expect(customElements.get(nameB)).toBe(CtorB);
+  });
+});
+
+describe('defineElement name type', () => {
+  it('rejects a name without a dash at compile time, which the registry would reject at run time', () => {
+    class NoDash extends HTMLElement {}
+    // @ts-expect-error a custom-element name needs a dash
+    expect(() => defineElement('counter', NoDash)).toThrow();
+    expect(customElements.get('counter')).toBeUndefined();
   });
 });

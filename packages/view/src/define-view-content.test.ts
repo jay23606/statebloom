@@ -10,7 +10,7 @@ import {
   uninstallDefineViewHotReload,
 } from './define-view-hmr.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-view');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
 // Fixtures connect through `mountElement(el, { parent: document.body })` so `cleanup()` removes
 // them — see define-view.test.ts's header for why.

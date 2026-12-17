@@ -19,7 +19,7 @@ import {
 
 // Registry-safe unique tags from @statebloom/testing's `freshTag()`, wrapped to produce the
 // `sb-test-view-N` format used throughout this file.
-const freshTag = (): string => statebloomFreshTag('sb-test-view');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
 // Every element this file connects directly to `document.body` (i.e. every site that isn't
 // reconnecting an el @statebloom/testing already tracked from its first mount; see the "reconnect"
@@ -294,5 +294,21 @@ describe('defineView', () => {
     expect(() => defineView({ tag, state: () => ({}), template: () => html`<i>ok</i>` })).toThrow(
       tag
     );
+  });
+});
+
+describe('defineView tag type', () => {
+  it('rejects a tag without a dash at compile time, which the registry would reject at run time', () => {
+    const options = {
+      state: () => ({}),
+      template: () => html`<p>no dash</p>`,
+    };
+    // @ts-expect-error a custom-element name needs a dash
+    expect(() => defineView({ ...options, tag: 'counter' })).toThrow();
+    // A tag widened to `string` is rejected too: it may lack the dash.
+    const widened: string = freshTag();
+    // @ts-expect-error a `string` is not known to contain a dash
+    defineView({ ...options, tag: widened });
+    expect(customElements.get(widened)).toBeDefined();
   });
 });

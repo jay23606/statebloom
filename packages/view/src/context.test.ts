@@ -20,7 +20,7 @@ import {
 } from './context.js';
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-ctx-test-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-ctx-test-${tagSeq++}`;
 
 /** Build a `container > child` pair, appended to the document so DOM events bubble as in a real page. */
 function tree(): { child: HTMLElement; container: HTMLElement } {

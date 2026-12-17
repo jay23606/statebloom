@@ -7,10 +7,11 @@ let counter = 0;
 /**
  * Returns a new, never-before-returned tag name: `${prefix}-1`, `${prefix}-2`, … A module-level
  * counter that skips tags already in `customElements`, so repeated calls never collide, even across
- * `vi.resetModules()`. `prefix` defaults to `'sb-test'`.
+ * `vi.resetModules()`. `prefix` defaults to `'sb-test'`. Typed as a custom-element name, so the result
+ * passes straight to `defineView({ tag })` and `defineElement()`.
  */
-export function freshTag(prefix = 'sb-test'): string {
-  let tag: string;
+export function freshTag(prefix = 'sb-test'): `${string}-${string}` {
+  let tag: `${string}-${string}`;
   do {
     counter += 1;
     tag = `${prefix}-${counter}`;

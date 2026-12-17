@@ -21,7 +21,7 @@ import { filterMembers, MEMBERS } from './member-data';
 export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
 
 export function defineMemberPickerStage2(
-  tag: string = MEMBER_PICKER_STAGE2_TAG
+  tag: `${string}-${string}` = MEMBER_PICKER_STAGE2_TAG
 ): CustomElementConstructor {
   // `defineView` builds a new class on every call. Without this guard, calling this factory twice
   // (e.g. once per test) would mint two distinct constructors for the same tag and trip

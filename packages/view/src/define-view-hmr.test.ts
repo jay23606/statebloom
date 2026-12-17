@@ -26,7 +26,7 @@ import { getRenderStats, resetRenderStats } from './render-profiler.js';
 import type { ReactiveController, ReactiveControllerHost } from './reactive-controller.js';
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-hmr-view-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-hmr-view-${tagSeq++}`;
 
 beforeEach(() => {
   installDefineViewHotReload();
@@ -234,7 +234,7 @@ describe('defineView HMR — controllers attached outside state()', () => {
     log.filter((e) => e.endsWith(':connected') || e.endsWith(':disconnected'));
 
   /** One generation of a view: `state()` attaches a logged controller and a logged disposer. */
-  const generation = (tag: string, gen: number, log: string[]) => ({
+  const generation = (tag: `${string}-${string}`, gen: number, log: string[]) => ({
     tag,
     state: (_inputs: unknown, host: Host) => {
       host.addController(logging(`state${gen}`, log));
@@ -244,7 +244,7 @@ describe('defineView HMR — controllers attached outside state()', () => {
     template: ({ n }: { n: () => number }) => html`<span class="v">gen${gen}:${n()}</span>`,
   });
 
-  const mount = (tag: string): Host => {
+  const mount = (tag: `${string}-${string}`): Host => {
     const el = document.createElement(tag) as Host;
     document.body.append(el);
     return el;
@@ -648,7 +648,7 @@ describe('defineView HMR — runtime-failure recovery (AC6 failure)', () => {
   });
 
   describe('one instance’s failed swap does not hold back the others', () => {
-    const counterOpts = (tag: string, v: string) => ({
+    const counterOpts = (tag: `${string}-${string}`, v: string) => ({
       tag,
       state: () => ({ count: signal(0) }),
       template: ({ count }: { count: Signal<number> }) =>
@@ -656,7 +656,7 @@ describe('defineView HMR — runtime-failure recovery (AC6 failure)', () => {
     });
 
     /** A live counter clicked once, so a swap that carries its state shows `:1`. */
-    const mountClicked = (tag: string): HTMLElement & ReactiveControllerHost => {
+    const mountClicked = (tag: `${string}-${string}`): HTMLElement & ReactiveControllerHost => {
       const el = document.createElement(tag) as HTMLElement & ReactiveControllerHost;
       document.body.append(el);
       el.querySelector('button')!.click();
@@ -901,7 +901,7 @@ describe('defineView HMR — instances detached during a swap', () => {
 
   /** One generation of a view whose lifecycle is logged: each `state()` call attaches a controller
    * and registers a disposer, and the template is a counter button. */
-  const loggedGeneration = (tag: string, gen: number, log: string[]) => ({
+  const loggedGeneration = (tag: `${string}-${string}`, gen: number, log: string[]) => ({
     tag,
     state: (_inputs: unknown, host: Host) => {
       log.push(`gen${gen}:state`);

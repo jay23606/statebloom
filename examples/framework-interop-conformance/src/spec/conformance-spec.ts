@@ -134,7 +134,7 @@ const EVENT_NAME_TAG_PREFIX = 'sb-event-name-fixture';
 
 /** Scenario 3 needs a tag that is still undefined at mount time. Once any host defines the shared
  * tag no later host could test pre-upgrade replay at all, so each host gets its own. */
-function lateUpgradeTag(adapter: HostAdapter): string {
+function lateUpgradeTag(adapter: HostAdapter): `${string}-${string}` {
   return `${INTEROP_FIXTURE_TAG}-late-${adapter.name}`;
 }
 
@@ -890,7 +890,7 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
         `${adapter.name} to declare at least one declarative subscription form`
       );
 
-      const tag = `${EVENT_NAME_TAG_PREFIX}-${adapter.name}`;
+      const tag: `${string}-${string}` = `${EVENT_NAME_TAG_PREFIX}-${adapter.name}`;
       defineEventNameFixture(tag);
 
       for (const form of support.forms) {
@@ -1020,7 +1020,7 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
       // The shared interop fixture under a per-host tag. Per host for two reasons: a failure stays
       // attributable to one host, and the diagnostic warns once per definition, so a shared tag
       // would let the first host's warning hide every later host's.
-      const tag = `${INTEROP_FIXTURE_TAG}-3651-${adapter.name}`;
+      const tag: `${string}-${string}` = `${INTEROP_FIXTURE_TAG}-3651-${adapter.name}`;
       defineInteropFixture(tag);
       const form = interceptingForm(adapter);
       const derived = assertNotNull(form.reaches, `\`${form.binding}\` to register a listener`);

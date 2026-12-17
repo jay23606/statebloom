@@ -54,7 +54,7 @@ describe('html/render security model', () => {
   });
 
   it("projects inputs.content as the element's existing child nodes, not parsed strings", () => {
-    const tag = `sec-content-${Math.random().toString(36).slice(2, 8)}`;
+    const tag: `${string}-${string}` = `sec-content-${Math.random().toString(36).slice(2, 8)}`;
     defineView({
       tag,
       state: () => ({}),

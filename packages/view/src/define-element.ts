@@ -121,7 +121,7 @@ const registeredTagByCtor = new WeakMap<CustomElementConstructor, string>();
  * into, so this is a no-op, and a module that registers at import time still imports.
  */
 export function defineElement(
-  name: string,
+  name: `${string}-${string}`,
   ctor: CustomElementConstructor,
   opts?: DefineElementOptions
 ): void {

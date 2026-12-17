@@ -18,7 +18,7 @@ import type { UpdateScheduler } from './reactive-controller.js';
 import { batch, inspectNode, signal } from './signals.js';
 import { keyedRepeat, ref } from './template-directives.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-commit-tracking');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-commit-tracking');
 
 afterEach(cleanup);
 

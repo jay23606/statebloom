@@ -8,13 +8,13 @@ import { html } from 'lit-html';
 import { defineView } from './define-view.js';
 
 let tagCounter = 0;
-const nextTag = (): string => `zz-upgrade-input-${(tagCounter += 1)}`;
+const nextTag = (): `${string}-${string}` => `zz-upgrade-input-${(tagCounter += 1)}`;
 
 afterEach(() => {
   document.body.replaceChildren();
 });
 
-function defineLabelView(tag: string): void {
+function defineLabelView(tag: `${string}-${string}`): void {
   defineView({
     tag,
     props: { label: 'default' },

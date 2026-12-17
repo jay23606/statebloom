@@ -9,18 +9,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
 import {
+  batch,
   computed,
   createRef,
   cx,
   defineView,
+  effect,
   fromObject,
   html,
   keyedRepeat,
+  live,
+  onCleanup,
+  readonly,
   ref,
   signal,
+  untrack,
 } from './view.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-view-entry-test');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-view-entry-test');
 
 afterEach(() => {
   cleanup();
@@ -98,5 +104,49 @@ describe('@statebloom/view/view', () => {
     expect(list?.className).toBe('list is-active');
     expect(list?.children).toHaveLength(3);
     expect(list?.textContent?.trim()).toBe('123');
+  });
+
+  it('live keeps a checkbox in step with its signal after the user changes it', () => {
+    const tag = freshTag();
+    const checked = signal(true);
+    defineView({
+      tag,
+      state: () => ({ checked }),
+      template: ({ checked }) => html`<input type="checkbox" .checked=${live(checked())} />`,
+    });
+    const el = document.createElement(tag);
+    mountElement(el, { parent: document.body });
+    const box = el.querySelector('input');
+    if (box === null) throw new Error('no checkbox rendered');
+
+    // The user unchecks it, then the app re-asserts `true`: `live` compares against the element.
+    box.checked = false;
+    checked.set(false);
+    checked.set(true);
+    expect(box.checked).toBe(true);
+  });
+
+  it('untrack, batch, onCleanup and readonly work from the view entry alone', () => {
+    const a = signal(1);
+    const b = signal(1);
+    const runs: number[] = [];
+    const cleanups: number[] = [];
+    const dispose = effect(() => {
+      const sum = a() + untrack(() => b());
+      runs.push(sum);
+      onCleanup(() => cleanups.push(sum));
+    });
+    b.set(5); // read under untrack: no re-run
+    batch(() => {
+      a.set(2);
+      a.set(3);
+    }); // one re-run for both writes
+    dispose();
+    expect(runs).toEqual([2, 8]);
+    expect(cleanups).toEqual([2, 8]);
+
+    const view = readonly(a);
+    expect(view()).toBe(3);
+    expect('set' in view).toBe(false);
   });
 });

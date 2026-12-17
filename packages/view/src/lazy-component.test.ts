@@ -30,7 +30,7 @@ function deferred<T>(): {
 }
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-lazy-component-test-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-lazy-component-test-${tagSeq++}`;
 
 describe('createLazyComponent', () => {
   it('starts idle: loading false, data/error undefined', () => {

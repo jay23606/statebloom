@@ -24,7 +24,7 @@ import { MountHost } from './reactive-controller.js';
 import { signal } from './signals.js';
 
 let tagSeq = 0;
-const freshTag = (kind: string): string => `sb-late-${kind}-${(tagSeq += 1)}`;
+const freshTag = (kind: string): `${string}-${string}` => `sb-late-${kind}-${(tagSeq += 1)}`;
 
 /** Let a provider announcement's queued work run before asserting. */
 const flushMicrotasks = (): Promise<void> => Promise.resolve();

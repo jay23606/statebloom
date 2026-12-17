@@ -81,7 +81,7 @@ const definedTags = new Set<string>();
  * different set of listeners. Sharing one tag would still work, but a per-host tag keeps a failure
  * attributable to one host rather than to whichever ran first.
  */
-export function defineEventNameFixture(tag: string = EVENT_NAME_FIXTURE_TAG): void {
+export function defineEventNameFixture(tag: `${string}-${string}` = EVENT_NAME_FIXTURE_TAG): void {
   if (definedTags.has(tag)) return;
   definedTags.add(tag);
 

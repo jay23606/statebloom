@@ -288,7 +288,7 @@ describe('a value assigned before the first connect', () => {
 // subclass, since one constructor can back only one tag and `sb-resizable` is already defined.
 describe('a property assigned before the tag is defined', () => {
   let tagCount = 0;
-  const freshTag = (): string => `zz-upgrade-resizable-${(tagCount += 1)}`;
+  const freshTag = (): `${string}-${string}` => `zz-upgrade-resizable-${(tagCount += 1)}`;
 
   // Narrow cast at the upgrade boundary: the element is a plain `HTMLElement` until `define`.
   function create(tag: string): { el: ResizableElement; handle: HTMLElement } {

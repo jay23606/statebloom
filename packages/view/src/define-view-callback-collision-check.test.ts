@@ -22,7 +22,7 @@ import { html } from 'lit-html';
 import { capture } from './diagnostics.js';
 import { defineView, eventType, type ViewEvents } from './define-view.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-callback-collision');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-callback-collision');
 
 const NO_CALLBACK: ((value: number) => void) | null = null;
 

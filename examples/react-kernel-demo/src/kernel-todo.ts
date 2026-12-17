@@ -14,7 +14,9 @@ import { createKernelTodoStore } from './kernel-store.js';
 
 export const KERNEL_TODO_TAG = 'sb-kernel-todo';
 
-export function defineKernelTodo(tag: string = KERNEL_TODO_TAG): CustomElementConstructor {
+export function defineKernelTodo(
+  tag: `${string}-${string}` = KERNEL_TODO_TAG
+): CustomElementConstructor {
   // Guard so repeat factory calls (e.g. once per test) are a true no-op rather than tripping
   // `defineElement`'s collision default, which throws in dev/test. Same as member-picker-stage2.
   const existing = customElements.get(tag);

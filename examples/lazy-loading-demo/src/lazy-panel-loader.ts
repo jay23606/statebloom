@@ -60,7 +60,7 @@ function defaultRenderLoaded(): Renderable {
  * is the real, production entry point, wired to the shared singleton and the default renderer.
  */
 export function createLazyPanelLoaderElement(
-  elementTag: string,
+  elementTag: `${string}-${string}`,
   lazy: LazyComponent<CustomElementConstructor>,
   renderLoaded: () => Renderable = defaultRenderLoaded
 ): CustomElementConstructor {
@@ -115,7 +115,7 @@ export function createLazyPanelLoaderElement(
 /** Register the demo's interaction-triggered lazy loader against the shared, module-scope
  * `LazyComponent`. Idempotent via `defineView`/`defineElement`. */
 export function defineLazyPanelLoader(
-  elementTag: string = LAZY_PANEL_LOADER_TAG
+  elementTag: `${string}-${string}` = LAZY_PANEL_LOADER_TAG
 ): CustomElementConstructor {
   return createLazyPanelLoaderElement(elementTag, sharedHeavyPanel);
 }

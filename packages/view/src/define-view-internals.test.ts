@@ -25,7 +25,7 @@ import { defineView } from './define-view.js';
 import { AriaDefaults } from './aria-defaults.js';
 
 let counter = 0;
-const freshTag = (): string => `sb-internals-view-${(counter += 1)}`;
+const freshTag = (): `${string}-${string}` => `sb-internals-view-${(counter += 1)}`;
 
 afterEach(() => {
   document.body.replaceChildren();

@@ -14,7 +14,9 @@ export const HEAVY_PANEL_TAG = 'sb-heavy-panel';
 
 /** Register the demo's lazily-loaded panel and return its generated class. Idempotent via
  * `defineView`/`defineElement`: re-registering the exact same call is a no-op. */
-export function defineHeavyPanel(elementTag: string = HEAVY_PANEL_TAG): CustomElementConstructor {
+export function defineHeavyPanel(
+  elementTag: `${string}-${string}` = HEAVY_PANEL_TAG
+): CustomElementConstructor {
   return defineView({
     tag: elementTag,
     state: () => ({}),

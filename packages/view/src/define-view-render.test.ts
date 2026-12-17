@@ -15,7 +15,7 @@ import {
 import { RovingTabindexController } from './roving-tabindex-controller.js';
 import { keyedRepeat } from './template-directives.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-view');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
 // Fixtures connect through `mountElement(el, { parent: document.body })` so `cleanup()` removes
 // them — see define-view.test.ts's header for why.
