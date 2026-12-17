@@ -340,6 +340,18 @@ function attachFormInternals(host: HTMLElement): FormInternalsPort {
   return new FallbackFormInternalsPort(host);
 }
 
+/** A constraint-validation failure a control reports through `ElementInternals` when its own
+ * rendered markup cannot (a `role="checkbox"` button has no native `required`). See
+ * {@link FormAssociatedElement.constraintViolation}. */
+export interface ConstraintViolation {
+  /** The element a browser's validation bubble points at and focuses; the host when omitted. */
+  readonly anchor?: HTMLElement | undefined;
+  /** The `ValidityState` flags that are true, for example `{ valueMissing: true }`. */
+  readonly flags: ValidityStateFlags;
+  /** The message the browser shows for the failure. */
+  readonly message: string;
+}
+
 /** Shared Tailwind class strings for form controls/buttons/errors, reused across every form primitive
  * in this directory (field.ts, field-array.ts, form-error-summary.ts, and this file) so the visual
  * language stays consistent without each one re-inventing its own token strings. */
@@ -815,6 +827,19 @@ export abstract class FormAssociatedElement<
   }
 
   /**
+   * The constraint-validation failure for `draft`, or `null` when it satisfies its constraints. A
+   * control whose rendered element is a native `<input>` or `<textarea>` gets `required` from the
+   * browser and never overrides this. One rendered as a `<button role="checkbox">` or similar has no
+   * native constraint, so it reports `{ valueMissing: true }` here and the host fails
+   * `form.checkValidity()` and blocks native submission like a native control would. Re-read after
+   * every draft change, configuration push and render, and ignored while a submit or commit failure
+   * holds a custom error, which owns the host's validity until it is cleared.
+   */
+  protected constraintViolation(_draft: Draft): ConstraintViolation | null {
+    return null;
+  }
+
+  /**
    * The state handed to the browser beside the submission value
    * (`ElementInternals.setFormValue(value, state)`), which it persists with the session-history entry
    * and gives back through `formStateRestoreCallback` ({@link restoreDraft}). `formValue` is what
@@ -1165,6 +1190,8 @@ export abstract class FormAssociatedElement<
     if (this.validationIssuesByField.size === 0 && !hasFormLevelIssue) {
       this.internals.ariaInvalid = null;
       this.internals.setValidity({});
+      this.constraintReported = false;
+      this.reflectConstraintValidity();
       return;
     }
     this.internals.ariaInvalid = 'true';
@@ -1212,6 +1239,8 @@ export abstract class FormAssociatedElement<
     this.validationMessage = '';
     this.internals.ariaInvalid = null;
     this.internals.setValidity({});
+    this.constraintReported = false;
+    this.reflectConstraintValidity();
     for (const element of this.baseInvalidElements) {
       const field = element.getAttribute('name');
       element.removeAttribute('aria-invalid');
@@ -1274,6 +1303,29 @@ export abstract class FormAssociatedElement<
     this.toggleAttribute('data-readonly', this.readOnlyValue);
     this.toggleAttribute('data-dirty', this.isDirty);
     render(this.template(), this);
+    // After the render: a violation's anchor is a rendered element.
+    this.reflectConstraintValidity();
+  }
+
+  /** Whether the host currently reports a constraint violation, so a recovery clears exactly what
+   * this class set and never a custom error. */
+  private constraintReported = false;
+
+  private reflectConstraintValidity(): void {
+    if (this.validationMessage !== '') {
+      return;
+    }
+    const draft = this.draftValue;
+    const violation = draft === null ? null : this.constraintViolation(draft);
+    if (violation === null) {
+      if (this.constraintReported) {
+        this.internals.setValidity({});
+        this.constraintReported = false;
+      }
+      return;
+    }
+    this.internals.setValidity(violation.flags, violation.message, violation.anchor);
+    this.constraintReported = true;
   }
 
   private syncFormValue(): void {

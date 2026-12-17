@@ -933,6 +933,15 @@ consumer's schema, and this attribute is the DOM's echo of it. **Authoring rule:
 known accessibility complaint, and `hint` is the persistent `aria-describedby`-wired channel that
 answers it. Documented, not enforced, matching the `invalid` + `errorMessage` pairing.
 
+**`required` is visible.** `required: true` on `input`, `textarea` and `input-otp` sets the native
+`required` attribute and adds an `aria-hidden` ` *` inside the `<label>` (the marker `field()` in
+`@statebloom/view/forms` renders), so sighted users see which fields are required before a failed
+submit. Assistive tech hears "required" from the control, not the asterisk. `checkbox` and `switch`
+take `required` too, and also `invalid` and `errorMessage`, which work as on `input`. Because their
+control is a `<button role="checkbox">` or `role="switch"`, which has no native `required`, the host
+reports `valueMissing` through `ElementInternals` while the control is off (`aria-required` is set on
+the control): `form.checkValidity()` is false, and a native submit is blocked and focuses it.
+
 **There is no `autofocus` property; `focus()` works instead.** The host is a light-DOM element with
 no `tabindex`, so a bare `autofocus` attribute on it could never focus the inner control anyway (the
 platform's autofocus algorithm needs the attribute-carrying element to be focusable, and there is no

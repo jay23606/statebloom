@@ -22,6 +22,9 @@
 //   - Form value: `serializeFormValue` returns `value` (default `'on'`) when checked and `null` when
 //     not. `indeterminate` never affects it.
 //   - The Space handler calls `preventDefault()` to suppress the button's native click.
+//   - `required`: `aria-required`, a visible ` *` after the label and `valueMissing` reported through
+//     `ElementInternals` while unchecked (`constraintViolation`); `invalid`/`errorMessage` are
+//     consumer-owned, as on `input.ts`.
 //   - Indicator glyphs: CSS-drawn `aria-hidden` spans (a rotated two-border square, a filled bar),
 //     never inline SVG. The state is never carried by a glyph alone.
 //   - Card layout: `layout: 'card'` changes only `template()`. It nests the same button inside the
@@ -37,7 +40,9 @@ import {
   visuallyHiddenClass,
 } from '@statebloom/view/view';
 import { cn } from './cn.js';
+import { fieldErrorMessage, fieldLabel, requiredMarker } from './field-label.js';
 import {
+  type ConstraintViolation,
   defineFormElement,
   FormAssociatedElement,
   type FormSchemaResult,
@@ -60,6 +65,9 @@ export interface CheckboxConfiguration {
    */
   readonly class?: string;
   readonly disabled?: boolean;
+  /** Shown under the control while `invalid` is set; announced when it appears and named by
+   * `aria-describedby`. Consumer-owned, like `sb-input`'s. */
+  readonly errorMessage?: string;
   /** Visually hides the self-owned `label` (`sr-only`) while keeping it in the accessibility tree via
    * `aria-labelledby`; see `switch`/`combobox`/`slider`'s `hideLabel`. */
   readonly hideLabel?: boolean;
@@ -69,6 +77,9 @@ export interface CheckboxConfiguration {
    * value (see file header); activating an indeterminate checkbox always resolves to `checked=true`.
    */
   readonly indeterminate?: boolean;
+  /** Consumer-owned validity, like `sb-input`'s: sets `aria-invalid` on the control and the
+   * bare-presence `data-invalid` on the host (ADR-0008). */
+  readonly invalid?: boolean;
   /** Required accessible name, rendered as an associated `<label>` (see file header / `switch.ts`). */
   readonly label: string;
   /** Markup arrangement only; see {@link CheckboxLayout} and the file header. Defaults to
@@ -77,6 +88,10 @@ export interface CheckboxConfiguration {
   readonly name?: string;
   /** Called with the resulting checked state on every activation (keyboard Space or pointer click). */
   readonly onChange?: (checked: boolean) => void;
+  /** The box must be checked for the owning form to be valid: sets `aria-required`, shows a visible
+   * ` *` after the label (hidden from assistive tech), and fails `form.checkValidity()` with
+   * `valueMissing` while unchecked (so a native submit is blocked and the control is focused). */
+  readonly required?: boolean;
   readonly testId?: string;
   /** The value contributed to the owning form when checked. Defaults to `'on'`, the same default a
    * native `<input type="checkbox">` without an explicit `value` contributes. */
@@ -91,7 +106,7 @@ interface CheckboxDraft {
 type CheckboxState = 'checked' | 'indeterminate' | 'unchecked';
 
 const boxBase =
-  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
+  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)] data-[invalid]:data-[state=unchecked]:border-2 data-[invalid]:data-[state=unchecked]:border-destructive forced-colors:data-[invalid]:data-[state=unchecked]:border-dashed';
 
 // Rotated two-border square → checkmark stroke; see the file header on indicator glyphs.
 // RTL posture (design_system_authoring.md §5j): `border-b-2 border-r-2` is a deliberate physical
@@ -140,7 +155,21 @@ export class CheckboxElement extends FormAssociatedElement<
     // label sitting alongside surrounding content (same imperative, no-shared-stylesheet idiom as
     // `input.ts`/`switch.ts`).
     this.style.display = 'inline-flex';
+    // The error message wraps onto its own line under the control.
+    this.style.flexWrap = 'wrap';
     super.connectedCallback();
+  }
+
+  // `required` is not a native attribute on the `<button role="checkbox">`, so the host reports a
+  // missing value through `ElementInternals` (the base re-reads this after every render).
+  protected override constraintViolation(draft: CheckboxDraft): ConstraintViolation | null {
+    const config = this.currentConfiguration;
+    if (config.required !== true || config.disabled === true || draft.checked) return null;
+    return {
+      anchor: this.querySelector<HTMLElement>('[role="checkbox"]') ?? undefined,
+      flags: { valueMissing: true },
+      message: this.messages().invalid(config.label),
+    };
   }
 
   protected createDraft(configuration: CheckboxConfiguration): CheckboxDraft {
@@ -218,6 +247,14 @@ export class CheckboxElement extends FormAssociatedElement<
     const disabled = this.disabled || config.disabled === true;
     const state = stateOf(this.draft);
     const labelId = `${this.#checkboxId}-label`;
+    const errorId = `${this.#checkboxId}-error`;
+    const invalid = config.invalid === true;
+    const showError = invalid && Boolean(config.errorMessage);
+    // ADR-0008: mirror validity onto the host as a bare-presence data attribute (absent when valid).
+    this.toggleAttribute('data-invalid', invalid);
+    const error = showError
+      ? fieldErrorMessage(errorId, config.errorMessage!, 'basis-full')
+      : nothing;
 
     // Form participation flows through this host element's own `name` content attribute (see
     // `switch.ts`'s header); the inner `<button>` stays nameless/valueless (`type="button"`).
@@ -238,11 +275,15 @@ export class CheckboxElement extends FormAssociatedElement<
         <label class=${cn(cardClass, config.class)} ?data-disabled=${disabled} data-state=${state}>
           <button
             aria-checked=${ariaCheckedOf(state)}
+            aria-describedby=${showError ? errorId : nothing}
+            aria-invalid=${invalid ? 'true' : nothing}
             aria-labelledby=${labelId}
+            aria-required=${config.required === true ? 'true' : nothing}
             class=${boxBase}
             data-state=${state}
             data-testid=${config.testId ?? nothing}
             ?data-disabled=${disabled}
+            ?data-invalid=${invalid}
             ?disabled=${disabled}
             id=${this.#checkboxId}
             role="checkbox"
@@ -259,31 +300,36 @@ export class CheckboxElement extends FormAssociatedElement<
             }
           </button>
           <span class=${cardLabelTextClass} ?data-disabled=${disabled} id=${labelId}>
-            ${config.label}
+            ${config.label}${requiredMarker(config.required)}
           </span>
         </label>
+        ${error}
       `;
     }
 
     return html`
-      <label
-        class=${cn(
+      ${fieldLabel({
+        class: cn(
           config.hideLabel
             ? visuallyHiddenClass()
             : 'me-2 self-center text-sm font-semibold text-app-fg'
-        )}
-        for=${this.#checkboxId}
-        id=${labelId}
-      >
-        ${config.label}
-      </label>
+        ),
+        for: this.#checkboxId,
+        id: labelId,
+        label: config.label,
+        required: config.required,
+      })}
       <button
         aria-checked=${ariaCheckedOf(state)}
+        aria-describedby=${showError ? errorId : nothing}
+        aria-invalid=${invalid ? 'true' : nothing}
         aria-labelledby=${labelId}
+        aria-required=${config.required === true ? 'true' : nothing}
         class=${cn(boxBase, config.class)}
         data-state=${state}
         data-testid=${config.testId ?? nothing}
         ?data-disabled=${disabled}
+        ?data-invalid=${invalid}
         ?disabled=${disabled}
         id=${this.#checkboxId}
         role="checkbox"
@@ -299,6 +345,7 @@ export class CheckboxElement extends FormAssociatedElement<
               : nothing
         }
       </button>
+      ${error}
     `;
   }
 

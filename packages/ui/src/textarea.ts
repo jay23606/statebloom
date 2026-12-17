@@ -27,6 +27,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -108,6 +109,8 @@ export interface TextareaConfiguration {
   readonly name?: string;
   readonly onInput?: (value: string) => void;
   readonly placeholder?: string;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   /**
    * Forwarded verbatim to the native `rows` attribute, the number of visible text lines. Purely a
@@ -305,7 +308,12 @@ export class TextareaElement extends FormAssociatedElement<
       config.hideLabel === true ? visuallyHiddenClass() : 'text-sm font-semibold text-app-fg';
 
     return html`
-      <label class=${labelClass} for=${this.#textareaId}>${config.label}</label>
+      ${fieldLabel({
+        class: labelClass,
+        for: this.#textareaId,
+        label: config.label,
+        required: config.required,
+      })}
       <textarea
         aria-describedby=${describedBy ?? nothing}
         aria-invalid=${invalid ? 'true' : 'false'}

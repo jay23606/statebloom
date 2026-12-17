@@ -29,6 +29,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -81,6 +82,8 @@ export interface InputOtpConfiguration {
   readonly length?: number;
   readonly name?: string;
   readonly onInput?: (value: string) => void;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   readonly testId?: string;
   readonly value?: string;
@@ -303,7 +306,12 @@ export class InputOtpElement extends FormAssociatedElement<
     const boxes = Array.from({ length }, (_unused, index) => index);
 
     return html`
-      <label class="text-sm font-semibold text-app-fg" for=${this.#otpId}>${config.label}</label>
+      ${fieldLabel({
+        class: 'text-sm font-semibold text-app-fg',
+        for: this.#otpId,
+        label: config.label,
+        required: config.required,
+      })}
       <div class="group relative inline-flex">
         <input
           aria-describedby=${describedBy ?? nothing}

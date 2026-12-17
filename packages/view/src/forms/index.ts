@@ -22,6 +22,7 @@ export {
   defineFormElement,
   formClasses,
   refreshMountedForms,
+  type ConstraintViolation,
   type FormMessages,
   type FormSchemaIssue,
   type FormSchemaResult,

@@ -18,6 +18,9 @@
 //     is set on the host element, not the inner button.
 //   - State: `data-state="on"|"off"`. `disabled` sets native `disabled` plus a `data-disabled`
 //     mirror.
+//   - `required`: `aria-required`, a visible ` *` after the label and `valueMissing` reported through
+//     `ElementInternals` while off (`constraintViolation`); `invalid`/`errorMessage` are
+//     consumer-owned, as on `input.ts`.
 //   - `label` is required and wired through `aria-labelledby` (a `<label for>` does not name a
 //     `<button>`); `for` stays for click-to-activate. The thumb is `aria-hidden`.
 import {
@@ -28,8 +31,10 @@ import {
   visuallyHiddenClass,
 } from '@statebloom/view/view';
 import { cn } from './cn.js';
+import { fieldErrorMessage, fieldLabel } from './field-label.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS } from './target-size.js';
 import {
+  type ConstraintViolation,
   defineFormElement,
   FormAssociatedElement,
   type FormSchemaResult,
@@ -46,14 +51,24 @@ export interface SwitchConfiguration {
    */
   readonly class?: string;
   readonly disabled?: boolean;
+  /** Shown under the control while `invalid` is set; announced when it appears and named by
+   * `aria-describedby`. Consumer-owned, like `sb-input`'s. */
+  readonly errorMessage?: string;
   /** Visually hides the self-owned `label` (`sr-only`) while keeping it in the accessibility tree via
    * `aria-labelledby`; see `combobox`/`slider`'s `hideLabel`. */
   readonly hideLabel?: boolean;
+  /** Consumer-owned validity, like `sb-input`'s: sets `aria-invalid` on the control and the
+   * bare-presence `data-invalid` on the host (ADR-0008). */
+  readonly invalid?: boolean;
   /** Required accessible name, rendered as an associated `<label>` (see file header). */
   readonly label: string;
   readonly name?: string;
   /** Called with the new checked state on every toggle (keyboard or pointer). */
   readonly onChange?: (checked: boolean) => void;
+  /** The switch must be on for the owning form to be valid: sets `aria-required`, shows a visible
+   * ` *` after the label (hidden from assistive tech), and fails `form.checkValidity()` with
+   * `valueMissing` while off (so a native submit is blocked and the control is focused). */
+  readonly required?: boolean;
   readonly testId?: string;
   /** The value contributed to the owning form when checked. Defaults to `'on'`, the same default a
    * native `<input type="checkbox">` without an explicit `value` contributes. */
@@ -183,7 +198,21 @@ export class SwitchElement extends FormAssociatedElement<
     // label sitting alongside surrounding content (same imperative, no-shared-stylesheet idiom as
     // `input.ts`/`slider.ts`).
     this.style.display = 'inline-flex';
+    // The error message wraps onto its own line under the control.
+    this.style.flexWrap = 'wrap';
     super.connectedCallback();
+  }
+
+  // `required` is not a native attribute on the `<button role="switch">`, so the host reports a
+  // missing value through `ElementInternals` (the base re-reads this after every render).
+  protected override constraintViolation(draft: SwitchDraft): ConstraintViolation | null {
+    const config = this.currentConfiguration;
+    if (config.required !== true || config.disabled === true || draft.checked) return null;
+    return {
+      anchor: this.querySelector<HTMLElement>('[role="switch"]') ?? undefined,
+      flags: { valueMissing: true },
+      message: this.messages().invalid(config.label),
+    };
   }
 
   protected createDraft(configuration: SwitchConfiguration): SwitchDraft {
@@ -239,6 +268,11 @@ export class SwitchElement extends FormAssociatedElement<
     const disabled = this.disabled || config.disabled === true;
     const state = checked ? 'on' : 'off';
     const labelId = `${this.#switchId}-label`;
+    const errorId = `${this.#switchId}-error`;
+    const invalid = config.invalid === true;
+    const showError = invalid && Boolean(config.errorMessage);
+    // ADR-0008: mirror validity onto the host as a bare-presence data attribute (absent when valid).
+    this.toggleAttribute('data-invalid', invalid);
 
     // Form participation flows through this host element's own `name` content attribute (see file
     // header); the inner `<button>` stays nameless/valueless (`type="button"`, no `name`).
@@ -249,24 +283,28 @@ export class SwitchElement extends FormAssociatedElement<
     }
 
     return html`
-      <label
-        class=${cn(
+      ${fieldLabel({
+        class: cn(
           config.hideLabel
             ? visuallyHiddenClass()
             : 'me-2 self-center text-sm font-semibold text-app-fg'
-        )}
-        for=${this.#switchId}
-        id=${labelId}
-      >
-        ${config.label}
-      </label>
+        ),
+        for: this.#switchId,
+        id: labelId,
+        label: config.label,
+        required: config.required,
+      })}
       <button
         aria-checked=${checked ? 'true' : 'false'}
+        aria-describedby=${showError ? errorId : nothing}
+        aria-invalid=${invalid ? 'true' : nothing}
         aria-labelledby=${labelId}
+        aria-required=${config.required === true ? 'true' : nothing}
         class=${cn(trackBase, config.class)}
         data-state=${state}
         data-testid=${config.testId ?? nothing}
         ?data-disabled=${disabled}
+        ?data-invalid=${invalid}
         ?disabled=${disabled}
         id=${this.#switchId}
         role="switch"
@@ -276,6 +314,7 @@ export class SwitchElement extends FormAssociatedElement<
       >
         <span aria-hidden="true" class=${thumbBase}></span>
       </button>
+      ${showError ? fieldErrorMessage(errorId, config.errorMessage!, 'basis-full') : nothing}
     `;
   }
 

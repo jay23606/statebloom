@@ -28,6 +28,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -298,6 +299,8 @@ export interface InputConfiguration {
    * is the same either way, so adding or removing an addon keeps focus and the caret.
    */
   readonly prefixAddon?: InputAddon;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   /** Control height, padding and type size; see {@link InputSize}. Defaults to `'md'`. */
   readonly size?: InputSize;
@@ -646,7 +649,12 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
       : 'border-border-control';
 
     return html`
-      <label class=${labelClass} for=${this.#inputId}>${config.label}</label>
+      ${fieldLabel({
+        class: labelClass,
+        for: this.#inputId,
+        label: config.label,
+        required: config.required,
+      })}
       <div
         class=${ifDefined(
           hasAddon
