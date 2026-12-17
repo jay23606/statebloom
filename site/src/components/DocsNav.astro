@@ -1,0 +1,80 @@
+---
+// The sidebar list: every group and page of src/nav.mjs. DocsLayout renders it twice, once in the
+// collapsed menu for narrow screens and once in the fixed sidebar, and hides one with CSS.
+// `current` is the page being viewed (`aria-current="page"`); `section` is a page whose section the
+// viewed route belongs to, as for the generated API pages (`aria-current="true"`).
+import type { NavGroup } from '../nav.mjs';
+
+interface Props {
+  nav: NavGroup[];
+  current?: string;
+  section?: string;
+}
+const { nav, current, section } = Astro.props;
+const state = (href: string) => (href === current ? 'page' : href === section ? 'true' : undefined);
+---
+<nav aria-label="Documentation">
+  {nav.map(({ group, pages }) => (
+    <div class="group">
+      <p class="group-title">{group}</p>
+      <ul>
+        {pages.map((page) => (
+          <li>
+            <a href={page.href} aria-current={state(page.href)}>{page.title}</a>
+            {page.children && (
+              <ul>
+                {page.children.map((child) => (
+                  <li><a href={child.href} aria-current={state(child.href)}>{child.title}</a></li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))}
+</nav>
+<style>
+  .group {
+    margin-block-end: 1rem;
+  }
+  .group-title {
+    margin: 0 0 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--docs-muted);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li ul {
+    padding-inline-start: 1rem;
+  }
+  a {
+    display: block;
+    min-height: 24px; /* WCAG 2.2 SC 2.5.8 */
+    padding: 0.2rem 0.5rem;
+    border-inline-start: 3px solid transparent;
+    color: var(--docs-fg);
+    font-size: 0.9rem;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  /* The current page, and the section a generated page belongs to, are marked by a bar and weight
+     as well as colour, so the mark survives forced colours and a colour-blind reader. */
+  a[aria-current='page'] {
+    border-inline-start-color: var(--docs-accent);
+    color: var(--docs-accent);
+    font-weight: 600;
+  }
+  a[aria-current='true'] {
+    border-inline-start-color: var(--docs-muted);
+    font-weight: 600;
+  }
+</style>

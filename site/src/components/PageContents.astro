@@ -1,0 +1,56 @@
+---
+// "On this page": the h2 and h3 headings of the page, from scripts/lib/page-contents.mjs. An h2
+// with more than `FOLD` h3 headings (the generated API pages list one per export) folds them into a
+// <details>, so the list stays short; the links inside are still reachable from the keyboard.
+interface Props {
+  contents: Array<{ id: string; text: string; children: Array<{ id: string; text: string }> }>;
+}
+const { contents } = Astro.props;
+const FOLD = 12;
+---
+<nav aria-label="On this page">
+  <ul>
+    {contents.map((item) => (
+      <li>
+        <a href={`#${item.id}`}>{item.text}</a>
+        {item.children.length > FOLD ? (
+          <details>
+            <summary>{item.children.length} sections</summary>
+            <ul>{item.children.map((child) => <li><a href={`#${child.id}`}>{child.text}</a></li>)}</ul>
+          </details>
+        ) : item.children.length > 0 ? (
+          <ul>{item.children.map((child) => <li><a href={`#${child.id}`}>{child.text}</a></li>)}</ul>
+        ) : null}
+      </li>
+    ))}
+  </ul>
+</nav>
+<style>
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li ul {
+    padding-inline-start: 0.85rem;
+  }
+  a {
+    display: block;
+    min-height: 24px; /* WCAG 2.2 SC 2.5.8 */
+    padding: 0.15rem 0;
+    color: var(--docs-muted);
+    font-size: 0.85rem;
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--docs-accent);
+    text-decoration: underline;
+  }
+  summary {
+    min-height: 24px;
+    padding: 0.15rem 0;
+    color: var(--docs-muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+</style>

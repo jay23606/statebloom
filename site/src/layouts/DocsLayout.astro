@@ -1,60 +1,68 @@
 ---
-// Shared layout for the StateBloom public docs site.
+// Shared layout for the StateBloom public docs site: the header, the sidebar, the page's own
+// contents, "Edit this page", previous/next and the footer.
 //
-// Nav entries below:
-//   - "Getting Started" -> src/pages/getting-started.astro
-//   - "Where's context?" -> src/pages/context.astro
-//   - "Diagnostics"     -> src/pages/diagnostics.astro
-//   - "API Reference"   -> src/pages/api-reference.astro, linking out to the generated
-//     src/pages/api/<pkg>.md pages
-//   - "Tutorial"        -> src/pages/tutorial.md, generated (gitignored) by `npm run gen:api`
-// (scripts/gen-api-reference.mjs) from guides/one_spectrum_tutorial.md.
-//     There is no src/pages/tutorial.astro; do not add one (two pages cannot route to /tutorial/).
-//   - "Component Gallery" -> src/pages/components.astro, served at /components/. It embeds the
-//     component gallery (examples/gallery), which scripts/sync-gallery.mjs copies to
-//     public/gallery/. It is not at /gallery/ because that exact path is claimed by the copied
-//     gallery itself (Astro's public/ takes precedence over a same-path page route and silently
-//     skips the page build), so the embedding page lives at a different route.
-//   - "Theming & Tokens" -> src/pages/theming.astro, linking out to the generated
-//     src/pages/tokens.md
-//   - "Content & Slots"  -> src/pages/content-projection.astro, served at /content-projection/:
-//     the authoritative home for the `inputs.content` captured-once contract, the
-//     composition-mechanism map (vs. ADR-0010 compound parts), and the "coming from Lit: where's
-//     my <slot>?" answer. Getting Started's "Declarative content" section links here rather than
-//     duplicating the depth.
-//   - "Overrides"        -> src/pages/overrides.astro, linking out to the generated
-//     src/pages/override-contract.md
+// Adding a page. Write src/pages/<slug>.astro and add one line to the group it belongs in in
+// src/nav.mjs: `{ href: '/<slug>/', title: 'Title' }`. That list drives the sidebar and the
+// previous/next links, and `astro build` fails (astro.config.mjs, scripts/lib/docs-nav.mjs) when a
+// page under src/pages/ is missing from it or an entry there has no page. Nothing in this layout
+// changes. A page that belongs under another (the token reference under Theming & Tokens) goes in
+// that entry's `children`.
+//
+// Generated pages. `npm run gen:api` and `npm run gen:designer-docs` write gitignored Markdown
+// pages into src/pages/ that render through MarkdownDocsLayout: tutorial.md (route /tutorial/, so
+// there is no src/pages/tutorial.astro; two pages cannot route to one path), tokens.md and
+// override-contract.md, each listed in src/nav.mjs like any page, and the API reference under
+// src/pages/api/** (scripts/gen-api-reference.mjs): per entry point of each package an index, or
+// one page when it is short; for a long one, kind pages (`/api/<pkg>/<kind>/`) and, for a long
+// kind, per-source-file pages (`/api/<pkg>/<kind>/<file>/`). That is hundreds of pages, so they are
+// not listed one by one: for a route under `SECTIONS` in src/nav.mjs the sidebar marks "API
+// Reference" as the current section (`aria-current="true"`; only an exact match gets
+// `aria-current="page"`). A generated page's `source` frontmatter names the README, guide or source
+// file it is built from, and its "Edit this page" link goes there: a package's index and kind
+// pages to its README, a per-file page to that file, a single-page or subpath entry point to its
+// entry source file.
+//
+// Other pages worth knowing:
+//   - /components/ (src/pages/components.astro) embeds the component gallery (examples/gallery),
+//     which scripts/sync-gallery.mjs copies to public/gallery/. It is not at /gallery/ because that
+//     exact path is claimed by the copied gallery itself (Astro's public/ takes precedence over a
+//     same-path page route and silently skips the page build).
+//   - /content-projection/ is the authoritative home for the `inputs.content` captured-once
+//     contract and the composition-mechanism map. Getting Started's "Declarative content" section
+//     links there rather than duplicating the depth.
+//   - /concepts/ is the framework-neutral mental-model page every "Coming from <Framework>"
+//     translation links back to; the translation pages stay concise and map onto it.
+//   - /editor-support/ frames the two generated, committed metadata artifacts packages/{view,ui}
+//     ship (custom-elements.json and web-types.json); its counts are hand-checked against them.
 //   - There is no "Component Reference" page in this repository: its generator needs the host app.
-//   - "Editor Support"   -> src/pages/editor-support.astro, served at /editor-support/:
-//     hand-authored framing for the two generated, committed metadata artifacts packages/{view,ui}
-//     ship: custom-elements.json and the web-types.json derived from it. Nothing generates this
-//     page; its element/attribute counts are hand-checked against those artifacts, and the page
-//     says so in its own front-matter comment.
-//   - "Concepts & Migrating" -> a visually grouped nav.group, not a single page:
-//     src/pages/concepts.astro (served at /concepts/) is the canonical, framework-neutral
-//     mental-model page every "Coming from <Framework>" translation links back to, followed by the
-//     five translation pages: coming-from-react.astro, coming-from-vue.astro,
-//     coming-from-svelte.astro, coming-from-angular.astro, coming-from-solid.astro.
-//     concepts.astro owns the depth; the translation pages stay concise and map onto it. Do not
-//     duplicate its depth in a translation page or in this nav. The group ends with
-//     comparison.astro (/comparison/), which compares StateBloom with Lit, Solid and Preact
-//     Signals and states what it is not; it is not a translation page.
-//   - "Accessible Components" -> src/pages/accessibility.astro, served at /accessibility/: the
-//     adopter-facing guide to building components that clear the bar the shipped primitives meet.
-//     Getting Started's "Where to next" links it too.
-// A new top-level doc page needs its own src/pages/<slug>.astro and a matching entry in `links`
-// below (or one in the "Concepts & Migrating" group, if it is another framework translation);
-// nothing else in this layout needs to change.
+//
+// On this page. The layout renders the page's slot to a string, gives each `h2`/`h3` an `id` when
+// it has none and lists them (scripts/lib/page-contents.mjs) when the page has three or more `h2`.
+// The list is generated, so a page writes none of its own. Sections that are long lists (the API
+// pages) fold their `h3` entries into a <details>.
+//
+// Narrow screens. The sidebar and the page contents are each rendered twice: in a <details> shown
+// below the breakpoint and in a fixed column shown above it; CSS hides the other, so nothing needs
+// a script. A hidden copy is `display: none`, so it is not in the tab order or the accessibility
+// tree.
 //
 // Bypass blocks (SC 2.4.1): the first focusable element on every page is the "Skip to content"
-// link, which targets `<main id="main" tabindex="-1">`. The header nav is labelled "Primary" and
+// link, which targets `<main id="main" tabindex="-1">`. The sidebar is labelled "Documentation" and
 // marks the link for the current page with `aria-current="page"`.
-// scripts/statebloom-guards/docs-site-build-output.mjs checks both in the built pages. The site has
-// no runtime dependency on @statebloom/view, so this is plain markup rather than its `skipLink()`.
+// scripts/statebloom-guards/docs-site-build-output.mjs checks the skip link and `<main>` in the
+// built pages. The site has no runtime dependency on @statebloom/view, so this is plain markup
+// rather than its `skipLink()`.
+//
 // The default description is the one-sentence definition of StateBloom, from
 // site/scripts/lib/intro.mjs.
 import { DEFINITION } from '../../scripts/lib/intro.mjs';
-import { PUBLIC_REPO } from '../../scripts/lib/public-repo.mjs';
+import { locate } from '../../scripts/lib/docs-nav.mjs';
+import { buildContents, withHeadingIds } from '../../scripts/lib/page-contents.mjs';
+import { PUBLIC_REPO, publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+import DocsNav from '../components/DocsNav.astro';
+import PageContents from '../components/PageContents.astro';
+import { NAV, SECTIONS } from '../nav.mjs';
 
 interface Props {
   title: string;
@@ -63,45 +71,26 @@ interface Props {
   // scripts/gen-markdown-mirrors.mjs. Hand-authored `.astro` pages have no Markdown source to point
   // at, so they never pass this and get no <link>; see gen-markdown-mirrors.mjs's scope comment.
   mdSourceHref?: string;
+  // The repository path "Edit this page" links to. A page in src/nav.mjs defaults to its own
+  // site/src/pages/<slug>.astro; MarkdownDocsLayout passes the `source` of a generated page.
+  source?: string;
 }
 const {
   title,
   description = DEFINITION,
   mdSourceHref,
+  source,
 } = Astro.props;
 
-type NavLink = { href: string; label: string };
-const links: Array<NavLink | { group: string; links: NavLink[] }> = [
-  { href: '/', label: 'Home' },
-  { href: '/components/', label: 'Component Gallery' },
-  { href: '/getting-started/', label: 'Getting Started' },
-  { href: '/context/', label: "Where's context?" },
-  { href: '/diagnostics/', label: 'Diagnostics' },
-  { href: '/security/', label: 'Security model' },
-  {
-    group: 'Concepts & Migrating',
-    links: [
-      { href: '/concepts/', label: 'StateBloom Concepts' },
-      { href: '/coming-from-react/', label: 'Coming from React' },
-      { href: '/coming-from-vue/', label: 'Coming from Vue' },
-      { href: '/coming-from-svelte/', label: 'Coming from Svelte' },
-      { href: '/coming-from-angular/', label: 'Coming from Angular' },
-      { href: '/coming-from-solid/', label: 'Coming from Solid' },
-      { href: '/comparison/', label: 'Compared with Lit, Solid, Preact' },
-    ],
-  },
-  { href: '/theming/', label: 'Theming & Tokens' },
-  { href: '/content-projection/', label: 'Content & Slots' },
-  { href: '/overrides/', label: 'Overrides' },
-  { href: '/editor-support/', label: 'Editor Support' },
-  { href: '/accessibility/', label: 'Accessible Components' },
-  { href: '/local-first-sync/', label: 'Sync Policy' },
-  { href: '/api-reference/', label: 'API Reference' },
-  { href: '/tutorial/', label: 'Tutorial' },
-];
-// Compare with a trailing slash on both sides so `/theming` and `/theming/` both match.
-const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
-const isCurrent = (href: string) => withSlash(Astro.url.pathname) === href;
+const where = locate(NAV, SECTIONS, Astro.url.pathname);
+const slug = Astro.url.pathname.replace(/^\/|\/$/g, '');
+const sourcePath =
+  source ?? (where.current ? `site/src/pages/${slug === '' ? 'index' : slug}.astro` : undefined);
+const editUrl = sourcePath ? publicSourceUrl(sourcePath) : null;
+const generated = sourcePath !== undefined && !sourcePath.startsWith('site/src/pages/');
+
+const { html: pageHtml, headings } = withHeadingIds(await Astro.slots.render('default'));
+const contents = buildContents(headings);
 const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
 ---
 <!doctype html>
@@ -119,24 +108,59 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
       <a class="brand" href="/">StateBloom docs</a>
-      <nav aria-label="Primary">
-        {links.map((item) =>
-          'group' in item ? (
-            <span class="nav-group" role="group" aria-label={item.group}>
-              <span class="nav-group-label">{item.group}</span>
-              {item.links.map((link) => (
-                <a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>{link.label}</a>
-              ))}
-            </span>
-          ) : (
-            <a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
-          )
-        )}
-      </nav>
     </header>
-    <main id="main" tabindex="-1">
-      <slot />
-    </main>
+    <div class={`docs-shell${contents ? ' has-contents' : ''}`}>
+      <details class="menu-narrow">
+        <summary>Documentation menu</summary>
+        <DocsNav nav={NAV} current={where.current?.href} section={where.section?.href} />
+      </details>
+      <div class="sidebar">
+        <DocsNav nav={NAV} current={where.current?.href} section={where.section?.href} />
+      </div>
+      <div class="page">
+        {contents && (
+          <details class="contents-narrow">
+            <summary>On this page</summary>
+            <PageContents contents={contents} />
+          </details>
+        )}
+        <main id="main" tabindex="-1">
+          <Fragment set:html={pageHtml} />
+        </main>
+        {(editUrl || where.previous || where.next) && (
+          <div class="page-end">
+            {editUrl && (
+              <p class="edit">
+                <a href={editUrl}>Edit this page</a>
+                {generated && <span> (generated from <code>{sourcePath}</code>)</span>}
+              </p>
+            )}
+            {(where.previous || where.next) && (
+              <nav class="pager" aria-label="Previous and next pages">
+                {where.previous ? (
+                  <a class="prev" rel="prev" href={where.previous.href}>
+                    <span class="pager-label">Previous</span>
+                    {where.previous.title}
+                  </a>
+                ) : <span />}
+                {where.next && (
+                  <a class="next" rel="next" href={where.next.href}>
+                    <span class="pager-label">Next</span>
+                    {where.next.title}
+                  </a>
+                )}
+              </nav>
+            )}
+          </div>
+        )}
+      </div>
+      {contents && (
+        <div class="contents-wide">
+          <p class="contents-title">On this page</p>
+          <PageContents contents={contents} />
+        </div>
+      )}
+    </div>
     <footer class="site-footer">
       <p>
         Source: <a href={PUBLIC_REPO}>{repositoryName}</a>.
@@ -194,10 +218,6 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         transform: none;
       }
       .site-header {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1.5rem;
-        align-items: baseline;
         padding: 1rem 1.5rem;
         border-bottom: 1px solid var(--docs-border);
       }
@@ -206,33 +226,118 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         text-decoration: none;
         color: var(--docs-fg);
       }
-      .site-header nav {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 1.25rem;
+      a {
+        color: var(--docs-accent);
       }
-      /* "Concepts & Migrating" nav group: visually distinguishes the canonical concepts page + its
-         five framework translations from the flat top-level links around it, without a second
-         layout system: a bordered inline group with its own small label. */
-      .nav-group {
-        display: inline-flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0.85rem;
-        padding: 0.35rem 0.75rem;
+      /* One column on a narrow screen: the collapsed menu, the collapsed contents, the page. The
+         fixed sidebar and contents column are hidden there, and the <details> copies are hidden
+         where the columns show, so each list is in the tab order once. */
+      .docs-shell {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        column-gap: 2rem;
+        max-width: 92rem;
+        margin: 0 auto;
+        padding: 0 1.5rem;
+      }
+      .sidebar,
+      .contents-wide {
+        display: none;
+      }
+      .menu-narrow,
+      .contents-narrow {
+        margin-block-start: 1rem;
+        padding: 0.5rem 0.75rem;
         border: 1px solid var(--docs-border);
-        border-radius: 999px;
+        border-radius: 6px;
       }
-      .nav-group-label {
+      .menu-narrow summary,
+      .contents-narrow summary {
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .menu-narrow[open] summary,
+      .contents-narrow[open] summary {
+        margin-block-end: 0.5rem;
+      }
+      .contents-title {
+        margin: 0 0 0.5rem;
         font-size: 0.75rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         color: var(--docs-muted);
       }
-      a {
-        color: var(--docs-accent);
+      @media (min-width: 60rem) {
+        .docs-shell {
+          grid-template-columns: 15rem minmax(0, 1fr);
+        }
+        .menu-narrow {
+          display: none;
+        }
+        .sidebar {
+          display: block;
+          position: sticky;
+          inset-block-start: 0;
+          align-self: start;
+          max-height: 100vh;
+          max-height: 100dvh;
+          overflow-y: auto;
+          padding-block: 1.5rem;
+        }
+      }
+      @media (min-width: 82rem) {
+        .docs-shell.has-contents {
+          grid-template-columns: 15rem minmax(0, 1fr) 14rem;
+        }
+        .contents-narrow {
+          display: none;
+        }
+        .contents-wide {
+          display: block;
+          position: sticky;
+          inset-block-start: 0;
+          align-self: start;
+          max-height: 100vh;
+          max-height: 100dvh;
+          overflow-y: auto;
+          padding-block: 2rem;
+        }
+      }
+      .page-end {
+        max-width: 64rem;
+        margin-block-end: 2rem;
+        padding-block-start: 1rem;
+        border-top: 1px solid var(--docs-border);
+      }
+      .edit {
+        margin: 0 0 1rem;
+        font-size: 0.875rem;
+        color: var(--docs-muted);
+      }
+      .pager {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      .pager a {
+        display: block;
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--docs-border);
+        border-radius: 6px;
+        text-decoration: none;
+      }
+      .pager .next {
+        margin-inline-start: auto;
+        text-align: end;
+      }
+      .pager a:hover {
+        border-color: var(--docs-accent);
+      }
+      .pager-label {
+        display: block;
+        font-size: 0.75rem;
+        color: var(--docs-muted);
       }
       /* The skip link's target takes programmatic focus only; a ring around the whole page body
          would not mark anything useful. */
@@ -241,11 +346,10 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
       }
       main {
         max-width: 64rem;
-        margin: 0 auto;
-        padding: 2rem 1.5rem;
+        padding: 2rem 0;
       }
       .site-footer {
-        max-width: 64rem;
+        max-width: 92rem;
         margin: 0 auto;
         padding: 1.5rem;
         color: var(--docs-muted);

@@ -146,6 +146,43 @@ Pick something else when:
 [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/) gives the
 reasons for each.
 
+## Where to start
+
+- **New to StateBloom:** [Getting Started](https://docs.statebloom.dev/getting-started/) installs
+  it and renders a first element. [StateBloom Concepts](https://docs.statebloom.dev/concepts/)
+  describes the model without assuming a framework.
+- **Coming from a framework:** read the page for yours,
+  [React](https://docs.statebloom.dev/coming-from-react/),
+  [Vue](https://docs.statebloom.dev/coming-from-vue/),
+  [Svelte](https://docs.statebloom.dev/coming-from-svelte/),
+  [Angular](https://docs.statebloom.dev/coming-from-angular/) or
+  [Solid](https://docs.statebloom.dev/coming-from-solid/).
+  [Where's context?](https://docs.statebloom.dev/context/) answers the question most of them raise.
+- **Using a coding agent:** Getting Started has
+  [a starter prompt](https://docs.statebloom.dev/getting-started/#agent-prompt) to paste into the
+  agent, and [Diagnostics](https://docs.statebloom.dev/diagnostics/) lists the coded errors it will
+  meet, each with its rewrite.
+
+## A reading order
+
+1. [Getting Started](https://docs.statebloom.dev/getting-started/): install and render your first
+   element.
+2. [StateBloom Concepts](https://docs.statebloom.dev/concepts/): the mental model, framework-neutral.
+3. [Tutorial](https://docs.statebloom.dev/tutorial/): the one-spectrum path from `defineView()` to a
+   controller to an ejected, fully owned element.
+4. The guides, when you need them:
+   [Accessible Components](https://docs.statebloom.dev/accessibility/),
+   [Content & Slots](https://docs.statebloom.dev/content-projection/),
+   [Theming & Tokens](https://docs.statebloom.dev/theming/) and
+   [Overrides](https://docs.statebloom.dev/overrides/).
+5. [Component Gallery](https://docs.statebloom.dev/components/): the installable styled primitives,
+   rendered live in eight themes.
+6. [API Reference](https://docs.statebloom.dev/api-reference/),
+   [Diagnostics](https://docs.statebloom.dev/diagnostics/),
+   [Security model](https://docs.statebloom.dev/security/),
+   [Sync Policy](https://docs.statebloom.dev/local-first-sync/) and
+   [Editor Support](https://docs.statebloom.dev/editor-support/): look these up as questions come.
+
 ## Packages
 
 | Package                   | Purpose                                                                 |

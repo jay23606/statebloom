@@ -2,7 +2,9 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { fileURLToPath } from 'node:url';
+import { checkNavCoversPages } from './scripts/lib/docs-nav.mjs';
 import { makeCodeBlocksFocusable } from './scripts/lib/focusable-pre.mjs';
+import { NAV } from './src/nav.mjs';
 import { SITE_URL } from './scripts/lib/site-url.mjs';
 
 // The StateBloom public docs site.
@@ -41,11 +43,23 @@ const focusablePre = {
   },
 };
 
+// `navCoversPages` fails the build when a page under src/pages/ (other than api/** and 404) is not
+// in the sidebar data, src/nav.mjs, or an entry there has no page. It runs at the start of
+// `astro build`, after the gen:* steps have written the generated pages (tutorial, tokens,
+// override-contract). The development server does not run it.
+const navCoversPages = {
+  name: 'statebloom-nav-covers-pages',
+  hooks: {
+    'astro:build:start': () =>
+      checkNavCoversPages(NAV, fileURLToPath(new URL('./src/pages', import.meta.url))),
+  },
+};
+
 export default defineConfig({
   output: 'static',
   compressHTML: true,
   build: { inlineStylesheets: 'never' },
   vite: { build: { assetsInlineLimit: 0 } },
   site: SITE_URL,
-  integrations: [sitemap(), focusablePre],
+  integrations: [sitemap(), focusablePre, navCoversPages],
 });
