@@ -210,8 +210,7 @@ describe('date-picker typed entry — calm rejection, never a silent reinterpret
     ['a bare year', '2026'],
     ['a day-out-of-month value', '2026-02-30'],
     ['a month-out-of-range value', '2026-13-01'],
-    ['a US-style ambiguous value', '03/04/2026'],
-    ['a UK-style ambiguous value', '04/03/2026'],
+    ['a month-first value with a month that does not exist', '13/01/2026'],
     ['a long-form locale value', 'June 20, 2026'],
     ['a two-digit-year value', '26-06-20'],
   ];
@@ -230,13 +229,6 @@ describe('date-picker typed entry — calm rejection, never a silent reinterpret
       expect(el.querySelector<HTMLInputElement>('[data-dp-input]')?.value).toBe(raw);
     });
   }
-
-  it('never reinterprets an ambiguous 03/04/2026 as either March 4 or 4 March', () => {
-    const { el, input, onChange } = mountEntry();
-    typeAndEnter(input, '03/04/2026');
-    expect(onChange).not.toHaveBeenCalled();
-    expect(el.querySelector<HTMLInputElement>('[data-dp-input]')?.value).toBe('03/04/2026');
-  });
 
   it('never rolls 2026-02-30 forward into March', () => {
     const { input, onChange } = mountEntry();

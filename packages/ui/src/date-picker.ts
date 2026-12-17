@@ -38,7 +38,9 @@
 // buttons are retrospective or relative shortcuts, never deadlines.
 // Timezone safety. Values never pass through a local `Date`: arithmetic runs on a UTC epoch and
 // formatting pins `timeZone: 'UTC'`. `new Date(string)` is never called.
-// Text entry (`textEntry: true`) accepts `YYYY-MM-DD` only and rejects anything else inline. In
+// Text entry (`textEntry: true`) accepts `YYYY-MM-DD` and the all-numeric date in the order the
+// locale writes it (`20/06/2026` for `fr-FR`, `6/20/2026` for `en-US`), in any Unicode decimal
+// digits, and rejects anything else inline; a `parse` hook replaces both. In
 // range mode: [D1] two fields, one per endpoint; [D2] no separator is parsed; [D3] a partial range
 // never commits; [D4] a reversed typed range is rejected, a reversed calendar pick is swapped;
 // [D5] `min`/`max` apply to both endpoints, on both routes.
@@ -139,8 +141,10 @@ interface DatePickerSharedConfiguration {
    * accessible name alongside the current value. In range text-entry mode it labels the `role="group"`
    * wrapping the two endpoint fields (each of which carries its own `startLabel`/`endLabel`). */
   readonly label: string;
-  /** BCP-47 locale for all `Intl` formatting + first-day-of-week. Consumers pass `i18n.language`;
-   * when omitted the runtime default locale is used (keeps the primitive standalone/gallery-usable). */
+  /** BCP-47 locale for all `Intl` formatting, the first day of the week and the order typed dates are
+   * read in. Consumers pass `i18n.language`; when omitted the runtime default locale
+   * (`new Intl.DateTimeFormat().resolvedOptions().locale`, resolved once) is used for all of them, so
+   * month and day names and the week start never disagree. */
   readonly locale?: string;
   /**
    * Inclusive latest selectable date as `YYYY-MM-DD`. Optional and absent by default. Enforced on
@@ -165,9 +169,24 @@ interface DatePickerSharedConfiguration {
   /**
    * Override for the inline message shown when a typed date parses but falls outside `min`/`max`.
    * Defaults to a factual, locale-formatted statement of the accepted window ("Enter a date between
-   * Jun 1, 2026 and Jun 30, 2026."). Ignored unless `textEntry` is true.
+   * Jun 1, 2026 and Jun 30, 2026."). A string is shown as is. A function receives the window's
+   * bounds already formatted for `locale` (`null` for a bound that is not set) and returns the
+   * message, for a translated sentence that names the dates. Ignored unless `textEntry` is true.
    */
-  readonly outOfRangeMessage?: string;
+  readonly outOfRangeMessage?:
+    | string
+    | ((bounds: { readonly max: string | null; readonly min: string | null }) => string);
+  /**
+   * Replaces the default reading of typed text. It receives the trimmed text and returns the date it
+   * means, or `null` to reject it. The `Date` is read in the local time zone (`getFullYear()`,
+   * `getMonth()`, `getDate()`), as `new Date(2026, 5, 20)` is, so build it from local parts rather
+   * than from `new Date('2026-06-20')`, which is UTC midnight and reads as the day before west of
+   * Greenwich. An invalid `Date` rejects. `min` and `max` still apply to the result. When set,
+   * `YYYY-MM-DD` is accepted only if the hook accepts it. By default the text is read as
+   * `YYYY-MM-DD` or as the all-numeric date in the order `locale` writes it (see {@link textEntry}).
+   * Ignored unless `textEntry` is true.
+   */
+  readonly parse?: (text: string) => Date | null;
   /**
    * Override for the entry field's placeholder. Default `'YYYY-MM-DD'`. The placeholder is a
    * redundant convenience only. The accepted format is stated in the always-visible {@link formatHint},
@@ -178,9 +197,11 @@ interface DatePickerSharedConfiguration {
   readonly previousMonthLabel?: string;
   readonly testId?: string;
   /**
-   * Opt-in direct text entry. Renders `<input type="text">` field(s) accepting one canonical,
-   * locale-independent format (`YYYY-MM-DD`), beside an icon-only calendar trigger. Typed and
-   * calendar-selected values flow through the same commit path, so `onChange` cannot tell them
+   * Opt-in direct text entry. Renders `<input type="text">` field(s) beside an icon-only calendar
+   * trigger. By default a field accepts `YYYY-MM-DD` or an all-numeric date in the order `locale`
+   * writes it (`20/06/2026` for `fr-FR`), in any Unicode decimal digits; see {@link parse} to read
+   * other formats. Typed and calendar-selected values flow through the same commit path, so
+   * `onChange` cannot tell them
    * apart. When absent or false, only the calendar trigger renders. Range mode renders two fields,
    * one per endpoint, and never a separator (D1/D2 in the file header).
    */
@@ -369,8 +390,8 @@ function parseRange(value: DateRange | null | undefined): CivilRange | null {
 
 // ── Typed-entry parsing + bounds ───────────────────────────────────────────────────────────────────
 /**
- * Parse user-typed text as the one accepted canonical format, `YYYY-MM-DD`. Returns `null` for
- * anything else, never a guess.
+ * Parse text as the canonical format, `YYYY-MM-DD`. Returns `null` for anything else, never a guess.
+ * It reads the `min`/`max` bounds, and is the first step of {@link parseEntryText}.
  *
  * Stricter than `parseISO` in one way: `parseISO` accepts any `day` in 1..31 (it only sees strings
  * this component itself produced, which are always real dates), whereas typed text can be
@@ -385,6 +406,104 @@ function parseTypedDate(raw: string): CalendarDate | null {
   const date = parseISO(raw.trim());
   if (!date) return null;
   return date.day <= daysInMonth(date.year, date.month) ? date : null;
+}
+
+const DECIMAL_DIGITS = /\p{Nd}/gu;
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
+const asciiDigits = new Map<string, string>();
+
+/** The ASCII digit a Unicode decimal digit stands for. Unicode encodes every decimal digit set as ten
+ * contiguous code points from zero, so the digit is the count of `Nd` code points directly before
+ * this one, modulo ten (the sets that sit next to each other, such as the mathematical digits, are
+ * whole multiples of ten). Cached per character. */
+function asciiDigit(char: string): string {
+  const known = asciiDigits.get(char);
+  if (known !== undefined) return known;
+  const code = char.codePointAt(0) ?? 0;
+  let before = 0;
+  while (DECIMAL_DIGIT.test(String.fromCodePoint(code - before - 1))) before += 1;
+  const digit = String(before % 10);
+  asciiDigits.set(char, digit);
+  return digit;
+}
+
+/** `text` with every Unicode decimal digit (Arabic-Indic, Devanagari, full-width, …) as its ASCII
+ * digit. ASCII digits and every other character are left as they are. */
+function normalizeDigits(text: string): string {
+  return text.replaceAll(DECIMAL_DIGITS, (char) => (char <= '9' ? char : asciiDigit(char)));
+}
+
+type DateField = 'day' | 'month' | 'year';
+
+const entryOrders = new Map<string, ReadonlyArray<DateField> | null>();
+
+/** The order `locale` writes the numeric day, month and year in (`['day', 'month', 'year']` for
+ * `fr-FR`), from `Intl.DateTimeFormat` parts, so no per-locale table is kept here. `null` for a
+ * locale whose default calendar is not Gregorian (Thai Buddhist, Persian, Islamic …): its typed years
+ * are not Gregorian years, so only `YYYY-MM-DD` is read for it. */
+function entryOrder(locale: string): ReadonlyArray<DateField> | null {
+  const known = entryOrders.get(locale);
+  if (known !== undefined) return known;
+  let order: ReadonlyArray<DateField> | null = null;
+  const format = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'numeric',
+    timeZone: 'UTC',
+    year: 'numeric',
+  });
+  if (format.resolvedOptions().calendar === 'gregory') {
+    const fields: DateField[] = [];
+    for (const part of format.formatToParts(0)) {
+      if (part.type === 'day' || part.type === 'month' || part.type === 'year') {
+        fields.push(part.type);
+      }
+    }
+    if (new Set(fields).size === 3) order = fields;
+  }
+  entryOrders.set(locale, order);
+  return order;
+}
+
+// Three digit groups split by anything that is neither a letter nor a number: `/`, `.`, `-`, spaces,
+// a trailing `.` (Korean), the Arabic date separators. Letters stay rejected, so a month name never
+// reads as a separator.
+const NUMERIC_DATE = /^[^\p{L}\p{N}]*(\d+)[^\p{L}\p{N}]+(\d+)[^\p{L}\p{N}]+(\d+)[^\p{L}\p{N}]*$/u;
+// Direction marks that `Intl` puts between the parts of a right-to-left date and users paste along.
+const DIRECTION_MARKS = /[\u200e\u200f\u061c]/g;
+
+/**
+ * Read typed text as a date: `YYYY-MM-DD`, else an all-numeric day, month and year in the order
+ * `locale` writes them (`20/06/2026` for `fr-FR`, `6/20/2026` for `en-US`). Unicode decimal digits
+ * count as their ASCII digits. The year must have four digits and the day must exist in the month: a
+ * date that does not is a rejection, never a rollover or a guess. `null` for anything else.
+ */
+function parseEntryText(raw: string, locale: string): CalendarDate | null {
+  const text = normalizeDigits(raw).replaceAll(DIRECTION_MARKS, '').trim();
+  const iso = parseTypedDate(text);
+  if (iso) return iso;
+  const order = entryOrder(locale);
+  const match = order ? NUMERIC_DATE.exec(text) : null;
+  if (!order || !match) return null;
+  const parts = { day: 0, month: 0, year: 0 };
+  for (let i = 0; i < 3; i += 1) {
+    const field = order[i];
+    const digits = match[i + 1];
+    if (field === undefined || digits === undefined) return null;
+    if (digits.length > (field === 'year' ? 4 : 2) || (field === 'year' && digits.length < 4)) {
+      return null;
+    }
+    parts[field] = Number(digits);
+  }
+  if (parts.month < 1 || parts.month > 12 || parts.day < 1) return null;
+  if (parts.day > daysInMonth(parts.year, parts.month - 1)) return null;
+  return { day: parts.day, month: parts.month - 1, year: parts.year };
+}
+
+/** The civil date a hook's `Date` stands for, read in the local time zone as `todayCivil` reads
+ * "today". `null` for an invalid `Date`. */
+function civilOfLocalDate(date: Date): CalendarDate | null {
+  if (Number.isNaN(date.getTime())) return null;
+  return { day: date.getDate(), month: date.getMonth(), year: date.getFullYear() };
 }
 
 /** The resolved, optional `[min, max]` window, each entry `null` when unset or unparseable. */
@@ -444,18 +563,26 @@ const firstDayByLocale = new Map<string, number>();
 /** First day of the week for a locale, normalized to 0 = Sunday … 6 = Saturday. Intl reports 1..7 with
  * 7 = Sunday; falls back to Sunday (the `Intl` default for locales without week metadata). Memoized
  * per locale: every grid keystroke asks, and the answer cannot change. */
-function firstDayOfWeek(locale: string | undefined): number {
-  const key = locale ?? '';
-  const cached = firstDayByLocale.get(key);
+function firstDayOfWeek(locale: string): number {
+  const cached = firstDayByLocale.get(locale);
   if (cached !== undefined) return cached;
   const firstDay = resolveFirstDayOfWeek(locale);
-  firstDayByLocale.set(key, firstDay);
+  firstDayByLocale.set(locale, firstDay);
   return firstDay;
 }
 
-function resolveFirstDayOfWeek(locale: string | undefined): number {
+let runtimeLocale: string | undefined;
+
+/** The runtime's default locale, resolved once. The one fallback for names, week start and typed
+ * entry when no `locale` is configured, so they cannot disagree. */
+function defaultLocale(): string {
+  runtimeLocale ??= new Intl.DateTimeFormat().resolvedOptions().locale;
+  return runtimeLocale;
+}
+
+function resolveFirstDayOfWeek(locale: string): number {
   try {
-    const loc = new Intl.Locale(locale ?? 'en') as unknown as LocaleWithWeek;
+    const loc = new Intl.Locale(locale) as unknown as LocaleWithWeek;
     const info = loc.getWeekInfo?.() ?? loc.weekInfo;
     if (info && typeof info.firstDay === 'number') {
       return info.firstDay === 7 ? 0 : info.firstDay;
@@ -480,9 +607,8 @@ interface LocaleFormatters {
 
 const formattersByLocale = new Map<string, LocaleFormatters>();
 
-function formattersFor(locale: string | undefined): LocaleFormatters {
-  const key = locale ?? '';
-  const cached = formattersByLocale.get(key);
+function formattersFor(locale: string): LocaleFormatters {
+  const cached = formattersByLocale.get(locale);
   if (cached) return cached;
   const formatters: LocaleFormatters = {
     full: new Intl.DateTimeFormat(locale, {
@@ -501,35 +627,35 @@ function formattersFor(locale: string | undefined): LocaleFormatters {
     weekdayLong: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'long' }),
     weekdayShort: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'short' }),
   };
-  formattersByLocale.set(key, formatters);
+  formattersByLocale.set(locale, formatters);
   return formatters;
 }
 
-function formatMonthYear(date: CalendarDate, locale: string | undefined): string {
+function formatMonthYear(date: CalendarDate, locale: string): string {
   return formattersFor(locale).monthYear.format(utcInstant(date));
 }
 
 const defaultRangeSelectedMessage = (start: string, end: string): string =>
   `Selected range: ${start} to ${end}`;
 
-function formatFull(date: CalendarDate, locale: string | undefined): string {
+function formatFull(date: CalendarDate, locale: string): string {
   return formattersFor(locale).full.format(utcInstant(date));
 }
 
-function formatMedium(date: CalendarDate, locale: string | undefined): string {
+function formatMedium(date: CalendarDate, locale: string): string {
   return formattersFor(locale).medium.format(utcInstant(date));
 }
 
 /** The trigger's display string for a committed range. Reuses `formatMedium` for each endpoint (the
  * same locale/UTC-pinned formatting every other display string in this file uses). */
-function formatRangeDisplay(range: CivilRange, locale: string | undefined): string {
+function formatRangeDisplay(range: CivilRange, locale: string): string {
   return `${formatMedium(range.start, locale)} – ${formatMedium(range.end, locale)}`;
 }
 
 /** The 7 weekday header names (short + long), ordered from the locale's first day of week. Generated
  * from a known reference week (2023-01-01 was a Sunday) so the labels are always locale-correct. */
 function weekdayHeaders(
-  locale: string | undefined,
+  locale: string,
   firstDay: number
 ): ReadonlyArray<{ long: string; short: string }> {
   const { weekdayLong, weekdayShort } = formattersFor(locale);
@@ -879,8 +1005,19 @@ export class DatePickerElement extends HTMLElementBase {
     this.#anchor.stop();
   }
 
-  #locale(): string | undefined {
-    return this.#config?.locale;
+  #locale(): string {
+    return this.#config?.locale ?? defaultLocale();
+  }
+
+  /** A typed date's meaning: the `parse` hook's answer when one is configured (its `Date` read in the
+   * local time zone), else `YYYY-MM-DD` or the numeric date in the configured locale's order. */
+  #parseEntry(raw: string): CalendarDate | null {
+    const hook = this.#config?.parse;
+    if (hook) {
+      const date = hook(raw.trim());
+      return date ? civilOfLocalDate(date) : null;
+    }
+    return parseEntryText(raw, this.#locale());
   }
 
   #isDisabled(): boolean {
@@ -1022,7 +1159,7 @@ export class DatePickerElement extends HTMLElementBase {
       return true;
     }
 
-    const parsed = parseTypedDate(raw);
+    const parsed = this.#parseEntry(raw);
     if (!parsed) {
       this.#entryError = 'format';
       this.#renderView();
@@ -1056,7 +1193,7 @@ export class DatePickerElement extends HTMLElementBase {
         return single.invalidFormatMessage ?? DEFAULT_INVALID_FORMAT_MESSAGE;
       }
       if (this.#entryError === 'range') {
-        return single.outOfRangeMessage ?? this.#defaultOutOfRangeMessage(single);
+        return this.#outOfRangeMessage(single);
       }
       return null;
     }
@@ -1065,6 +1202,20 @@ export class DatePickerElement extends HTMLElementBase {
     if (!range || !error) return null;
     if (error.reversed) return range.reversedRangeMessage ?? DEFAULT_REVERSED_RANGE_MESSAGE;
     return this.#rangeFieldMessage(range, error.start) ?? this.#rangeFieldMessage(range, error.end);
+  }
+
+  /** The out-of-window message: the configured string, the configured function's answer for the
+   * locale-formatted bounds, else `#defaultOutOfRangeMessage`. */
+  #outOfRangeMessage(config: DatePickerConfiguration): string {
+    const custom = config.outOfRangeMessage;
+    if (typeof custom === 'string') return custom;
+    if (custom === undefined) return this.#defaultOutOfRangeMessage(config);
+    const { max, min } = resolveBounds(config);
+    const locale = this.#locale();
+    return custom({
+      max: max ? formatMedium(max, locale) : null,
+      min: min ? formatMedium(min, locale) : null,
+    });
   }
 
   /** Factual, locale-formatted statement of the accepted window, free of "must"/"deadline"/urgency
@@ -1177,7 +1328,7 @@ export class DatePickerElement extends HTMLElementBase {
   #seedRangeAnchorFromTypedStart(): void {
     const config = this.#rangeEntryConfig();
     if (!config || this.#rangeAnchor || this.#rangeValue) return;
-    const start = parseTypedDate(this.#rangeEntryValue('start').trim());
+    const start = this.#parseEntry(this.#rangeEntryValue('start').trim());
     if (!start || outOfBounds(start, resolveBounds(config))) return;
     if (this.#rangeEntryValue('end').trim() !== '') return;
     this.#rangeAnchor = start;
@@ -1258,7 +1409,7 @@ export class DatePickerElement extends HTMLElementBase {
     const bounds = resolveBounds(config);
     const evaluate = (raw: string): { date: CalendarDate | null; kind: EntryErrorKind | null } => {
       if (raw === '') return { date: null, kind: explicit ? 'missing' : null };
-      const parsed = parseTypedDate(raw);
+      const parsed = this.#parseEntry(raw);
       if (!parsed) return { date: null, kind: 'format' };
       if (outOfBounds(parsed, bounds)) return { date: null, kind: 'range' };
       return { date: parsed, kind: null };
@@ -1296,7 +1447,7 @@ export class DatePickerElement extends HTMLElementBase {
       case 'missing':
         return config.incompleteRangeMessage ?? DEFAULT_INCOMPLETE_RANGE_MESSAGE;
       case 'range':
-        return config.outOfRangeMessage ?? this.#defaultOutOfRangeMessage(config);
+        return this.#outOfRangeMessage(config);
       default:
         return null;
     }

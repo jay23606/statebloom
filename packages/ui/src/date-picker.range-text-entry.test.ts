@@ -182,8 +182,8 @@ describe('date-picker range typed entry — two fields, one canonical format', (
     }
   });
 
-  it('rejects the same locale-ambiguous and impossible values single typed entry rejects, per endpoint', () => {
-    const rejected = ['not a date', '2026-06', '03/04/2026', 'June 20, 2026', '2026-02-30'];
+  it('rejects the same unreadable and impossible values single typed entry rejects, per endpoint', () => {
+    const rejected = ['not a date', '2026-06', '13/01/2026', 'June 20, 2026', '2026-02-30'];
     for (const raw of rejected) {
       const m = mountRange();
       type(startField(m.el), raw);
