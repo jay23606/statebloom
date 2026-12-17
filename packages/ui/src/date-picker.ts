@@ -18,7 +18,16 @@
 //   PageUp / PageDown                    previous / next month
 //   Ctrl+PageUp / Ctrl+PageDown          previous / next year (Shift is accepted too)
 //   Enter / Space (on a day)             select, commit, close
+//   Tab / Shift+Tab                      cycle through the dialog's controls, never out of it
 //   Escape                               close without committing, focus the trigger
+//
+// Dialog containment. The popup is a modal-ish dialog as in the APG pattern: it carries
+// `aria-modal="true"` and Tab wraps at its first and last control. While it is open a `keydown`
+// listener on `document` handles Escape wherever focus is (inside the picker, or on `<body>` after a
+// click on the dialog's own text) and pulls a Tab pressed with nothing focused back into the dialog.
+// The page behind it is not made inert, so a press outside still closes it, and so does focus that
+// reaches an element outside the picker some other way (a `focusout` whose `relatedTarget` is
+// outside). The popover primitive uses the same document-level Escape.
 //
 // RTL note. Direction is read from the element with `resolveTextDirection(this)`.
 //   1. The grid is a `<table>`, so its columns mirror through CSS `direction`.
@@ -55,6 +64,11 @@ import { cn } from './cn.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
+
+// The dialog's Tab stops: its native buttons (month navigation, presets, Clear) and the one grid day
+// with `tabindex="0"`. The dialog's own markup is the whole population, so a fixed selector is exact;
+// the overlay modules' `tabbable.ts` handles arbitrary slotted content and is not exported.
+const DIALOG_TAB_STOPS = 'button:not(:disabled), [tabindex="0"]';
 
 /** An inclusive civil-date range as `YYYY-MM-DD` strings. Every commit enforces `start <= end`
  * before this shape reaches a caller: a reversed calendar pick is swapped, a reversed typed range is
@@ -825,6 +839,7 @@ export class DatePickerElement extends HTMLElementBase {
 
   public connectedCallback(): void {
     this.style.display = 'block';
+    this.addEventListener('focusout', this.#onFocusout);
     if (this.#config) this.#renderView();
   }
 
@@ -858,7 +873,9 @@ export class DatePickerElement extends HTMLElementBase {
     // A move/reconnect ends the gesture (as for menu/popover): close without focus restore, so the
     // reconnect renders closed rather than open with no outside-click listener or anchor.
     this.#closeDialog(false);
+    this.removeEventListener('focusout', this.#onFocusout);
     document.removeEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.removeEventListener('keydown', this.#onDocumentKeydown);
     this.#anchor.stop();
   }
 
@@ -880,6 +897,7 @@ export class DatePickerElement extends HTMLElementBase {
         ? (this.#rangeAnchor ?? this.#rangeValue?.start ?? todayCivil())
         : (this.#value ?? todayCivil());
     document.addEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.addEventListener('keydown', this.#onDocumentKeydown);
     this.#focusGridPending = true;
     this.#renderView();
     this.#anchor.start();
@@ -893,6 +911,7 @@ export class DatePickerElement extends HTMLElementBase {
     // as single mode discards an uncommitted focus move. The next open always starts fresh.
     this.#rangeAnchor = null;
     document.removeEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.removeEventListener('keydown', this.#onDocumentKeydown);
     this.#anchor.stop();
     this.#renderView();
     if (restoreFocus) this.querySelector<HTMLElement>('[data-dp-trigger]')?.focus();
@@ -1342,13 +1361,45 @@ export class DatePickerElement extends HTMLElementBase {
     }
   };
 
-  /** Escape from anywhere inside the open dialog (month buttons, Clear, presets) closes it and
-   * returns focus to the trigger. The grid handler already prevents default on Escape, so a day-cell
-   * Escape is not handled twice; `preventDefault` here also stops an enclosing `<dialog>` cancelling. */
-  readonly #onDialogKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+  /** Focus reaching an element outside the picker (a `focusout` whose `relatedTarget` is outside)
+   * closes the dialog without moving focus: it is already where the user sent it. A `focusout` with
+   * no `relatedTarget` (the focused control was re-rendered away, or the window lost focus) keeps it
+   * open, as the outside-press listener covers a press elsewhere. */
+  readonly #onFocusout = (event: FocusEvent): void => {
+    const next = event.relatedTarget as Node | null;
+    if (!this.#open || next === null || this.contains(next)) return;
+    this.#closeDialog(false);
+  };
+
+  /**
+   * Keys that act on the open dialog wherever focus is, registered on `document` while it is open.
+   * Escape closes it and returns focus to the trigger. `preventDefault` claims the key, so an
+   * enclosing `<dialog>` does not also cancel and an outer layer does not handle it twice; a key an
+   * inner layer already claimed is left alone, and so is one pressed while focus is on an unrelated
+   * control outside the picker (a modal dialog above it keeps its Escape). Tab wraps at the first and
+   * last control, and a Tab pressed with nothing focused enters the dialog rather than the page.
+   */
+  readonly #onDocumentKeydown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    const active = document.activeElement;
+    const unfocused = active === null || active === document.body;
+    if (event.key === 'Escape') {
+      if (!unfocused && !this.contains(active)) return;
+      event.preventDefault();
+      this.#closeDialog(true);
+      return;
+    }
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const dialog = this.querySelector<HTMLElement>('[data-dp-dialog]');
+    if (!dialog || (!unfocused && !dialog.contains(active))) return;
+    const stops = Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_TAB_STOPS));
+    const first = stops.at(0);
+    const last = stops.at(-1);
+    if (!first || !last) return;
+    const from = event.shiftKey ? first : last;
+    if (!unfocused && active !== from) return;
     event.preventDefault();
-    this.#closeDialog(true);
+    (event.shiftKey ? last : first).focus();
   };
 
   readonly #onGridKeydown = (event: KeyboardEvent): void => {
@@ -1393,9 +1444,6 @@ export class DatePickerElement extends HTMLElementBase {
       case 'Enter':
       case ' ':
         this.#selectDay(focused);
-        break;
-      case 'Escape':
-        this.#closeDialog(true);
         break;
       default:
         return;
@@ -1841,12 +1889,12 @@ export class DatePickerElement extends HTMLElementBase {
     return html`
       <div
         aria-label=${config.label}
+        aria-modal="true"
         class=${dialogBase}
         data-dp-dialog
         data-state="open"
         id=${dialogId}
         role="dialog"
-        @keydown=${this.#onDialogKeydown}
       >
         <div class="mb-2 flex items-center justify-between">
           <button

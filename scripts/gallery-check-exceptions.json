@@ -18,12 +18,5 @@
     "section": "breadcrumb",
     "wcag": "spacing",
     "reason": "Breadcrumb links are text-sized (20px line height) and separated by the separator glyphs; the spacing exception is verified per link."
-  },
-  {
-    "check": "keyboard",
-    "section": "date-picker",
-    "target": "tab-out: ",
-    "issue": 44,
-    "reason": "The calendar popup has no focus containment: Tab past its last control leaves it open over the page. Remove this entry when #44 lands."
   }
 ]

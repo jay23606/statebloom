@@ -752,6 +752,24 @@ own a11y tests register a tiny fixture catalog for the names its factories use. 
 `ArrowRight` must be registered as directional entries (`{ fragment, directional: true }`), so the
 date-picker's month-nav chevrons mirror under right-to-left.
 
+## `date-picker`: the calendar dialog
+
+The calendar popup is a `role="dialog"` with `aria-modal="true"`, as in the WAI-ARIA Date Picker
+Dialog pattern. Keyboard focus stays inside it while it is open:
+
+- **Tab and Shift+Tab wrap.** Tab from the last control (Clear, or the last preset in range mode)
+  moves to the first (Previous month), and Shift+Tab from the first moves to the last. A Tab pressed
+  with nothing focused, for example after a click on the month heading, enters the dialog instead
+  of the page.
+- **Escape closes it wherever focus is.** The listener is on `document` while the dialog is open, so
+  it also works after a click on the dialog's text left focus on `<body>`. Focus returns to the
+  trigger. An Escape pressed while focus is on an unrelated control outside the picker, or one an
+  inner layer already handled, is left alone.
+- **Focus that reaches an element outside the picker closes it** without moving focus, for example
+  a script focusing another field. A press outside closes it as before.
+
+The page behind the dialog is not made `inert`.
+
 ## `date-picker`: direct text entry
 
 `date-picker` is picker-only by default. Passing **`textEntry: true`** adds a real
