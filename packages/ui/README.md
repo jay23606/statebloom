@@ -752,6 +752,33 @@ own a11y tests register a tiny fixture catalog for the names its factories use. 
 `ArrowRight` must be registered as directional entries (`{ fragment, directional: true }`), so the
 date-picker's month-nav chevrons mirror under right-to-left.
 
+## `date-picker`: the calendar dialog
+
+The calendar popup is a `role="dialog"` with `aria-modal="true"`, as in the WAI-ARIA Date Picker
+Dialog pattern. Keyboard focus stays inside it while it is open:
+
+- **Tab and Shift+Tab wrap.** Tab from the last control (Clear, or the last preset in range mode)
+  moves to the first (Previous month), and Shift+Tab from the first moves to the last. A Tab pressed
+  with nothing focused, for example after a click on the month heading, enters the dialog instead
+  of the page.
+- **Escape closes it wherever focus is.** The listener is on `document` while the dialog is open, so
+  it also works after a click on the dialog's text left focus on `<body>`. Focus returns to the
+  trigger. An Escape pressed while focus is on an unrelated control outside the picker, or one an
+  inner layer already handled, is left alone.
+- **Focus that reaches an element outside the picker closes it** without moving focus, for example
+  a script focusing another field. A press outside closes it as before.
+
+The page behind the dialog is not made `inert`.
+
+## `date-picker`: sizes
+
+`size: 'sm' | 'md' | 'lg'` (default `'md'`) sets the height, inline padding and type size of the
+trigger button, or in text-entry mode of the field(s) and the calendar button beside them. The steps
+are `input`'s: 32px, 40px and 48px, with 16px type below the `md` breakpoint (see "Text-entry
+controls are 16px below the `md` breakpoint"), so a date picker in a row of inputs lines up. The
+trigger button and the calendar button use a height floor (`min-h-*`), so a wrapped value grows them
+instead of clipping; the text field keeps a fixed height. The calendar popup does not change size.
+
 ## `date-picker`: direct text entry
 
 `date-picker` is picker-only by default. Passing **`textEntry: true`** adds a real
@@ -760,20 +787,41 @@ and should not have to navigate a calendar to enter it. This section describes s
 range mode is described in the next section, and the parsing and rejection contract below applies
 to both.
 
-**Accepted format: one canonical, locale-independent form.** The field accepts **`YYYY-MM-DD`** and
-nothing else. That is the same string the control commits, so there is no formatting layer
-between what a user types and what `onChange` receives. The format is stated up front in an
-always-visible hint (`[data-dp-hint]`, overridable via `formatHint`) that is wired into the field's
-`aria-describedby`, alongside any error id, through
-[`composeDescribedBy`](./src/aria.ts), so a hint and an error are announced together and neither
-silently replaces the other.
+**Accepted formats.** The field accepts **`YYYY-MM-DD`**, which is the string the control commits,
+and the all-numeric date in the order `locale` writes it: `20/06/2026` for `fr-FR`, `6/20/2026` for
+`en-US`, `20.06.2026` for `de-DE`. The separator can be any punctuation or space, the year needs four
+digits, and the day must exist in the month. Any Unicode decimal digits count as their ASCII digits
+(Arabic-Indic, Devanagari, full-width), so `٢٠٢٦-٠٦-٢٠` and `٢٠/٠٦/٢٠٢٦` (`ar-EG`) are read. With no
+`locale` configured, the runtime default locale (`new Intl.DateTimeFormat().resolvedOptions().locale`,
+resolved once) is used for the typed order, the month and day names and the first day of the week
+alike. A locale whose default calendar is not Gregorian (`th-TH`, `fa-IR`, `ar-SA`) reads only
+`YYYY-MM-DD`, because its typed years are not Gregorian years. The default hint and placeholder
+still name `YYYY-MM-DD`; pass `formatHint` and `placeholder` to name the locale's own order. The hint
+(`[data-dp-hint]`) is always visible and wired into the field's `aria-describedby`, alongside any
+error id, through [`composeDescribedBy`](./src/aria.ts), so a hint and an error are announced
+together and neither silently replaces the other.
 
-**Why not a locale-aware parser.** `03/04/2026` is March 4 in `en-US` and 4 March in `en-GB`. A
-control that picks one commits a date the user did not type. `Intl.DateTimeFormat` has no inverse, so
-locale-aware parsing would mean hand-maintained per-locale order tables, larger and _still_
-ambiguous for the `03/04` family. Accepting one unambiguous format and stating it before entry is
-smaller and safer. `new Date(someString)` is never called anywhere in this primitive: its
-handling of non-ISO strings is implementation-defined, so it produces silent wrong dates.
+**The order comes from the locale, never from a guess.** `03/04/2026` is March 4 in `en-US` and 4
+March in `en-GB`. The field reads it the way the configured `locale` writes it, taken from the
+`Intl.DateTimeFormat` parts for that locale, so no per-locale table is kept in the package. A date
+that does not exist in that order (`06/20/2026` in `fr-FR`) is rejected like any other bad input
+rather than read the other way round. Text with letters (`20 juin 2026`), a two-digit year and
+anything with a missing part are rejected. `new Date(someString)` is never called anywhere in this
+primitive: its handling of non-ISO strings is implementation-defined, so it produces silent wrong
+dates.
+
+**`parse` reads any other format.** Pass `parse: (text) => Date | null` to read the text yourself.
+It replaces the built-in reading, so `YYYY-MM-DD` is accepted only if the hook accepts it. It
+receives the trimmed text; return `null` to reject. The `Date` is read in the local time zone, as
+`new Date(2026, 5, 20)` is, so do not return `new Date('2026-06-20')`, which is UTC midnight and
+reads as the day before in time zones west of Greenwich. An invalid `Date` rejects. `min`, `max`, the
+rejection message and the commit path are the same as for typed text without the hook.
+
+**Messages in the user's language.** `invalidFormatMessage`, `formatHint`, `placeholder`,
+`incompleteRangeMessage` and `reversedRangeMessage` take strings. `outOfRangeMessage` takes a string
+or a function `({ max, min }) => string` that receives the bounds already formatted for `locale`
+(`null` for a bound that is not set), for a translated sentence that names the dates. In range mode
+`rangeSelectedMessage` does the same for the committed-range announcement.
 
 **Rejection is calm and never lossy.** Unparseable, incomplete, ambiguous, impossible
 (`2026-02-30`, checked against the real days-in-month, never rolled forward to March 2), and
@@ -810,12 +858,13 @@ mode points at an external error node via `describedBy`.
 ## `date-picker`: typed entry in range mode
 
 `textEntry` lives on the **shared** configuration, so `mode: 'range'` honours it. Everything above
-holds: one canonical `YYYY-MM-DD` format, no locale guessing, no `new Date(nonIsoString)`, calm
-rejection that never rewrites what the user typed. What follows is what range mode decides on top.
+holds: the same accepted formats and `parse` hook, no locale guessing, no `new Date(nonIsoString)`,
+calm rejection that never rewrites what the user typed. What follows is what range mode decides on
+top.
 
 **Decision 1: two fields, not one.** A single field needs a separator, and a separator is a
-_parsing_ rule: a second ambiguity stacked on the date format, which the one-format rule exists to
-prevent. Two `<input>`s (`startLabel` / `endLabel`, default "Start" / "End")
+_parsing_ rule: a second ambiguity stacked on the date format, which one unambiguous reading per
+field avoids. Two `<input>`s (`startLabel` / `endLabel`, default "Start" / "End")
 reuse the same parser per endpoint and add **no** new parsing surface. They also give each endpoint
 its own `aria-describedby` and error slot, so a rejection names the endpoint at fault instead of
 leaving the user to work out which half of one string was wrong. The costs are accepted: two

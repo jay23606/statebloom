@@ -18,7 +18,16 @@
 //   PageUp / PageDown                    previous / next month
 //   Ctrl+PageUp / Ctrl+PageDown          previous / next year (Shift is accepted too)
 //   Enter / Space (on a day)             select, commit, close
+//   Tab / Shift+Tab                      cycle through the dialog's controls, never out of it
 //   Escape                               close without committing, focus the trigger
+//
+// Dialog containment. The popup is a modal-ish dialog as in the APG pattern: it carries
+// `aria-modal="true"` and Tab wraps at its first and last control. While it is open a `keydown`
+// listener on `document` handles Escape wherever focus is (inside the picker, or on `<body>` after a
+// click on the dialog's own text) and pulls a Tab pressed with nothing focused back into the dialog.
+// The page behind it is not made inert, so a press outside still closes it, and so does focus that
+// reaches an element outside the picker some other way (a `focusout` whose `relatedTarget` is
+// outside). The popover primitive uses the same document-level Escape.
 //
 // RTL note. Direction is read from the element with `resolveTextDirection(this)`.
 //   1. The grid is a `<table>`, so its columns mirror through CSS `direction`.
@@ -29,7 +38,9 @@
 // buttons are retrospective or relative shortcuts, never deadlines.
 // Timezone safety. Values never pass through a local `Date`: arithmetic runs on a UTC epoch and
 // formatting pins `timeZone: 'UTC'`. `new Date(string)` is never called.
-// Text entry (`textEntry: true`) accepts `YYYY-MM-DD` only and rejects anything else inline. In
+// Text entry (`textEntry: true`) accepts `YYYY-MM-DD` and the all-numeric date in the order the
+// locale writes it (`20/06/2026` for `fr-FR`, `6/20/2026` for `en-US`), in any Unicode decimal
+// digits, and rejects anything else inline; a `parse` hook replaces both. In
 // range mode: [D1] two fields, one per endpoint; [D2] no separator is parsed; [D3] a partial range
 // never commits; [D4] a reversed typed range is rejected, a reversed calendar pick is swapped;
 // [D5] `min`/`max` apply to both endpoints, on both routes.
@@ -56,6 +67,11 @@ import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
+// The dialog's Tab stops: its native buttons (month navigation, presets, Clear) and the one grid day
+// with `tabindex="0"`. The dialog's own markup is the whole population, so a fixed selector is exact;
+// the overlay modules' `tabbable.ts` handles arbitrary slotted content and is not exported.
+const DIALOG_TAB_STOPS = 'button:not(:disabled), [tabindex="0"]';
+
 /** An inclusive civil-date range as `YYYY-MM-DD` strings. Every commit enforces `start <= end`
  * before this shape reaches a caller: a reversed calendar pick is swapped, a reversed typed range is
  * rejected, so a caller never sees `start > end`. */
@@ -71,6 +87,10 @@ export interface DatePickerPreset {
   readonly label: string;
   readonly range: DateRange;
 }
+
+/** The control sizes of the date picker's trigger and text-entry fields: the `sm | md | lg` scale
+ * every sized control uses. */
+export type DatePickerSize = 'lg' | 'md' | 'sm';
 
 /** Fields shared by both the single-date and range configurations. */
 interface DatePickerSharedConfiguration {
@@ -125,8 +145,10 @@ interface DatePickerSharedConfiguration {
    * accessible name alongside the current value. In range text-entry mode it labels the `role="group"`
    * wrapping the two endpoint fields (each of which carries its own `startLabel`/`endLabel`). */
   readonly label: string;
-  /** BCP-47 locale for all `Intl` formatting + first-day-of-week. Consumers pass `i18n.language`;
-   * when omitted the runtime default locale is used (keeps the primitive standalone/gallery-usable). */
+  /** BCP-47 locale for all `Intl` formatting, the first day of the week and the order typed dates are
+   * read in. Consumers pass `i18n.language`; when omitted the runtime default locale
+   * (`new Intl.DateTimeFormat().resolvedOptions().locale`, resolved once) is used for all of them, so
+   * month and day names and the week start never disagree. */
   readonly locale?: string;
   /**
    * Inclusive latest selectable date as `YYYY-MM-DD`. Optional and absent by default. Enforced on
@@ -151,9 +173,24 @@ interface DatePickerSharedConfiguration {
   /**
    * Override for the inline message shown when a typed date parses but falls outside `min`/`max`.
    * Defaults to a factual, locale-formatted statement of the accepted window ("Enter a date between
-   * Jun 1, 2026 and Jun 30, 2026."). Ignored unless `textEntry` is true.
+   * Jun 1, 2026 and Jun 30, 2026."). A string is shown as is. A function receives the window's
+   * bounds already formatted for `locale` (`null` for a bound that is not set) and returns the
+   * message, for a translated sentence that names the dates. Ignored unless `textEntry` is true.
    */
-  readonly outOfRangeMessage?: string;
+  readonly outOfRangeMessage?:
+    | string
+    | ((bounds: { readonly max: string | null; readonly min: string | null }) => string);
+  /**
+   * Replaces the default reading of typed text. It receives the trimmed text and returns the date it
+   * means, or `null` to reject it. The `Date` is read in the local time zone (`getFullYear()`,
+   * `getMonth()`, `getDate()`), as `new Date(2026, 5, 20)` is, so build it from local parts rather
+   * than from `new Date('2026-06-20')`, which is UTC midnight and reads as the day before west of
+   * Greenwich. An invalid `Date` rejects. `min` and `max` still apply to the result. When set,
+   * `YYYY-MM-DD` is accepted only if the hook accepts it. By default the text is read as
+   * `YYYY-MM-DD` or as the all-numeric date in the order `locale` writes it (see {@link textEntry}).
+   * Ignored unless `textEntry` is true.
+   */
+  readonly parse?: (text: string) => Date | null;
   /**
    * Override for the entry field's placeholder. Default `'YYYY-MM-DD'`. The placeholder is a
    * redundant convenience only. The accepted format is stated in the always-visible {@link formatHint},
@@ -162,11 +199,20 @@ interface DatePickerSharedConfiguration {
   readonly placeholder?: string;
   /** Override for the previous-month button's accessible label. Default `'Previous month'`. */
   readonly previousMonthLabel?: string;
+  /**
+   * Height, inline padding and type size of the trigger button, and of the text-entry field and its
+   * calendar button: `sm` is 32px tall, `md` (the default) 40px, `lg` 48px with `text-base`. The
+   * same steps as `size` on `input`, so the controls in a row line up. The calendar
+   * popup is not resized.
+   */
+  readonly size?: DatePickerSize;
   readonly testId?: string;
   /**
-   * Opt-in direct text entry. Renders `<input type="text">` field(s) accepting one canonical,
-   * locale-independent format (`YYYY-MM-DD`), beside an icon-only calendar trigger. Typed and
-   * calendar-selected values flow through the same commit path, so `onChange` cannot tell them
+   * Opt-in direct text entry. Renders `<input type="text">` field(s) beside an icon-only calendar
+   * trigger. By default a field accepts `YYYY-MM-DD` or an all-numeric date in the order `locale`
+   * writes it (`20/06/2026` for `fr-FR`), in any Unicode decimal digits; see {@link parse} to read
+   * other formats. Typed and calendar-selected values flow through the same commit path, so
+   * `onChange` cannot tell them
    * apart. When absent or false, only the calendar trigger renders. Range mode renders two fields,
    * one per endpoint, and never a separator (D1/D2 in the file header).
    */
@@ -355,8 +401,8 @@ function parseRange(value: DateRange | null | undefined): CivilRange | null {
 
 // ── Typed-entry parsing + bounds ───────────────────────────────────────────────────────────────────
 /**
- * Parse user-typed text as the one accepted canonical format, `YYYY-MM-DD`. Returns `null` for
- * anything else, never a guess.
+ * Parse text as the canonical format, `YYYY-MM-DD`. Returns `null` for anything else, never a guess.
+ * It reads the `min`/`max` bounds, and is the first step of {@link parseEntryText}.
  *
  * Stricter than `parseISO` in one way: `parseISO` accepts any `day` in 1..31 (it only sees strings
  * this component itself produced, which are always real dates), whereas typed text can be
@@ -371,6 +417,104 @@ function parseTypedDate(raw: string): CalendarDate | null {
   const date = parseISO(raw.trim());
   if (!date) return null;
   return date.day <= daysInMonth(date.year, date.month) ? date : null;
+}
+
+const DECIMAL_DIGITS = /\p{Nd}/gu;
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
+const asciiDigits = new Map<string, string>();
+
+/** The ASCII digit a Unicode decimal digit stands for. Unicode encodes every decimal digit set as ten
+ * contiguous code points from zero, so the digit is the count of `Nd` code points directly before
+ * this one, modulo ten (the sets that sit next to each other, such as the mathematical digits, are
+ * whole multiples of ten). Cached per character. */
+function asciiDigit(char: string): string {
+  const known = asciiDigits.get(char);
+  if (known !== undefined) return known;
+  const code = char.codePointAt(0) ?? 0;
+  let before = 0;
+  while (DECIMAL_DIGIT.test(String.fromCodePoint(code - before - 1))) before += 1;
+  const digit = String(before % 10);
+  asciiDigits.set(char, digit);
+  return digit;
+}
+
+/** `text` with every Unicode decimal digit (Arabic-Indic, Devanagari, full-width, …) as its ASCII
+ * digit. ASCII digits and every other character are left as they are. */
+function normalizeDigits(text: string): string {
+  return text.replaceAll(DECIMAL_DIGITS, (char) => (char <= '9' ? char : asciiDigit(char)));
+}
+
+type DateField = 'day' | 'month' | 'year';
+
+const entryOrders = new Map<string, ReadonlyArray<DateField> | null>();
+
+/** The order `locale` writes the numeric day, month and year in (`['day', 'month', 'year']` for
+ * `fr-FR`), from `Intl.DateTimeFormat` parts, so no per-locale table is kept here. `null` for a
+ * locale whose default calendar is not Gregorian (Thai Buddhist, Persian, Islamic …): its typed years
+ * are not Gregorian years, so only `YYYY-MM-DD` is read for it. */
+function entryOrder(locale: string): ReadonlyArray<DateField> | null {
+  const known = entryOrders.get(locale);
+  if (known !== undefined) return known;
+  let order: ReadonlyArray<DateField> | null = null;
+  const format = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'numeric',
+    timeZone: 'UTC',
+    year: 'numeric',
+  });
+  if (format.resolvedOptions().calendar === 'gregory') {
+    const fields: DateField[] = [];
+    for (const part of format.formatToParts(0)) {
+      if (part.type === 'day' || part.type === 'month' || part.type === 'year') {
+        fields.push(part.type);
+      }
+    }
+    if (new Set(fields).size === 3) order = fields;
+  }
+  entryOrders.set(locale, order);
+  return order;
+}
+
+// Three digit groups split by anything that is neither a letter nor a number: `/`, `.`, `-`, spaces,
+// a trailing `.` (Korean), the Arabic date separators. Letters stay rejected, so a month name never
+// reads as a separator.
+const NUMERIC_DATE = /^[^\p{L}\p{N}]*(\d+)[^\p{L}\p{N}]+(\d+)[^\p{L}\p{N}]+(\d+)[^\p{L}\p{N}]*$/u;
+// Direction marks that `Intl` puts between the parts of a right-to-left date and users paste along.
+const DIRECTION_MARKS = /[\u200e\u200f\u061c]/g;
+
+/**
+ * Read typed text as a date: `YYYY-MM-DD`, else an all-numeric day, month and year in the order
+ * `locale` writes them (`20/06/2026` for `fr-FR`, `6/20/2026` for `en-US`). Unicode decimal digits
+ * count as their ASCII digits. The year must have four digits and the day must exist in the month: a
+ * date that does not is a rejection, never a rollover or a guess. `null` for anything else.
+ */
+function parseEntryText(raw: string, locale: string): CalendarDate | null {
+  const text = normalizeDigits(raw).replaceAll(DIRECTION_MARKS, '').trim();
+  const iso = parseTypedDate(text);
+  if (iso) return iso;
+  const order = entryOrder(locale);
+  const match = order ? NUMERIC_DATE.exec(text) : null;
+  if (!order || !match) return null;
+  const parts = { day: 0, month: 0, year: 0 };
+  for (let i = 0; i < 3; i += 1) {
+    const field = order[i];
+    const digits = match[i + 1];
+    if (field === undefined || digits === undefined) return null;
+    if (digits.length > (field === 'year' ? 4 : 2) || (field === 'year' && digits.length < 4)) {
+      return null;
+    }
+    parts[field] = Number(digits);
+  }
+  if (parts.month < 1 || parts.month > 12 || parts.day < 1) return null;
+  if (parts.day > daysInMonth(parts.year, parts.month - 1)) return null;
+  return { day: parts.day, month: parts.month - 1, year: parts.year };
+}
+
+/** The civil date a hook's `Date` stands for, read in the local time zone as `todayCivil` reads
+ * "today". `null` for an invalid `Date`. */
+function civilOfLocalDate(date: Date): CalendarDate | null {
+  if (Number.isNaN(date.getTime())) return null;
+  return { day: date.getDate(), month: date.getMonth(), year: date.getFullYear() };
 }
 
 /** The resolved, optional `[min, max]` window, each entry `null` when unset or unparseable. */
@@ -430,18 +574,26 @@ const firstDayByLocale = new Map<string, number>();
 /** First day of the week for a locale, normalized to 0 = Sunday … 6 = Saturday. Intl reports 1..7 with
  * 7 = Sunday; falls back to Sunday (the `Intl` default for locales without week metadata). Memoized
  * per locale: every grid keystroke asks, and the answer cannot change. */
-function firstDayOfWeek(locale: string | undefined): number {
-  const key = locale ?? '';
-  const cached = firstDayByLocale.get(key);
+function firstDayOfWeek(locale: string): number {
+  const cached = firstDayByLocale.get(locale);
   if (cached !== undefined) return cached;
   const firstDay = resolveFirstDayOfWeek(locale);
-  firstDayByLocale.set(key, firstDay);
+  firstDayByLocale.set(locale, firstDay);
   return firstDay;
 }
 
-function resolveFirstDayOfWeek(locale: string | undefined): number {
+let runtimeLocale: string | undefined;
+
+/** The runtime's default locale, resolved once. The one fallback for names, week start and typed
+ * entry when no `locale` is configured, so they cannot disagree. */
+function defaultLocale(): string {
+  runtimeLocale ??= new Intl.DateTimeFormat().resolvedOptions().locale;
+  return runtimeLocale;
+}
+
+function resolveFirstDayOfWeek(locale: string): number {
   try {
-    const loc = new Intl.Locale(locale ?? 'en') as unknown as LocaleWithWeek;
+    const loc = new Intl.Locale(locale) as unknown as LocaleWithWeek;
     const info = loc.getWeekInfo?.() ?? loc.weekInfo;
     if (info && typeof info.firstDay === 'number') {
       return info.firstDay === 7 ? 0 : info.firstDay;
@@ -466,9 +618,8 @@ interface LocaleFormatters {
 
 const formattersByLocale = new Map<string, LocaleFormatters>();
 
-function formattersFor(locale: string | undefined): LocaleFormatters {
-  const key = locale ?? '';
-  const cached = formattersByLocale.get(key);
+function formattersFor(locale: string): LocaleFormatters {
+  const cached = formattersByLocale.get(locale);
   if (cached) return cached;
   const formatters: LocaleFormatters = {
     full: new Intl.DateTimeFormat(locale, {
@@ -487,35 +638,35 @@ function formattersFor(locale: string | undefined): LocaleFormatters {
     weekdayLong: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'long' }),
     weekdayShort: new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'short' }),
   };
-  formattersByLocale.set(key, formatters);
+  formattersByLocale.set(locale, formatters);
   return formatters;
 }
 
-function formatMonthYear(date: CalendarDate, locale: string | undefined): string {
+function formatMonthYear(date: CalendarDate, locale: string): string {
   return formattersFor(locale).monthYear.format(utcInstant(date));
 }
 
 const defaultRangeSelectedMessage = (start: string, end: string): string =>
   `Selected range: ${start} to ${end}`;
 
-function formatFull(date: CalendarDate, locale: string | undefined): string {
+function formatFull(date: CalendarDate, locale: string): string {
   return formattersFor(locale).full.format(utcInstant(date));
 }
 
-function formatMedium(date: CalendarDate, locale: string | undefined): string {
+function formatMedium(date: CalendarDate, locale: string): string {
   return formattersFor(locale).medium.format(utcInstant(date));
 }
 
 /** The trigger's display string for a committed range. Reuses `formatMedium` for each endpoint (the
  * same locale/UTC-pinned formatting every other display string in this file uses). */
-function formatRangeDisplay(range: CivilRange, locale: string | undefined): string {
+function formatRangeDisplay(range: CivilRange, locale: string): string {
   return `${formatMedium(range.start, locale)} – ${formatMedium(range.end, locale)}`;
 }
 
 /** The 7 weekday header names (short + long), ordered from the locale's first day of week. Generated
  * from a known reference week (2023-01-01 was a Sunday) so the labels are always locale-correct. */
 function weekdayHeaders(
-  locale: string | undefined,
+  locale: string,
   firstDay: number
 ): ReadonlyArray<{ long: string; short: string }> {
   const { weekdayLong, weekdayShort } = formattersFor(locale);
@@ -565,7 +716,30 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
 // usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
-  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-base md:text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+// `size`: the same sm / md / lg steps as `input.ts`'s `inputSizes` (32 / 40 / 48px; 16px type below
+// `md`, `text-sm` from `md` up for `sm` and `md`, `text-base` throughout for `lg`: iOS Safari zooms
+// on a focused field under 16px), so a date picker lines up with the inputs beside it. They are
+// copied rather than imported, since `input.ts` pulls in the form-associated base and the addon
+// markup, which a date picker does not otherwise load. Only the height floor, inline padding and type size
+// vary; the three maps below apply them to the trigger button, the text-entry `<input>` and the
+// icon-only trigger beside it. The trigger and the icon button keep `min-h-*` (see the SC 1.4.12 note
+// above); the native `<input>` keeps a fixed `h-*`, as `input.ts` does.
+const triggerSizes: Record<DatePickerSize, string> = {
+  sm: 'min-h-8 px-3 py-1 text-base md:text-sm',
+  md: 'min-h-10 px-3 py-2 text-base md:text-sm',
+  lg: 'min-h-12 px-4 py-2.5 text-base',
+};
+const entryInputSizes: Record<DatePickerSize, string> = {
+  sm: 'h-8 px-3 py-1 text-base md:text-sm',
+  md: 'h-10 px-3 py-2 text-base md:text-sm',
+  lg: 'h-12 px-4 py-2.5 text-base',
+};
+const entryTriggerSizes: Record<DatePickerSize, string> = {
+  sm: 'min-h-8 min-w-8',
+  md: 'min-h-10 min-w-10',
+  lg: 'min-h-12 min-w-12',
+};
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
 // different jobs: the `<input>` carries the value and grows, the trigger is a square icon-only
 // control beside it.
@@ -582,7 +756,7 @@ const triggerBase =
 // content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
 // scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
-  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-base md:text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
+  'min-w-0 flex-1 rounded-control border border-border-control bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is
@@ -605,7 +779,7 @@ const rangeEntryFieldBase = 'min-w-0 grow basis-40';
 // a fixed size can only help it. `shrink-0` keeps the trigger's square target when the field beside
 // it is squeezed.
 const entryTriggerBase =
-  'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // `fixed m-0` are the position and margin `AnchorController` writes through the CSSOM once it
 // places the dialog, as classes rather than a `style` attribute, which a strict CSP blocks.
 const dialogBase =
@@ -825,6 +999,7 @@ export class DatePickerElement extends HTMLElementBase {
 
   public connectedCallback(): void {
     this.style.display = 'block';
+    this.addEventListener('focusout', this.#onFocusout);
     if (this.#config) this.#renderView();
   }
 
@@ -858,12 +1033,25 @@ export class DatePickerElement extends HTMLElementBase {
     // A move/reconnect ends the gesture (as for menu/popover): close without focus restore, so the
     // reconnect renders closed rather than open with no outside-click listener or anchor.
     this.#closeDialog(false);
+    this.removeEventListener('focusout', this.#onFocusout);
     document.removeEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.removeEventListener('keydown', this.#onDocumentKeydown);
     this.#anchor.stop();
   }
 
-  #locale(): string | undefined {
-    return this.#config?.locale;
+  #locale(): string {
+    return this.#config?.locale ?? defaultLocale();
+  }
+
+  /** A typed date's meaning: the `parse` hook's answer when one is configured (its `Date` read in the
+   * local time zone), else `YYYY-MM-DD` or the numeric date in the configured locale's order. */
+  #parseEntry(raw: string): CalendarDate | null {
+    const hook = this.#config?.parse;
+    if (hook) {
+      const date = hook(raw.trim());
+      return date ? civilOfLocalDate(date) : null;
+    }
+    return parseEntryText(raw, this.#locale());
   }
 
   #isDisabled(): boolean {
@@ -880,6 +1068,7 @@ export class DatePickerElement extends HTMLElementBase {
         ? (this.#rangeAnchor ?? this.#rangeValue?.start ?? todayCivil())
         : (this.#value ?? todayCivil());
     document.addEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.addEventListener('keydown', this.#onDocumentKeydown);
     this.#focusGridPending = true;
     this.#renderView();
     this.#anchor.start();
@@ -893,6 +1082,7 @@ export class DatePickerElement extends HTMLElementBase {
     // as single mode discards an uncommitted focus move. The next open always starts fresh.
     this.#rangeAnchor = null;
     document.removeEventListener('pointerdown', this.#onOutsidePointer, true);
+    document.removeEventListener('keydown', this.#onDocumentKeydown);
     this.#anchor.stop();
     this.#renderView();
     if (restoreFocus) this.querySelector<HTMLElement>('[data-dp-trigger]')?.focus();
@@ -1003,7 +1193,7 @@ export class DatePickerElement extends HTMLElementBase {
       return true;
     }
 
-    const parsed = parseTypedDate(raw);
+    const parsed = this.#parseEntry(raw);
     if (!parsed) {
       this.#entryError = 'format';
       this.#renderView();
@@ -1037,7 +1227,7 @@ export class DatePickerElement extends HTMLElementBase {
         return single.invalidFormatMessage ?? DEFAULT_INVALID_FORMAT_MESSAGE;
       }
       if (this.#entryError === 'range') {
-        return single.outOfRangeMessage ?? this.#defaultOutOfRangeMessage(single);
+        return this.#outOfRangeMessage(single);
       }
       return null;
     }
@@ -1046,6 +1236,20 @@ export class DatePickerElement extends HTMLElementBase {
     if (!range || !error) return null;
     if (error.reversed) return range.reversedRangeMessage ?? DEFAULT_REVERSED_RANGE_MESSAGE;
     return this.#rangeFieldMessage(range, error.start) ?? this.#rangeFieldMessage(range, error.end);
+  }
+
+  /** The out-of-window message: the configured string, the configured function's answer for the
+   * locale-formatted bounds, else `#defaultOutOfRangeMessage`. */
+  #outOfRangeMessage(config: DatePickerConfiguration): string {
+    const custom = config.outOfRangeMessage;
+    if (typeof custom === 'string') return custom;
+    if (custom === undefined) return this.#defaultOutOfRangeMessage(config);
+    const { max, min } = resolveBounds(config);
+    const locale = this.#locale();
+    return custom({
+      max: max ? formatMedium(max, locale) : null,
+      min: min ? formatMedium(min, locale) : null,
+    });
   }
 
   /** Factual, locale-formatted statement of the accepted window, free of "must"/"deadline"/urgency
@@ -1158,7 +1362,7 @@ export class DatePickerElement extends HTMLElementBase {
   #seedRangeAnchorFromTypedStart(): void {
     const config = this.#rangeEntryConfig();
     if (!config || this.#rangeAnchor || this.#rangeValue) return;
-    const start = parseTypedDate(this.#rangeEntryValue('start').trim());
+    const start = this.#parseEntry(this.#rangeEntryValue('start').trim());
     if (!start || outOfBounds(start, resolveBounds(config))) return;
     if (this.#rangeEntryValue('end').trim() !== '') return;
     this.#rangeAnchor = start;
@@ -1239,7 +1443,7 @@ export class DatePickerElement extends HTMLElementBase {
     const bounds = resolveBounds(config);
     const evaluate = (raw: string): { date: CalendarDate | null; kind: EntryErrorKind | null } => {
       if (raw === '') return { date: null, kind: explicit ? 'missing' : null };
-      const parsed = parseTypedDate(raw);
+      const parsed = this.#parseEntry(raw);
       if (!parsed) return { date: null, kind: 'format' };
       if (outOfBounds(parsed, bounds)) return { date: null, kind: 'range' };
       return { date: parsed, kind: null };
@@ -1277,7 +1481,7 @@ export class DatePickerElement extends HTMLElementBase {
       case 'missing':
         return config.incompleteRangeMessage ?? DEFAULT_INCOMPLETE_RANGE_MESSAGE;
       case 'range':
-        return config.outOfRangeMessage ?? this.#defaultOutOfRangeMessage(config);
+        return this.#outOfRangeMessage(config);
       default:
         return null;
     }
@@ -1342,13 +1546,45 @@ export class DatePickerElement extends HTMLElementBase {
     }
   };
 
-  /** Escape from anywhere inside the open dialog (month buttons, Clear, presets) closes it and
-   * returns focus to the trigger. The grid handler already prevents default on Escape, so a day-cell
-   * Escape is not handled twice; `preventDefault` here also stops an enclosing `<dialog>` cancelling. */
-  readonly #onDialogKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+  /** Focus reaching an element outside the picker (a `focusout` whose `relatedTarget` is outside)
+   * closes the dialog without moving focus: it is already where the user sent it. A `focusout` with
+   * no `relatedTarget` (the focused control was re-rendered away, or the window lost focus) keeps it
+   * open, as the outside-press listener covers a press elsewhere. */
+  readonly #onFocusout = (event: FocusEvent): void => {
+    const next = event.relatedTarget as Node | null;
+    if (!this.#open || next === null || this.contains(next)) return;
+    this.#closeDialog(false);
+  };
+
+  /**
+   * Keys that act on the open dialog wherever focus is, registered on `document` while it is open.
+   * Escape closes it and returns focus to the trigger. `preventDefault` claims the key, so an
+   * enclosing `<dialog>` does not also cancel and an outer layer does not handle it twice; a key an
+   * inner layer already claimed is left alone, and so is one pressed while focus is on an unrelated
+   * control outside the picker (a modal dialog above it keeps its Escape). Tab wraps at the first and
+   * last control, and a Tab pressed with nothing focused enters the dialog rather than the page.
+   */
+  readonly #onDocumentKeydown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    const active = document.activeElement;
+    const unfocused = active === null || active === document.body;
+    if (event.key === 'Escape') {
+      if (!unfocused && !this.contains(active)) return;
+      event.preventDefault();
+      this.#closeDialog(true);
+      return;
+    }
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const dialog = this.querySelector<HTMLElement>('[data-dp-dialog]');
+    if (!dialog || (!unfocused && !dialog.contains(active))) return;
+    const stops = Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_TAB_STOPS));
+    const first = stops.at(0);
+    const last = stops.at(-1);
+    if (!first || !last) return;
+    const from = event.shiftKey ? first : last;
+    if (!unfocused && active !== from) return;
     event.preventDefault();
-    this.#closeDialog(true);
+    (event.shiftKey ? last : first).focus();
   };
 
   readonly #onGridKeydown = (event: KeyboardEvent): void => {
@@ -1393,9 +1629,6 @@ export class DatePickerElement extends HTMLElementBase {
       case 'Enter':
       case ' ':
         this.#selectDay(focused);
-        break;
-      case 'Escape':
-        this.#closeDialog(true);
         break;
       default:
         return;
@@ -1576,7 +1809,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="off"
-          class=${entryInputBase}
+          class=${cn(entryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}
           data-testid=${config.testId ? `${config.testId}-input` : nothing}
@@ -1595,7 +1828,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-expanded=${this.#open ? 'true' : 'false'}
           aria-haspopup="dialog"
           aria-label=${config.openLabel ?? 'Choose date'}
-          class=${cn(entryTriggerBase, config.class)}
+          class=${cn(entryTriggerBase, entryTriggerSizes[config.size ?? 'md'], config.class)}
           data-dp-trigger
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
@@ -1673,7 +1906,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-describedby=${describedBy(own) ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="off"
-          class=${rangeEntryInputBase}
+          class=${cn(rangeEntryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}
           data-testid=${config.testId ? `${config.testId}-${endpoint}-input` : nothing}
@@ -1734,7 +1967,7 @@ export class DatePickerElement extends HTMLElementBase {
             aria-expanded=${this.#open ? 'true' : 'false'}
             aria-haspopup="dialog"
             aria-label=${config.openLabel ?? 'Choose date'}
-            class=${cn(entryTriggerBase, config.class)}
+            class=${cn(entryTriggerBase, entryTriggerSizes[config.size ?? 'md'], config.class)}
             data-dp-trigger
             data-testid=${config.testId ?? nothing}
             ?disabled=${disabled}
@@ -1790,7 +2023,7 @@ export class DatePickerElement extends HTMLElementBase {
         aria-haspopup="dialog"
         aria-invalid=${ifDefined(invalid ? 'true' : undefined)}
         aria-labelledby=${`${labelId} ${valueId}`}
-        class=${cn(triggerBase, config.class)}
+        class=${cn(triggerBase, triggerSizes[config.size ?? 'md'], config.class)}
         data-dp-trigger
         ?data-invalid=${invalid}
         data-testid=${config.testId ?? nothing}
@@ -1841,12 +2074,12 @@ export class DatePickerElement extends HTMLElementBase {
     return html`
       <div
         aria-label=${config.label}
+        aria-modal="true"
         class=${dialogBase}
         data-dp-dialog
         data-state="open"
         id=${dialogId}
         role="dialog"
-        @keydown=${this.#onDialogKeydown}
       >
         <div class="mb-2 flex items-center justify-between">
           <button

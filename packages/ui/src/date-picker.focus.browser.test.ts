@@ -1,0 +1,202 @@
+// @vitest-environment node
+//
+// `<sb-date-picker>`'s calendar popup is a modal-ish `role="dialog"`: Tab and Shift+Tab wrap at its
+// first and last control instead of leaving it open over the page, and Escape closes it wherever
+// focus is, including on `<body>` after a click on the dialog's own text. Driven with real key
+// presses, since jsdom has no sequential focus navigation and no real focus model. The date-picker
+// source is bundled by Vite and served from a loopback origin. WebKit is left out: its Tab skips
+// buttons unless the platform's full keyboard access is on.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  chromium,
+  firefox,
+  type Browser,
+  type BrowserContext,
+  type BrowserType,
+  type Page,
+} from '@playwright/test';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { scaledTimeout as scaled } from './timeout-scale.test.support.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pickerPath = resolve(here, 'date-picker.ts');
+// The entry file lives in a temp directory, which has no `node_modules`, so the icon registry comes
+// in by path (the same built module the date-picker's own `@statebloom/view/view` import resolves to).
+const viewPath = resolve(here, '../../view/dist/index.js');
+
+// A range picker, so the dialog holds month buttons, the day grid, four presets and Clear: seven
+// Tab stops that are not all of one kind.
+const entry = `
+import { html, registerIcons } from ${JSON.stringify(viewPath)};
+import { defineDatePicker } from ${JSON.stringify(pickerPath)};
+registerIcons({
+  ArrowLeft: { directional: true, fragment: html\`<path d="M15 18l-6-6 6-6" />\` },
+  ArrowRight: { directional: true, fragment: html\`<path d="M9 18l6-6-6-6" />\` },
+  Calendar: html\`<rect x="3" y="4" width="18" height="18" rx="2" />\`,
+});
+defineDatePicker();
+document.getElementById('picker').configuration = { label: 'Report period', mode: 'range' };
+window.ready = true;
+`;
+
+const fixture = `<!doctype html><meta charset="utf-8"><title>date-picker focus fixture</title>
+<button id="before">Before</button>
+<sb-date-picker id="picker"></sb-date-picker>
+<button id="after">After</button>
+<script type="module" src="/bundle.js"></script>`;
+
+async function bundle(): Promise<string> {
+  const entryFile = join(mkdtempSync(join(tmpdir(), 'sb-date-picker-')), 'entry.ts');
+  writeFileSync(entryFile, entry);
+  const result = await build({
+    configFile: false,
+    envFile: false,
+    logLevel: 'silent',
+    root: here,
+    build: { write: false, target: 'esnext', minify: false, rollupOptions: { input: entryFile } },
+  });
+  const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) =>
+    'output' in r ? r.output : []
+  );
+  const chunk = outputs.find((o) => o.type === 'chunk' && o.isEntry);
+  if (chunk?.type !== 'chunk') throw new Error('vite produced no chunk');
+  return chunk.code;
+}
+
+const engines: readonly (readonly [string, BrowserType])[] = [
+  ['chromium', chromium],
+  ['firefox', firefox],
+];
+
+let server: Server;
+let code: string;
+
+beforeAll(async () => {
+  code = await bundle();
+  server = createServer((req, res) => {
+    if (req.url === '/bundle.js') {
+      res.setHeader('content-type', 'text/javascript');
+      res.end(code);
+    } else {
+      res.setHeader('content-type', 'text/html');
+      res.end(fixture);
+    }
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+}, scaled(60_000));
+
+afterAll(() => {
+  server?.close();
+});
+
+// Where focus is: `dialog:<name>` for a control inside the popup, else the focused element's id.
+const where = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) return '<body>';
+    if (active.closest('[data-dp-dialog]') === null) return active.id || active.localName;
+    const name =
+      active.getAttribute('aria-label') ??
+      active.getAttribute('data-date') ??
+      active.textContent?.trim() ??
+      '';
+    return `dialog:${name}`;
+  });
+
+const isOpen = (page: Page): Promise<boolean> =>
+  page.evaluate(() => document.querySelector('[data-dp-dialog]') !== null);
+
+describe.each(engines)('sb-date-picker dialog focus in %s', (_name, type) => {
+  let browser: Browser | undefined;
+  let context: BrowserContext | undefined;
+  let page: Page;
+
+  beforeAll(async () => {
+    browser = await type.launch();
+    context = await browser.newContext();
+  }, scaled(60_000));
+
+  afterAll(async () => {
+    await context?.close().catch(() => undefined);
+    await browser?.close().catch(() => undefined);
+  }, scaled(30_000));
+
+  // A fresh page with the calendar opened from the keyboard: focus is on the grid's day.
+  beforeEach(async () => {
+    page = await context!.newPage();
+    const { port } = server.address() as AddressInfo;
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => (globalThis as { ready?: boolean }).ready === true);
+    await page.focus('#picker [data-dp-trigger]');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-dp-dialog]');
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-dp-day') === true);
+  });
+
+  afterEach(async () => {
+    await page?.close().catch(() => undefined);
+  });
+
+  it('Tab cycles through the dialog and never leaves it', async () => {
+    const seen: string[] = [];
+    // Two full turns of the seven Tab stops.
+    for (let press = 0; press < 16; press += 1) {
+      await page.keyboard.press('Tab');
+      seen.push(await where(page));
+    }
+    expect(seen.every((at) => at.startsWith('dialog:'))).toBe(true);
+    expect(await isOpen(page)).toBe(true);
+    // It visits both ends: the first control (Previous month) and the last (Clear).
+    expect(seen).toContain('dialog:Previous month');
+    expect(seen).toContain('dialog:Clear');
+  });
+
+  it('Tab from the last control wraps to the first, and Shift+Tab from the first to the last', async () => {
+    await page.focus('[data-dp-clear]');
+    await page.keyboard.press('Tab');
+    expect(await where(page)).toBe('dialog:Previous month');
+    await page.keyboard.press('Shift+Tab');
+    expect(await where(page)).toBe('dialog:Clear');
+    expect(await isOpen(page)).toBe(true);
+  });
+
+  it('Escape closes the dialog and returns focus to the trigger', async () => {
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    expect(await isOpen(page)).toBe(false);
+    expect(await where(page)).toBe(
+      await page.evaluate(() => document.querySelector('[data-dp-trigger]')!.id)
+    );
+  });
+
+  it('Escape still closes it after a click on the dialog text left focus on <body>', async () => {
+    await page.click('[data-dp-dialog] h2');
+    expect(await where(page)).toBe('<body>');
+    await page.keyboard.press('Escape');
+    expect(await isOpen(page)).toBe(false);
+    expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-dp-trigger'))).toBe(
+      true
+    );
+  });
+
+  it('Tab with nothing focused enters the dialog instead of the page', async () => {
+    await page.click('[data-dp-dialog] h2');
+    expect(await where(page)).toBe('<body>');
+    await page.keyboard.press('Tab');
+    expect(await where(page)).toBe('dialog:Previous month');
+    expect(await isOpen(page)).toBe(true);
+  });
+
+  it('closes when focus moves to a control outside the picker', async () => {
+    await page.focus('#after');
+    expect(await isOpen(page)).toBe(false);
+    expect(await where(page)).toBe('after');
+  });
+});
