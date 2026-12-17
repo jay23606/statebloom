@@ -494,6 +494,53 @@ describe('bootCoordinator', () => {
       expect.objectContaining({ intentId: poison, reason: 'unanswered' }),
     ]);
   });
+
+  it('hands a failure of its boot flush to onFlushError, and the write stays queued', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    const schema = { sql: INTENTS_DDL, version: 1 };
+    const workspaceId = asWorkspaceId('22222222-2222-4222-8222-222222222222');
+    const offline: IntentSubmitPort<Task> = {
+      submit: async () => {
+        throw new Error('offline');
+      },
+    };
+    const first = await bootCoordinator<Task>({
+      engine,
+      schema,
+      submit: offline,
+      userId: 'u',
+      workspaceId,
+    });
+    await first.emit({
+      id: asIntentId('aaaaaaaa-1111-4111-8111-111111111111'),
+      entityId: asEntityId(TASK),
+      change: { status: 'done' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    const diskFull = new Error('QuotaExceededError');
+    // The store refuses every status write from here on, as a full one does.
+    const full: PgliteEngine = {
+      ...engine,
+      query: (sql, params) =>
+        sql.startsWith('UPDATE intents') ? Promise.reject(diskFull) : engine.query(sql, params),
+    };
+    const flushErrors: unknown[] = [];
+
+    const second = await bootCoordinator<Task>({
+      engine: full,
+      onFlushError: (error) => flushErrors.push(error),
+      schema,
+      submit: offline,
+      userId: 'u',
+      workspaceId,
+    });
+
+    await vi.waitFor(() => expect(flushErrors).toEqual([diskFull]));
+    expect(second.snapshot().intents.map((it) => it.status)).toEqual(['queued']);
+    await engine.close();
+  });
 });
 
 // The durable log is rehydrated in `ts` order, not heap order. Every status UPDATE moves a row in

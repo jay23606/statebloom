@@ -2415,6 +2415,41 @@ describe('a submit that throws', () => {
   });
 });
 
+// A failure in a flush nobody awaits must still reach the application: a full or failing store
+// otherwise stops every write without a word.
+describe('flush failures reach the application', () => {
+  it('hands a failure of the delayed flush after a retry verdict to onFlushError', async () => {
+    const { persistence } = fakePersistence();
+    const diskFull = new Error('QuotaExceededError');
+    let failClaims = false;
+    const scheduled: Array<() => void> = [];
+    const flushErrors: unknown[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: {
+        ...persistence,
+        async update(id, status, serverRevision, conflict) {
+          if (status === 'pending' && failClaims) throw diskFull;
+          return persistence.update(id, status, serverRevision, conflict);
+        },
+      },
+      submit: portReturning({ type: 'retry', retryAfterMs: 10 }),
+      initial: base(),
+      onFlushError: (error) => flushErrors.push(error),
+      scheduleRetry: (fn) => scheduled.push(fn),
+    });
+    await c.emit(emitSpec());
+    await c.flush();
+
+    failClaims = true;
+    scheduled[0]?.();
+    await vi.waitFor(() => expect(flushErrors).toEqual([diskFull]), {
+      timeout: scaledTimeout(1000),
+    });
+    expect(statusOf(c, asIntentId('i1'))).toBe('queued');
+  });
+});
+
 // One write that fails on every attempt (a body the transport cannot send, a request that always
 // times out) must not hold back other entities' writes. Writes to its own entity stay behind it, in
 // order. At the retry cap it is surfaced on `listRejects` as unanswered, and only the user's

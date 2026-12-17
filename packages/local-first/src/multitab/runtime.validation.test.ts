@@ -164,6 +164,7 @@ const EVENTS = {
   },
   error: { context: { op: 'evict' }, kind: 'error', message: 'failed' },
   closed: { kind: 'closed' },
+  emitted: { intentId: 'i-1', kind: 'emitted' },
   role: { isLeader: true, kind: 'role' },
   pong: { kind: 'pong' },
   synced: { error: 'gone', kind: 'synced', syncId: 'sync-1', trace: 'tr/span' },

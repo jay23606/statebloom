@@ -162,7 +162,8 @@ With several tabs on one `dataDir`:
   goes on with the next request from every tab, and the tab that sent the rejected one receives an
   `error` (seen through `onWorkerError`) with fixed text, `context.failure` `'request'`,
   `context.request` the request's kind and, for an emit, `context.intentId`; a sync's
-  `applyChanges` rejects. A rejected emit is not accepted: a follower tab does not replay it to a
+  `applyChanges` rejects, as do the tab's `emit()` (with `EmitError`), `query()` and `inspect()`
+  waiting on it. A rejected emit is not accepted: a follower tab does not replay it to a
   later leader, so emitting it again is the application's choice, as in a single tab where the
   coordinator rolls the write back (`multitab/leader.test.ts`, "createLeader with a core that
   rejects a request"; `multitab/runtime.handoff.test.ts`, "a follower emit the leader's core
@@ -404,8 +405,21 @@ so it never alters an existing table. It stamps the version and a hash of the DD
 ### Offline behaviour
 
 - Reads and writes go to the local PGlite store, so they need no network. An emitted intent is
-  persisted before `emit` resolves (`intent/coordinator.test.ts`, "runs command → intent → ack →
-  sync-back → GC, persisting each transition").
+  persisted before the coordinator's `emit` resolves (`intent/coordinator.test.ts`, "runs command →
+  intent → ack → sync-back → GC, persisting each transition"), and so before the store handle's
+  `emit` resolves: the store core answers each `emit` request with an `emitted` event once its
+  coordinator's `emit` resolved. When the write was not stored, `emit` rejects with `EmitError`
+  (`failure` `'not-stored'`, fixed text); when the store closes (`destroy`, `wipe`, another tab's
+  wipe) or the worker stops answering before the answer, it rejects with `failure` `'closed'` or
+  `'unresponsive'`. A write a follower tab holds while its leader changes is stored by the next
+  leader, and its `emit` waits for that answer (`client.emit.test.ts`;
+  `multitab/runtime.owner.test.ts`, suite "StoreHandle.emit across tabs"). A `query()` or
+  `inspect()` whose request the store core rejected rejects too.
+- A flush nobody awaits, the coordinator's own after a `retry` verdict and `bootCoordinator`'s at
+  boot, reports its failure (a store that cannot write an intent's status) to `onFlushError`; the
+  writes stay queued (`intent/coordinator.test.ts`, suite "flush failures reach the application";
+  `intent/bindings.test.ts`, "hands a failure of its boot flush to onFlushError, and the write stays
+  queued").
 - If `submit` throws, the intent returns to `queued`, the error goes to `onSubmitError`, and the
   flush goes on with other entities' writes; later writes to the same entity wait behind it. The
   next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending intent when the

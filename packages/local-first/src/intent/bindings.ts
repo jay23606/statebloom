@@ -443,6 +443,12 @@ export interface BootCoordinatorOptions<V extends object> {
    * the rehydrate left it. Absent: the outcome is not reported; the quarantine can still be read.
    */
   onBootReport?: (report: BootReport) => void;
+  /**
+   * Told when the flush at the end of a boot with `schema` rejects, and passed on as
+   * {@link CoordinatorOptions.onFlushError} for the coordinator's own delayed flushes. Absent: the
+   * error is dropped, and the writes stay queued for the next flush.
+   */
+  onFlushError?: (error: unknown) => void;
   /** Passed on as {@link CoordinatorOptions.onSubmitError}. Absent: a submit's error is dropped. */
   onSubmitError?: (intentId: IntentId, error: unknown) => void;
   /**
@@ -461,11 +467,12 @@ export interface BootCoordinatorOptions<V extends object> {
    * the same version with a different DDL hash, drops the local tables; an unparseable intent row
    * is copied to the quarantine first), the schema load, a re-insert of the intents the discard
    * preserved and the new version stamp; then the rehydrate below, then a `flush` of the queued
-   * writes that is not awaited (a failure leaves them queued for the next flush, as for the
-   * coordinator's own retry replay). A boot interrupted, or failing, inside the transaction leaves
-   * the previous schema, its intent log, the quarantine and the owner stamp for the next boot. A
-   * store stamped with a higher version than this schema's was written by a newer version of the
-   * application: the boot throws `SchemaDowngradeError` and nothing is dropped, loaded or sent.
+   * writes that is not awaited (a failure goes to `onFlushError` and leaves them queued for the
+   * next flush, as for the coordinator's own retry replay). A boot interrupted, or failing, inside
+   * the transaction leaves the previous schema, its intent log, the quarantine and the owner stamp
+   * for the next boot. A store stamped with a higher version than this schema's was written by a
+   * newer version of the application: the boot throws `SchemaDowngradeError` and nothing is
+   * dropped, loaded or sent.
    */
   schema?: ClientSchema;
   submit: IntentSubmitPort<V>;
@@ -513,6 +520,7 @@ export async function bootCoordinator<V extends object>(
     submit,
     base,
     onBootReport,
+    onFlushError,
     onSubmitError,
     retryAttemptCap,
     scheduleRetry,
@@ -559,6 +567,7 @@ export async function bootCoordinator<V extends object>(
     submit,
     initial: log,
     workspaceId,
+    ...(onFlushError ? { onFlushError } : {}),
     ...(onSubmitError ? { onSubmitError } : {}),
     ...(retryAttemptCap === undefined ? {} : { retryAttemptCap }),
     ...(scheduleRetry ? { scheduleRetry } : {}),
@@ -566,9 +575,9 @@ export async function bootCoordinator<V extends object>(
   });
   if (schema) {
     // Not awaited: boot must not wait on the network. A rejection means `flush()` itself threw
-    // (persistence I/O); the writes stay queued and the next flush trigger replays them. The owner
-    // check above makes every rehydrated write this boot user's own.
-    void coordinator.flush().catch(() => {});
+    // (persistence I/O), which goes to `onFlushError`; the writes stay queued and the next flush
+    // trigger replays them. The owner check above makes every rehydrated write this boot user's own.
+    void coordinator.flush().catch((error: unknown) => onFlushError?.(error));
   }
   return coordinator;
 }

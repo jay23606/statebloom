@@ -30,7 +30,7 @@
 // `wipe` always reach the core; a rejected `wipe` is followed by a `dispose`, so the engine is
 // closed either way.
 import type { BootTiming } from '../boot.js';
-import type { StoreEvent, StoreRequest } from '../protocol.js';
+import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
 import { SCHEMA_DOWNGRADE_FAILURE } from '../schema-downgrade.js';
 import {
@@ -52,15 +52,9 @@ const BOOT_THREW_EVENT: StoreEvent = {
   message: '[store] the store core failed to boot',
 };
 
-/**
- * `context.failure` of an `error` event: the store core rejected a request the tab sent, and did
- * not finish handling it. `context.request` is the request's kind, and for an `emit`,
- * `context.intentId` is the intent's id: that write was not accepted, and no tab replays it.
- */
-export const REQUEST_FAILURE = 'request';
-
 // The `error` the tab that sent `req` receives when the core rejects it. The text is fixed: the
-// thrown error's message may quote user data, so it never leaves this worker.
+// thrown error's message may quote user data, so it never leaves this worker. A subscription is
+// named by the tab's own id, not the one the leader prefixed, so the tab can settle its `query()`.
 function rejectionEvent(req: StoreRequest): StoreEvent {
   if (req.kind === 'boot') return BOOT_THREW_EVENT;
   if (req.kind === 'wipe') {
@@ -70,14 +64,12 @@ function rejectionEvent(req: StoreRequest): StoreEvent {
       context: { failure: WIPE_FAILURE, request: req.kind },
     };
   }
-  return {
-    kind: 'error',
-    message: '[store] the store core failed to handle a request',
-    context:
-      req.kind === 'emit'
-        ? { failure: REQUEST_FAILURE, request: req.kind, intentId: req.spec.id }
-        : { failure: REQUEST_FAILURE, request: req.kind },
-  };
+  const context: Record<string, unknown> = { failure: REQUEST_FAILURE, request: req.kind };
+  if (req.kind === 'emit') context['intentId'] = req.spec.id;
+  if (req.kind === 'subscribe') {
+    context['subscriptionId'] = splitSub(req.subscriptionId)?.localId ?? req.subscriptionId;
+  }
+  return { kind: 'error', message: '[store] the store core failed to handle a request', context };
 }
 const SYNC_REJECTED = 'the store core failed to apply this batch';
 

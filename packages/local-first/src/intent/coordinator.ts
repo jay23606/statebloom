@@ -219,12 +219,20 @@ export interface CoordinatorOptions<V extends object> {
   /** Rehydrated log (e.g. from loadIntents) or empty. */
   initial?: IntentLog<V>;
   /**
+   * Told when a flush nobody awaits rejects: the coordinator's own delayed flush after a `retry`
+   * verdict, and `bootCoordinator`'s flush at boot. Such a flush rejects when the store could not
+   * write an intent's status (a full or failing store), and the writes stay queued for the next
+   * flush. A flush the application calls rejects to its caller instead. Absent: the error is
+   * dropped.
+   */
+  onFlushError?: (error: unknown) => void;
+  /**
    * Told about every exception the submit port threw: a transport failure, after which `flush`
    * queues the intent again, holds the later writes to its entity behind it and goes on with the
    * other entities. The coordinator cannot tell offline from a port that throws for one intent on
    * every attempt; such an intent reaches the retry cap once the server answers other writes and is
-   * surfaced on `listRejects`, and this hook carries each error. Called after the intent is queued
-   * again; absent: the error is dropped.
+   * surfaced on `listRejects`, and this hook carries each error. Called once the intent is queued
+   * again in memory; absent: the error is dropped.
    */
   onSubmitError?: (intentId: IntentId, error: unknown) => void;
   persistence: IntentPersistence<V>;
@@ -465,11 +473,11 @@ export function createWritePathCoordinator<V extends object>(
     backoff.add(it.id);
     scheduleRetry(() => {
       backoff.delete(it.id);
-      // Fire-and-forget: a failure here means `flush()` itself threw (e.g. persistence I/O), not
-      // a submit failure (those are caught in `flush`). The intent is queued in memory and
-      // replayable durably (its row is `pending`, or `queued` after a failed claim), so the next
-      // flush still sends it.
-      void flush().catch(() => {});
+      // Nobody awaits this flush, so its failure (`flush()` itself threw, e.g. persistence I/O, not
+      // a submit failure: those are caught in `flush`) goes to `onFlushError`. The intent is queued
+      // in memory and replayable durably (its row is `pending`, or `queued` after a failed claim),
+      // so the next flush still sends it.
+      void flush().catch((error: unknown) => options.onFlushError?.(error));
     }, retryAfterMs);
   }
 

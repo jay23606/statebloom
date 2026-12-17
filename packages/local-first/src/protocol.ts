@@ -172,6 +172,14 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
 /** A request the main thread posts to the worker; see {@link TraceCarrier} for the optional `trace`. */
 export type StoreRequest = z.infer<typeof storeRequestSchema>;
 
+/**
+ * `context.failure` of an `error` event: the store core rejected a request the tab sent, and did
+ * not finish handling it. `context.request` is the request's kind; for an `emit`,
+ * `context.intentId` is the intent's id (that write was not stored, and no tab replays it), and for
+ * a `subscribe`, `context.subscriptionId` is the tab's subscription id.
+ */
+export const REQUEST_FAILURE = 'request';
+
 /** Parses an event the worker posts to the main thread, or the leader forwards to a follower tab. */
 export const storeEventSchema = z.discriminatedUnion('kind', [
   traced({ kind: z.literal('ready'), timing: record<BootTiming>(), warm: z.boolean() }),
@@ -197,6 +205,11 @@ export const storeEventSchema = z.discriminatedUnion('kind', [
   }),
   // Ack for a `dispose` request: the engine is closed and resources are released.
   traced({ kind: z.literal('closed') }),
+  // Ack for an `emit`: the store core stored the write (its coordinator's `emit` resolved), so it
+  // survives a reload. Sent by the core before its `handle` of that `emit` resolves; the tab's
+  // `emit()` resolves on it. A write the core did not store is answered with the `'request'`
+  // `error` naming the intent instead.
+  traced({ intentId: z.string(), kind: z.literal('emitted') }),
   // Leadership signal for the multi-tab runtime: the main thread gates sync ingress
   // and write-path auth on it (only the leader tab pulls sync / submits).
   traced({ isLeader: z.boolean(), kind: z.literal('role') }),
@@ -231,10 +244,16 @@ export interface StoreCore {
   /**
    * Handle one request. The multi-tab leader calls it for one request at a time, in arrival order.
    *
+   * An `emit` is answered with `{ kind: 'emitted', intentId }` once the coordinator's `emit`
+   * resolved, before this call resolves: the tab's `StoreHandle.emit` waits for it.
+   *
    * It may reject, for example when the coordinator's `emit` rejects because the write could not be
    * persisted. The leader then goes on with the next request, and tells the tab that sent this one
    * with an `error` event of fixed text, never the rejection's own message: `context.failure` is
-   * `'request'` and `context.request` the request's kind, with `context.intentId` for an `emit`.
+   * `'request'` and `context.request` the request's kind, with `context.intentId` for an `emit` and
+   * `context.subscriptionId` for a `subscribe`; the tab's `emit()`, `query()` or `inspect()` waiting
+   * on it rejects. A worker that hands requests to a core without the multi-tab runtime reports a
+   * rejection to its tab the same way.
    * A rejected `boot` is answered with `'[store] the store core failed to boot'` instead, which
    * also answers the tabs waiting on that boot, and a rejected `wipe` with an `error` whose
    * `context.failure` is `'wipe'`, followed by a `dispose`. A `sync` with a `syncId` gets a `synced`

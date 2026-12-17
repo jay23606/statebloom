@@ -14,12 +14,13 @@ import type {
 } from '@statebloom/boundaries';
 import type { InspectionSnapshot } from './inspect.js';
 import type { SyncSink } from './sync/sync-source.js';
-import type {
-  EvictReason,
-  StoreEvent,
-  StoreRequest,
-  TraceCarrier,
-  WireNewIntent,
+import {
+  REQUEST_FAILURE,
+  type EvictReason,
+  type StoreEvent,
+  type StoreRequest,
+  type TraceCarrier,
+  type WireNewIntent,
 } from './protocol.js';
 import {
   createTraceBuffer,
@@ -44,6 +45,40 @@ export interface WorkerLike {
   onmessage: ((e: { data: StoreEvent }) => void) | null;
   postMessage(message: StoreRequest): void;
   terminate(): void;
+}
+
+/** What is known of a write whose {@link WritePath.emit} rejected; see {@link EmitError}. */
+export type EmitFailure = 'closed' | 'not-stored' | 'unresponsive';
+
+const EMIT_FAILURE_MESSAGES: Record<EmitFailure, string> = {
+  closed: '[store] the store closed before the write was confirmed',
+  'not-stored': '[store] the write was not stored',
+  unresponsive: '[store] the worker stopped answering before the write was confirmed',
+};
+
+/**
+ * The rejection of {@link WritePath.emit}, with fixed text. `failure` says what is known of the
+ * write:
+ * - `'not-stored'`: the store core did not store it (a persistence failure): it is not in the
+ *   intent log and is never sent, and emitting it again is the application's choice.
+ * - `'closed'`: the store closed before the core confirmed it (`destroy`, `wipe`, another tab's
+ *   wipe, a refused user).
+ * - `'unresponsive'`: the worker stopped answering (the liveness watchdog fired). The write may
+ *   still be stored and sent; emitting it again with the same `intentId` cannot store it twice.
+ */
+export class EmitError extends Error {
+  readonly failure: EmitFailure;
+  readonly intentId: string; // parse-once-exempt: postMessage wire boundary
+
+  constructor(
+    intentId: string, // parse-once-exempt: postMessage wire boundary
+    failure: EmitFailure
+  ) {
+    super(EMIT_FAILURE_MESSAGES[failure]);
+    this.name = 'EmitError';
+    this.failure = failure;
+    this.intentId = intentId;
+  }
 }
 
 /**
@@ -135,12 +170,21 @@ export interface WritePath {
    * and reverts its overlay (`WritePathCoordinator.discardUnanswered`).
    */
   discardUnanswered(intentId: string): void; // parse-once-exempt: postMessage wire boundary
-  /** Command to intent: enqueue an optimistic write through the worker-hosted coordinator. */
-  emit(spec: WireNewIntent): void;
+  /**
+   * Command to intent: enqueue an optimistic write through the worker-hosted coordinator. Resolves
+   * once the store core has stored the write (the coordinator's `emit` resolved), so it survives a
+   * reload; rejects with {@link EmitError} when it was not stored, or when the store closed or the
+   * worker stopped answering first. With several tabs, a write held by this tab while the leader
+   * changes is sent to the next leader, and the promise waits for that leader's answer.
+   */
+  emit(spec: WireNewIntent): Promise<void>;
   /**
    * Ask the worker's coordinator to submit every queued intent to the application's server. It
    * does not wait for `setAuth`: the core's submit port decides what a submit without credentials
-   * does, and one that throws leaves the intent queued for the next flush.
+   * does, and one that throws leaves the intent queued for the next flush. It returns nothing: the
+   * outcome is per write (the coordinator's `listRejects`, `listRetrying` and `onSubmitError`),
+   * and a flush the store core could not run is reported through {@link StoreAdmin.onWorkerError}
+   * with `context.request` `'flush'`.
    */
   flush(): void;
   /** Clear a surfaced conflict by its intent id once the user has decided. */
@@ -314,8 +358,15 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     reject: (error: Error) => void;
     resolve: (snapshot: InspectionSnapshot) => void;
   }> = [];
-  // One-shot `query()` reads still waiting for their first reset, rejected on teardown.
-  const pendingQueries = new Set<(error: Error) => void>();
+  // One-shot `query()` reads still waiting for their first reset, by subscription id: rejected on
+  // teardown, or when the core rejects their subscribe.
+  const pendingQueries = new Map<string, (error: Error) => void>();
+  // `emit()` calls waiting for the core's answer, by intent id: `emitted` resolves one, the
+  // `'request'` error naming it rejects it, and `closed`, teardown or a watchdog miss reject all.
+  const pendingEmits = new Map<
+    string,
+    { promise: Promise<void>; reject: (error: Error) => void; resolve: () => void }
+  >();
   // `applyChanges` waiters by syncId. Each settles on the worker's `synced` ack for its
   // batch, so a resolved applyChanges means "applied", which is what readiness built on it claims.
   // Keyed by id, not FIFO: the ack is routed back by id (the multi-tab leader namespaces it). None
@@ -354,6 +405,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       consecutiveMisses += 1;
       if (consecutiveMisses >= watchdogMissThreshold) {
         consecutiveMisses = 0; // re-arm so a still-hung worker re-reports rather than latching once
+        rejectPendingEmits('unresponsive');
         for (const fn of watchdogMissListeners) {
           try {
             fn();
@@ -500,9 +552,42 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
   /** Reject every read still waiting on the worker, so an awaiting caller is not left hanging. */
   function rejectPendingReads(reason: string): void {
     const error = new Error(reason);
-    for (const rejectQuery of pendingQueries) rejectQuery(error);
+    for (const rejectQuery of pendingQueries.values()) rejectQuery(error);
     pendingQueries.clear();
     for (const waiter of inspectResolvers.splice(0)) waiter.reject(error);
+  }
+
+  function settleEmit(
+    intentId: string, // parse-once-exempt: postMessage wire boundary
+    failure: EmitFailure | undefined
+  ): void {
+    const waiter = pendingEmits.get(intentId);
+    if (!waiter) return;
+    pendingEmits.delete(intentId);
+    if (failure === undefined) waiter.resolve();
+    else waiter.reject(new EmitError(intentId, failure));
+  }
+
+  function rejectPendingEmits(failure: EmitFailure): void {
+    for (const intentId of pendingEmits.keys()) settleEmit(intentId, failure);
+  }
+
+  // A request the store core rejected (`REQUEST_FAILURE`): settle the call that waits on it. An
+  // emit by its intent id, a `query()` by its subscription id, and an `inspect()` as the oldest one
+  // waiting, since the worker answers requests in order.
+  function settleRejectedRequest(context: Record<string, unknown>): void {
+    const { intentId, request, subscriptionId } = context;
+    if (request === 'emit' && typeof intentId === 'string') settleEmit(intentId, 'not-stored');
+    else if (request === 'inspect') {
+      inspectResolvers.shift()?.reject(new Error('[store] the store core failed to inspect'));
+    } else if (request === 'subscribe' && typeof subscriptionId === 'string') {
+      const rejectQuery = pendingQueries.get(subscriptionId);
+      if (rejectQuery === undefined) return;
+      pendingQueries.delete(subscriptionId);
+      channels.delete(subscriptionId);
+      worker.postMessage({ kind: 'unsubscribe', subscriptionId });
+      rejectQuery(new Error('[store] the store core failed to answer the read'));
+    }
   }
 
   function rejectPendingSyncs(reason: string): void {
@@ -545,11 +630,14 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         inspectResolvers.shift()?.resolve(event.snapshot);
       } else if (event.kind === 'synced') {
         reply(event, 'sync', 'ack', () => settleSync(event.syncId, event.error));
+      } else if (event.kind === 'emitted') {
+        settleEmit(event.intentId, undefined);
       } else if (event.kind === 'closed') {
         // The engine closed without this handle asking (`destroy()` installs its own listener):
         // nothing still queued will be applied.
         rejectPendingSyncs('[store] the worker closed before the batch was applied');
         rejectPendingReads('[store] the worker closed before the read was answered');
+        rejectPendingEmits('closed');
       } else if (event.kind === 'role') {
         isLeader = event.isLeader;
         for (const fn of roleListeners) fn(event.isLeader);
@@ -559,6 +647,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         // as a sync-apply failure that leaves the store empty) visible. Subscription-level routing
         // stays out of the read seam.
         console.error('[store] worker error:', event.message);
+        if (event.context?.['failure'] === REQUEST_FAILURE) settleRejectedRequest(event.context);
         // Also fan the message out to the generic worker-error listeners: for a post-boot error
         // this listener seam is the only way a consumer observes it.
         for (const fn of workerErrorListeners) {
@@ -607,14 +696,14 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       ...(tracing === null ? {} : { trace: tracing }),
       source<Params, Row>(name: string): ProjectionSource<Params, Row> {
         let activeSubId: string | null = null; // parse-once-exempt: worker-protocol sub id, re-branded in worker
-        // Opens a worker subscription without touching `activeSubId`, so a one-shot `query()` never
-        // takes the live subscription's `setWindow` slot.
+        // Opens worker subscription `id` without touching `activeSubId`, so a one-shot `query()`
+        // never takes the live subscription's `setWindow` slot.
         const open = (
+          id: string,
           params: Params,
           onFrame: (deltas: ReadonlyArray<ProjectionDelta<Row>>) => void,
           carrier?: TraceCarrier
-        ): { id: string; off: Unsubscribe } => {
-          const id = `sub-${nextId++}`;
+        ): Unsubscribe => {
           channels.set(id, {
             // Type-erased seam: the consumer's typed callback is stored as the unknown-row form.
             onFrame: onFrame as (deltas: ReadonlyArray<ProjectionDelta<unknown>>) => void,
@@ -634,19 +723,17 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
             });
           if (carrier !== undefined || tracing === null) post(carrier ?? {});
           else spanSync(tracing, 'store', 'subscribe', {}, (ctx) => post(traceField(ctx)));
-          return {
-            id,
-            off: () => {
-              channels.delete(id);
-              worker.postMessage({ kind: 'unsubscribe', subscriptionId: id });
-            },
+          return () => {
+            channels.delete(id);
+            worker.postMessage({ kind: 'unsubscribe', subscriptionId: id });
           };
         };
         const live = (
           params: Params,
           onFrame: (deltas: ReadonlyArray<ProjectionDelta<Row>>) => void
         ): Unsubscribe => {
-          const { id, off } = open(params, onFrame);
+          const id = `sub-${nextId++}`;
+          const off = open(id, params, onFrame);
           activeSubId = id;
           return () => {
             if (activeSubId === id) activeSubId = null;
@@ -661,14 +748,16 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
               new Promise((res, rej) => {
                 // Registered before the subscribe is posted, so a worker that answers it with
                 // `closed` straight away still rejects this read.
-                pendingQueries.add(rej);
-                const sub = open(
+                const id = `sub-${nextId++}`;
+                pendingQueries.set(id, rej);
+                const off = open(
+                  id,
                   params,
                   (deltas) => {
                     const reset = deltas.find((delta) => delta.type === 'reset');
                     if (reset === undefined) return;
-                    pendingQueries.delete(rej);
-                    sub.off();
+                    pendingQueries.delete(id);
+                    off();
                     res(reset.result);
                   },
                   carrier
@@ -724,7 +813,15 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         );
       },
       emit(spec) {
+        if (destroyed) return Promise.reject(new EmitError(spec.id, 'closed'));
+        // The same intent again while its first emit waits: the coordinator ignores a known id, so
+        // both calls settle on the one answer.
+        const waiting = pendingEmits.get(spec.id);
+        if (waiting) return waiting.promise;
+        const { promise, reject, resolve } = Promise.withResolvers<void>();
+        pendingEmits.set(spec.id, { promise, reject, resolve });
         send('intent', { kind: 'emit', spec });
+        return promise;
       },
       flush() {
         send('store', { kind: 'flush' });
@@ -813,17 +910,22 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     const timer = setTimeout(() => resolve(false), DESTROY_ACK_TIMEOUT_MS);
     worker.onmessage = (e) => {
       const event = e.data;
-      // A sync queued ahead of the request is still applied, and acked, before `closed`.
+      // A sync or an emit queued ahead of the request is still handled, and answered, before
+      // `closed`.
       if (event.kind === 'synced') settleSync(event.syncId, event.error);
+      else if (event.kind === 'emitted') settleEmit(event.intentId, undefined);
       else if (event.kind === 'error' && event.context?.['failure'] === WIPE_FAILURE) {
         failure = event.message;
+      } else if (event.kind === 'error' && event.context?.['failure'] === REQUEST_FAILURE) {
+        settleRejectedRequest(event.context);
       } else if (event.kind === 'closed') resolve(true);
     };
     worker.postMessage(req);
     const closed = await acked;
     clearTimeout(timer);
-    // A batch not acked by now never will be: the worker is terminated next.
+    // A batch or a write not answered by now never will be: the worker is terminated next.
     rejectPendingSyncs('[store] destroyed before the batch was applied');
+    rejectPendingEmits('closed');
     worker.terminate();
     return { closed, failure };
   }
