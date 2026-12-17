@@ -550,6 +550,13 @@
                 "kind": "plain",
                 "type": "string"
               }
+            },
+            {
+              "name": "orientation",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
             }
           ],
           "js": {
@@ -568,6 +575,12 @@
                 "name": "type",
                 "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
                 "type": "'multiple' | 'single'",
+                "read-only": true
+              },
+              {
+                "name": "orientation",
+                "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
+                "type": "'horizontal' | 'vertical'",
                 "read-only": true
               }
             ],

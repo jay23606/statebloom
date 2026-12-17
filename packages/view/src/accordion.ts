@@ -80,6 +80,10 @@ export interface AccordionContext {
   /** Whether `value` is currently expanded (untracked point read — pair with `expandedValues` in an
    * effect for reactivity). */
   isExpanded(value: string): boolean;
+  /** Single mode without `collapsible`: the open item cannot be closed, so its trigger does nothing
+   * and reports `aria-disabled="true"`. Always `false` in multiple mode and in a collapsible
+   * accordion. */
+  readonly openLocked: ReadonlySignal<boolean>;
   /** Register a trigger with the Root; returns an unregister to call on the trigger's disconnect. */
   registerTrigger(handle: AccordionTriggerHandle): () => void;
   /** Commit a toggle of `value` (single mode: open it, replacing any other open item, or — only when
@@ -119,6 +123,7 @@ export class AccordionElement extends CompoundHostElement {
   // inside an effect, so no `ReactiveCycleError` is possible.
   readonly #expandedSig: Signal<readonly string[]> = signal<readonly string[]>([]);
   readonly #disabledSig: Signal<boolean> = signal(false);
+  readonly #openLockedSig: Signal<boolean> = signal(false);
 
   #type: 'multiple' | 'single' = 'single';
   #collapsible = false;
@@ -136,6 +141,7 @@ export class AccordionElement extends CompoundHostElement {
     disabled: readonly(this.#disabledSig),
     expandedValues: readonly(this.#expandedSig),
     isExpanded: (value) => this.#expandedSig.peek().includes(value),
+    openLocked: readonly(this.#openLockedSig),
     registerTrigger: (handle) => this.#registerTrigger(handle),
     toggle: (value) => this.#toggle(value),
     type: 'single', // updated to the resolved value in connectedCallback/attributeChangedCallback
@@ -180,6 +186,7 @@ export class AccordionElement extends CompoundHostElement {
     (this.#context as { type: 'multiple' | 'single' }).type = this.#type;
     this.#collapsible = this.hasAttribute('collapsible');
     (this.#context as { collapsible: boolean }).collapsible = this.#collapsible;
+    this.#syncOpenLocked();
     // The authored `value` is the initial state, read on the first connect only, so a re-insertion
     // keeps a panel the user collapsed (an empty set cannot tell that apart from "never touched").
     // A `value` attribute written later still lands via `attributeChangedCallback`.
@@ -222,6 +229,7 @@ export class AccordionElement extends CompoundHostElement {
     if (name === 'type') {
       this.#type = value === 'multiple' ? 'multiple' : 'single';
       (this.#context as { type: 'multiple' | 'single' }).type = this.#type;
+      this.#syncOpenLocked();
       // `value` may have been parsed while the mode was still the default: re-parse the authored
       // pair so attribute order never changes the result. Skipped once a user toggle/setter
       // replaced it.
@@ -236,6 +244,7 @@ export class AccordionElement extends CompoundHostElement {
     } else if (name === 'collapsible') {
       this.#collapsible = value !== null;
       (this.#context as { collapsible: boolean }).collapsible = this.#collapsible;
+      this.#syncOpenLocked();
     } else if (name === 'value') {
       if (value === null || value === '') {
         this.#attributeParsed = null;
@@ -246,6 +255,10 @@ export class AccordionElement extends CompoundHostElement {
     } else if (name === 'disabled') {
       this.#disabledSig.set(value !== null);
     }
+  }
+
+  #syncOpenLocked(): void {
+    this.#openLockedSig.set(this.#type === 'single' && !this.#collapsible);
   }
 
   #applyValueAttribute(raw: string): void {
@@ -623,7 +636,11 @@ export class AccordionTriggerElement extends AccordionPartElement {
     // itself is disabled. `:state(disabled)` alone is not enough: axe-core and assistive technology
     // read the ARIA attribute and cannot read a custom state (`internals` is private). It is always
     // set to "true"/"false" (never removed) so a re-enabled trigger has an unambiguous state.
-    this.ariaDefaults.set('aria-disabled', disabled ? 'true' : 'false');
+    // The open trigger of a non-collapsible single accordion also reports `aria-disabled="true"`, as
+    // the APG Accordion pattern says: activating it does nothing. It stays a Tab stop and the
+    // `:state(disabled)` hook stays off, because the trigger is not disabled, only unable to close.
+    const locked = expanded && context.openLocked();
+    this.ariaDefaults.set('aria-disabled', disabled || locked ? 'true' : 'false');
     // State lives in `:state(open)`/`:state(disabled)`, not data attributes: see `custom-states.ts`
     // for why an element's own state must not live in a forgeable attribute.
     this.customStates.set('open', expanded);
@@ -659,6 +676,9 @@ export class AccordionTriggerElement extends AccordionPartElement {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     if (isInsideEditableControl(event.target, this)) return;
     event.preventDefault();
+    // A held key repeats `keydown`; one physical press activates once, as on a native button and on
+    // `sb-checkbox`.
+    if (event.repeat) return;
     this.#toggle();
   };
 }

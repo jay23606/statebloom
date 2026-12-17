@@ -130,7 +130,17 @@ const DENSITY_EXEMPT_CLASS = '[--spacing:0.25rem]';
 // `h-6` through `tailwind-merge` once `@statebloom/ui/merge` is loaded, and `min-h-*` is a
 // different utility group that survives that merge, so the floor holds under a caller-supplied
 // height.
-const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-fast ease-standard [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:flex-row-reverse focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:bg-[color:var(--surface-muted)] data-[state=on]:bg-[color:var(--accent-strong)]`;
+//
+// Colour. OFF is a solid `border-control` track (`bg-border-control` with the same border): the 3:1
+// boundary against the page, 3.2:1 to 9.7:1 across the shipped themes, and the surface-coloured thumb
+// reaches the same ratio against it. The old `surface-muted` fill was 1.04:1 to 1.15:1 against the
+// page. ON is the accent fill, 7:1 or more against the page.
+//
+// Forced colors replace backgrounds and borders with system colors, so the states are given
+// explicit ones (a SystemColor the author names is left alone): ON is `Highlight` with a
+// `HighlightText` thumb, OFF is `Canvas` with a `CanvasText` border and thumb. The thumb position
+// still shows state without colour; the colours make the two states differ in contrast too.
+const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-fast ease-standard [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:flex-row-reverse focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:border-border-control data-[state=off]:bg-border-control data-[state=on]:border-transparent data-[state=on]:bg-[color:var(--accent-strong)] forced-colors:data-[state=off]:bg-[Canvas] forced-colors:data-[state=off]:[border-color:CanvasText] forced-colors:data-[state=on]:bg-[Highlight] forced-colors:data-[state=on]:[border-color:Highlight]`;
 // RTL posture (design_system_authoring.md §5j): the thumb's `translate-x-*` travel is a justified
 // physical exception. CSS has no logical `translate`, and re-expressing the travel as an
 // `inset-inline-start` animation would give up `transition-transform`'s compositor-only animation.
@@ -154,7 +164,7 @@ const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARG
 // origin starts one border-width in. Clearance at the "on" end is `0.5 x --spacing - 1px`, 1.00px with
 // the exemption's 0.25rem pin, and positive for any `--spacing` above 2px.
 const thumbBase =
-  'pointer-events-none inline-block h-5 w-5 translate-x-0.5 rounded-full bg-surface shadow ring-0 transition-transform duration-fast ease-standard group-data-[state=on]:translate-x-5.5';
+  'pointer-events-none inline-block h-5 w-5 translate-x-0.5 rounded-full bg-surface shadow ring-0 transition-transform duration-fast ease-standard group-data-[state=on]:translate-x-5.5 forced-colors:bg-[CanvasText] forced-colors:group-data-[state=on]:bg-[HighlightText]';
 
 const isToggleKey = (key: string): boolean => key === ' ' || key === 'Spacebar' || key === 'Enter';
 

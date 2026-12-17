@@ -82,8 +82,11 @@ function mount(options: MountOptions = {}): Mounted {
   return { changes, el, items, panels, triggers };
 }
 
-const key = (target: HTMLElement, k: string): void =>
-  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+const key = (target: HTMLElement, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, ...init });
+  target.dispatchEvent(event);
+  return event;
+};
 
 describe('Accordion — parts + context wiring', () => {
   it('wires role/aria on trigger + panel, paired by id', () => {
@@ -453,6 +456,82 @@ describe('Accordion — aria-disabled', () => {
     });
     key(triggers[1]!, ' ');
     expect(el.value).toBe('');
+  });
+});
+
+describe('Accordion — held keys', () => {
+  it('a held Enter or Space toggles a trigger once: auto-repeat keydowns are swallowed', () => {
+    for (const k of ['Enter', ' ']) {
+      const { changes, el, triggers } = mount({ collapsible: true });
+      key(triggers[0]!, k);
+      expect(el.value).toBe('a');
+      expect(key(triggers[0]!, k, { repeat: true }).defaultPrevented).toBe(true);
+      key(triggers[0]!, k, { repeat: true });
+      expect(el.value).toBe('a');
+      expect(changes).toHaveLength(1);
+      key(triggers[0]!, k); // a fresh press closes it again
+      expect(el.value).toBe('');
+      expect(changes).toHaveLength(2);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a held key in multiple mode flips the section once', () => {
+    const { changes, el, triggers } = mount({ type: 'multiple' });
+    key(triggers[1]!, ' ');
+    key(triggers[1]!, ' ', { repeat: true });
+    expect(el.values).toEqual(['b']);
+    expect(changes).toHaveLength(1);
+  });
+});
+
+describe('Accordion — the open trigger of a non-collapsible single accordion', () => {
+  it('reports aria-disabled="true" on the open trigger only, and ignores activation', () => {
+    const { changes, el, triggers } = mount({ value: 'b' });
+    expect(triggers.map((t) => t.getAttribute('aria-disabled'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
+    // Not disabled: it stays a Tab stop and has no disabled state.
+    expect(triggers[1]!.getAttribute('tabindex')).toBe('0');
+    expect(triggers[1]!.hasCustomState('disabled')).toBe(false);
+
+    triggers[1]!.click();
+    key(triggers[1]!, 'Enter');
+    key(triggers[1]!, ' ');
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([]);
+  });
+
+  it('moves the flag to the newly opened trigger', () => {
+    const { triggers } = mount({ value: 'a' });
+    triggers[2]!.click();
+    expect(triggers.map((t) => t.getAttribute('aria-disabled'))).toEqual([
+      'false',
+      'false',
+      'true',
+    ]);
+  });
+
+  it('does not set it when the accordion is collapsible or multiple', () => {
+    const collapsible = mount({ collapsible: true, value: 'a' });
+    expect(collapsible.triggers[0]!.getAttribute('aria-disabled')).toBe('false');
+    const multiple = mount({ type: 'multiple' });
+    multiple.triggers[0]!.click();
+    expect(multiple.triggers[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(multiple.triggers[0]!.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('follows a later change of the collapsible attribute', () => {
+    const { el, triggers } = mount({ value: 'a' });
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('true');
+    el.setAttribute('collapsible', '');
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('false');
+    el.removeAttribute('collapsible');
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('true');
+    el.setAttribute('type', 'multiple');
+    expect(triggers[0]!.getAttribute('aria-disabled')).toBe('false');
   });
 });
 

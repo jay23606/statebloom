@@ -27,8 +27,11 @@
 //   ArrowRight / ArrowDown   focus the next enabled toggle (wraps)
 //   ArrowLeft / ArrowUp      focus the previous enabled toggle (wraps)
 //   Home / End               focus the first / last enabled toggle
-//   Enter / Space            toggle the focused toggle
-// Under `dir=rtl` the horizontal pair inverts; the vertical pair and Home/End never do (see
+//   Enter / Space            toggle the focused toggle (once per press: a held key's repeats are
+//                            ignored, as on a native button)
+// `orientation` (default `horizontal`) picks the axis: a horizontal group moves on Left/Right and
+// leaves Up/Down to the page, a `vertical` one moves on Up/Down and leaves Left/Right, as `sb-tabs`
+// does. Under `dir=rtl` the horizontal pair inverts; the vertical pair and Home/End never do (see
 // `text-direction.ts` and design_system_authoring.md §5j). Disabled toggles (their own `disabled` or
 // the group's) are skipped by arrows and reject click/Enter/Space.
 //
@@ -155,7 +158,13 @@ export class ToggleGroupElement extends CompoundHostElement {
   };
 
   public static get observedAttributes(): readonly string[] {
-    return ['type', 'value', 'disabled'];
+    return ['type', 'value', 'disabled', 'orientation'];
+  }
+
+  /** `"horizontal"` (default) or `"vertical"`; mirrors the `orientation` attribute. It picks the arrow
+   * keys that move focus: Left/Right or Up/Down. The other pair is left to the page. */
+  public get orientation(): 'horizontal' | 'vertical' {
+    return this.getAttribute('orientation') === 'vertical' ? 'vertical' : 'horizontal';
   }
 
   /** `"single"` (default) or `"multiple"`; mirrors the `type` attribute. */
@@ -388,20 +397,26 @@ export class ToggleGroupElement extends CompoundHostElement {
     // vertical pair never does, and Home/End never do either: they mean first/last in reading
     // order, which `dir` already reorders visually. See `text-direction.ts`'s header.
     const inline = resolveTextDirection(this) === 'rtl' ? -1 : 1;
+    // The arrow pair of the other axis is not ours: it falls through unhandled, so the page keeps it.
+    const vertical = this.orientation === 'vertical';
     switch (event.key) {
       case 'ArrowDown':
+        if (!vertical) break;
         event.preventDefault();
         this.#moveFocus(1);
         break;
       case 'ArrowUp':
+        if (!vertical) break;
         event.preventDefault();
         this.#moveFocus(-1);
         break;
       case 'ArrowRight':
+        if (vertical) break;
         event.preventDefault();
         this.#moveFocus(inline);
         break;
       case 'ArrowLeft':
+        if (vertical) break;
         event.preventDefault();
         this.#moveFocus(-inline);
         break;
@@ -416,7 +431,8 @@ export class ToggleGroupElement extends CompoundHostElement {
       case 'Enter':
       case ' ': {
         event.preventDefault();
-        if (!origin.disabled()) this.#toggle(origin.value());
+        // A held key repeats `keydown`; one physical press toggles once.
+        if (!event.repeat && !origin.disabled()) this.#toggle(origin.value());
         break;
       }
       default:
@@ -609,6 +625,8 @@ export class ToggleElement extends CompoundHostElement {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     if (isInsideEditableControl(event.target, this)) return;
     event.preventDefault();
+    // A held key repeats `keydown`; one physical press activates once.
+    if (event.repeat) return;
     this.#activate();
   };
 

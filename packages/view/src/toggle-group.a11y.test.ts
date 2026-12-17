@@ -23,8 +23,11 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const key = (target: HTMLElement, k: string): void =>
-  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+const key = (target: HTMLElement, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, ...init });
+  target.dispatchEvent(event);
+  return event;
+};
 
 interface MountedToggle {
   changes: ToggleChangeDetail[];
@@ -61,6 +64,7 @@ interface MountedGroup {
 interface MountGroupOptions {
   disabled?: boolean;
   options?: ReadonlyArray<{ disabled?: boolean; label: string; value: string }>;
+  orientation?: 'horizontal' | 'vertical';
   type?: 'multiple' | 'single';
   value?: string;
 }
@@ -76,6 +80,7 @@ function mountGroup(options: MountGroupOptions = {}): MountedGroup {
   const el = document.createElement('sb-toggle-group') as ToggleGroupElement;
   el.setAttribute('type', options.type ?? 'single');
   if (options.value !== undefined) el.setAttribute('value', options.value);
+  if (options.orientation !== undefined) el.setAttribute('orientation', options.orientation);
   if (options.disabled) el.setAttribute('disabled', '');
 
   for (const option of opts) {
@@ -313,28 +318,85 @@ describe('ToggleGroup — roving tabindex', () => {
 });
 
 describe('ToggleGroup — arrow keys move focus only (APG toolbar, not RadioGroup)', () => {
-  it('ArrowRight/ArrowDown move focus to the next toggle, wrapping — without pressing it', () => {
+  it('ArrowRight moves focus to the next toggle, wrapping — without pressing it', () => {
     const { toggles, el } = mountGroup();
     toggles[0]!.focus();
     key(toggles[0]!, 'ArrowRight');
     expect(document.activeElement).toBe(toggles[1]);
     expect(el.value).toBe(''); // focus moved; nothing pressed
 
-    key(toggles[1]!, 'ArrowDown');
-    expect(document.activeElement).toBe(toggles[2]);
-
+    key(toggles[1]!, 'ArrowRight');
     key(toggles[2]!, 'ArrowRight'); // wraps to the first
     expect(document.activeElement).toBe(toggles[0]);
   });
 
-  it('ArrowLeft/ArrowUp move focus to the previous toggle, wrapping at the start', () => {
+  it('ArrowLeft moves focus to the previous toggle, wrapping at the start', () => {
     const { toggles } = mountGroup();
     toggles[0]!.focus();
-    key(toggles[0]!, 'ArrowUp'); // wraps to the last
+    key(toggles[0]!, 'ArrowLeft'); // wraps to the last
     expect(document.activeElement).toBe(toggles[2]);
 
     key(toggles[2]!, 'ArrowLeft');
     expect(document.activeElement).toBe(toggles[1]);
+  });
+
+  it('a horizontal group (the default) leaves ArrowUp and ArrowDown to the page', () => {
+    for (const orientation of [undefined, 'horizontal'] as const) {
+      const { toggles } = mountGroup(orientation === undefined ? {} : { orientation });
+      toggles[0]!.focus();
+      expect(key(toggles[0]!, 'ArrowDown').defaultPrevented).toBe(false);
+      expect(key(toggles[0]!, 'ArrowUp').defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(toggles[0]);
+      expect(key(toggles[0]!, 'ArrowRight').defaultPrevented).toBe(true);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a vertical group moves on ArrowDown and ArrowUp and leaves ArrowLeft and ArrowRight alone', () => {
+    const { el, toggles } = mountGroup({ orientation: 'vertical' });
+    expect(el.orientation).toBe('vertical');
+    toggles[0]!.focus();
+    expect(key(toggles[0]!, 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(toggles[1]);
+    key(toggles[1]!, 'ArrowDown');
+    key(toggles[2]!, 'ArrowDown'); // wraps to the first
+    expect(document.activeElement).toBe(toggles[0]);
+    expect(key(toggles[0]!, 'ArrowUp').defaultPrevented).toBe(true); // wraps to the last
+    expect(document.activeElement).toBe(toggles[2]);
+
+    expect(key(toggles[2]!, 'ArrowLeft').defaultPrevented).toBe(false);
+    expect(key(toggles[2]!, 'ArrowRight').defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(toggles[2]);
+  });
+
+  it('an unknown orientation value is horizontal', () => {
+    const { el } = mountGroup({ orientation: 'diagonal' as 'vertical' });
+    expect(el.orientation).toBe('horizontal');
+  });
+
+  it('a held Enter or Space toggles once: auto-repeat keydowns are swallowed', () => {
+    const { changes, toggles } = mountGroup({ type: 'multiple' });
+    for (const k of ['Enter', ' ']) {
+      changes.length = 0;
+      key(toggles[1]!, k);
+      expect(key(toggles[1]!, k, { repeat: true }).defaultPrevented).toBe(true);
+      key(toggles[1]!, k, { repeat: true });
+      expect(changes).toHaveLength(1);
+      key(toggles[1]!, k); // a fresh press toggles again
+      expect(changes).toHaveLength(2);
+    }
+  });
+
+  it('a held Enter or Space on a standalone toggle toggles once', () => {
+    for (const k of ['Enter', ' ']) {
+      const { changes, el } = mountToggle();
+      key(el, k);
+      key(el, k, { repeat: true });
+      key(el, k, { repeat: true });
+      expect(changes).toEqual([{ pressed: true }]);
+      expect(el.getAttribute('aria-pressed')).toBe('true');
+      document.body.replaceChildren();
+    }
   });
 
   it('Home/End move focus to the first/last enabled toggle', () => {

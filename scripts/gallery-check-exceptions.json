@@ -20,13 +20,6 @@
     "reason": "Breadcrumb links are text-sized (20px line height) and separated by the separator glyphs; the spacing exception is verified per link."
   },
   {
-    "check": "target-size",
-    "section": "slider",
-    "target": "[role=slider]",
-    "issue": 54,
-    "reason": "The slider thumb is 16x16 CSS px on an 8px track. #54 gives the thumb and track a 24px hit area; remove this entry when it lands."
-  },
-  {
     "check": "keyboard",
     "section": "command",
     "target": "composite: button#sb-command-1-cell-",

@@ -759,6 +759,14 @@ rather than leaving them at the global range. The APG example does the same, and
 and End on the lower thumb go to the upper thumb's value, which makes sense mechanically and to
 assistive technology. `largeStep` defaults to `step * 10`, as in Base UI.
 
+The two thumbs are named apart, as the APG example does: `lowerLabel` and `upperLabel` (default
+`Minimum` and `Maximum`; the package has no i18n, so a caller translates them) follow the slider's own
+name, giving "Price Minimum" and "Price Maximum". With `ariaLabel` the two are joined in each thumb's
+`aria-label`. With a name from `ariaLabelledby` or `label`, a thumb is `aria-labelledby="<name id>
+<own id>"` with its own `aria-label` set to the thumb label, so the visible label stays the source of
+the first half. `valueText` takes `(value, index)` in range mode and has no string form there: one
+fixed string would be announced on both thumbs.
+
 All parts of the geometry have to mirror together under right-to-left
 (`design_system_authoring.md` §5j). Positions use the logical `inset-inline-start`, so the markup is
 identical in both directions (`slider.rtl.test.ts` compares the rendered HTML), and the single-thumb
@@ -776,6 +784,15 @@ A `dir` option would let a consumer fork the direction posture, so there is none
 Pressing the track jumps to that value and captures the pointer for dragging, as the native range
 input does; in range mode the thumb nearest in value moves, per the APG multi-thumb example.
 
+Touch: `preventDefault()` on `pointerdown` does not stop a browser from claiming a touch as a pan, which
+fires `pointercancel` and ends the drag, so the track sets `touch-action: pan-y`. A drag along the track
+stays the slider's, and a vertical swipe that starts on it still scrolls the page; `touch-none` would
+trap a finger on every slider in a long form. The thumbs are children of the track and share its
+`touch-action`. The pointer target is 24px or more: each thumb is 24px square (`TARGET_SIZE_MIN_CLASS`,
+SC 2.5.8) and the 8px track has a transparent `::before` band that makes it 24px high, so a press just
+above or below the visible bar still counts as a press on the track. The track keeps its own pointer
+handlers, so the band needs no extra wiring.
+
 `data-dragging` exists because no CSS pseudo-class reports a drag. `data-disabled` mirrors
 `aria-disabled` because a `div` has no native `disabled` or `:disabled` for Tailwind's `disabled:` to
 key off, the same dual channel as `input.ts`'s `aria-invalid`/`data-invalid`. There is no
@@ -789,6 +806,16 @@ treat ticks as hit targets.
 The switch is a custom element because it holds state and takes part in native form submission like
 a checkbox (D2). It is a simple configuration primitive with one boolean and no compound parts, so it
 exposes no sub-part selectors.
+
+The OFF track is filled with `border-control` and bordered in it, not with `surface-muted`. `surface-muted`
+was 1.04:1 to 1.15:1 against the page, so the control's boundary failed SC 1.4.11; `border-control` is
+3.2:1 to 9.7:1 against `app-bg` and `surface` in the light, dark, high-contrast and dark-high-contrast
+themes (`tokens.test.ts` holds the 3:1 floor), and the surface-coloured thumb reaches the same ratio
+against it. The ON track stays the accent. Under forced colors the UA replaces backgrounds and
+borders, so the states name system colors: ON is `Highlight` with a `HighlightText` thumb, OFF is
+`Canvas` with a `CanvasText` border and thumb (`switch.forced-colors.browser.test.ts`). `progress()`
+does the same: a `Highlight` fill on a `Canvas` track with a `CanvasText` outline (an outline, because a
+border would take 2px from the 4px `sm` track).
 
 The control is a native `<button>`, not a `tabindex` `div` as in `slider.ts` (whose drag and
 arrow-key model has no native analogue). A button gets `:focus-visible` and pointer activation for

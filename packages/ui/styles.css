@@ -166,9 +166,6 @@
 .top-1\/2 {
   top: calc(1 / 2 * 100%);
 }
-.top-3 {
-  top: calc(var(--spacing) * 3);
-}
 .top-4 {
   top: calc(var(--spacing) * 4);
 }
@@ -425,6 +422,9 @@
 .w-5 {
   width: calc(var(--spacing) * 5);
 }
+.w-6 {
+  width: calc(var(--spacing) * 6);
+}
 .w-7 {
   width: calc(var(--spacing) * 7);
 }
@@ -590,6 +590,10 @@
 }
 .cursor-wait {
   cursor: wait;
+}
+.touch-pan-y {
+  --tw-pan-y: pan-y;
+  touch-action: var(--tw-pan-x,) var(--tw-pan-y,) var(--tw-pinch-zoom,);
 }
 .touch-none {
   touch-action: none;
@@ -883,6 +887,9 @@
 }
 .bg-app-fg {
   background-color: var(--app-fg);
+}
+.bg-border-control {
+  background-color: var(--border-control);
 }
 .bg-danger-soft {
   background-color: var(--danger-soft);
@@ -1389,6 +1396,14 @@
 .before\:absolute::before {
   content: var(--tw-content);
   position: absolute;
+}
+.before\:inset-x-0::before {
+  content: var(--tw-content);
+  inset-inline: 0px;
+}
+.before\:-inset-y-2::before {
+  content: var(--tw-content);
+  inset-block: calc(var(--spacing) * -2);
 }
 .before\:block::before {
   content: var(--tw-content);
@@ -1944,8 +1959,14 @@
 .data-\[state\=indeterminate\]\:bg-accent-soft[data-state='indeterminate'] {
   background-color: var(--accent-soft);
 }
-.data-\[state\=off\]\:bg-\[color\:var\(--surface-muted\)\][data-state='off'] {
-  background-color: var(--surface-muted);
+.data-\[state\=off\]\:border-border-control[data-state='off'] {
+  border-color: var(--border-control);
+}
+.data-\[state\=off\]\:bg-border-control[data-state='off'] {
+  background-color: var(--border-control);
+}
+.data-\[state\=on\]\:border-transparent[data-state='on'] {
+  border-color: transparent;
 }
 .data-\[state\=on\]\:bg-\[color\:var\(--accent-strong\)\][data-state='on'] {
   background-color: var(--accent-strong);
@@ -2073,12 +2094,32 @@
     --tw-border-style: solid;
     border-style: solid;
   }
+  .forced-colors\:bg-\[CanvasText\] {
+    background-color: CanvasText;
+  }
+  .forced-colors\:bg-\[Canvas\] {
+    background-color: Canvas;
+  }
+  .forced-colors\:bg-\[Highlight\] {
+    background-color: Highlight;
+  }
   .forced-colors\:font-bold {
     --tw-font-weight: var(--font-weight-bold);
     font-weight: var(--font-weight-bold);
   }
   .forced-colors\:underline {
     text-decoration-line: underline;
+  }
+  .forced-colors\:outline {
+    outline-style: var(--tw-outline-style);
+    outline-width: 1px;
+  }
+  .forced-colors\:outline-1 {
+    outline-style: var(--tw-outline-style);
+    outline-width: 1px;
+  }
+  .forced-colors\:\[outline-color\:CanvasText\] {
+    outline-color: CanvasText;
   }
   .forced-colors\:\[outline-color\:Highlight\] {
     outline-color: Highlight;
@@ -2087,6 +2128,11 @@
     :where(.group):focus-within *
   ) {
     outline-color: Highlight;
+  }
+  .forced-colors\:group-data-\[state\=on\]\:bg-\[HighlightText\]:is(
+    :where(.group)[data-state='on'] *
+  ) {
+    background-color: HighlightText;
   }
   :where(:is([disabled])) .forced-colors\:in-\[\[disabled\]\]\:border-dashed {
     --tw-border-style: dashed;
@@ -2189,6 +2235,18 @@
   }
   .forced-colors\:data-\[state\=indeterminate\]\:\[border-color\:Highlight\][data-state='indeterminate'] {
     border-color: Highlight;
+  }
+  .forced-colors\:data-\[state\=off\]\:\[border-color\:CanvasText\][data-state='off'] {
+    border-color: CanvasText;
+  }
+  .forced-colors\:data-\[state\=off\]\:bg-\[Canvas\][data-state='off'] {
+    background-color: Canvas;
+  }
+  .forced-colors\:data-\[state\=on\]\:\[border-color\:Highlight\][data-state='on'] {
+    border-color: Highlight;
+  }
+  .forced-colors\:data-\[state\=on\]\:bg-\[Highlight\][data-state='on'] {
+    background-color: Highlight;
   }
 }
 .state-open\:ring-focus:state(open) {
@@ -2770,6 +2828,18 @@
   syntax: '*';
   inherits: false;
 }
+@property --tw-pan-x {
+  syntax: '*';
+  inherits: false;
+}
+@property --tw-pan-y {
+  syntax: '*';
+  inherits: false;
+}
+@property --tw-pinch-zoom {
+  syntax: '*';
+  inherits: false;
+}
 @property --tw-space-y-reverse {
   syntax: '*';
   inherits: false;
@@ -2993,6 +3063,9 @@
       --tw-rotate-z: initial;
       --tw-skew-x: initial;
       --tw-skew-y: initial;
+      --tw-pan-x: initial;
+      --tw-pan-y: initial;
+      --tw-pinch-zoom: initial;
       --tw-space-y-reverse: 0;
       --tw-divide-y-reverse: 0;
       --tw-border-style: solid;

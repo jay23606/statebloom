@@ -46,6 +46,7 @@ import {
 } from '@statebloom/view/view';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
 /** A single tick mark rendered along the track at `value` (as a percentage of `min..max`), with an
  * optional visual `label` beneath it. Purely decorative; see the file header's `marks` note. */
@@ -88,8 +89,6 @@ interface SliderSharedConfiguration {
   readonly name?: string;
   readonly step?: number;
   readonly testId?: string;
-  /** Optional `aria-valuetext` override for when the plain numeric value is not a useful announcement. */
-  readonly valueText?: string;
 }
 
 /** Single-thumb configuration: `value`/`onChange` carry a number. A config whose `value` is not an
@@ -99,16 +98,29 @@ export interface SingleSliderConfiguration extends SliderSharedConfiguration {
   readonly onChange?: (value: number) => void;
   /** The current value (controlled). */
   readonly value: number;
+  /** Optional `aria-valuetext` for when the plain numeric value is not a useful announcement: a
+   * fixed string, or a function of the current value. */
+  readonly valueText?: string | ((value: number) => string);
 }
 
 /** Two-thumb range configuration. `value`/`onChange` carry a `[lower, upper]` tuple instead of a bare
  * number; the element picks this mode at runtime via `Array.isArray(config.value)`. */
 export interface RangeSliderConfiguration extends SliderSharedConfiguration {
+  /** Name of the lower thumb, in the caller's language. Screen readers announce it after the
+   * slider's own name (`ariaLabel`, `ariaLabelledby` or `label`), so "Price" and "Minimum" read as
+   * "Price Minimum". Defaults to `Minimum`. */
+  readonly lowerLabel?: string;
   /** Called with the new `[lower, upper]` tuple on every committed change, always sorted ascending,
    * never a crossed pair (no-crossover is enforced before `onChange` fires). */
   readonly onChange?: (value: [number, number]) => void;
+  /** Name of the upper thumb; see `lowerLabel`. Defaults to `Maximum`. */
+  readonly upperLabel?: string;
   /** The current `[lower, upper]` value (controlled). */
   readonly value: readonly [number, number];
+  /** Optional `aria-valuetext` for a thumb, called with that thumb's value and its index (`0` lower,
+   * `1` upper). A single fixed string would announce the same text on both thumbs, so range mode
+   * takes a function only. */
+  readonly valueText?: (value: number, index: 0 | 1) => string;
 }
 
 /** Configuration for `<sb-slider>`, single or range mode. */
@@ -148,8 +160,32 @@ const denoise = (raw: number, ...operands: readonly number[]): number => {
 const percentOf = (value: number, min: number, max: number): number =>
   max === min ? 0 : ((value - min) / (max - min)) * 100;
 
+/** The accessible-name attributes of one range thumb: the slider's own name followed by the thumb's
+ * (`Price Minimum`). With an external `aria-labelledby`, the thumb references itself after it, so
+ * its `aria-label` is the second part; otherwise `aria-label` carries both. */
+const rangeThumbName = (
+  ariaLabel: string | undefined,
+  labelledby: string | undefined,
+  thumbId: string, // parse-once-exempt: DOM element id (aria-labelledby target), not a domain identifier.
+  thumbLabel: string
+): { readonly ariaLabel: string; readonly ariaLabelledby: string | undefined } =>
+  labelledby
+    ? { ariaLabel: thumbLabel, ariaLabelledby: `${labelledby} ${thumbId}` }
+    : {
+        ariaLabel: ariaLabel ? `${ariaLabel} ${thumbLabel}` : thumbLabel,
+        ariaLabelledby: undefined,
+      };
+
+// `touch-pan-y`: a finger drag along the track is the slider's own gesture, but a vertical swipe that
+// starts on it still scrolls the page, so a page of sliders stays scrollable by touch. Without a
+// `touch-action` the browser claims a drifting touch as a pan and fires `pointercancel`, which ends
+// the drag. `touch-action` is the intersection of an element and its ancestors up to the scroller, so
+// the thumbs, children of the track, are covered by this one declaration.
+// `before:`: a transparent 24px-high band centred on the 8px track (SC 2.5.8), still part of the
+// track for pointer events. `before:-inset-y-2` adds 8px above and below; the label's own `mb-2`
+// keeps the band off the label.
 const trackBase =
-  'relative flex h-2 w-full cursor-pointer items-center rounded-full bg-[color:var(--surface-muted)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+  "relative flex h-2 w-full cursor-pointer touch-pan-y items-center rounded-full bg-[color:var(--surface-muted)] before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]';
 // `forced-colors:data-[dragging]:…`: `data-dragging`'s other visual signal is `cursor-grabbing`, a
 // real channel (cursor shape is never color-adjusted), but a mid-drag pointer is often occluded by
@@ -167,13 +203,12 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // on these three boxes, unlike `switch.ts`'s thumb, which does not use this idiom because its
 // `group-data-[state=on]:translate-x-*` would be a rival. See the header for why this is
 // `:dir(rtl)` and not Tailwind's `rtl:`.
-const thumbBase =
-  'absolute h-4 w-4 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]';
+const thumbBase = `absolute h-6 w-6 ${TARGET_SIZE_MIN_CLASS} -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]`;
 // `-translate-y-1/2` stays physical and unpaired: the BLOCK axis is not mirrored by `direction`.
 const markBase =
   'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';
 const markLabelBase =
-  'absolute top-3 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
+  'absolute top-4 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
 
 let sliderSeq = 0;
 
@@ -609,7 +644,10 @@ export class SliderElement extends HTMLElementBase {
           aria-valuemax=${max}
           aria-valuemin=${min}
           aria-valuenow=${value}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${
+            (typeof config.valueText === 'function' ? config.valueText(value) : config.valueText) ??
+            nothing
+          }
           class=${thumbBase}
           data-slider-thumb
           data-testid=${config.testId ?? nothing}
@@ -640,6 +678,18 @@ export class SliderElement extends HTMLElementBase {
     const upperPercent = percentOf(upper, min, max);
     const lowerTestId = config.testId ? `${config.testId}-lower` : undefined;
     const upperTestId = config.testId ? `${config.testId}-upper` : undefined;
+    const lowerName = rangeThumbName(
+      config.ariaLabel,
+      ariaLabelledby,
+      lowerId,
+      config.lowerLabel ?? 'Minimum'
+    );
+    const upperName = rangeThumbName(
+      config.ariaLabel,
+      ariaLabelledby,
+      upperId,
+      config.upperLabel ?? 'Maximum'
+    );
 
     return html`
       ${this.#labelTemplate(config, labelId)}
@@ -661,13 +711,13 @@ export class SliderElement extends HTMLElementBase {
         ></div>
         <div
           aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
-          aria-label=${config.ariaLabel ?? nothing}
-          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-label=${lowerName.ariaLabel}
+          aria-labelledby=${lowerName.ariaLabelledby ?? nothing}
           aria-orientation="horizontal"
           aria-valuemax=${upper}
           aria-valuemin=${min}
           aria-valuenow=${lower}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${config.valueText?.(lower, 0) ?? nothing}
           class=${thumbBase}
           data-slider-thumb
           data-testid=${lowerTestId ?? nothing}
@@ -683,13 +733,13 @@ export class SliderElement extends HTMLElementBase {
         ></div>
         <div
           aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
-          aria-label=${config.ariaLabel ?? nothing}
-          aria-labelledby=${ariaLabelledby ?? nothing}
+          aria-label=${upperName.ariaLabel}
+          aria-labelledby=${upperName.ariaLabelledby ?? nothing}
           aria-orientation="horizontal"
           aria-valuemax=${max}
           aria-valuemin=${lower}
           aria-valuenow=${upper}
-          aria-valuetext=${config.valueText ?? nothing}
+          aria-valuetext=${config.valueText?.(upper, 1) ?? nothing}
           class=${thumbBase}
           data-slider-thumb
           data-testid=${upperTestId ?? nothing}
