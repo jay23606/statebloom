@@ -254,8 +254,9 @@ adding to it is a design decision, not a styling fix.
 - **Pre-paint**: `public/theme-boot.js` sets `data-density` before the bundle parses, so a compact user never sees a
   one-frame comfortable→compact reflow (the same anti-FOUC posture as its `data-theme` attribute write).
 - **Settings**: a Density dropdown in the preferences card (`SettingsViewElement`, wired by `mountSettingsView`).
-- **Gallery**: `gallery.html?density=compact` pins the axis, mirroring `?theme=`; the visual-regression suite
-  shoots both densities (`gallery-visual.spec.ts`).
+- **Gallery**: `gallery.html?density=compact` pins the axis, mirroring `?theme=`. No check in this
+  repository renders the compact density: `examples/gallery` reads `?theme=` only, and
+  `pnpm check:gallery` has no screenshot or density pass.
 
 **One non-CSS case — virtual-list row heights.** The headless virtual list (`packages/view/src/virtual-list.ts`)
 sets each row's height + `translateY` from a fixed **JS pixel number**, which can't ride a CSS var. Those constants
@@ -572,8 +573,8 @@ and auth to boot. The gallery only renders elements that can construct and rende
 `data-theme`, resolved by the linked `themes.css`) before the gallery mounts its entries.
 
 The **composed-surfaces tier** (D10: `default` + `mocha` only) is scaffolded but empty: `gallery.html`'s
-`composed-surfaces` section renders an explanatory empty state, and its theme-scoped screenshot test in
-`gallery-visual.spec.ts` is wired to receive a composed surface when one exists.
+`composed-surfaces` section renders an explanatory empty state. This repository has no screenshot test
+for it.
 
 ### Determinism
 
@@ -581,290 +582,49 @@ The **composed-surfaces tier** (D10: `default` + `mocha` only) is scaffolded but
 `index.css` uses to zero out animation/transition durations for the app's own E2E suite. The gallery route
 has no live experience to preserve motion for, so this is always on, not env-gated.
 
-### Testing (gallery-visual.spec.ts, gallery-a11y.spec.ts)
+### Testing (`pnpm check:gallery`)
 
-- **Visual regression** — `expect(locator).toHaveScreenshot()`, scoped to each primitive's own container (never
-  full-page, for stability/speed). Baselines live under Playwright's default snapshot directory next to the spec
-  file and are **committed** like any other test fixture (they are the reference images, not an ephemeral run
-  artifact like `test-results/`/`playwright-report/`, which stay gitignored). Regenerate deliberately with
-  `--update-snapshots` when a primitive intentionally changes.
-- **Axe scanning** — `@axe-core/playwright`'s `AxeBuilder`, the same pattern `a11y.spec.ts` already uses,
-  scoped per primitive via `.include(...)`. `analyze()`'s default rule set includes `color-contrast` — no extra
-  wiring is needed for contrast rules.
-- **Overlay focus containment** — Tab repeatedly and assert `document.activeElement` never leaves the dialog; this
-  exercises the native `<dialog>` `showModal()` focus trap.
-- **`prefers-reduced-motion`** — `gallery.html` carries one small, explicitly labeled test fixture (not a
-  primitive) whose CSS is gated the correct way (`@media (prefers-reduced-motion: no-preference)`), and the spec
-  drives it with `page.emulateMedia({ reducedMotion })`. That exercises the mechanism end-to-end, so an animated
-  primitive can be tested the same way.
+`scripts/check-gallery.mjs` (`pnpm check:gallery`, run in CI by the `browser-conformance` job) builds
+`examples/gallery`, serves its `dist/` and loads it in headless Chromium. Its header comment is the
+full description. It checks:
 
-### Gate placement (D11) — split: measurement is automatic, screenshots are on-demand
+- **Axe**, in each of the eight gallery themes, on the page and again with each overlay open that a
+  `data-gallery-open` trigger opens: WCAG 2.0, 2.1 and 2.2 A and AA rules, `color-contrast` included.
+  Accepted violations are in `scripts/gallery-axe-exceptions.json`.
+- **Reflow**: the light theme does not scroll horizontally at 320 CSS px.
+- **Forced-colors focus**: with forced colors emulated, every control that Tab reaches on the page
+  and inside each open overlay draws a computed focus outline (see "Focus indicators" below).
+- **Target size**: every visible, enabled interactive element on the page and in each open overlay
+  measures at least 24 by 24 CSS px, or has a `<label>` that does (SC 2.5.8).
+- **Text spacing**: with SC 1.4.12's line, letter, word and paragraph spacing applied over the
+  page's styles, no text is cut off by an `overflow: hidden` or `clip` box, or overlaps other text,
+  where it was not before.
 
-The gallery suite runs in **two modes off one config** (`playwright.ui-check.config.ts`), selected by the
-`UI_CHECK_CONFORMANCE_ONLY` environment variable:
+A failure that another open issue owns, and a target-size exception that SC 2.5.8 allows, is listed
+in `scripts/gallery-check-exceptions.json` with the issue number or the exception and a reason. In a
+full run an entry that matches nothing fails, so the list shrinks as those issues are fixed.
 
-- **Conformance mode** (`UI_CHECK_CONFORMANCE_ONLY=1`) runs every `gallery-*.spec.ts` **except**
-  `gallery-visual.spec.ts`. It runs automatically before a push.
-- **Full mode** runs every `gallery-*.spec.ts`, screenshots included. It runs on demand.
-
-**Why the measurement half runs automatically.** CSS-cascade and rendered-layout failures (a relocated toast
-stack, a permanently visible skip link, a `whitespace-nowrap` label forcing horizontal scroll at a 320px viewport)
-pass every unit test, because **jsdom has no layout engine**. Only a real browser sees this class of defect, and
-on-demand tooling only sees it when someone happens to run it. The conformance specs need only the SPA's own Vite
-dev server against `gallery.html`: no Docker, no database, no application server, no auth.
-
-**Why `gallery-visual.spec.ts` stays out.** Platform, not runtime. Every baseline in
-`gallery-visual.spec.ts-snapshots/` carries the `-chromium-darwin` suffix, and Playwright resolves
-baselines per platform. On a Linux runner it would look for `-chromium-linux` files that do not exist and either
-fail wholesale or generate fresh baselines and pass vacuously. It cannot be a meaningful portable check without a
-second, separately maintained baseline set, so it must not be added to any Linux CI job.
-
-**No curated file list.** `testMatch` is a glob-shaped `RegExp` in _both_ modes, so a new
-`gallery-<something>.spec.ts` joins both modes automatically; there is no name array to forget to
-update. The single exclusion is anchored to the exact filename `gallery-visual.spec.ts`, so a
-`gallery-visual-tokens.spec.ts` would still run in conformance mode rather than be dropped.
-
-**Diagnosing a red baseline — drift vs. regression, not reflexive `--update-snapshots`.** A failing
-`toHaveScreenshot` here means "the primitive renders differently than the committed reference," not
-"the reference is wrong." Before regenerating anything:
-
-1. Pull the actual/expected/diff PNGs for the failing entry from `test-results/` (`Read` renders them
-   directly) and name the visual delta in words. **If there is no diff PNG at all, stop and read the
-   failure text instead** — Playwright cannot diff two images of different sizes, so a bounding-box
-   size change emits only `expected`/`actual` and no red overlay. That silence is itself the
-   diagnosis (see "size mismatch," below), not a broken run.
-2. **Test the shift hypothesis before attributing anything**: compare `expected[y]` against
-   `actual[y ± 1]`. A one-row clip-rectangle rounding flip is the most common cause of a red
-   gallery baseline, and it produces a _large_ differing-pixel count from a render that did not
-   change at all, so a big number is not evidence against it. Try **both** directions, comparing
-   only the overlapping rows; if either yields zero differing pixels, the render is byte-identical,
-   steps 3–6 have nothing to find, and you go straight to the safety check in "a third category,"
-   below. This test is cheap and runs first because it can end the investigation early.
-3. Find when the baseline was last regenerated: `git log --oneline -- gallery-visual.spec.ts-snapshots/<name>-chromium-darwin.png`.
-4. Find candidate causes: `git log <that-commit>..HEAD -- <the primitive's source file(s)>`, plus the
-   corresponding `gallery/main.ts` and `gallery.html` entries in the host app (config or markup
-   changes there can move pixels just as much as the component's own source).
-5. Read each candidate commit's diff and confirm — don't assume — that it explains the _specific_
-   delta observed. A commit merely "touching" the file is not evidence; the diff has to visibly
-   produce that pixel change.
-6. If nothing in the primitive's own source explains the delta, suspect a **cross-component CSS
-   leak** before concluding "probably fine": a global selector scoped by bare ARIA role or attribute
-   (e.g. an `index.css` rule like `[role='grid'] [role='columnheader']` written for one component)
-   can silently style any other component that shares the same role, with no import or reference
-   between them to grep for. A virtual-list header rule, for example, also matches the date-picker's
-   calendar grid, which legitimately uses `role="grid"` per the WAI-ARIA APG pattern. That is a real
-   regression, not drift: fix it at the CSS selector, never re-baseline it.
-7. Only regenerate the baselines confirmed as intended changes, scoped to exactly those entries
-   (`--update-snapshots -g "<entry names>"`) — never a blanket re-run of the whole suite, which would
-   silently swallow an unrelated regression surfacing in the same pass.
-
-   Scoping mechanics, because the obvious command over-selects: `-g` matches the **full** test title
-   across **every** spec the config picks up, and `gallery-a11y`/`gallery-usability` carry tests with
-   the _same_ titles as the visual ones. Pass `gallery-visual.spec.ts` as a positional file
-   filter, anchor each alternative with `$`, and confirm the selection with `--list` (it must print
-   the exact count you diagnosed) **before** passing `--update-snapshots`.
-
-If a component's styling changed in several unrelated commits between baseline regenerations, no
-single-run diff will separate them cleanly; expect step 5 to take real time for anything beyond a
-one-commit gap.
-
-**Working on a tree whose baselines are already red — sequence the commits, don't weaken the
-gate.** The `gallery-visual-drift` check requires any change to a watched file
-(`packages/ui/tokens.css`, `packages/ui/tokens.json`, the host app's `index.css`) to carry a
-companion baseline touch, and both of its documented remedies assume the suite is green: regenerating
-would sweep the unrelated reds into your diff, and an exceptions-ledger row demands a full
-regeneration that produces zero changes, which an already-red tree cannot produce. Do not bypass the
-hook or loosen the gate; land the work in **two commits, in this order**:
-
-1. **Regenerate the unrelated reds on their own**, touching nothing else, with the ±1 diagnosis for
-   each recorded in the commit message. This commit changes only files under
-   `gallery-visual.spec.ts-snapshots/`, so it is reviewable as exactly what it is, and
-   `git status` afterwards must show the entry count you diagnosed and nothing more.
-2. **Then make the real change.** Its baseline touch is now the only one in the diff, the gate reads
-   it correctly, and a reviewer can see which pixels your change moved.
-
-The gate is deliberately coarse (see its own header); the ordering is what makes it read correctly.
-
-**A third category: a red baseline with no regression behind it.** This category has **two
-mechanisms**: 1px clip-rectangle rounding (the dominant one) and local Chromium/Playwright
-rendering-version drift. They are documented together because they share a disposition (diagnose,
-confirm nothing shipped moved, re-baseline) and because they **co-occur in the same entry**.
-
-**A commit touching a file is not evidence it moved a pixel.** Before blaming a token/CSS commit,
-diff only the declarations that matter (e.g. the `--token: oklch(...)` lines of
-`packages/ui/tokens.css`). A commit that adds a header comment or reorders prose changes no value.
-
-**Rendering-version drift (anti-aliasing).** Diff `expected.png` against `actual.png` channel by
-channel (`PIL`/`Pillow` or equivalent), not by eye at thumbnail scale. The signature is: every flat,
-solid-fill interior pixel byte-identical, and every differing pixel on an anti-aliased edge (a
-rounded corner, a border, or a text glyph). A rounded `progress` bar can look as if the whole track
-changed color while only its top/bottom edge rows differ. A genuine CSS/token regression instead
-moves the color, position, or size of the UI chrome and shows up across a whole shape, not just its
-edges.
-
-**Clip-rectangle rounding.** Every gallery entry sits at a **fractional `y`** on a very tall page at
-DPR 1. Playwright rounds the element clip to integer device rows, so a small cumulative fractional
-layout change **anywhere upstream on the page** flips that rounding. The clip then either starts one
-row earlier or later (an exact translation of otherwise identical content) or spans one extra row (a
-size change). Nothing about the primitive itself has to change, and the entry that _caused_ the
-fractional shift is generally not the entry that goes red.
-
-The rounding flips either way depending on the fractional part, so the shift test must try **both**
-`±1`. The whole test, for equal-sized images (crop to the overlap, compare, try both directions):
-
-```python
-from PIL import Image, ImageChops
-
-expected, actual = Image.open("expected.png"), Image.open("actual.png")
-w, h = expected.size
-for d in (1, -1):  # both directions: the rounding flips either way
-    lo, hi = max(0, -d), min(h, h - d)
-    diff = ImageChops.difference(
-        expected.crop((0, lo, w, hi)), actual.crop((0, lo + d, w, hi + d))
-    )
-    print(d, sum(1 for px in diff.getdata() if any(px)))
-```
-
-**Why this misleads if you do not test for it.** A uniform 1px translation leaves flat interiors
-byte-identical _exactly as AA drift does_, so the flat-interior check returns a clean result for
-both and does not discriminate between them. And because clip rounding produces a **large**
-diff-pixel count from a **byte-identical** render, a reader who only knows about AA drift sees
-thousands of differing pixels, concludes "far too big to be AA drift," and suspects a regression in a
-render that did not move at all.
-
-**The safety check that makes a translation re-baselineable.** A shift is only benign if nothing
-entered or left the frame: the row _gained_ and the row _lost_ must both be page background, with no
-UI content clipped off and none revealed. Check those two rows explicitly before regenerating; a
-shift that drops or reveals a row of actual chrome is a clipping bug, not drift.
-
-- **Test the row for uniformity, not for a hardcoded background color.** Each theme has its own page
-  background (the Catppuccin themes are dark), so a check written against one light value flags clean
-  dark-theme entries. Allow ±1 per channel: edge rows can differ by exactly 1 LSB.
-- **Content that overflows the element's box is exempt, if the overflow is by design.** The `slider`
-  thumb is centred on the rail and hangs outside the container (`gallery-visual.spec.ts`'s density
-  block documents this overhang). Playwright clips to the bounding box, which never included the whole
-  thumb, and which single row of the overhang the clip catches is decided by the same rounding. That
-  is drift. The rule the check enforces is "no chrome that belongs inside the box left it", so before
-  calling a non-background edge row a clipping bug, confirm its pixels are not overflow from an
-  absolutely positioned or negatively offset child.
-
-**A size mismatch is a distinct failure mode, and it is immune to `maxDiffPixelRatio`.** When the
-clip spans one extra row, the two images differ in height. Playwright's `comparators.js` returns an
-error on `pixelsMismatchError || sizesMismatchError`, so a size change fails **unconditionally**:
-`playwright.ui-check.config.ts`'s `toHaveScreenshot: { maxDiffPixelRatio: 0.02 }` does not apply to
-it, and no tolerance would. Playwright also cannot render a diff image for mismatched sizes, so step
-1's "pull the diff PNG and name the delta in words" yields _nothing_. The missing diff PNG is the
-tell.
-
-**A size mismatch settles nothing by itself — measure the element, not the PNG.** Two images of
-different size tell you the ±1 shift test cannot run, and nothing more; they are evidence neither of
-drift nor of regression. **Decide a size mismatch on the element's own _fractional_ height, not on
-the PNG's integer height.** Playwright's clip is `enclosingIntRect` —
-`ceil(y + h - 1e-3) - floor(y + 1e-3)`, `playwright-core/lib/server/helper.js` — so for a
-**fractional** `h`, moving `y` alone changes the row span with nothing about the element changing.
-Measure `getBoundingClientRect()` live:
-
-- **`h` unchanged, `y` moved** → clip re-rounding. Drift; re-baseline once the gained/lost-row safety
-  check below passes.
-- **`h` changed** → a real geometry change. Name the commit or fix the CSS; never re-baseline it.
-
-**Compact-density entries are the ones that change size.** `--spacing: 0.2rem` (0.8 × 0.25rem) gives
-compact entries fractional heights, while comfortable entries measure whole pixels, so a comfortable
-entry can only _translate_ and only a compact one can change size. The usual cause is markup added
-**upstream on the page** that touches no primitive at all. To confirm, remove the suspected upstream
-entries from the live DOM and check that the committed baseline heights return exactly. When many
-baselines go red at once, sort the failures by their `gallery.html` line number before opening a
-single PNG: a clean boundary (everything below one line fails, everything above passes) is the
-signature of an upstream insertion; a scatter is not.
-
-**AA drift co-occurs with a shift — de-shift first, then classify the residual.** An entry can be a
-1px translation _plus_ genuine glyph anti-aliasing. After subtracting the translation, the residual
-has the AA signature described above: differences confined to text columns and edges, zero in flat
-interiors.
-
-**How to tell a regression from this whole category, in order:**
-
-1. Check whether the token/CSS commit actually changed values: `git diff <before>..<after> --
-   <file>`, isolated to the specific declarations (not "the file has commits since the baseline" —
-   that's necessary but not sufficient). A commit that only reformats or reorders is not a candidate
-   cause, no matter how recent.
-2. **De-shift before you classify anything.** Run the `±1` test from step 2 of the triage list above
-   and subtract any whole-image translation first, and treat a size mismatch as its own answer.
-   Flat-interior equality **does not discriminate** between a translation and AA drift — both leave
-   interiors byte-identical — so running step 3 against a comparison that still contains a shift
-   yields a confident wrong answer.
-3. If a real value change exists, inspect the (de-shifted) diff at the pixel level, not just by eye
-   at thumbnail scale: sample flat interior pixels of the affected shape/text block and compare RGB
-   values directly. Identical interior pixels with differences confined to edges/glyphs point to
-   rendering drift; differing interior pixels point to a genuine regression.
-4. Neither mechanism is fixed by editing source — there is no token or CSS change that makes a
-   different Chromium build anti-alias identically to an older one, and none that un-rounds a
-   fractional clip rectangle. The correct response is to regenerate the affected baselines (after
-   confirming via steps 1–3 that nothing shipped actually moved, and via the gained/lost-row check
-   that nothing was clipped), not to hunt for a CSS cause that isn't there.
-
-**Proving the absence of a hidden regression across the whole suite.** Per-entry triage scales
-badly past a handful of failures, and it says nothing about the entries that _passed_: a genuine
-regression sitting just under the tolerance is invisible to it. Score every baseline instead:
-compare all of them at zero tolerance, then divide each entry's differing-pixel count by its own
-`0.02 × w × h` budget. A continuum of ratios straddling 1.0 with no gap at the boundary is the
-signature of one uniform drift population being cut by a tolerance; a localised regression instead
-shows a cluster of large ratios separated by a clear gap from everything else. Run this before
-re-baselining in bulk: it is the cheapest available evidence that a bulk regeneration is not
-swallowing something.
-
-This category has no code fix and cannot be prevented by review: a `^`-range `@playwright/test`
-dependency (or a locally cached Chromium/headless-shell binary changing under an unrelated
-`pnpm install`/`playwright install`) can invalidate every baseline with no application code
-touched. The `gallery-visual-drift` check targets the other failure mode: a token/shared-CSS
-value change landing with no companion baseline update in the same diff, which does have an
-in-commit fix. It does not detect either mechanism in this category; clip rounding in particular has
-no watched file to key off, since the fractional shift originates elsewhere on the page. Only the
-full screenshot run plus this diagnostic can.
-
-**A watched file can change with a _proven_ zero pixel impact**: a full update of the rendered baselines
-(`--update-snapshots=all`) regenerates every baseline byte-identical, so there is no companion touch
-to commit (for example, moving a rule from `[data-checked]`/`[data-state]` selectors to `:state()`
-changes the DOM channel a rule matches on, not the rendered
-result). `scripts/gallery-visual-drift-exceptions.tsv` records exactly that case: a row pairs the
-watched file's path with a SHA-256 of the exact content proven zero-impact, so the gate accepts it
-in place of a baseline touch. The row is self-scoping — it matches only that exact content, so any
-later, unverified edit to the same file stops matching automatically and must earn its own
-companion touch (or its own new row) like any other change; see the ledger's own header for the
-earn-a-row procedure. This is narrower than it sounds: it does not exempt a _file_ from the gate,
-only one specific, already-verified version of it.
-
-The same suite also runs `gallery-usability.spec.ts`, which turns objective rendered criteria
-into measurements: page-level reflow at narrow/short viewports, long/localized-content clipping,
-24px pointer targets, visible keyboard focus, forced-colors state/focus, and rendered ARIA state.
-Actual screen-reader speech quality, physical-device keyboard/autofill behavior, and subjective copy
-clarity remain manual checks; they are not approximated by brittle browser assertions.
+This repository has no screenshot (visual-regression) test: no committed baselines, no
+`toHaveScreenshot()`, and no gate that ties a token change to a baseline update. A change that moves
+pixels without failing one of the checks above is caught only in review. jsdom and happy-dom have no
+layout engine, so a unit test cannot stand in for any of these checks.
 
 ### Adding a new primitive to the gallery
 
-1. Add a section to the host app (`<section data-gallery-section="...">` with a
-   `data-gallery-entry="..."` container).
-2. In the host app's `gallery/main.ts`, import the element (a real side-effect import if it
-   self-registers via `customElements.define`, per the element-registration-safety convention) and mount it into
-   the new container — no store/auth/routing dependency allowed; if a primitive needs one, it belongs in the SPA,
-   not the gallery.
-3. Add its screenshot test(s) to `gallery-visual.spec.ts` (loop over `PRIMITIVE_THEMES` for the 5-theme
-   matrix, or `COMPOSED_SURFACE_THEMES` if it is a composed surface) and its axe scan to
-   `gallery-a11y.spec.ts`, scoped to the new container via `.include(...)`.
-4. Run `ui-check` locally; on first run it creates new baseline screenshots — review them, then commit.
-
-If the bundled Playwright browser is unavailable, set
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible local Chromium executable before running the
-same gate. `PLAYWRIGHT_UI_CHECK_PORT` selects an alternate isolated gallery port when 5199 is
-already occupied.
+Add one file, `examples/gallery/src/sections/<id>.ts`, as "Adding a section" in
+`examples/gallery/README.md` describes. Every file in that directory is rendered and checked; there
+is no list to update. Give each control that opens an overlay a `data-gallery-open` attribute (and
+`data-gallery-close` when Escape does not close the overlay) so that `pnpm check:gallery` opens it.
+To check one section quickly: `pnpm check:gallery --section <id> --theme light`.
 
 ## Forced-colors policy
 
 StateBloom is authored for `forced-colors: active` (Windows High Contrast and equivalents), not only tested for
-it: each covered component carries an explicit forced-colors rule, and
-`gallery-usability.spec.ts`'s "forced-colors mode preserves focus and state without color alone" test checks the
-result. This section is the policy; the implementation lives at the call sites cited below, not in one central
-file (see "Where the rules live," below).
+it: each covered component carries an explicit forced-colors rule. `pnpm check:gallery` renders the
+gallery with forced colors emulated and checks the focus outline of every control Tab reaches (see
+"Focus indicators," below); the state channels are checked by unit tests of the classes each component
+emits, and no browser check renders them. This section is the policy; the implementation lives at the
+call sites cited below, not in one central file (see "Where the rules live," below).
 
 ### What forced-colors actually does
 
@@ -950,14 +710,12 @@ every rule adds a non-color channel instead of opting out of forced-colors. A ch
 
 ### What's covered, and what isn't
 
-Covered (policy + implementation + a unit or e2e assertion, per component): tabs (selected,
+Covered (policy + implementation + a unit assertion on the emitted classes, per component): tabs (selected,
 disabled), input (invalid), virtual-list rows (selected, cursor), date-picker (selected day,
 invalid trigger), slider (dragging), the compound controls radio-group/toggle-group/accordion
 (disabled, and radio-group/toggle-group's checked/pressed equivalent of "selected"), and the
 status surfaces: badge, card (both via the shared tone table), error-state (both variants), and
-toast (error/success). `gallery-usability.spec.ts`'s "forced-colors mode preserves focus and state
-without color alone" test sweeps all of the above, comparing each state element's non-color-adjusted
-channels against a non-state sibling (or, for the slider's transient drag state, against its own
-pre-drag snapshot) and naming the failing component+state in the assertion message.
+toast (error/success). No browser check in this repository renders these states under forced colors;
+`pnpm check:gallery`'s forced-colors pass covers the focus outline only.
 
 Not covered: accordion's own open/closed `data-state`, and any component not listed above.

@@ -22,7 +22,8 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     Every primitive StateBloom ships is built to one accessibility bar: keyboard operation, visible
     focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced colors and text spacing. Unit
     tests check what a DOM without layout can show, and <code>pnpm check:gallery</code> runs an axe
-    scan of the component gallery in a real browser in eight themes. This page is about the
+    scan of the component gallery in a real browser in eight themes and measures its forced-colors
+    focus outlines, target sizes and text spacing. This page is about the
     components <em>you</em> write with <code>defineView</code>: how to build them to the same bar,
     and how to test that they meet it. Each rule below names the test in this repository that
     proves StateBloom's own code follows it, or says that no automated check does.
@@ -150,8 +151,9 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <code>packages/view/src/overlays/menu-element.a11y.test.ts</code> — "closes on Escape and
     restores focus to the trigger". For the visible focus indicator, <code>checkbox.a11y.test.ts</code>
     in <code>packages/ui/src</code> checks "exposes a visible focus ring via focus-visible: utilities",
-    which is a check of the class names; no automated check in this repository measures a rendered
-    focus indicator. In the scaffold: "is reached with Tab and opened with Enter, which moves focus
+    which is a check of the class names. <code>pnpm check:gallery</code> measures the rendered focus
+    outline of every control Tab reaches in the gallery with forced colors emulated. In the scaffold:
+    "is reached with Tab and opened with Enter, which moves focus
     into the named field" and "saves on Enter, returns focus to Rename, and announces the new title".
   </p>
 
@@ -287,14 +289,13 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     of its eight themes and again with each overlay open, and checks that the page does not scroll
     horizontally at 320 CSS pixels in the light theme. With forced colors emulated, it presses Tab
     through the gallery and its overlays and checks that every focused control draws a focus
-    outline. It does not measure target size or text spacing. Those are covered only by unit tests
-    of the class names a primitive emits: "carries a focus-visible ring and the 24px block floor" in
-    <code>packages/ui/src/accordion.test.ts</code>, "gives every tone a forced-colors border-style
-    class, and no two tones share the same combination" in
-    <code>packages/ui/src/badge.a11y.test.ts</code>, and "uses a min-h utility (a floor), never a
-    fixed h-* utility, on the text addon segment" in
-    <code>packages/ui/src/input-group.a11y.test.ts</code>. For your own components, run axe
-    in a browser test, and check contrast with your real theme.
+    outline. It measures every interactive element on the page and in each overlay against a 24×24
+    CSS pixel target, and it applies the WCAG 1.4.12 text-spacing values and fails on text they cut
+    off or make overlap. The forced-colors rendering of states other than focus is covered only by
+    unit tests of the class names a primitive emits, such as "gives every tone a forced-colors
+    border-style class, and no two tones share the same combination" in
+    <code>packages/ui/src/badge.a11y.test.ts</code>. For your own components, run axe in a browser
+    test, and check contrast with your real theme.
   </p>
 
   <p>
