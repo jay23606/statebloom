@@ -103,6 +103,32 @@ class NoteCountForm extends FormAssociatedElement<{ id: string }, NoteDraft, big
 }
 defineFormElement('zz-restore-note-count-form', NoteCountForm);
 
+/** A {@link NoteForm} that counts its `serializeFormValue` calls. */
+class CountingNoteForm extends NoteForm {
+  public serializations = 0;
+  protected override serializeFormValue(draft: NoteDraft): string | null {
+    this.serializations += 1;
+    return super.serializeFormValue(draft);
+  }
+  public edit(note: string): void {
+    this.updateDraft({ note });
+  }
+}
+defineFormElement('zz-restore-counting-note-form', CountingNoteForm);
+
+/** A {@link CountingNoteForm} that opts out of restorable state and counts `restorableState` calls. */
+class UnrestoredNoteForm extends CountingNoteForm {
+  public restorableStateCalls = 0;
+  protected override restoresFormState(): boolean {
+    return false;
+  }
+  protected override restorableState(draft: NoteDraft, formValue: string | null): string | null {
+    this.restorableStateCalls += 1;
+    return super.restorableState(draft, formValue);
+  }
+}
+defineFormElement('zz-restore-unrestored-note-form', UnrestoredNoteForm);
+
 /** Submit `el`'s own `<form>`. `handleSubmit` stores the form value before its first `await`. */
 function submitOwnForm(el: HTMLElement): void {
   el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -190,6 +216,34 @@ describe('setFormValue restorable state', () => {
     el.configuration = { id: '1' };
     const saved = JSON.stringify({ note: '', tags: ['a'] });
     expect(calls.at(-1)).toEqual([saved, saved]);
+  });
+
+  it('FormAssociatedElement serialises the draft once per edit for both value and state', () => {
+    const calls = recordFormValues();
+    const el = document.createElement('zz-restore-counting-note-form') as CountingNoteForm;
+    document.body.append(el);
+    el.configuration = { id: '1' };
+    el.serializations = 0;
+
+    el.edit('typed');
+
+    expect(el.serializations).toBe(1);
+    const saved = JSON.stringify({ note: 'typed', tags: ['a'] });
+    expect(calls.at(-1)).toEqual([saved, saved]);
+  });
+
+  it('a form whose restoresFormState() is false stores no state and ignores one handed back', () => {
+    const calls = recordFormValues();
+    const el = document.createElement('zz-restore-unrestored-note-form') as UnrestoredNoteForm;
+    document.body.append(el);
+    el.configuration = { id: '1' };
+    el.edit('typed');
+
+    expect(calls.at(-1)).toEqual([JSON.stringify({ note: 'typed', tags: ['a'] }), null]);
+    expect(el.restorableStateCalls).toBe(0);
+
+    el.formStateRestoreCallback(JSON.stringify({ note: 'restored' }), 'restore');
+    expect(el.draftNote).toBe('typed');
   });
 
   it('FormAssociatedElement passes restorableState as state while the submission value is kept', async () => {

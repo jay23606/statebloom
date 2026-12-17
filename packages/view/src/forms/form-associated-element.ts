@@ -415,12 +415,16 @@ export abstract class FormAssociatedElement<
   private readonly internals = attachFormInternals(this);
   private configurationValue: Configuration | null = null;
   private draftValue: Draft | null = null;
+  // `isDirty`, computed at its first read after the draft or the baseline was last written.
+  private dirtyValue: boolean | undefined;
   private formValue: string | null = null;
   private initialDraftValue: Draft | null = null;
   private readOnlyValue = false;
   // State the browser restored (history/session restore, autofill) before the draft existed; applied
   // when `configuration` first builds the draft.
   private pendingRestoredState: { readonly state: string | null } | null = null;
+  // The restorable state `syncFormValue` last stored, stored again beside the commit value on submit.
+  private restorableStateValue: string | null = null;
   private validationMessage = '';
   private readonly validationIssuesByField = new Map<string, string>();
   // Fields that currently validate live ("reward early, punish late"): a field enters this set the
@@ -479,19 +483,22 @@ export abstract class FormAssociatedElement<
   }
 
   /** Form-level unsaved-changes flag: true when the current draft differs from the
-   * `initialDraftValue` snapshot taken by the `configuration` setter. Computed on read rather than
-   * cached: `requestRender()` re-renders on every draft/config mutation, so a getter stays correct
-   * with no extra invalidation surface. The comparison is structural over the values the snapshot's
-   * `structuredClone` preserves (`Map`, `Set`, `Date`, bigint, nested objects and arrays), and
-   * serialises nothing. There is no field-level dirty tracking: `Draft` carries no per-field key
-   * enumeration (unlike `validationIssuesByField`, which works because Zod's `issue.path` names the
-   * failing field), and adding one would thread new generic constraints through every subclass's
-   * `Draft` type. */
+   * `initialDraftValue` snapshot taken by the `configuration` setter. Computed at the first read
+   * after the draft or that baseline is replaced (`updateDraft`, `setDraft`, `rebaseDraft`,
+   * `resetDraft`, a new `configuration`) and cached until the next replacement, so a render that
+   * changes neither (a blur, a submit state, a locale refresh) does not compare again. The draft is
+   * replaced, never mutated in place, so the cache cannot go stale. The comparison is structural
+   * over the values the snapshot's `structuredClone` preserves (`Map`, `Set`, `Date`, bigint, nested
+   * objects and arrays), and serialises nothing. There is no field-level dirty tracking: `Draft`
+   * carries no per-field key enumeration (unlike `validationIssuesByField`, which works because
+   * Zod's `issue.path` names the failing field), and adding one would thread new generic
+   * constraints through every subclass's `Draft` type. */
   public get isDirty(): boolean {
     if (!this.draftValue || !this.initialDraftValue) {
       return false;
     }
-    return !draftValuesEqual(this.draftValue, this.initialDraftValue);
+    this.dirtyValue ??= !draftValuesEqual(this.draftValue, this.initialDraftValue);
+    return this.dirtyValue;
   }
 
   public set configuration(value: Configuration) {
@@ -514,6 +521,7 @@ export abstract class FormAssociatedElement<
     const initialDraft = this.createDraft(value);
     this.initialDraftValue = structuredClone(initialDraft);
     this.draftValue = this.restoredDraftOver(initialDraft);
+    this.dirtyValue = undefined;
     this.touchedFields.clear();
     this.clearValidation();
     this.syncFormValue();
@@ -566,7 +574,7 @@ export abstract class FormAssociatedElement<
     state: File | FormData | string | null,
     _mode: 'autocomplete' | 'restore'
   ): void {
-    if (state !== null && typeof state !== 'string') {
+    if ((state !== null && typeof state !== 'string') || !this.restoresFormState()) {
       return;
     }
     if (!this.draftValue) {
@@ -607,6 +615,7 @@ export abstract class FormAssociatedElement<
       return;
     }
     this.draftValue = structuredClone(this.initialDraftValue);
+    this.dirtyValue = undefined;
     this.touchedFields.clear();
     this.clearValidation();
     this.syncFormValue();
@@ -808,14 +817,28 @@ export abstract class FormAssociatedElement<
   /**
    * The state handed to the browser beside the submission value
    * (`ElementInternals.setFormValue(value, state)`), which it persists with the session-history entry
-   * and gives back through `formStateRestoreCallback` ({@link restoreDraft}). Defaults to
-   * {@link serializeFormValue}. Return `null` for a value that must never be persisted, such as a
+   * and gives back through `formStateRestoreCallback` ({@link restoreDraft}). `formValue` is what
+   * {@link serializeFormValue} just returned for `draft`, and the default returns it, so the draft is
+   * serialised once per change. Return `null` for a value that must never be persisted, such as a
    * password or a one-time code: the browser then stores nothing for this control, while the
-   * submission value is unchanged. Re-read after every draft change, configuration push and submit,
-   * so it may depend on `currentConfiguration`.
+   * submission value is unchanged. Re-read after every draft change and configuration push, so it
+   * may depend on `currentConfiguration`; a submit stores the last result again. Not called while
+   * {@link restoresFormState} returns `false`.
    */
-  protected restorableState(draft: Draft): string | null {
-    return this.serializeFormValue(draft);
+  protected restorableState(_draft: Draft, formValue: string | null): string | null {
+    return formValue;
+  }
+
+  /**
+   * Whether this form hands the browser a restorable state at all. Return `false` for a form whose
+   * draft should never come back on Back, tab reopen, session restore or autofill: the browser is
+   * then given no state ({@link restorableState} is not called, so a costly one is not computed on
+   * each edit) and a state it hands back anyway, one stored before, is ignored. The submission value
+   * is unchanged. Default `true`. Read at every draft change and configuration push, so it may
+   * depend on `currentConfiguration`.
+   */
+  protected restoresFormState(): boolean {
+    return true;
   }
 
   /**
@@ -841,6 +864,7 @@ export abstract class FormAssociatedElement<
    * re-validated, so its error clears as it is fixed or returns while it is still invalid. */
   protected updateDraft(patch: Partial<Draft>): void {
     this.draftValue = { ...this.draft, ...patch };
+    this.dirtyValue = undefined;
     const showsErrors = this.validationMessage !== '' || this.validationIssuesByField.size > 0;
     if (showsErrors) {
       for (const field of Object.keys(patch)) {
@@ -861,6 +885,7 @@ export abstract class FormAssociatedElement<
 
   protected setDraft(value: Draft): void {
     this.draftValue = value;
+    this.dirtyValue = undefined;
     this.clearValidation();
     this.refreshTouchedValidation();
     this.syncFormValue();
@@ -877,6 +902,7 @@ export abstract class FormAssociatedElement<
    */
   protected rebaseDraft(baseline: Draft, draft: Draft): void {
     this.initialDraftValue = structuredClone(baseline);
+    this.dirtyValue = undefined;
     this.setDraft(draft);
   }
 
@@ -984,7 +1010,7 @@ export abstract class FormAssociatedElement<
 
     this.clearValidation();
     this.formValue = this.serializeCommitValue(parsed.data);
-    this.internals.setFormValue(this.formValue, this.restorableState(this.draft));
+    this.internals.setFormValue(this.formValue, this.restorableStateValue);
     this.submitting = true;
     this.requestRender();
     const configuration = this.currentConfiguration;
@@ -1253,7 +1279,9 @@ export abstract class FormAssociatedElement<
   private syncFormValue(): void {
     const draft = this.draftValue;
     this.formValue = draft ? this.serializeFormValue(draft) : null;
-    this.internals.setFormValue(this.formValue, draft ? this.restorableState(draft) : null);
+    this.restorableStateValue =
+      draft && this.restoresFormState() ? this.restorableState(draft, this.formValue) : null;
+    this.internals.setFormValue(this.formValue, this.restorableStateValue);
   }
 }
 

@@ -448,13 +448,18 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   }
 
   /** The draft without its secret fields: they are submitted, but never handed to the browser as
-   * restorable state (the nested `<sb-input>` withholds its own copy for the same reason). */
-  protected override restorableState(draft: DeclarativeDraft): string | null {
+   * restorable state (the nested `<sb-input>` withholds its own copy for the same reason). Without a
+   * secret field this is the submission value already serialised; with one, the remaining fields
+   * are serialised once more. */
+  protected override restorableState(
+    draft: DeclarativeDraft,
+    formValue: string | null
+  ): string | null {
     const secrets = this.#secretFields();
     if (secrets.length === 0) {
-      return super.restorableState(draft);
+      return formValue;
     }
-    return super.restorableState(
+    return this.serializeFormValue(
       Object.fromEntries(Object.entries(draft).filter(([name]) => !secrets.includes(name)))
     );
   }

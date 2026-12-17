@@ -918,10 +918,13 @@ once. A field behind a show/hide-password toggle is `type: 'text'` while reveale
 `autocomplete: 'current-password'` or `'new-password'` to keep it secret in both states.
 
 A subclass of `FormAssociatedElement` chooses its own restorable state by overriding the protected
-`restorableState(draft)` hook (it defaults to `serializeFormValue(draft)`; return `null` to store
-nothing) and reads it back in `restoreDraft(draft, state)`. `input`, `input-otp` and `textarea`
-submit the raw string, so they do not use that default: `input` and `textarea` store the serialised
-draft as their state, and `input-otp` stores none.
+`restorableState(draft, formValue)` hook and reads it back in `restoreDraft(draft, state)`. The
+default returns `formValue`, the `serializeFormValue(draft)` result the submission value was just
+built from, so the draft is serialised once per edit; return `null` to store nothing. A form whose
+draft should never be restored overrides `restoresFormState()` to return `false`: the browser is
+given no state, `restorableState` is not called, and a state handed back is ignored. `input`,
+`input-otp` and `textarea` submit the raw string, so they do not use the default: `input` and
+`textarea` store the serialised draft as their state, and `input-otp` stores none.
 
 ## `checkboxGroup`: form participation
 
