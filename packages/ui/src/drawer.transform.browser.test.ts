@@ -63,9 +63,9 @@ const corner = () => {
 };
 const moved = (from, to) => from.left !== to.left || from.top !== to.top;
 // Frames the slide-in until the dialog has stopped moving: resolves once its corner has held still for
-// five frames, and, when motion is expected, only after it has been seen moving. The slide is driven
-// by the animation library, which may write the transform each frame rather than hand the engine a
-// keyframe animation, so the animation list cannot say when it is over; the geometry can.
+// five frames, and, when motion is expected, only after it has been seen moving. The geometry, not
+// the element's animation list, says when the slide is over, so the check does not depend on how the
+// drawer drives it.
 window.settleDrawer = async (expectMotion) => {
   let last = corner();
   let slid = false;
@@ -81,7 +81,7 @@ window.settleDrawer = async (expectMotion) => {
     }
     last = now;
     if (still >= 5 && (slid || !expectMotion)) {
-      // The drawer drops its transform a frame after the slide ends.
+      // A few more frames, so a transform left behind after the slide would show.
       for (let extra = 0; extra < 3; extra += 1) await frame();
       return slid;
     }

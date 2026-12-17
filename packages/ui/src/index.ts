@@ -90,7 +90,7 @@ export * from './date-picker.js';
 export * from './dialog.js';
 // `drawer()`: the Drawer/Sheet slide-in panel primitive, composing the same `OverlayElement`
 // `dialog()` does, plus a `placement` axis on `OverlayConfiguration` and a direction-aware enter
-// animation through the owned `AnimationController`. See `drawer.ts`'s file header for the
+// and exit slide through native `Element.animate`. See `drawer.ts`'s file header for the
 // anchor-naming, one-primitive-vs-two, sizing, and motion decisions.
 export * from './drawer.js';
 // `input.js` also exports `InputAddon` and the `prefixAddon`/`suffixAddon` fields on

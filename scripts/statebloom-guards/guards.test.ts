@@ -81,11 +81,17 @@ describe('layout-animations', () => {
     'packages/ui/variants.css':
       '.a {\n  transition: opacity 150ms,\n    transform 150ms;\n  min-width: 0;\n}\n',
     'packages/view/src/a.ts': "export const c = 'transition-[opacity] transition-[min-height]';\n",
+    // `inset` as a box-shadow value, not a property; `background-size` is paint-only.
+    'packages/ui/paint.css':
+      '.p { transition: background-size 1s; }\n@keyframes ring {\n  to { box-shadow: inset 0 0 0 1px red; }\n}\n',
+    // A composited keyframe object, and a layout one named only in a comment.
+    'packages/ui/src/slide.ts':
+      "// el.animate({ height: [0, 10] }) would re-run layout\nexport const run = (el: Element) =>\n  el.animate({ transform: ['none', 'scale(2)'] }, { duration: 200, easing: 'ease' });\n",
     // Generated from the sources: not scanned.
     'packages/ui/styles.css': '.w { transition-property: width; }\n',
   };
 
-  it('passes composited transitions, min/max sizes and the generated stylesheet', () => {
+  it('passes composited transitions and keyframes, min sizes and the generated stylesheet', () => {
     expect(guard('layout-animations', ['--root', fixture(ok)]).status).toBe(0);
   });
 
@@ -109,6 +115,36 @@ describe('layout-animations', () => {
       'a Tailwind transition utility',
       'packages/ui/src/x.ts:1',
       "export const c = 'transition-[height]';\n",
+    ],
+    [
+      'a max- size transition',
+      'packages/ui/x.css:1',
+      '.b { transition: max-height 200ms ease; }\n',
+    ],
+    [
+      'a grid-template transition',
+      'packages/ui/x.css:1',
+      '.b { transition-property: opacity, grid-template-rows; }\n',
+    ],
+    [
+      'a logical inset in a keyframes block',
+      'packages/view/src/x.css:1',
+      '@keyframes slide {\n  from { inset-inline-start: 0; }\n}\n',
+    ],
+    [
+      'a Tailwind logical size utility',
+      'packages/ui/src/x.ts:1',
+      "export const c = 'transition-[opacity,inline-size]';\n",
+    ],
+    [
+      'a camelCase key in an .animate( keyframe object',
+      'packages/ui/src/x.ts:2',
+      "export const run = (el: Element) =>\n  el.animate([{ maxHeight: '0px' }, { maxHeight: '10px' }], 200);\n",
+    ],
+    [
+      'a quoted kebab-case key in an animate( call',
+      'packages/view/src/x.ts:1',
+      "animate(\n  el,\n  { 'block-size': ['0px', '10px'] },\n  { duration: 0.2 }\n);\n",
     ],
   ])('fails on %s animating a layout property', (_label, at, content) => {
     const result = guard('layout-animations', [
@@ -360,10 +396,16 @@ describe('docs-site-build-output', () => {
         'gallery/index.html',
         ...[
           ...MIRRORS,
+          'api/view/anchor',
+          'api/view/announcer',
+          'api/view/context',
           'api/view/forms',
           'api/view/latency-budget',
           'api/view/overlays',
           'api/view/signals',
+          'api/view/table',
+          'api/view/view',
+          'api/view/virtual-list',
         ].map((s) => `${s}.md`),
       ]
         .map((f) => [`site/dist/${f}`, 'content\n'])
@@ -588,49 +630,104 @@ describe('lit-analyzer', () => {
 });
 
 describe('size-budget', async () => {
-  const { evaluateBudget, parseBudget, suggestedBudget } = await import('./size-budget.mjs');
+  const { evaluateBudget, parseBudget, resolveExport, suggestedBudget } =
+    await import('./size-budget.mjs');
+  const where = '"./view" in packages/view/size-budget.json';
+  const file = 'packages/view/size-budget.json';
 
   it('passes under the budget, inside the slack', () => {
-    expect(evaluateBudget(15_067, 15_850).ok).toBe(true);
+    expect(evaluateBudget(15_067, 15_850, where).ok).toBe(true);
   });
 
   it('passes exactly at the budget', () => {
-    expect(evaluateBudget(15_850, 15_850).ok).toBe(true);
+    expect(evaluateBudget(15_850, 15_850, where).ok).toBe(true);
   });
 
-  it('fails over the budget, naming the size, the budget and the difference', () => {
-    const { ok, message } = evaluateBudget(15_851, 15_850);
+  it('fails over the budget, naming the size, the budget, the difference and the entry', () => {
+    const { ok, message } = evaluateBudget(15_851, 15_850, where);
     expect(ok).toBe(false);
     expect(message).toContain('15,851');
     expect(message).toContain('15,850');
     expect(message).toContain('1 over');
+    expect(message).toContain(where);
   });
 
   it('passes at the edge of the slack and fails one byte past it', () => {
-    expect(evaluateBudget(10_000, 11_000).ok).toBe(true);
-    const far = evaluateBudget(10_000, 11_001);
+    expect(evaluateBudget(10_000, 11_000, where).ok).toBe(true);
+    const far = evaluateBudget(10_000, 11_001, where);
     expect(far.ok).toBe(false);
     expect(far.message).toContain(String(suggestedBudget(10_000).toLocaleString('en-US')));
   });
 
   it('suggests the size plus 5%, rounded up to 50 bytes, and that value passes', () => {
     expect(suggestedBudget(15_067)).toBe(15_850);
-    expect(evaluateBudget(15_067, suggestedBudget(15_067)).ok).toBe(true);
+    expect(evaluateBudget(15_067, suggestedBudget(15_067), where).ok).toBe(true);
   });
 
-  it('reads a valid budget file', () => {
-    expect(parseBudget('{"entryGzipBytes": 15850}')).toBe(15_850);
+  it('reads a budget per entry point', () => {
+    expect(parseBudget('{"entries": {".": 70700, "./view": 15850}}', file)).toEqual(
+      new Map([
+        ['.', 70_700],
+        ['./view', 15_850],
+      ])
+    );
   });
 
   it.each([
     ['invalid JSON', '{'],
     ['a missing key', '{}'],
-    ['a string', '{"entryGzipBytes": "15850"}'],
-    ['a fraction', '{"entryGzipBytes": 1.5}'],
-    ['zero', '{"entryGzipBytes": 0}'],
-    ['a negative number', '{"entryGzipBytes": -1}'],
+    ['the old single-entry shape', '{"entryGzipBytes": 15850}'],
+    ['no entry', '{"entries": {}}'],
+    ['a key that is not a subpath', '{"entries": {"view": 15850}}'],
+    ['a string', '{"entries": {"./view": "15850"}}'],
+    ['a fraction', '{"entries": {"./view": 1.5}}'],
+    ['zero', '{"entries": {"./view": 0}}'],
+    ['a negative number', '{"entries": {"./view": -1}}'],
     ['null', 'null'],
   ])('rejects a malformed budget file: %s', (_name, text) => {
-    expect(() => parseBudget(text)).toThrow(/size-budget\.json/);
+    expect(() => parseBudget(text, file)).toThrow(/size-budget\.json/);
+  });
+
+  it('resolves a subpath through an exact exports key or a * pattern', () => {
+    const exportsMap = {
+      '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+      './tokens.css': './tokens.css',
+      './*': { types: './dist/*.d.ts', default: './dist/*.js' },
+    };
+    expect(resolveExport(exportsMap, '.')).toBe('./dist/index.js');
+    expect(resolveExport(exportsMap, './tokens.css')).toBe('./tokens.css');
+    expect(resolveExport(exportsMap, './input')).toBe('./dist/input.js');
+    expect(resolveExport({ '.': './dist/index.js' }, './input')).toBeUndefined();
+  });
+
+  // A tree with both packages' budget files, measured for real.
+  const budgetTree = (uiBudget: string) =>
+    fixture({
+      'packages/view/package.json': JSON.stringify({
+        name: '@statebloom/view',
+        exports: { './view': { default: './dist/view.js' } },
+      }),
+      'packages/view/dist/view.js': 'export const view = 1;\n',
+      'packages/view/size-budget.json': '{"entries": {"./view": 1000000}}',
+      'packages/ui/package.json': JSON.stringify({
+        name: '@statebloom/ui',
+        exports: { './*': { default: './dist/*.js' } },
+      }),
+      'packages/ui/dist/input.js': 'export const input = 1;\n',
+      'packages/ui/size-budget.json': uiBudget,
+    });
+
+  it('measures every budgeted entry, and fails naming the one over its budget', () => {
+    const result = guard('size-budget', ['--root', budgetTree('{"entries": {"./input": 1}}')]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain('size-budget: @statebloom/view/view: budget too loose');
+    expect(result.out).toContain('size-budget: @statebloom/ui/input: over budget');
+    expect(result.out).toContain('"./input" in packages/ui/size-budget.json');
+  });
+
+  it('cannot run on a budgeted subpath the package does not export', () => {
+    const result = guard('size-budget', ['--root', budgetTree('{"entries": {".": 100}}')]);
+    expect(result.status).toBe(2);
+    expect(result.out).toContain('@statebloom/ui exports no "."');
   });
 });

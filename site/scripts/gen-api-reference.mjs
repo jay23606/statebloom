@@ -64,9 +64,15 @@ const NPM_PACKAGE_NAME = {
 // "discouraged... not for production", so this reference does not present it as a first-class entry
 // point.
 const RUNTIME_SUBPATHS = [
+  { entryRelative: 'src/view.ts', slug: 'view', summary: 'The lean authoring path: `defineView`, `signal`/`computed`/`effect`, the templating surface and the small helpers, without `AnchorController`, `AnimationController` or their packages.' },
   { entryRelative: 'src/signals.ts', slug: 'signals', summary: 'The reactivity core alone — `signal`/`computed`/`effect`/`batch`/`untrack`/`on` — for a consumer that wants reactivity without the renderer.' },
   { entryRelative: 'src/latency-budget.ts', slug: 'latency-budget', summary: 'The `measureBudget`/`assertWithinBudget` timing-budget gate, standalone and engine-free.' },
   { entryRelative: 'src/forms/index.ts', slug: 'forms', summary: 'The day-one form primitives — `field`/`fieldA11y`, `fieldArray`, `formErrorSummary`, `FormAssociatedElement`, `DeclarativeFormElement`.' },
+  { entryRelative: 'src/virtual-list.ts', slug: 'virtual-list', summary: 'The `createVirtualList` renderer and its types, without the rest of the root barrel.' },
+  { entryRelative: 'src/table-entry.ts', slug: 'table', summary: 'The headless `createTable` and its opt-in `applyTableQuery` row model.' },
+  { entryRelative: 'src/context.ts', slug: 'context', summary: 'The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`.' },
+  { entryRelative: 'src/announcer.ts', slug: 'announcer', summary: 'The screen-reader announcer: `announce`, `teardownAnnouncer` and their options and timing constants.' },
+  { entryRelative: 'src/anchor-controller.ts', slug: 'anchor', summary: 'Anchored positioning on its own: `AnchorController`, its engine and options, and `Placement`.' },
   { entryRelative: 'src/overlays/index.ts', slug: 'overlays', summary: 'The headless overlay shells — `OverlayElement`, `PopoverElement`, `TooltipElement`, `MenuElement`, `ToasterElement`, `ComboboxElement`, `SelectElement`.' },
 ];
 

@@ -63,7 +63,7 @@ export interface NodeInspection extends NodeRef {
 export interface GraphNode {
   readonly disposed?: boolean | undefined;
   readonly name?: string | undefined;
-  readonly observers?: ReadonlySet<GraphNode>;
+  readonly observers?: ReadonlySet<GraphNode> | undefined;
   readonly sources?: ReadonlySet<GraphNode>;
   readonly version?: number;
 }

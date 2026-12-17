@@ -6,8 +6,8 @@
 // rather than reimplementing it; what `drawer()` itself adds (the placement classes, the
 // direction-aware enter animation, the body shape) is asserted only here.
 import './test-setup.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { html, type DOMKeyframesDefinition } from '@statebloom/view';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { html } from '@statebloom/view';
 import {
   defineOverlay,
   OverlayElement,
@@ -53,9 +53,9 @@ function openDrawerShape(overrides: Partial<DrawerOptions> = {}): {
 
 /**
  * `drawer()` is the one primitive that opts in to `OverlayConfiguration.beforeClose`, so its
- * close is deferred until the exit animation resolves. Under jsdom (no WAAPI) the shared
- * `AnimationController` guard makes that an already-resolved handle, so draining the microtask queue
- * is sufficient: no timers, no fake clock.
+ * close is deferred until the exit animation resolves. Under jsdom (no WAAPI) the drawer's slide runs
+ * nothing and its promise is already resolved, so draining the microtask queue is sufficient: no
+ * timers, no fake clock.
  *
  * By contrast, `dialog()`'s assertions in this file and every test in `dialog.a11y.test.ts` set no
  * hook and assert synchronously.
@@ -267,11 +267,10 @@ describe('drawer() a11y', () => {
     });
   });
 
-  // AC2 ("respects prefers-reduced-motion"): per design_system_authoring.md §5c, reduced motion is
-  // honored at the engine seam (AnimationController's single guard), not re-decided here, so what
-  // this suite can and must prove is the behavior (opens, closes, node removed), under both a stubbed
-  // reduced-motion media query and jsdom's real environment (which has no WAAPI and so
-  // short-circuits every animation on its own; see drawer.ts's file header).
+  // AC2 ("respects prefers-reduced-motion"): the behavior (opens, closes, node removed), under both a
+  // stubbed reduced-motion media query and jsdom's real environment (which has no WAAPI, so the slide
+  // runs nothing on its own; see drawer.ts's file header). Whether a slide runs at all is asserted
+  // against a stubbed `Element.animate` in "the slide" below.
   describe('motion (reduced motion)', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -371,7 +370,7 @@ describe('drawer() a11y', () => {
   // The exit half. `OverlayElement`'s display utilities are `[open]`-gated, so a synchronous close
   // makes the surface `display: none` before any outside code runs, and no exit could be seen.
   // `drawer()` supplies an `OverlayConfiguration.beforeClose` hook that plays the mirror-image slide
-  // through the same `AnimationController` as the enter. What this suite can prove is the two
+  // the same way as the enter. What this suite can prove is the two
   // observable properties: the dialog is held open (i.e. painted) across the hook, and the keyframe
   // decision is the exact reverse of the enter's. The animation itself is unobservable under jsdom
   // (no WAAPI), so the rendered proof (a real non-identity transform mid-close, and node removal only
@@ -380,9 +379,9 @@ describe('drawer() a11y', () => {
     const PLACEMENTS = ['inline-start', 'inline-end', 'block-end'] as const;
     const DIRECTIONS = ['ltr', 'rtl'] as const;
 
-    /** `DOMKeyframesDefinition['transform']` is a union that also admits a single value, so narrow it
-     * rather than casting: a keyframe list that is not a two-frame array is itself a defect. */
-    const transformFrames = (keyframes: DOMKeyframesDefinition): unknown[] => {
+    /** `PropertyIndexedKeyframes['transform']` is a union that also admits a single value, so narrow
+     * it rather than casting: a keyframe list that is not a two-frame array is itself a defect. */
+    const transformFrames = (keyframes: PropertyIndexedKeyframes): unknown[] => {
       const { transform } = keyframes;
       if (!Array.isArray(transform)) {
         throw new Error('expected a two-frame transform keyframe list');
@@ -460,9 +459,8 @@ describe('drawer() a11y', () => {
       });
 
       it('closes and removes the node with prefers-reduced-motion set', async () => {
-        // Inherited from `AnimationController`'s single engine guard (design_system_authoring.md §5c),
-        // not re-decided here: `finished` is already resolved, so the close proceeds with no visible
-        // slide and the node is not stranded in the DOM waiting on an animation.
+        // The slide's promise is already resolved, so the close proceeds with no visible slide and
+        // the node is not stranded in the DOM waiting on an animation.
         vi.stubGlobal(
           'matchMedia',
           (query: string) =>
@@ -495,6 +493,114 @@ describe('drawer() a11y', () => {
       await settleExit();
       expect(() => handle.destroy()).not.toThrow();
       expect(document.body.querySelector('sb-overlay')).toBeNull();
+    });
+  });
+
+  // The slide itself, against a stubbed `Element.animate` (jsdom has none): each one records its
+  // keyframes and timing and hands back an animation whose `finished` the test settles.
+  describe('the slide', () => {
+    interface FakeAnimation {
+      abort: () => void;
+      cancel: Mock<() => void>;
+      finish: () => void;
+      readonly keyframes: unknown;
+      readonly options: unknown;
+      readonly target: Element;
+    }
+    let slides: FakeAnimation[] = [];
+
+    function stubMotion(reduced: boolean): void {
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) =>
+          ({
+            addEventListener: () => {},
+            matches: reduced,
+            media: query,
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList
+      );
+      Object.defineProperty(Element.prototype, 'animate', {
+        configurable: true,
+        value(this: Element, keyframes: unknown, options: unknown) {
+          const { promise: finished, resolve, reject } = Promise.withResolvers<void>();
+          const abort = (): void =>
+            reject(new DOMException('The animation was cancelled', 'AbortError'));
+          const slide: FakeAnimation = {
+            abort,
+            cancel: vi.fn(abort),
+            finish: () => resolve(),
+            keyframes,
+            options,
+            target: this,
+          };
+          slides.push(slide);
+          return { cancel: slide.cancel, finished };
+        },
+      });
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate');
+      vi.unstubAllGlobals();
+      slides = [];
+    });
+
+    it('slides the dialog in once, with the base motion token timing', () => {
+      stubMotion(false);
+      drawer({ onClose: () => {}, placement: 'inline-end', title: 'Panel' });
+      expect(slides).toHaveLength(1);
+      expect(slides[0]).toMatchObject({
+        keyframes: drawerEnterKeyframes('inline-end', 'ltr'),
+        options: { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+        target: dialogOf(),
+      });
+    });
+
+    it('runs no slide under prefers-reduced-motion, in or out', async () => {
+      stubMotion(true);
+      const { onClose } = openDrawerShape();
+      dialogOf().dispatchEvent(new Event('cancel'));
+      await settleExit();
+      expect(slides).toHaveLength(0);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('a close during the slide-in cancels it, and the dialog closes only when the exit ends', async () => {
+      stubMotion(false);
+      const { onClose } = openDrawerShape({ placement: 'block-end' });
+      const [enter] = slides;
+      dialogOf().dispatchEvent(new Event('cancel'));
+      expect(enter?.cancel).toHaveBeenCalledTimes(1);
+      expect(slides).toHaveLength(2);
+      expect(slides[1]?.keyframes).toEqual(drawerExitKeyframes('block-end', 'ltr'));
+
+      await settleExit();
+      expect(dialogOf().hasAttribute('open')).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+
+      slides[1]?.finish();
+      await settleExit();
+      expect(dialogOf().hasAttribute('open')).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('a cancelled exit (its `finished` rejects) still closes the dialog', async () => {
+      stubMotion(false);
+      const { onClose } = openDrawerShape();
+      slides[0]?.finish();
+      dialogOf().dispatchEvent(new Event('cancel'));
+      slides[1]?.abort();
+      await settleExit();
+      expect(dialogOf().hasAttribute('open')).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('destroy() cancels the slide in flight', () => {
+      stubMotion(false);
+      const handle = drawer({ onClose: () => {}, placement: 'inline-start', title: 'Panel' });
+      handle.destroy();
+      expect(slides[0]?.cancel).toHaveBeenCalledTimes(1);
     });
   });
 

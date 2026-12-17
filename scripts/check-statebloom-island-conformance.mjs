@@ -299,13 +299,40 @@ function addExportsMapEntries(importMapImports, specifier, manifest, urlPrefix) 
 }
 
 /**
+ * Maps each `@statebloom/ui/<module>` specifier the page's own module script imports to the file
+ * the manifest's `./*` pattern resolves it to. `addExportsMapEntries` skips patterns: an import map
+ * cannot express one (a trailing-slash entry cannot append `.js`), and mapping every module a
+ * pattern covers would list files the page never loads.
+ */
+function addPagePatternEntries(importMapImports, html, specifier, manifest, urlPrefix) {
+  for (const [, imported] of html.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)) {
+    if (!imported.startsWith(`${specifier}/`) || imported in importMapImports) continue;
+    const subpath = `./${imported.slice(specifier.length + 1)}`;
+    for (const [pattern, target] of Object.entries(manifest.exports ?? {})) {
+      const [prefix, suffix, ...rest] = pattern.split('*');
+      if (suffix === undefined || rest.length > 0) continue;
+      if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+      const resolved = resolveConditionalExportTarget(target);
+      if (!resolved) continue;
+      const match = subpath.slice(prefix.length, subpath.length - suffix.length);
+      const file = resolved.replace('*', match).replace(/^\.\//, '');
+      importMapImports[imported] = `${urlPrefix}${file}`;
+      break;
+    }
+  }
+}
+
+/**
  * The shipped page's own import map is replaced before the page runs, so nothing else would notice
  * it going stale. Its keys must be exactly `@statebloom/ui` and the closure's package names, and
- * a difference fails naming each specifier to add or remove.
+ * a difference fails naming each specifier to add or remove. The one other key it may hold is
+ * `@statebloom/ui/`, which resolves the `@statebloom/ui/<module>` subpaths on a CDN that applies
+ * the package's `exports` map itself.
  */
 function assertShippedImportMapMatchesClosure(shippedImports, closure) {
   const expected = new Set(['@statebloom/ui', ...closure.keys()]);
   const shipped = new Set(Object.keys(shippedImports));
+  shipped.delete('@statebloom/ui/');
   const missing = [...expected].filter((name) => !shipped.has(name));
   const extra = [...shipped].filter((name) => !expected.has(name));
   if (missing.length === 0 && extra.length === 0) return;
@@ -378,6 +405,13 @@ async function stageServerRoot(scratchRoot, uiTarballPath) {
     throw new Error(`${ISLAND_HTML_SRC} has no <script type="importmap"> block to rewrite`);
   }
   assertShippedImportMapMatchesClosure(JSON.parse(importMapMatch[1]).imports, closure);
+  addPagePatternEntries(
+    importMapImports,
+    originalHtml,
+    '@statebloom/ui',
+    uiManifest,
+    '/ui-package/package/'
+  );
   const rewrittenHtml = originalHtml.replace(
     importMapMatch[0],
     `<script type="importmap">${JSON.stringify({ imports: importMapImports })}</script>`

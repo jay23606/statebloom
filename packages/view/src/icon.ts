@@ -51,6 +51,7 @@ const ICON_SIZES: Record<IconSize, string> = {
   lg: 'size-6',
 };
 
+/** Options for {@link icon} and {@link iconClass}: the accessible name, extra classes and size. */
 export interface IconOptions {
   /**
    * Accessible name. When omitted (the default) the icon is `aria-hidden` decoration — correct when

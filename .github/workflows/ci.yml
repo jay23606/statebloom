@@ -176,8 +176,9 @@ jobs:
     #     issue, and SC 2.5.8 exceptions, are in scripts/gallery-check-exceptions.json.
     #   - smoke:create-statebloom packs the packages, scaffolds a new app with create-statebloom from
     #     those packs and runs it.
-    # check:size-budget bundles the built `@statebloom/view/view` entry and fails when its minified
-    # gzip size is over packages/view/size-budget.json, or the budget is more than 10% above it.
+    # check:size-budget bundles each entry point budgeted in packages/view/size-budget.json and
+    # packages/ui/size-budget.json (built by the check:island step above) and fails when one's
+    # minified gzip size is over its budget, or its budget is more than 10% above it.
     # A failure prints the page errors, console errors and failed requests. Remedy: fix the upgrade,
     # content-projection or hydration path the failure names. When the native-upgrade page cannot
     # resolve a module specifier, add that package to WORKSPACE_IMPORTS in

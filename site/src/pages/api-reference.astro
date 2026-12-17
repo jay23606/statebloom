@@ -47,9 +47,15 @@ const packages = [
 // hand (both read the same real `package.json` exports map as their source of truth; nothing here
 // is invented independently of it).
 const runtimeSubpaths = [
+  { slug: 'view', label: '@statebloom/view/view' },
   { slug: 'signals', label: '@statebloom/view/signals' },
   { slug: 'latency-budget', label: '@statebloom/view/latency-budget' },
   { slug: 'forms', label: '@statebloom/view/forms' },
+  { slug: 'virtual-list', label: '@statebloom/view/virtual-list' },
+  { slug: 'table', label: '@statebloom/view/table' },
+  { slug: 'context', label: '@statebloom/view/context' },
+  { slug: 'announcer', label: '@statebloom/view/announcer' },
+  { slug: 'anchor', label: '@statebloom/view/anchor' },
   { slug: 'overlays', label: '@statebloom/view/overlays' },
 ];
 ---

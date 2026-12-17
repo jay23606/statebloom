@@ -64,6 +64,26 @@
     "./overlays": {
       "types": "./dist/overlays/index.d.ts",
       "default": "./dist/overlays/index.js"
+    },
+    "./virtual-list": {
+      "types": "./dist/virtual-list.d.ts",
+      "default": "./dist/virtual-list.js"
+    },
+    "./table": {
+      "types": "./dist/table-entry.d.ts",
+      "default": "./dist/table-entry.js"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "default": "./dist/context.js"
+    },
+    "./announcer": {
+      "types": "./dist/announcer.d.ts",
+      "default": "./dist/announcer.js"
+    },
+    "./anchor": {
+      "types": "./dist/anchor-controller.d.ts",
+      "default": "./dist/anchor-controller.js"
     }
   },
   "scripts": {

@@ -35,15 +35,19 @@ headless browser.
 
 `index.html` has one `<script type="importmap">`, which is the page's whole module resolution. The
 browser resolves a bare specifier (`@statebloom/ui`, `lit-html`, …) only through this map, so every
-package the page imports must have an entry, and every entry must be a package the page needs.
+package the page imports must have an entry.
 
-It lists `@statebloom/ui` and the third-party packages in its dependency closure (`lit-html`,
-`tailwind-merge`, `tslib`, `motion` and its `framer-motion`/`motion-dom`/`motion-utils` parts,
-`@floating-ui/*`), plus `@statebloom/view`, which the `@statebloom/ui` root entry reaches through its
-overlays. The page does **not** list `@statebloom/observe` or `@statebloom/core`. `@statebloom/view`
-loads `@statebloom/observe` only where `process.env.NODE_ENV` exists, and a page without a bundler
-has no `process`, so those packages are never fetched and an entry for them would be unused. Add a
-package to the map only when a module the page loads imports it.
+It lists `@statebloom/ui`, the `@statebloom/ui/` prefix the page's `@statebloom/ui/input` import
+resolves through, the third-party packages in its dependency closure (`lit-html`, `tailwind-merge`,
+`tslib`, `motion` and its `framer-motion`/`motion-dom`/`motion-utils` parts, `@floating-ui/*`), and
+`@statebloom/view`. The page imports `@statebloom/ui/input`, not the root entry, so the modules it
+loads reach only `@statebloom/view`'s `/view` and `/forms` entries: `motion` and `@floating-ui/*` are
+never fetched. They stay in the map because the closure is counted from the package manifests, and
+the check below holds the map to that closure; an unused entry costs no request.
+
+The page does **not** list `@statebloom/observe` or `@statebloom/core`. `@statebloom/view` loads
+`@statebloom/observe` only where `process.env.NODE_ENV` exists, and a page without a bundler has no
+`process`, so those workspace packages are never fetched, and the closure leaves them out.
 
 The CDN URLs in the map are for local development. They point at `@statebloom/*@0.1.0`, which is not
 published yet, so they are not verified to resolve. The esm.sh form, this map and the stylesheet

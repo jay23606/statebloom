@@ -690,10 +690,11 @@ shaking fixes this for a bundled consumer but not for a direct CDN or import-map
 A source-text grep cannot catch an edit that re-routes one of the leaf modules through the barrel,
 which is why `pnpm check:create-statebloom-nobuild` checks the built output: it loads the entry in a
 real browser whose import map resolves only `lit-html`, so any other external package fails the
-load. The gzip budget in `size-budget.json` is a proxy for the rule, and the proxy is what gets
-raised when reach is worth the bytes. `pnpm check:size-budget` measures it (the minified production
-bundle of the built entry with `lit-html` included, gzip level 9) and also fails when the budget sits
-more than 10% above the size, so the budget is lowered whenever the entry shrinks.
+load. The `./view` gzip budget in `size-budget.json` is a proxy for the rule, and the proxy is what
+gets raised when reach is worth the bytes. `pnpm check:size-budget` measures it (the minified
+production bundle of the built entry with `lit-html` included, gzip level 9) and also fails when the
+budget sits more than 10% above the size, so the budget is lowered whenever the entry shrinks. The
+same file budgets the root barrel and the other runtime subpaths the same way.
 `text-direction.ts` and `define-element.ts` import nothing, `visually-hidden.ts` imports `cx.js`, and
 `icon.ts` imports `lit-html` and `cx.js`, both already in the graph.
 
@@ -710,6 +711,9 @@ The included names and their reasons:
 - `fromObject` and `cx` are the small, dependency-free helpers the basic tutorial uses.
 - Manual registration, `visuallyHiddenClass`, `resolveTextDirection` and the icon functions are
   exported at root-barrel parity rather than at the minimum their callers import.
+- The `MOTION_*` timing tokens live in the dependency-free `motion-tokens.ts`, which
+  `animation-controller.ts` re-exports, so a native `Element.animate` caller (the virtual list's
+  re-rank slide, `@statebloom/ui`'s drawer) times itself by the tokens without loading `motion`.
 
 The excluded names and their reasons:
 
@@ -719,7 +723,8 @@ The excluded names and their reasons:
   controller of its own.
 - `AnchorController` and `AnimationController` are the weight this entry exists to shed.
 - Forms, overlays, table, virtual list, latency budget, context and announcer are separate concerns,
-  each with its own subpath or no need for one.
+  each with its own subpath (`/forms`, `/overlays`, `/table`, `/virtual-list`, `/latency-budget`,
+  `/context`, `/announcer`). Anchored positioning has `/anchor`.
 - Dev-only instrumentation, HMR and unregistered-element-check helpers are opt-in tooling, not part
   of this entry's contract.
 

@@ -112,6 +112,15 @@ export {
 } from './icon.js';
 export { visuallyHiddenClass, type VisuallyHiddenOptions } from './visually-hidden.js';
 export { resolveTextDirection, type TextDirection } from './text-direction.js';
+// The motion tokens, for timing a native `Element.animate` (the `@statebloom/ui` drawer slide)
+// without `AnimationController`. Sourced from the dependency-free `motion-tokens.ts`, never from
+// `animation-controller.ts`, so this entry still does not reach `motion`.
+export {
+  MOTION_DURATION_BASE,
+  MOTION_DURATION_FAST,
+  MOTION_DURATION_SLOW,
+  MOTION_EASE_STANDARD,
+} from './motion-tokens.js';
 
 // Dev-only duplicate-runtime-copy warning (`duplicate-runtime-check.ts`). The branch is a bare
 // `process.env.NODE_ENV` read inside a `try`, for the reasons given at `signals.ts`'s NODE_ENV gate:
