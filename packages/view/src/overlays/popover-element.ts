@@ -11,13 +11,7 @@ import {
   listenOutsidePointer,
   togglePlatformPopover,
 } from './popover-visibility.js';
-
-// The same initial-focus selector as OverlayElement: the first focusable element inside the
-// popover's content region, so keyboard users land somewhere useful on open. Content with its own
-// interactive controls (e.g. a "learn more" link) receives focus; otherwise focus stays where it was
-// (typically the trigger).
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { firstTabbable } from './tabbable.js';
 
 /**
  * Feature-detect the Invoker Commands API (`command`/`commandfor`) for the fallback tracked:
@@ -182,11 +176,12 @@ export class PopoverElement extends HTMLElementBase {
         () => this.setOpen(false),
         { capture: false, event: 'mousedown' }
       );
-      // Move focus to the first focusable element inside the content on open. Non-modal, so unlike
-      // OverlayElement there's no forced fallback to a close button: content without any focusable
-      // descendant (the common case: a short explanatory string) leaves focus wherever it already was
+      // Move focus to the first Tab stop inside the content on open (the same test OverlayElement
+      // uses, `tabbable.ts`), so keyboard users land somewhere useful. Non-modal, so unlike
+      // OverlayElement there's no forced fallback to a close button: content without any Tab stop
+      // (the common case: a short explanatory string) leaves focus wherever it already was
       // (typically the trigger).
-      content.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      firstTabbable(content)?.focus();
     } else {
       content.hidden = true;
       this.anchor.stop();

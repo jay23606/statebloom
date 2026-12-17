@@ -51,6 +51,7 @@ import {
   type OverlayElement,
 } from '@statebloom/view/overlays';
 import { dialogBody, type DialogOptions } from './dialog.js';
+import { overlayFocusConfiguration } from './overlay-focus.js';
 
 /** Edge to slide in from. See packages/ui/DESIGN.md, "drawer.ts", for why this is
  * writing-direction-relative rather than physical `left`/`right`. */
@@ -179,14 +180,16 @@ function toOverlayConfiguration(
   beforeClose: () => Promise<void>,
   container: HTMLElement
 ): OverlayConfiguration {
+  const content = drawerContent(options, container);
   return {
     beforeClose,
-    content: drawerContent(options, container),
+    content,
     onClose: options.onClose,
     placement: options.placement,
     title: options.title,
     ...(options.description === undefined ? {} : { description: options.description }),
     ...(options.dismissable === undefined ? {} : { dismissable: options.dismissable }),
+    ...overlayFocusConfiguration(options, content),
     ...(options.size === undefined ? {} : { size: options.size }),
     ...(options.testId === undefined ? {} : { testId: options.testId }),
   };

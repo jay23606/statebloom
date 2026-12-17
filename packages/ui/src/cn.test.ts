@@ -10,14 +10,16 @@ const TW_MERGE_MARKER = 'conflictingClassGroups';
 
 // Per-component entry budget, gzip bytes, bundled from `src/<entry>.ts` with vite (rolldown,
 // minified, ESM, browser). Measured sizes: skeleton 3,798 / badge 4,033 / card 4,025 /
-// button 5,758 / dialog 9,667 (the merge entry alone: 9,904). Budget = measurement + ~15 % headroom;
-// raise it only on purpose, and never by bundling tailwind-merge into a component entry.
+// button 5,758 / dialog 11,468 (the merge entry alone: 9,904). Budget = measurement + ~15 % headroom;
+// raise it only on purpose, and never by bundling tailwind-merge into a component entry. The dialog
+// entry was last raised for the overlay's Tab-stop test and its initial-focus and focus-return
+// fallbacks with the `initialFocus`/`fallbackFocus` options.
 const ENTRY_BUDGET_GZIP: Record<string, number> = {
   skeleton: 4400,
   badge: 4700,
   card: 4700,
   button: 6600,
-  dialog: 11_100,
+  dialog: 13_200,
 };
 
 async function bundle(entry: string): Promise<string> {

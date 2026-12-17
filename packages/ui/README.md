@@ -1110,6 +1110,35 @@ any other item; it draws no check mark, so add one from `aria-checked`. In all t
 character moves to the next item whose label starts with it; typing it again cycles through the
 matches.
 
+## `dialog`, `alertDialog` and `drawer`: where focus goes
+
+When one of these opens, focus goes to the first of these that can take it:
+
+1. `initialFocus`: the `id` of an element in the dialog. Give a footer action an `id` and name it
+   here to start an alert dialog on its safe action when the destructive one comes first:
+   ```ts
+   const handle = alertDialog({
+     title: 'Discard changes?',
+     description: 'Your unsaved edits will be lost.',
+     actions: [
+       { label: 'Discard', tone: 'destructive', onSelect: discard },
+       { id: 'keep-editing', label: 'Keep editing', variant: 'primary', onSelect: keep },
+     ],
+     initialFocus: 'keep-editing',
+     onClose: () => handle.destroy(),
+   });
+   ```
+2. An element in `body` with the `autofocus` attribute.
+3. The first element in the body that Tab reaches.
+4. The close button.
+
+When it closes, or `destroy()` removes it, focus returns to the element that had it before the
+dialog opened. If that element has left the document (a "Delete" confirmation opened from the row it
+deletes) or cannot take focus, focus goes to the element `fallbackFocus()` returns. It is called at
+that moment, so it can return an element created by the change. Without it, or when it returns
+nothing focusable, focus goes to the page's `<main>` landmark, which gets `tabindex="-1"` until it
+loses focus. A page with no `<main>` leaves focus on `<body>`.
+
 ## `popover` and `tooltip`: the markup the class functions expect
 
 Both modules style elements of `@statebloom/view/overlays` that render nothing: `<sb-popover>`
