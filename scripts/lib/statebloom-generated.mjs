@@ -6,8 +6,9 @@
 // file runs in the monorepo and in the exported repository, so it names no task runner.
 //
 // Two kinds of generated output, and the check treats them differently:
-//   - COMMITTED (`site/public/llms.txt`, `packages/view/README.md`): the file is in git and carries
-//     generated regions. Regenerating and finding a difference means the committed copy is stale.
+//   - COMMITTED (`site/public/llms.txt`, `packages/view/README.md`, the two StateBloom skill
+//     copies): the file is in git and carries generated regions. Regenerating and finding a
+//     difference means the committed copy is stale.
 //   - GENERATED (`packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**`,
 //     `site/src/pages/tutorial.md`): gitignored, never committed, so a fresh clone has none of them
 //     and nothing in CI can be stale. Regenerating overwrites any local copy, and the check fails when
@@ -22,7 +23,12 @@ import { join, relative, sep } from 'node:path';
 export const GENERATE_DOCS_COMMAND = 'node scripts/check-statebloom-generated.mjs --write';
 
 /** Tracked files that carry generated regions, relative to the repository root. */
-export const COMMITTED_ARTIFACTS = ['site/public/llms.txt', 'packages/view/README.md'];
+export const COMMITTED_ARTIFACTS = [
+  'site/public/llms.txt',
+  'packages/view/README.md',
+  'packages/view/skills/statebloom/SKILL.md',
+  'packages/create-statebloom/template/.agents/skills/statebloom/SKILL.md',
+];
 
 /** Gitignored outputs of `gen:api`, relative to the repository root. */
 export const GENERATED_ARTIFACTS = {

@@ -3,7 +3,9 @@
 // `<!-- generated:NAME -->…<!-- /generated:NAME -->` regions, from the sources of those numbers:
 //   - `exports`: the documented export count (total and per package), from
 //     `packages/view/help-exports.json`, the index `site/scripts/gen-api-reference.mjs` writes from
-//     the packages' barrels, so it must run after `gen:api`. Stamped into `site/public/llms.txt`.
+//     the packages' barrels, so it must run after `gen:api`. Stamped into `site/public/llms.txt` and
+//     both copies of the StateBloom skill (`packages/view/skills/statebloom/SKILL.md` and the scaffold
+//     template's copy under `packages/create-statebloom/template/.agents/skills/statebloom/`).
 //   - `view-entry-budget`: the `@statebloom/view/view` gzip budget in bytes, from the `./view`
 //     entry of `packages/view/size-budget.json`, the budget the README's "Size budget" section quotes
 //     (`pnpm check:size-budget` measures the bundle against it; this script only copies the number). Stamped into `packages/view/README.md`.
@@ -39,6 +41,11 @@ const budgetText = budgetBytes.toLocaleString('en-US');
 
 const targets = [
   ['site/public/llms.txt', { exports: exportsText }],
+  ['packages/view/skills/statebloom/SKILL.md', { exports: exportsText }],
+  [
+    'packages/create-statebloom/template/.agents/skills/statebloom/SKILL.md',
+    { exports: exportsText },
+  ],
   ['packages/view/README.md', { 'view-entry-budget': budgetText }],
 ];
 for (const [rel, values] of targets) {

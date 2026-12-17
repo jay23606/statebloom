@@ -13,8 +13,9 @@
 // `gen:api` and `gen:counts` in `site/`, installing `site/`'s dependencies with `npm ci` when they
 // are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
 // `packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**` (gitignored), and
-// stamps the counts into the marked regions of `site/public/llms.txt` and `packages/view/README.md`
-// (committed). The check fails when a committed file changed or a generated file was not produced.
+// stamps the counts into the marked regions of `site/public/llms.txt`, both StateBloom skill copies
+// and `packages/view/README.md` (committed). The check fails when a committed file changed or a
+// generated file was not produced.
 // Exit: 0 clean; 1 drift or a generator failure, each named with the command that fixes it.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

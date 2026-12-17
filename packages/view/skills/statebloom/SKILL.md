@@ -5,7 +5,7 @@ description: Build user interfaces with StateBloom (@statebloom/view, @statebloo
 
 # StateBloom
 
-StateBloom builds user interfaces from standard custom elements written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. It has no virtual DOM, JSX or compiler step, so habits from other frameworks often type-check and still do the wrong thing. This skill is generated from the StateBloom documentation and matches the installed version. Full documentation: https://docs.statebloom.dev/
+StateBloom builds user interfaces from standard custom elements written in TypeScript, rendered with `lit-html` templates and kept up to date by signals. It has no virtual DOM, JSX or compiler step, so habits from other frameworks often type-check and still do the wrong thing. This skill is written by hand, except for its `generated:` regions, which are stamped from the export index of the installed `@statebloom/view` when StateBloom is released. It ships inside `@statebloom/view`, so it matches the installed version. Full documentation: https://docs.statebloom.dev/
 
 Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
 
@@ -28,7 +28,7 @@ Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <expor
 
 3. Open these when the work reaches them:
 
-   - [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->589 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/local-first` 125, `@statebloom/observe` 69, `@statebloom/view` 333)<!-- /generated:exports -->.
+   - [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/local-first`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->623 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/local-first` 149, `@statebloom/observe` 69, `@statebloom/view` 343)<!-- /generated:exports -->.
    - [Design tokens](https://docs.statebloom.dev/tokens.md): the full token grammar — color, typography, spacing, layers, motion.
    - [Override contract](https://docs.statebloom.dev/override-contract.md): the `class`/tailwind-merge override contract and the `data-*` state-styling contract.
    - [Content & Slots](https://docs.statebloom.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
