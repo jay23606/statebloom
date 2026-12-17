@@ -401,8 +401,10 @@ export const formClasses = {
   // is a boxed form-level banner.
   invalidText: 'text-xs font-medium text-[color:var(--danger-soft-text)]',
   label: 'text-sm font-semibold text-[color:var(--app-fg)]',
+  // An outline rather than `.input`'s ring, in the same width and colour: Safari (macOS WebKit) does
+  // not paint `box-shadow` on a natively drawn `<select>`, so a ring left it with no focus indicator.
   select:
-    'flex h-10 w-full rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] focus:outline-focus focus:outline-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   textarea:
     'flex min-h-[110px] w-full resize-y rounded-control border border-[color:var(--border-control)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
 } as const;
