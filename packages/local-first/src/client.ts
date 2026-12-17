@@ -156,9 +156,12 @@ export interface WritePath {
 export interface StoreAdmin {
   destroy(): Promise<void>;
   /**
-   * Drop a workspace's local data. `reason` defaults to `'teardown'`. Pass `'revoked'` only for a
-   * confirmed access withdrawal: it overrides the multi-tab leader's "another tab is still
-   * attached" skip, so a mistaken `'revoked'` deletes data other live tabs are using.
+   * Leave a workspace. `reason` defaults to `'teardown'`: the store stops serving the workspace and
+   * keeps its intent log, unsent writes included, for its next boot; whether its synced tables are
+   * deleted is the store core's choice, and the multi-tab leader skips it while another tab is
+   * attached. Pass `'revoked'` only for a confirmed access withdrawal: it deletes the workspace's
+   * intents, unsent writes included, and its synced rows, and overrides that skip, so a mistaken
+   * `'revoked'` deletes data other live tabs are using. Sign-out is {@link wipe}.
    */
   evict(workspaceId: WorkspaceId, reason?: EvictReason): void;
   /**

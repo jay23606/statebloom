@@ -593,6 +593,6 @@ export interface WipeStoreOptions<V extends object> {
  */
 export async function wipeStore<V extends object>(options: WipeStoreOptions<V>): Promise<void> {
   const { coordinator, engine, schema, workspaceId } = options;
-  await coordinator.evictWorkspace(workspaceId);
+  await coordinator.evictWorkspace(workspaceId, 'revoked');
   await wipeSchema(engine, schema);
 }

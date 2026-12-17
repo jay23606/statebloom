@@ -39,16 +39,21 @@ export type WireNewIntent = z.infer<typeof wireNewIntentSchema>;
 const evictReasonSchema = z.enum(['teardown', 'revoked']);
 
 /**
- * Why an eviction was requested.
+ * Why an eviction was requested. The store core passes it to the coordinator's `evictWorkspace`.
  *
  * - `teardown`: the host is releasing this workspace (workspace switch, app dispose). The data is
- *   still the user's; a sibling tab that still has the workspace open must keep it, so the
- *   multi-tab leader skips the destructive DELETE while any other tab is attached.
- * - `revoked`: access to the workspace was confirmed withdrawn. The data must not remain readable
- *   from any tab, so the leader honours it regardless of who else is attached.
+ *   still the user's: the intent log is kept, unsent writes included, and the next boot of the
+ *   workspace sends them. Whether the synced tables are deleted is the store core's choice. A
+ *   sibling tab that still has the workspace open must keep its data, so the multi-tab leader skips
+ *   the request while any other tab is attached.
+ * - `revoked`: access to the workspace was confirmed withdrawn. Its intent log is deleted, unsent
+ *   writes included, and so are its synced rows: the data must not remain readable from any tab, so
+ *   the leader honours it regardless of who else is attached.
+ *
+ * Signing out is neither: `wipe` deletes every table, the intent log and the owner stamp.
  *
  * Optional on the wire and defaulting to `teardown`, so a consumer that omits it (or hand-builds a
- * `StoreRequest`) gets the teardown behaviour.
+ * `StoreRequest`) gets the behaviour that deletes no write.
  */
 export type EvictReason = z.infer<typeof evictReasonSchema>;
 

@@ -12,6 +12,7 @@
 import type { EntityId, IntentId, WorkspaceId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
 import { recordGauge, traced } from '@statebloom/observe';
+import type { EvictReason } from '../protocol.js';
 import { spanClock, spanOptions, traceParent, type TraceSettings } from '../trace.js';
 import {
   acknowledgeReject,
@@ -121,12 +122,25 @@ export interface WritePathCoordinator<V extends object> {
    */
   emit(spec: NewIntent<V>): Promise<void>;
   /**
-   * Access-revocation invalidation: discard everything this coordinator holds for `workspaceId`:
-   * every intent, every surfaced conflict/reject, every in-memory `base` row, and every durable
-   * `intents` row for that workspace. Used by workspace eviction so a revoked workspace's
-   * create-intents can no longer re-materialize a "deleted" row via the overlay, its queued intents
-   * are never re-submitted, and its last-synced field values (title, description, …) do not linger
-   * in the coordinator's base map. Idempotent.
+   * Stop serving `workspaceId`. Either way the coordinator drops everything it holds in memory for
+   * it (every intent, every surfaced conflict and reject, every `base` row), and a flush parked on a
+   * submit abandons its batch when the submit settles, writing nothing more. `reason` decides the
+   * durable `intents` rows:
+   *
+   * - `'teardown'` (release: a workspace switch, an app dispose): every row is kept as it is, so the
+   *   next boot of this workspace rehydrates the log and sends the unsent writes. That includes the
+   *   rows that are not unsent writes: a confirmed write still overlays until sync brings its
+   *   revision, a rejected one is a notice the user has not cleared, and superseded and abandoned rows
+   *   are collected by that boot's `gc`. Every write the submit port was handed (on the wire, or
+   *   queued again after a transport failure or a `retry` verdict) keeps its `pending` row, and that
+   *   boot sends it again by its intent id, which the server answers as the same write.
+   * - `'revoked'` (discard: access was withdrawn): every row of the workspace is deleted, unsent
+   *   writes included, so a revoked workspace's create-intents can no longer re-materialize a
+   *   "deleted" row via the overlay and its queued intents are never sent. The delete runs after
+   *   every emit's durable write already under way, so none of them lands after it.
+   *
+   * Dropping `base` keeps the last-synced field values (title, description, …) from lingering in
+   * memory. Idempotent.
    *
    * A coordinator serves exactly one workspace (see {@link CoordinatorOptions.workspaceId}), so
    * eviction is a whole-log discard rather than a per-intent match. A per-intent predicate would
@@ -138,7 +152,7 @@ export interface WritePathCoordinator<V extends object> {
    * Evicting a workspace this coordinator does not serve is a no-op: none of its state can belong
    * to another workspace, so there is nothing to discard.
    */
-  evictWorkspace(workspaceId: WorkspaceId): Promise<void>;
+  evictWorkspace(workspaceId: WorkspaceId, reason: EvictReason): Promise<void>;
   /**
    * Submit every queued intent to the application's server and apply each result
    * (ack/reject/conflict). At most one write per entity is on the wire, and writes to one entity are
@@ -537,8 +551,9 @@ export function createWritePathCoordinator<V extends object>(
           submitPort.submit(it)
         );
       } catch (error) {
-        // Revoked while the transport failed: the intent and its durable row went with the
-        // workspace (removeByWorkspace), so there is nothing to requeue or report. Drop it.
+        // Evicted while the transport failed: the intent left memory with the workspace, so there
+        // is nothing to requeue or report. Revoked: its durable row went too (removeByWorkspace).
+        // Torn down: its row stays `pending`, and the next boot of the workspace queues it again.
         if (evictionGeneration !== generation) return;
         // Transport failure: no verdict, so it is not rejected, but the server may have applied
         // the write before the response was lost. Revert pending to queued in memory, marked sent
@@ -789,8 +804,8 @@ export function createWritePathCoordinator<V extends object>(
 
     applySyncBatch,
 
-    async evictWorkspace(revoked) {
-      if (revoked !== workspaceId) return;
+    async evictWorkspace(evicted, reason) {
+      if (evicted !== workspaceId) return;
       // Whole-log discard, `base` included. `base` holds last-synced field values (title,
       // description, every synced column) for every entity this session touched, so carrying it
       // through eviction would leave the revoked workspace's content readable in memory. Eviction
@@ -806,10 +821,12 @@ export function createWritePathCoordinator<V extends object>(
       heldWrites.clear();
       // Invalidate every flush currently parked mid-submit; see `evictionGeneration`.
       evictionGeneration += 1;
+      if (reason === 'teardown') return;
       // By column, not by the id set above: an id-set delete can only reach rows the in-memory log
       // still remembers, and it is precisely the rows it does not remember that are the durable
-      // residue worth deleting. See `IntentPersistence.removeByWorkspace`.
-      await persistence.removeByWorkspace(revoked);
+      // residue worth deleting. See `IntentPersistence.removeByWorkspace`. On the emit chain, so an
+      // insert parked behind earlier writes lands before the delete, not after it.
+      await onPersistChain(() => persistence.removeByWorkspace(evicted));
     },
 
     async gc() {

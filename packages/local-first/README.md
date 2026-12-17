@@ -424,8 +424,15 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   reload.
 - The package does not detect connectivity. The application calls `flush` on reconnect and at boot
   (`intent/coordinator.ts`, retry notes on `IntentRetrying`).
-- Leaving a workspace (`evictWorkspace`) deletes its intents and rows, including unsent writes
-  (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
+- Leaving a workspace (an `evict` request with `reason` `'teardown'`, the default; the
+  coordinator's `evictWorkspace(workspaceId, 'teardown')`) keeps its intent log, unsent writes
+  included: the coordinator stops serving the workspace in memory, and the next boot of the
+  workspace sends those writes. Whether its synced tables are deleted is the store core's choice
+  (`intent/coordinator.test.ts`, "teardown drops the log in memory and keeps every durable row,
+  unsent writes included"; `examples/reference-consumer`, "a teardown keeps the unsent write, and
+  the next boot of the workspace sends it").
+- A confirmed access withdrawal (`reason` `'revoked'`) deletes the workspace's intents, unsent
+  writes included, and its synced rows (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
   "wipeStore").
