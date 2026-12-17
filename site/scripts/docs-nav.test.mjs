@@ -2,17 +2,24 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NAV, SECTIONS } from '../src/nav.mjs';
+import { componentPageFiles, loadComponentSections } from './lib/component-pages.mjs';
 import { flattenNav, listFiles, locate, navProblems, pageRoutes } from './lib/docs-nav.mjs';
 
 const pagesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'pages');
 
-// The pages `npm run gen:api` and `npm run gen:designer-docs` write into src/pages/ (gitignored), so
-// they are absent from a fresh checkout. src/nav.mjs lists them.
-const GENERATED_FILES = ['tutorial.md', 'tokens.md', 'override-contract.md'];
+// The pages `npm run gen:api`, `npm run gen:designer-docs` and `npm run gen:components` write into
+// src/pages/ (gitignored), so they are absent from a fresh checkout. src/nav.mjs lists them; the
+// component pages are one per gallery section.
+const GENERATED_FILES = [
+  'tutorial.md',
+  'tokens.md',
+  'override-contract.md',
+  ...componentPageFiles(loadComponentSections().sections),
+];
 // Listed from disk, minus what a site build leaves there, so the result is the same before and after
 // one: the pages `gen:*` write, and `api/**`.
 const handWritten = listFiles(pagesDir).filter(
-  (file) => !file.startsWith('api/') && !GENERATED_FILES.includes(file)
+  (file) => !file.startsWith('api/') && !file.startsWith('components/') && !GENERATED_FILES.includes(file)
 );
 
 describe('the docs sidebar data (src/nav.mjs)', () => {
@@ -46,6 +53,21 @@ describe('the docs sidebar data (src/nav.mjs)', () => {
     const twice = [...NAV, { group: 'Again', pages: [{ href: '/security/', title: 'Security model' }] }];
     expect(navProblems(twice, [...handWritten, ...GENERATED_FILES])).toEqual([
       '/security/ is in src/nav.mjs more than once.',
+    ]);
+  });
+});
+
+describe('the component pages in the sidebar', () => {
+  it('lists one page per gallery section, and fails the check for a page without an entry', () => {
+    const files = [...handWritten, ...GENERATED_FILES];
+    const sections = loadComponentSections().sections;
+    const hrefs = flattenNav(NAV).map((page) => page.href);
+    for (const section of sections) expect(hrefs).toContain(`/components/${section.id}/`);
+    expect(navProblems(NAV, [...files, 'components/not-a-section.md'])).toEqual([
+      '/components/not-a-section/ has a page under src/pages/ but is not in src/nav.mjs.',
+    ]);
+    expect(navProblems(NAV, files.filter((file) => file !== 'components/button.md'))).toEqual([
+      '/components/button/ is in src/nav.mjs but has no page under src/pages/.',
     ]);
   });
 });

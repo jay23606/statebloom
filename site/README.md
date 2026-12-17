@@ -15,6 +15,7 @@ npm install
 npm run sync:gallery       # copy examples/gallery/dist/ to public/gallery/ (fails if the gallery is not built)
 npm run gen:api            # src/pages/api/** (the API reference) and src/pages/tutorial.md; see CONTRIBUTING.md, "The API reference"
 npm run gen:designer-docs  # src/pages/tokens.md and src/pages/override-contract.md
+npm run gen:components     # src/pages/components/<id>.md, one page per gallery section
 npx astro build            # -> dist/
 npx pagefind --site dist   # the search index -> dist/pagefind/ (after astro build; `npm run build` runs both)
 npm run gen:md-mirrors     # -> dist/<slug>.md siblings (needs dist/ to exist)
@@ -37,6 +38,9 @@ Components, Reference). It is the one place a page is listed:
   (`scripts/lib/docs-nav.mjs`, run from `astro.config.mjs`; `scripts/docs-nav.test.mjs` runs the
   same check in `pnpm run test:guards`). The generated pages `api/**` and `404` are the exception.
   The generated `tutorial`, `tokens` and `override-contract` pages are listed like any other.
+- The component pages are listed too, but not by hand: `scripts/lib/component-pages.mjs` builds the
+  "Components" groups of the sidebar from the gallery's sections and `src/nav.mjs` imports them, so
+  a new gallery section adds its page and its sidebar entry together.
 - The generated API pages are not listed one by one. For a route under `SECTIONS` in `src/nav.mjs`
   the sidebar marks the "API Reference" entry as the current section.
 - "On this page" is generated from a page's `h2` and `h3` headings when it has three or more `h2`
@@ -71,12 +75,13 @@ build with a message naming it. A generated Markdown page gets it from its front
 
 ## Component gallery
 
-`/components/` (`src/pages/components.astro`) embeds the component gallery in an iframe, with a
-theme switcher that reloads the iframe with `?theme=<id>`. The gallery is the workspace package
+`/components/` (`src/pages/components.astro`) is the index of the component pages (see "Component
+pages" below) and embeds the whole component gallery in an iframe, with a theme switcher that reloads the iframe with `?theme=<id>`. The gallery is the workspace package
 `examples/gallery`; `scripts/sync-gallery.mjs` copies its build to `public/gallery/`, which Astro
 ships as `gallery/index.html`. The iframe points at `/gallery/`, the address the host serves that file
 from without a redirect. The page is at `/components/` because `/gallery/` is taken by the copied
-files.
+files. Each component page embeds `/gallery/?section=<id>` instead: the gallery with that one demo
+and none of its own page chrome (`examples/gallery/README.md`).
 
 ## Security headers
 
@@ -97,7 +102,27 @@ The site is served by the Cloudflare Pages project `statebloom-docs` at
 on every push to `main` and on a manual dispatch; it builds the site as CI does and uploads
 `dist/`. `CONTRIBUTING.md`, "Deploying the docs", lists what it needs.
 
-## Not in this repository's site build
+## Component pages
 
-The generated component reference. It is built from the host application's web bundle, which this
-repository does not contain.
+`npm run gen:components` (`scripts/gen-component-pages.mjs`) writes `src/pages/components/<id>.md`
+(gitignored), one page for each module in `examples/gallery/src/sections/`, grouped as
+`examples/gallery/src/catalog.ts` groups them. A page has:
+
+- the section's title and summary, a live demo, the import line and the keyboard table, all from the
+  section module. The demo is an iframe onto `/gallery/?section=<id>`, which shows that one section
+  of the built gallery;
+- for each custom element the section shows, the attributes, properties, events, slots, CSS parts and
+  `:state()` names from `packages/{ui,view}/custom-elements.json`, and, for the `@statebloom/ui`
+  elements, the `data-*` names, custom properties and sizes from the styling-hooks table in
+  `packages/ui/README.md`;
+- for each export the section documents (the template functions the manifests do not list, the
+  `define*` functions, the options and configuration types), the signature and doc comment, read the
+  way `gen:api` reads them.
+
+A section module does not say which elements it shows, so `COMPONENT_MAP` in
+`scripts/lib/component-pages.mjs` does: per section id, the elements, the exports (by module), the
+related sections and the demo height. `gen:components` fails, naming the section, element or export,
+when a gallery section or a manifest element has no entry, when an entry names an element or
+section that does not exist, or when a listed export is missing or has no doc comment.
+`scripts/component-pages.test.mjs` checks the same rule in `pnpm run test:guards`. To add a
+component page, add the section module and one `COMPONENT_MAP` entry.

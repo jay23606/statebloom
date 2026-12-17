@@ -186,6 +186,30 @@ body {
   }
 }
 
+/*
+ * `?section=<id>` (public/theme.js sets `data-view="section"`): one demo with none of the page
+ * around it, for the docs site's component pages, which carry the title, summary, import line and
+ * keyboard table themselves.
+ */
+html[data-view='section'] :is(.gallery-skip, .gallery-header, .gallery-toc) {
+  display: none;
+}
+
+html[data-view='section'] .gallery-layout {
+  display: block;
+}
+
+html[data-view='section'] .gallery-section {
+  padding-block: 1rem;
+  border-bottom: none;
+}
+
+html[data-view='section']
+  .gallery-section
+  > :is(h2, .gallery-summary, .gallery-module, .gallery-keys) {
+  display: none;
+}
+
 /* Layout helpers for section demos. */
 
 /* A column of blocks: groups of a demo, or a label above its row. */

@@ -185,8 +185,8 @@ function keyRows(text, range, file) {
 }
 
 /**
- * The `section` of one section file: `{ group, id, keys, module, title }`, with `keys` an empty array
- * when the section declares none.
+ * The `section` of one section file: `{ group, id, keys, module, summary, title }`, with `keys` an
+ * empty array when the section declares none.
  */
 export function parseSection(sourceText, file) {
   const declaration = /(?:^|\n)[ \t]*(?:export\s+)?const\s+section\b[^=\n]*=\s*\{/.exec(sourceText);
@@ -198,6 +198,7 @@ export function parseSection(sourceText, file) {
     id: stringAt(sourceText, object.get('id'), 'section.id', file),
     keys: keys === undefined ? [] : keyRows(sourceText, keys, file),
     module: stringAt(sourceText, object.get('module'), 'section.module', file),
+    summary: stringAt(sourceText, object.get('summary'), 'section.summary', file),
     title: stringAt(sourceText, object.get('title'), 'section.title', file),
   };
 }
@@ -212,20 +213,26 @@ export function parseGroupOrder(sourceText) {
 }
 
 /**
- * Every section that declares keys, in the gallery's page order (by group, then by title).
- * `galleryDir` is examples/gallery.
+ * Every section, in the gallery's page order (by group, then by title). `galleryDir` is
+ * examples/gallery. `groups` is the page order of the groups, from `GalleryGroup` in section.ts.
  */
-export function loadGalleryKeys(galleryDir) {
+export function loadGallerySections(galleryDir) {
   const srcDir = path.join(galleryDir, 'src');
   const sectionsDir = path.join(srcDir, 'sections');
   const groups = parseGroupOrder(readFileSync(path.join(srcDir, 'section.ts'), 'utf8'));
   const sections = readdirSync(sectionsDir)
     .filter((name) => name.endsWith('.ts'))
     .map((name) => parseSection(readFileSync(path.join(sectionsDir, name), 'utf8'), name));
-  return sections
-    .filter((section) => section.keys.length > 0)
-    .toSorted(
+  return {
+    groups,
+    sections: sections.toSorted(
       (a, b) =>
         groups.indexOf(a.group) - groups.indexOf(b.group) || a.title.localeCompare(b.title, 'en')
-    );
+    ),
+  };
+}
+
+/** Every section that declares keys, in the gallery's page order. */
+export function loadGalleryKeys(galleryDir) {
+  return loadGallerySections(galleryDir).sections.filter((section) => section.keys.length > 0);
 }

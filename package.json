@@ -40,7 +40,7 @@
     "check:parse-once": "node scripts/statebloom-guards/parse-once.mjs",
     "check:size-budget": "node scripts/statebloom-guards/size-budget.mjs",
     "check:ui-styles-drift": "node scripts/statebloom-guards/ui-styles-drift.mjs",
-    "build:site": "pnpm --filter gallery... run build && npm --prefix site run sync:gallery && node scripts/check-statebloom-generated.mjs --write && npm --prefix site run gen:designer-docs && npm --prefix site run build && npm --prefix site run gen:md-mirrors && npm --prefix site run gen:llms-full",
+    "build:site": "pnpm --filter gallery... run build && npm --prefix site run sync:gallery && node scripts/check-statebloom-generated.mjs --write && npm --prefix site run gen:designer-docs && npm --prefix site run gen:components && npm --prefix site run build && npm --prefix site run gen:md-mirrors && npm --prefix site run gen:llms-full",
     "check:docs-site-build-output": "node scripts/statebloom-guards/docs-site-build-output.mjs",
     "check:docs-search": "node scripts/check-docs-search.mjs",
     "test:guards": "vitest run --config scripts/statebloom-guards/vitest.config.ts"

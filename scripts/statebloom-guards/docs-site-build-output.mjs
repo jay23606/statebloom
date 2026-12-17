@@ -26,6 +26,10 @@
 // be in dist/pagefind/: `pagefind.js`, which the header search loads, and at least one index fragment
 // (`fragment/*.pf_fragment`), so a build whose index step was dropped or found no page fails here.
 //
+// Every gallery section has its component page: dist/components/<id>/index.html and its Markdown
+// mirror dist/components/<id>.md, for each module in examples/gallery/src/sections/
+// (site/scripts/gen-component-pages.mjs writes the pages).
+//
 // No generated API page (dist/api/**/*.md) may be longer than `MAX_API_PAGE_WORDS` words. The
 // generator, site/scripts/gen-api-reference.mjs, fails first on the source it writes; this checks
 // the built mirrors, so a page that grew past the limit by another route still fails.
@@ -43,6 +47,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadGallerySections } from '../../site/scripts/lib/gallery-keys.mjs';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { parseOptions, rootFrom, runGuard } from './lib.mjs';
 
@@ -90,6 +95,14 @@ const SEARCH_ENTRY = 'pagefind/pagefind.js';
 /** The longest an API page may be, in words (runs of non-whitespace characters). */
 const MAX_API_PAGE_WORDS = 5000;
 
+/** The ids of the gallery sections of `root`: one component page each. */
+function sectionIds(root) {
+  const gallery = join(root, 'examples/gallery');
+  return existsSync(join(gallery, 'src/sections'))
+    ? loadGallerySections(gallery).sections.map((section) => section.id)
+    : [];
+}
+
 /** The dist-relative files a build of `root` must produce, with their labels. */
 export function expectedFiles(root) {
   const slugs = existsSync(join(root, 'site/scripts/gen-component-reference.mjs'))
@@ -98,6 +111,10 @@ export function expectedFiles(root) {
   return [
     ...ROOT_FILES,
     ...slugs.map((slug) => [`${slug}.md`, `dist/${slug}.md (Markdown mirror)`]),
+    ...sectionIds(root).flatMap((id) => [
+      [`components/${id}/index.html`, `dist/components/${id}/index.html (component page)`],
+      [`components/${id}.md`, `dist/components/${id}.md (Markdown mirror)`],
+    ]),
   ];
 }
 
@@ -342,7 +359,7 @@ function main(argv) {
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, every page has its skip link and main target, the search index is in place, and no API page is over the word limit.'
+    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link and main target, the search index is in place, and no API page is over the word limit.'
   );
   return 0;
 }
