@@ -13,7 +13,7 @@ import {
   type EntityOverlayDescriptor,
   type OverlayIntentsTable,
 } from '../projection/entity-overlay.js';
-import type { SyncSink } from '../sync/sync-source.js';
+import type { RowChange, SyncSink } from '../sync/sync-source.js';
 import {
   createWritePathCoordinator,
   type IntentSubmitPort,
@@ -1168,9 +1168,9 @@ describe('createSyncBackSink reset handling against a real coordinator', () => {
     expect(baseIds(coordinator)).toEqual(['A']);
   });
 
-  // A reset is followed by a snapshot, and nothing in the feed marks where that snapshot ends: it
-  // may continue in later batches. An entity this batch does not carry may still arrive, so a
-  // reset alone collects no intent; a hard delete does (see the suite below).
+  // A reset is followed by a snapshot that may continue in later batches, so an entity this batch
+  // does not carry may still arrive: a reset alone collects no intent. A `snapshot-end` or a hard
+  // delete does (see the suites below).
   it('a confirmed intent for a dropped entity survives the reset', async () => {
     const { coordinator, sink } = setup();
     await sink.applyChanges('tasks', [{ op: 'upsert', row: row('A', 1) }]);
@@ -1269,6 +1269,264 @@ describe('createSyncBackSink and a hard delete of an entity with confirmed inten
     await flushing;
     expect(coordinator.listRejects().map((r) => r.intentId)).toEqual([CREATE_ID]);
     expect(await durableIds(engine)).toEqual([CREATE_ID]);
+  });
+});
+
+// A `reset` starts a snapshot that may span several batches; `snapshot-end` closes it. A create
+// the server acknowledged before the reset and that the completed snapshot did not deliver is gone
+// from the server's feed, so the marker collects it as a delete would.
+describe('createSyncBackSink and the end of a snapshot', () => {
+  const NEW = asEntityId(TASK);
+  const SECOND_ID = asIntentId('cccccccc-1111-4111-8111-111111111111');
+  const create = (id: typeof CREATE_ID, entityId = TASK, auditLabel = 'task.create') => ({
+    id,
+    entityId: asEntityId(entityId),
+    change: { status: 'open', title: 'new' },
+    expectedRevision: 0,
+    auditLabel,
+    ts: 1,
+  });
+  const row = (id: string, revision: number) => ({ id, revision, status: 'open', title: id });
+  const ackAt = (serverRevision: number): IntentSubmitPort<Task> => ({
+    submit: async () => ({ type: 'ack', serverRevision, rebaseSiblings: true }),
+  });
+  const noopBase: SyncSink = { applyChanges: async () => {} };
+  const durableIds = async (engine: PgliteEngine) =>
+    (await engine.query<{ id: string }>('SELECT id FROM intents ORDER BY id')).rows.map(
+      (r) => r.id
+    );
+
+  async function setup(submit: IntentSubmitPort<Task>) {
+    const engine = await intentsEngine();
+    const coordinator = createWritePathCoordinator<Task>({
+      workspaceId: WS,
+      persistence: createPgliteIntentPersistence<Task>(engine, WS),
+      submit,
+    });
+    const sink = createSyncBackSink<Task>(noopBase, coordinator, { overlayTable: 'tasks' });
+    const statuses = () => coordinator.snapshot().intents.map((it) => it.status);
+    return { coordinator, engine, sink, statuses };
+  }
+
+  it('collects a confirmed create a snapshot of several batches did not deliver, in memory and durably', async () => {
+    const { coordinator, engine, sink, statuses } = await setup(ackAt(1));
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(OTHER, 1) }]);
+    await sink.applyChanges('tasks', [{ op: 'upsert', row: row(COMMENT, 1) }]);
+    expect(statuses()).toEqual(['confirmed']);
+    expect(coordinator.project(NEW)?.value.title).toBe('new');
+
+    await sink.applyChanges('tasks', [{ op: 'snapshot-end' }]);
+
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(coordinator.project(NEW)).toBeUndefined();
+    expect(await durableIds(engine)).toEqual([]);
+    expect([...coordinator.snapshot().base.keys()].sort()).toEqual([COMMENT, OTHER]);
+    await engine.close();
+  });
+
+  it('keeps a create confirmed while the snapshot arrives, until its row arrives after the marker', async () => {
+    const { coordinator, engine, sink, statuses } = await setup(ackAt(1));
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(OTHER, 1) }]);
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+
+    await sink.applyChanges('tasks', [
+      { op: 'upsert', row: row(COMMENT, 1) },
+      { op: 'snapshot-end' },
+    ]);
+    expect(statuses()).toEqual(['confirmed']);
+    expect(coordinator.project(NEW)?.value.title).toBe('new');
+    expect(await durableIds(engine)).toEqual([CREATE_ID]);
+
+    await sink.applyChanges('tasks', [{ op: 'upsert', row: row(TASK, 1) }]);
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(coordinator.project(NEW)?.optimistic).toBe(false);
+    await engine.close();
+  });
+
+  it('collects nothing for a feed that never sends snapshot-end', async () => {
+    const { coordinator, engine, sink, statuses } = await setup(ackAt(1));
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(OTHER, 1) }]);
+    await sink.applyChanges('tasks', [{ op: 'upsert', row: row(COMMENT, 1) }]);
+
+    expect(statuses()).toEqual(['confirmed']);
+    expect(await durableIds(engine)).toEqual([CREATE_ID]);
+    await engine.close();
+  });
+
+  it('a second reset before the marker starts the snapshot again', async () => {
+    // Acknowledged at revision 2, so the first snapshot's row at revision 1 does not let it go.
+    const { coordinator, engine, sink, statuses } = await setup(ackAt(2));
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(TASK, 1) }]);
+    // Confirmed while the first snapshot arrives: that snapshot cannot judge it, the next one can.
+    await coordinator.emit(create(SECOND_ID, OTHER));
+    await coordinator.flush();
+    expect(statuses()).toEqual(['confirmed', 'confirmed']);
+
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(COMMENT, 1) }]);
+    await sink.applyChanges('tasks', [{ op: 'snapshot-end' }]);
+
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(await durableIds(engine)).toEqual([]);
+    await engine.close();
+  });
+
+  it('a marker after a reload in the middle of a snapshot collects nothing', async () => {
+    const { coordinator, engine, sink } = await setup(ackAt(1));
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row(OTHER, 1) }]);
+
+    const reloaded = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      submit: ackAt(1),
+      workspaceId: WS,
+    });
+    const reloadedSink = createSyncBackSink<Task>(noopBase, reloaded, { overlayTable: 'tasks' });
+    await reloadedSink.applyChanges('tasks', [{ op: 'snapshot-end' }]);
+
+    expect(reloaded.snapshot().intents.map((it) => it.status)).toEqual(['confirmed']);
+    expect(await durableIds(engine)).toEqual([CREATE_ID]);
+    await engine.close();
+  });
+
+  it('collects only its own creates when its coordinator serves another table too', async () => {
+    const engine = await intentsEngine();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const coordinator = createWritePathCoordinator<Task>({
+      workspaceId: WS,
+      persistence: createPgliteIntentPersistence<Task>(engine, WS),
+      submit: ackAt(1),
+    });
+    await coordinator.emit(create(CREATE_ID, TASK, 'task.create'));
+    await coordinator.emit(create(SECOND_ID, COMMENT, 'comment.create'));
+    await coordinator.flush();
+    const snapshotOfTasks = [{ op: 'reset' }, { op: 'snapshot-end' }] as const;
+
+    const unlabelled = createSyncBackSinks<Task>(noopBase, [
+      { coordinator, overlayTable: 'tasks' },
+      { coordinator, overlayTable: 'comments' },
+    ]);
+    await unlabelled.applyChanges('tasks', snapshotOfTasks);
+    expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual([CREATE_ID, SECOND_ID]);
+    expect(warn).toHaveBeenCalledOnce();
+
+    const labelled = createSyncBackSinks<Task>(noopBase, [
+      { coordinator, overlayTable: 'tasks', createAuditLabel: 'task.create' },
+      { coordinator, overlayTable: 'comments', createAuditLabel: 'comment.create' },
+    ]);
+    await labelled.applyChanges('tasks', snapshotOfTasks);
+    expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual([SECOND_ID]);
+    expect(await durableIds(engine)).toEqual([SECOND_ID]);
+    warn.mockRestore();
+    await engine.close();
+  });
+
+  // The base table has written the batch and the process dies before the intents it collects are
+  // deleted, while the feed's cursor has moved past the batch. The next boot must not load the
+  // create back.
+  it.each([
+    ['a delete', [{ op: 'delete', key: { id: TASK } }]],
+    ['a snapshot that omits it', [{ op: 'reset' }, { op: 'snapshot-end' }]],
+  ] as const)(
+    'leaves no confirmed create for the next boot when the process dies after the base table wrote %s',
+    async (_, batch) => {
+      const engine = await intentsEngine();
+      const persistence = createPgliteIntentPersistence<Task>(engine, WS);
+      let written = false;
+      const coordinator = createWritePathCoordinator<Task>({
+        workspaceId: WS,
+        persistence: {
+          ...persistence,
+          remove: async (ids) => {
+            if (written && ids.length > 0) throw new Error('the process died');
+            await persistence.remove(ids);
+          },
+        },
+        submit: ackAt(1),
+      });
+      const base: SyncSink = {
+        applyChanges: async () => {
+          written = true;
+        },
+      };
+      const sink = createSyncBackSink<Task>(base, coordinator, { overlayTable: 'tasks' });
+      await coordinator.emit(create(CREATE_ID));
+      await coordinator.flush();
+
+      // How the call settles is never seen by the process that died.
+      await sink.applyChanges('tasks', batch).catch(() => {});
+
+      const rebooted = await bootCoordinator<Task>({
+        userId: 'user-1',
+        engine,
+        submit: ackAt(1),
+        workspaceId: WS,
+      });
+      expect(rebooted.snapshot().intents).toEqual([]);
+      expect(rebooted.project(NEW)).toBeUndefined();
+      await engine.close();
+    }
+  );
+});
+
+// The feed delivers the delete of an entity while its create is still on the wire. The server then
+// confirms the create, and no row will come to let the confirmed intent go.
+describe('a delete that arrives while the create is unanswered', () => {
+  const NEW = asEntityId(TASK);
+  const noopBase: SyncSink = { applyChanges: async () => {} };
+
+  async function deleteWhilePending(after: ReadonlyArray<RowChange>) {
+    const engine = await intentsEngine();
+    const held = Promise.withResolvers<ServerResult<Task>>();
+    const coordinator = createWritePathCoordinator<Task>({
+      workspaceId: WS,
+      persistence: createPgliteIntentPersistence<Task>(engine, WS),
+      submit: { submit: () => held.promise },
+    });
+    const sink = createSyncBackSink<Task>(noopBase, coordinator, { overlayTable: 'tasks' });
+    await coordinator.emit({
+      id: CREATE_ID,
+      entityId: NEW,
+      change: { status: 'open', title: 'new' },
+      expectedRevision: 0,
+      auditLabel: 'task.create',
+      ts: 1,
+    });
+    const flushing = coordinator.flush();
+    await vi.waitFor(() =>
+      expect(coordinator.snapshot().intents.map((it) => it.status)).toEqual(['pending'])
+    );
+    await sink.applyChanges('tasks', [{ op: 'delete', key: { id: TASK } }, ...after]);
+    held.resolve({ type: 'ack', serverRevision: 2, rebaseSiblings: true });
+    await flushing;
+    const stored = await engine.query<{ id: string }>('SELECT id FROM intents');
+    await engine.close();
+    return { coordinator, stored: stored.rows.map((r) => r.id) };
+  }
+
+  it('collects the create once the server confirms it, in memory and durably', async () => {
+    const { coordinator, stored } = await deleteWhilePending([]);
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(coordinator.project(NEW)).toBeUndefined();
+    expect(stored).toEqual([]);
+  });
+
+  it('keeps it when a row for the entity arrives after the delete', async () => {
+    const { coordinator, stored } = await deleteWhilePending([
+      { op: 'upsert', row: { id: TASK, revision: 1, status: 'open', title: 'older' } },
+    ]);
+    expect(coordinator.snapshot().intents.map((it) => it.status)).toEqual(['confirmed']);
+    expect(stored).toEqual([CREATE_ID]);
   });
 });
 

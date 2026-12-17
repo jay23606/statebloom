@@ -19,6 +19,7 @@ import {
   applyServerResult,
   awaitsInFlight,
   awaitsInsert,
+  BASELESS_REVISION,
   clearConflict,
   collectGarbage,
   createIntent,
@@ -118,6 +119,11 @@ export interface WritePathCoordinator<V extends object> {
    * A delete entry drops the entity's base row, and when the batch ends with the entity deleted,
    * its confirmed intents are collected, in memory and durably (see `syncBaseBatch`). The intents
    * {@link gc} collects go in the same durable delete.
+   *
+   * An entity the batch leaves deleted while it still has writes the server has not answered
+   * (`queued` or `pending`) is remembered, in memory only, until a row for it arrives or none of
+   * those writes is left: a write of it the server then confirms is collected by the next
+   * {@link gc}, as the delete would have collected it. A reload forgets it.
    */
   applySyncBatch(entries: ReadonlyArray<SyncBaseEntry<V>>): Promise<void>;
   /**
@@ -195,12 +201,13 @@ export interface WritePathCoordinator<V extends object> {
   flush(): Promise<void>;
   /**
    * Garbage-collect terminal/superseded intents that no longer overlay a projection: `superseded`,
-   * `abandoned`, and `confirmed` at-or-below their entity's base revision. Prunes the in-memory log
-   * and deletes their `intents` rows. A write superseded by an emit that is still persisting stays
-   * until that emit has stored its replacement, since a failed emit queues it again. Never collects
-   * a `queued` or `pending` intent (a write the server has not answered, sent or not) or a
-   * `rejected` one (a conflict or reject still listed). Idempotent, and issues no delete when
-   * nothing is collectable.
+   * `abandoned`, `confirmed` at-or-below their entity's base revision, and `confirmed` of an entity
+   * the feed deleted while the write was unanswered (see {@link applySyncBatch}). Prunes the
+   * in-memory log and deletes their `intents` rows. A write superseded by an emit that is still
+   * persisting stays until that emit has stored its replacement, since a failed emit queues it
+   * again. Never collects a `queued` or `pending` intent (a write the server has not answered, sent
+   * or not) or a `rejected` one (a conflict or reject still listed). Idempotent, and issues no
+   * delete when nothing is collectable.
    *
    * The coordinator runs this itself at the end of every `flush` and `applySyncBatch`, and
    * `bootCoordinator` once at boot, so an application does not need to call it.
@@ -315,8 +322,16 @@ export function isSemanticAuditLabel(label: string): boolean {
   return AUDIT_LABEL.test(label);
 }
 
-/** Each coordinator's private path that drops every synced base row, for `removeSyncedRows`. */
-const syncedRowRemovers = new WeakMap<object, () => void>();
+/**
+ * Each coordinator's private paths for `createSyncBackSink`, reached through `removeSyncedRows`,
+ * `confirmedCreateEntities` and `collectConfirmedCreates` below.
+ */
+interface SyncBackHooks {
+  collectCreates(entityIds: ReadonlySet<EntityId>): Promise<void>;
+  confirmedCreates(auditLabel: string | undefined): ReadonlySet<EntityId>;
+  removeBaseRows(): void;
+}
+const syncBackHooks = new WeakMap<object, SyncBackHooks>();
 
 export function createWritePathCoordinator<V extends object>(
   options: CoordinatorOptions<V>
@@ -467,10 +482,21 @@ export function createWritePathCoordinator<V extends object>(
     return ownedBase;
   }
 
+  // Entities the feed deleted while they still had writes the server had not answered. A write of
+  // one that the server then confirms has no row coming to let it go, so `dropGarbage` collects it
+  // as the delete would have. An entity leaves the set when a row for it arrives, or when none of
+  // its writes is unanswered any more. In memory only: a reload forgets it.
+  const deletedWhileUnanswered = new Set<EntityId>();
+
   async function applySyncBatch(entries: ReadonlyArray<SyncBaseEntry<V>>): Promise<void> {
     if (entries.length === 0) return;
     const before = log.intents;
     log = syncBaseInto(log, writableBase(), entries);
+    // Every deleted entity goes in; `dropGarbage` below keeps only those with unanswered writes.
+    for (const entry of entries) {
+      if ('deleted' in entry) deletedWhileUnanswered.add(entry.entityId);
+      else deletedWhileUnanswered.delete(entry.entityId);
+    }
     transitioned();
     const survivingIds = new Set(log.intents.map((it) => it.id));
     const collected = before.filter((it) => !survivingIds.has(it.id)).map((it) => it.id);
@@ -491,6 +517,18 @@ export function createWritePathCoordinator<V extends object>(
   // emit still persisting, and returns the ids for the caller to delete durably.
   function dropGarbage(): ReadonlyArray<IntentId> {
     const ids = collectGarbage(log).filter((id) => !supersededByUnpersisted.has(id));
+    if (deletedWhileUnanswered.size > 0) {
+      const unanswered = new Set<EntityId>();
+      for (const it of log.intents) {
+        if (it.status === 'queued' || it.status === 'pending') unanswered.add(it.entityId);
+        else if (it.status === 'confirmed' && deletedWhileUnanswered.has(it.entityId)) {
+          ids.push(it.id);
+        }
+      }
+      for (const entityId of deletedWhileUnanswered) {
+        if (!unanswered.has(entityId)) deletedWhileUnanswered.delete(entityId);
+      }
+    }
     if (ids.length === 0) return ids;
     const idSet = new Set(ids);
     forgetIntents(ids);
@@ -516,6 +554,48 @@ export function createWritePathCoordinator<V extends object>(
     if (log.base.size === 0) return;
     ownedBase = new Map();
     log = { base: ownedBase, intents: log.intents, conflicts: log.conflicts, rejects: log.rejects };
+  }
+
+  // The entities with a `confirmed` create, all of them or only those whose create carries
+  // `auditLabel`. `createSyncBackSink` reads it when a `reset` starts a snapshot.
+  function confirmedCreates(auditLabel: string | undefined): ReadonlySet<EntityId> {
+    const entities = new Set<EntityId>();
+    for (const it of log.intents) {
+      if (
+        it.status === 'confirmed' &&
+        it.expectedRevision === BASELESS_REVISION &&
+        (auditLabel === undefined || it.auditLabel === auditLabel)
+      ) {
+        entities.add(it.entityId);
+      }
+    }
+    return entities;
+  }
+
+  // Collects the `confirmed` creates of `entityIds`, in memory and from `intents`.
+  // `createSyncBackSink` runs it before its base sink writes a batch that leaves those entities
+  // deleted or completes a snapshot without them, so a crash after that write cannot leave the
+  // create showing a row the server does not have.
+  async function collectCreates(entityIds: ReadonlySet<EntityId>): Promise<void> {
+    const ids = log.intents
+      .filter(
+        (it) =>
+          it.status === 'confirmed' &&
+          it.expectedRevision === BASELESS_REVISION &&
+          entityIds.has(it.entityId)
+      )
+      .map((it) => it.id);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    forgetIntents(ids);
+    log = {
+      base: log.base,
+      intents: log.intents.filter((it) => !idSet.has(it.id)),
+      conflicts: log.conflicts,
+      rejects: log.rejects,
+    };
+    transitioned();
+    await persistence.remove(ids);
   }
 
   // True iff `id`, claimed by a flush, has left the log while that flush awaited: only an eviction
@@ -941,6 +1021,7 @@ export function createWritePathCoordinator<V extends object>(
         rejects: log.rejects.filter((reject) => !evicted.has(reject.entityId)),
       };
       transitioned();
+      for (const entityId of entityIds) deletedWhileUnanswered.delete(entityId);
       for (const id of dropped) {
         retryAttempts.delete(id);
         intentTraces.delete(id);
@@ -967,6 +1048,7 @@ export function createWritePathCoordinator<V extends object>(
       unanswered.clear();
       unansweredVersion += 1;
       heldWrites.clear();
+      deletedWhileUnanswered.clear();
       // Invalidate every flush currently parked mid-submit; see `evictionGeneration`.
       evictionGeneration += 1;
       if (reason === 'teardown') return;
@@ -979,7 +1061,7 @@ export function createWritePathCoordinator<V extends object>(
 
     gc,
   };
-  syncedRowRemovers.set(coordinator, removeBaseRows);
+  syncBackHooks.set(coordinator, { collectCreates, confirmedCreates, removeBaseRows });
   sampleQueued();
   return coordinator;
 }
@@ -991,7 +1073,32 @@ export function createWritePathCoordinator<V extends object>(
  * `createWritePathCoordinator` did not build, such as a test double of `applySyncBatch`.
  */
 export function removeSyncedRows(coordinator: object): void {
-  syncedRowRemovers.get(coordinator)?.();
+  syncBackHooks.get(coordinator)?.removeBaseRows();
+}
+
+/**
+ * The entities with a `confirmed` create in the coordinator's log, only those whose create carries
+ * `auditLabel` when it is given. Kernel-internal, for `createSyncBackSink` at a `reset`. Empty for
+ * an object `createWritePathCoordinator` did not build.
+ */
+export function confirmedCreateEntities(
+  coordinator: object,
+  auditLabel: string | undefined
+): ReadonlySet<EntityId> {
+  return syncBackHooks.get(coordinator)?.confirmedCreates(auditLabel) ?? new Set();
+}
+
+/**
+ * Collect the `confirmed` creates of `entityIds`, in memory and from `intents`; their other
+ * intents are left to `applySyncBatch`. Kernel-internal, for `createSyncBackSink` before it writes
+ * a batch that leaves those entities deleted or completes a snapshot without them. A no-op for an
+ * object `createWritePathCoordinator` did not build.
+ */
+export async function collectConfirmedCreates(
+  coordinator: object,
+  entityIds: ReadonlySet<EntityId>
+): Promise<void> {
+  await syncBackHooks.get(coordinator)?.collectCreates(entityIds);
 }
 
 // Whether two sync states list the same writes. A listed write's fields never change while it stays

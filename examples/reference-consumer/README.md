@@ -26,7 +26,9 @@ If the same generic engine drives this correctly, the seam is app-agnostic by co
 
 The sync feed's rows reach the `bookmarks` table through `createBaseTableSink`: an upsert older
 than the stored revision is ignored, and a delete or reset removes rows. `createSyncBackSink` then
-hands the same batch to the coordinator, so the table and the coordinator's base agree.
+hands the same batch to the coordinator, so the table and the coordinator's base agree. A
+`snapshot-end` after the rows that follow a reset collects an acknowledged create the snapshot
+did not deliver.
 
 The store is booted for the signed-in user (`userId`). A store of another user refuses the boot
 with `StoreOwnerError`, and a store a newer version of the app wrote refuses it with

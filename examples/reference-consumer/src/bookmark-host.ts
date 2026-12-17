@@ -132,7 +132,10 @@ export interface ReferenceConsumer {
   close(): Promise<void>;
   /** The optimistic write-path machine (create/edit/conflict). */
   readonly coordinator: WritePathCoordinator<BookmarkValue>;
-  /** Simulate the sync layer delivering one batch of `bookmarks` changes (upsert, delete, reset). */
+  /**
+   * Simulate the sync layer delivering one batch of `bookmarks` changes (upsert, delete, reset,
+   * snapshot-end).
+   */
   deliverBookmarkChanges(changes: ReadonlyArray<RowChange>): Promise<void>;
   /** Simulate the sync layer delivering authoritative bookmark rows (base upsert + confirm→sync handoff). */
   deliverBookmarks(rows: ReadonlyArray<Record<string, unknown>>): Promise<void>;
