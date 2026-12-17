@@ -950,6 +950,17 @@ share an id: the error slot of a field is `declarative-form-<n>-<field>-error` (
 id. The form-level summary id is `form-validation-error-<n>` (`validationSummaryId`). Do not
 hard-code these ids; query a control by `name` or `data-testid`.
 
+## `DeclarativeFormElement`: when errors show
+
+A field is validated on submit. An `input` field with `inputMode: 'email'`, or with
+`liveValidate: true`, is also validated when it loses focus, and from then on at every edit, so its
+error clears as soon as the value is fixed.
+
+When a mouse press on Submit or Cancel takes focus from such a field, its error and the summary above
+the fields appear when the press ends, not when it starts. The buttons therefore stay where they
+are until the release, and the first click submits or cancels. Leaving the field with the keyboard
+shows the error at once.
+
 ## Headings in `emptyState` and `item`
 
 `emptyState` renders its title as an `<h3>` unless you pass `headingLevel` (`2` to `6`), so it can

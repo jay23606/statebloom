@@ -428,6 +428,12 @@ export abstract class FormAssociatedElement<
   // subsequent draft edit so its error clears as the user fixes it. A field not opted in via
   // `liveValidatedFields()` never enters this set, so such a field validates on submit only.
   private readonly touchedFields = new Set<string>();
+  // The document of a primary-button pointer press that started inside this element and has not
+  // ended yet (`null` when there is none). While it is set, a blur's validation render waits for the
+  // press to end; see `onFocusOut`.
+  private pressDocument: Document | null = null;
+  // A blur of a live-validated field whose validation render is waiting for the press to end.
+  private blurRefreshPending = false;
   // `readOnly`/`configuration` written on the element before its class was registered (a lazy chunk,
   // a late `defineFormElement`): captured by the constructor, replayed by `replayPreUpgradeWrites`.
   private preUpgradeReadOnly: PreUpgradeWrite | undefined;
@@ -525,14 +531,21 @@ export abstract class FormAssociatedElement<
     mountedFormRenderers.add(this.rerender);
     // Delegated blur listener for live per-field validation (a no-op for forms that opt no field in
     // via `liveValidatedFields()`). `focusout` bubbles (unlike `blur`), so one host listener covers
-    // every control.
+    // every control. `pointerdown` and `click` time that blur's render around a mouse press (see
+    // `onFocusOut`).
     this.addEventListener('focusout', this.onFocusOut);
+    this.addEventListener('pointerdown', this.onPointerDown);
+    this.addEventListener('click', this.flushBlurRefresh);
     this.requestRender();
   }
 
   public disconnectedCallback(): void {
     mountedFormRenderers.delete(this.rerender);
     this.removeEventListener('focusout', this.onFocusOut);
+    this.removeEventListener('pointerdown', this.onPointerDown);
+    this.removeEventListener('click', this.flushBlurRefresh);
+    this.endPress();
+    this.flushBlurRefresh();
   }
 
   public formDisabledCallback(disabled: boolean): void {
@@ -646,7 +659,21 @@ export abstract class FormAssociatedElement<
 
   // Blur of a live-validated control: mark it touched (it then validates live) and validate it once
   // so its error appears on blur, not per keystroke while the value is still being typed (punish late).
+  //
+  // A mouse press on Submit or Cancel moves focus on `mousedown`, so the blur fires between the press
+  // and the release. Rendering the error then inserts the summary above the fields and moves the
+  // button down before `mouseup`; the press and the release land on different elements and no `click`
+  // reaches the button. So while a pointer press that started inside this element is in progress,
+  // the field is marked touched at once but its validation render waits for the press to end: it
+  // runs on the `click` the press produces, or after `pointerup`/`pointercancel` when there is no
+  // click here. A blur from the keyboard (Tab) renders at once, as before.
   private readonly onFocusOut = (event: FocusEvent): void => {
+    if (this.blurRefreshPending) {
+      // A later blur while one is still waiting: the press that deferred it never ended here (its
+      // release was lost, say to a context menu), so stop waiting for it.
+      this.endPress();
+      this.flushBlurRefresh();
+    }
     if (!this.draftValue) {
       return;
     }
@@ -655,6 +682,59 @@ export abstract class FormAssociatedElement<
       return;
     }
     this.touchedFields.add(name);
+    if (this.pressDocument !== null) {
+      this.blurRefreshPending = true;
+      return;
+    }
+    this.refreshTouchedValidation();
+    this.requestRender();
+  };
+
+  // A primary-button press inside this element starts; its end is watched on the document, so a
+  // release outside this element ends it too.
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    this.endPress();
+    this.pressDocument = this.ownerDocument;
+    this.pressDocument.addEventListener('pointerup', this.onPressEnd, true);
+    this.pressDocument.addEventListener('pointercancel', this.onPressEnd, true);
+  };
+
+  // The press ended. After `pointercancel` no click follows, so a waiting blur renders now. After
+  // `pointerup` the engine dispatches `mouseup` and `click` in the same task, and that click (when it
+  // lands inside this element) renders it; the timer covers a release that produces no click here.
+  // An engine may run input before timers, so the timer can fire after the next press has begun: it
+  // then leaves the render to that press.
+  private readonly onPressEnd = (event: PointerEvent): void => {
+    this.endPress();
+    if (!this.blurRefreshPending) {
+      return;
+    }
+    if (event.type === 'pointercancel') {
+      this.flushBlurRefresh();
+      return;
+    }
+    setTimeout(() => {
+      if (this.pressDocument === null) {
+        this.flushBlurRefresh();
+      }
+    }, 0);
+  };
+
+  private endPress(): void {
+    this.pressDocument?.removeEventListener('pointerup', this.onPressEnd, true);
+    this.pressDocument?.removeEventListener('pointercancel', this.onPressEnd, true);
+    this.pressDocument = null;
+  }
+
+  // Render the validation of a blur that waited for a press to end (a no-op when none is waiting).
+  private readonly flushBlurRefresh = (): void => {
+    if (!this.blurRefreshPending) {
+      return;
+    }
+    this.blurRefreshPending = false;
     this.refreshTouchedValidation();
     this.requestRender();
   };

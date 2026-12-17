@@ -349,6 +349,68 @@ describe('FormAssociatedElement — live per-field validation (reward early, pun
     expect(element.testFieldErrorEntries().map((entry) => entry.field)).toEqual(['a']);
   });
 
+  // A blur during a pointer press inside the form waits for the press to end, so the summary it
+  // renders cannot move the pressed button before its release (the real-browser half is
+  // `packages/ui/src/forms/declarative-form-element.browser.test.ts`). These pin the ways it ends.
+  const press = (target: Element, type: string): void =>
+    void target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 }));
+  const errorFields = (element: LiveFieldFormElement): string[] =>
+    element.testFieldErrorEntries().map((entry) => entry.field);
+
+  it('a blur during a press renders its error on the click the press produces', () => {
+    const element = mountLive();
+    const a = element.querySelector<HTMLInputElement>('#a')!;
+    const button = element.querySelector('button')!;
+    typeInto(a, 'jane');
+
+    press(button, 'pointerdown');
+    blur(a);
+    expect(errorFields(element)).toEqual([]);
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+
+    press(button, 'pointerup');
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(errorFields(element)).toEqual(['a']);
+  });
+
+  it('a cancelled press renders the waiting error at once', () => {
+    const element = mountLive();
+    const a = element.querySelector<HTMLInputElement>('#a')!;
+    typeInto(a, 'jane');
+
+    press(element.querySelector('button')!, 'pointerdown');
+    blur(a);
+    press(document.body, 'pointercancel');
+
+    expect(errorFields(element)).toEqual(['a']);
+  });
+
+  it('a press released outside the form renders the waiting error after the release', async () => {
+    const element = mountLive();
+    const a = element.querySelector<HTMLInputElement>('#a')!;
+    typeInto(a, 'jane');
+
+    press(element.querySelector('button')!, 'pointerdown');
+    blur(a);
+    press(document.body, 'pointerup');
+    await flush();
+
+    expect(errorFields(element)).toEqual(['a']);
+  });
+
+  it('a press whose release never arrives stops deferring at the next blur', () => {
+    const element = mountLive();
+    const a = element.querySelector<HTMLInputElement>('#a')!;
+    const b = element.querySelector<HTMLInputElement>('#b')!;
+    typeInto(a, 'jane');
+
+    press(element.querySelector('button')!, 'pointerdown');
+    blur(a);
+    blur(b);
+
+    expect(errorFields(element)).toEqual(['a']);
+  });
+
   it('does not live-validate a field that has not opted in (b stays submit-only)', () => {
     const element = mountLive();
     const b = element.querySelector<HTMLInputElement>('#b')!;
