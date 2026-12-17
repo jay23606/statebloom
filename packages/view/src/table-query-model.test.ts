@@ -155,16 +155,14 @@ describe('Table — a filterable/searchable column is handled in the SAME header
   it('gives a filterable/searchable-but-not-sortable header NO sort affordance and NO aria-sort', () => {
     const table = mount();
     table.setGlobalFilter('design');
-    // A spurious `aria-sort="none"` or an operable `role="button"` on a header with nothing to
+    // A spurious `aria-sort="none"` or a sort hook (`data-sortable`) on a header with nothing to
     // activate is an a11y defect, not harmless extra markup.
     expect(headerCell(TITLE).hasAttribute('aria-sort')).toBe(false);
-    expect(headerCell(TITLE).querySelector('[role="button"]')).toBeNull();
+    expect(headerCell(TITLE).hasAttribute('data-sortable')).toBe(false);
     expect(headerCell(TITLE).textContent).toBe('Title');
-    // …while the sortable+filterable column keeps the existing affordance untouched.
+    // …while the sortable+filterable column keeps its sort state and hook.
     expect(headerCell(STATUS).getAttribute('aria-sort')).toBe('none');
-    expect(headerCell(STATUS).querySelector('[role="button"]')?.getAttribute('role')).toBe(
-      'button'
-    );
+    expect(headerCell(STATUS).hasAttribute('data-sortable')).toBe(true);
   });
 
   it('reaches a FILTERABLE-but-not-sortable header too (not just a searchable one)', () => {
@@ -179,7 +177,7 @@ describe('Table — a filterable/searchable column is handled in the SAME header
     table.setFilters({ status: ['todo'] });
     expect(headerCell(2).dataset.filtered).toBe('true');
     expect(headerCell(2).hasAttribute('aria-sort')).toBe(false);
-    expect(headerCell(2).querySelector('[role="button"]')).toBeNull();
+    expect(headerCell(2).hasAttribute('data-sortable')).toBe(false);
   });
 
   it('keeps sort and filter reflection independent on one column that is both', () => {

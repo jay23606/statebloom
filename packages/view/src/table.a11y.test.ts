@@ -9,8 +9,10 @@
 // These tests assert exactly that seam:
 //  1. the grid has an accessible name from the caption;
 //  2. sortable columnheaders expose `aria-sort` and cycle it (none→ascending→descending→none) on
-//     click and Enter/Space, firing `onSort(columnKey, direction)`;
-//  3. non-sortable columnheaders have no `aria-sort` and no affordance;
+//     click, and on Enter/Space once the header row has the grid's focus (ArrowUp from the first
+//     row, Left/Right between headers, ArrowDown back), firing `onSort(columnKey, direction)`;
+//     the grid stays one Tab stop;
+//  3. non-sortable columnheaders have no `aria-sort` and are not reachable;
 //  4. single-sort: sorting a second column resets the first back to `none`;
 //  5. the composed virtual-list renders the body rows (role=row/gridcell) — proving composition,
 //     not duplication — and header/body share the same column count;
@@ -74,11 +76,19 @@ const headerRow = (): HTMLElement =>
 const headerCell = (colIndex: number): HTMLElement =>
   headerRow().querySelector<HTMLElement>(`[role="columnheader"][aria-colindex="${colIndex}"]`)!;
 
-const affordance = (colIndex: number): HTMLElement | null =>
-  headerCell(colIndex).querySelector<HTMLElement>('[role="button"]');
+/** A key press on the focused grid; cancelable, so a key a handler takes reads as defaultPrevented. */
+const press = (k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, ...init });
+  container.dispatchEvent(event);
+  return event;
+};
 
-const activateByKey = (target: HTMLElement, k: string): void =>
-  void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k }));
+/** The header cell `aria-activedescendant` names, or null when it names anything else. */
+const focusedHeader = (): HTMLElement | null => {
+  const id = container.getAttribute('aria-activedescendant');
+  const cell = id === null ? null : document.getElementById(id);
+  return cell?.getAttribute('role') === 'columnheader' ? cell : null;
+};
 
 afterEach(() => {
   current?.destroy();
@@ -96,32 +106,36 @@ describe('Table — accessible name (caption)', () => {
 });
 
 describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
-  it('sortable headers start at aria-sort="none" and carry an operable affordance', () => {
+  it('sortable headers start at aria-sort="none" and are not Tab stops', () => {
     mount();
     expect(headerCell(1).getAttribute('aria-sort')).toBe('none');
     expect(headerCell(2).getAttribute('aria-sort')).toBe('none');
-    // The affordance is a focusable role="button" a keyboard user can reach + activate.
-    expect(affordance(1)?.getAttribute('role')).toBe('button');
-    expect(affordance(1)?.tabIndex).toBe(0);
+    // The grid is the one Tab stop: no header carries a tabindex or a nested control.
+    expect(container.getAttribute('tabindex')).toBe('0');
+    expect(container.querySelector('[tabindex]')).toBeNull();
+    expect(headerCell(1).querySelector('[role="button"]')).toBeNull();
+    expect(headerCell(1).textContent).toBe('ID');
   });
 
-  it('non-sortable headers have no aria-sort and no affordance', () => {
+  it('non-sortable headers have no aria-sort and cannot take the header focus', () => {
     mount();
     expect(headerCell(3).hasAttribute('aria-sort')).toBe(false);
-    expect(affordance(3)).toBeNull();
+    press('ArrowUp');
+    press('End');
+    expect(focusedHeader()).toBe(headerCell(2));
   });
 
   it('a click cycles none→ascending→descending→none and fires onSort each step', () => {
     const calls: Array<[string, string]> = [];
     mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
-    const button = affordance(1)!;
+    const cell = headerCell(1);
 
-    button.click();
-    expect(headerCell(1).getAttribute('aria-sort')).toBe('ascending');
-    button.click();
-    expect(headerCell(1).getAttribute('aria-sort')).toBe('descending');
-    button.click();
-    expect(headerCell(1).getAttribute('aria-sort')).toBe('none');
+    cell.click();
+    expect(cell.getAttribute('aria-sort')).toBe('ascending');
+    cell.click();
+    expect(cell.getAttribute('aria-sort')).toBe('descending');
+    cell.click();
+    expect(cell.getAttribute('aria-sort')).toBe('none');
 
     expect(calls).toEqual([
       ['id', 'ascending'],
@@ -130,23 +144,81 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     ]);
   });
 
-  it('Enter and Space on the affordance advance the sort just like a click', () => {
-    const calls: Array<[string, string]> = [];
-    mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
-    const button = affordance(2)!;
+  it('ArrowUp from the first row moves to the first sortable header, and nowhere else', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 5), 5));
+    const rowBefore = container.getAttribute('aria-activedescendant');
 
-    activateByKey(button, 'Enter');
+    const event = press('ArrowUp');
+    expect(event.defaultPrevented).toBe(true);
+    expect(focusedHeader()).toBe(headerCell(1));
+    expect(headerCell(1).hasAttribute('data-active-cell')).toBe(true);
+    expect(headerCell(2).hasAttribute('data-active-cell')).toBe(false);
+    expect(list.list.selectedRank).toBe(0);
+    expect(rowBefore).not.toBe(container.getAttribute('aria-activedescendant'));
+
+    // From a later row, ArrowUp is the list's own move.
+    press('ArrowDown'); // back to the rows
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(list.list.selectedRank).toBe(2);
+    press('ArrowUp');
+    expect(list.list.selectedRank).toBe(1);
+    expect(focusedHeader()).toBeNull();
+  });
+
+  it('Left/Right/Home/End move among the sortable headers and stop at the ends', () => {
+    mount().apply(reset(0, mkRows(0, 3), 3));
+    press('ArrowUp');
+    press('ArrowLeft');
+    expect(focusedHeader()).toBe(headerCell(1));
+    press('ArrowRight');
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('ArrowRight'); // the third column is not sortable
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('Home');
+    expect(focusedHeader()).toBe(headerCell(1));
+    press('End');
+    expect(focusedHeader()).toBe(headerCell(2));
+    expect(headerCell(1).hasAttribute('data-active-cell')).toBe(false);
+  });
+
+  it('Enter and Space sort the focused header, advancing aria-sort and firing onSort', () => {
+    const calls: Array<[string, string]> = [];
+    const table = mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
+    table.apply(reset(0, mkRows(0, 3), 3));
+    press('ArrowUp');
+    press('ArrowRight');
+
+    const enter = press('Enter');
+    expect(enter.defaultPrevented).toBe(true);
     expect(headerCell(2).getAttribute('aria-sort')).toBe('ascending');
-    activateByKey(button, ' ');
+    press(' ');
     expect(headerCell(2).getAttribute('aria-sort')).toBe('descending');
 
     expect(calls).toEqual([
       ['title', 'ascending'],
       ['title', 'descending'],
     ]);
+    expect(focusedHeader()).toBe(headerCell(2)); // sorting keeps the header focused
   });
 
-  it('Enter and Space on a sortable header neither activate nor select the cursor row', () => {
+  it('every sortable header can be reached and sorted from the keyboard', () => {
+    const calls: string[] = [];
+    mount({ onSort: (columnKey, direction) => calls.push(`${columnKey}:${direction}`) }).apply(
+      reset(0, mkRows(0, 3), 3)
+    );
+    press('ArrowUp');
+    press('Enter');
+    press('ArrowRight');
+    press('Enter');
+    expect(calls).toEqual(['id:ascending', 'title:ascending']);
+    // Single-sort: the second header's sort reset the first.
+    expect(headerCell(1).getAttribute('aria-sort')).toBe('none');
+    expect(headerCell(2).getAttribute('aria-sort')).toBe('ascending');
+  });
+
+  it('Enter and Space on a header neither activate nor select the cursor row, and no key moves it', () => {
     const sorts: string[] = [];
     const activations: unknown[] = [];
     const selections: unknown[] = [];
@@ -154,33 +226,94 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
       onActivate: (rank) => activations.push(rank),
       onSelectionChange: (ranks) => selections.push(ranks),
       onSort: (columnKey, direction) => sorts.push(`${columnKey}:${direction}`),
+      rowId: (r: Row) => r.id,
     });
     list.apply(reset(0, mkRows(0, 5), 5));
-    const button = affordance(1)!;
-    const rankBefore = list.list.selectedRank;
+    press('ArrowUp');
     const selectedBefore = container.querySelectorAll('[aria-selected="true"]').length;
 
-    activateByKey(button, 'Enter');
-    activateByKey(button, ' ');
+    press('Enter');
+    press(' ');
     expect(sorts).toEqual(['id:ascending', 'id:descending']);
-    //
     expect(activations).toEqual([]);
-    //
     expect(selections).toEqual([]);
     expect(container.querySelectorAll('[aria-selected="true"]').length).toBe(selectedBefore);
-    //
-    for (const k of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
-      activateByKey(button, k);
-      expect(list.list.selectedRank).toBe(rankBefore);
+    // The header row takes the keys the rows would: none of them reaches the list.
+    for (const k of ['ArrowUp', 'PageDown', 'End', 'F2']) {
+      expect(press(k).defaultPrevented).toBe(true);
+      expect(list.list.selectedRank).toBe(0);
     }
+    press('a', { ctrlKey: true });
+    expect(selections).toEqual([]);
+    expect(focusedHeader()).not.toBeNull();
+  });
+
+  it('ArrowDown returns to the cursor row without touching the selection, then moves the rows', () => {
+    const selections: unknown[] = [];
+    const table = mount({ onSelectionChange: (ranks) => selections.push(ranks) });
+    table.apply(reset(0, mkRows(0, 5), 5));
+    press('ArrowUp');
+    press('ArrowRight');
+
+    press('ArrowDown');
+    const named = document.getElementById(container.getAttribute('aria-activedescendant') ?? '');
+    expect(named?.dataset.rowindex).toBe('0');
+    expect(focusedHeader()).toBeNull();
+    expect(headerCell(2).hasAttribute('data-active-cell')).toBe(false);
+    expect(selections).toEqual([]);
+
+    press('ArrowDown');
+    expect(table.list.selectedRank).toBe(1);
+    // The next entry resumes at the header last used.
+    press('ArrowUp');
+    press('ArrowUp');
+    expect(focusedHeader()).toBe(headerCell(2));
+  });
+
+  it('keeps the header focused when a sort reorders rows and moves the cursor', () => {
+    const rows = mkRows(0, 4);
+    const table = mount({
+      onSort: () => table.apply(reset(0, [...rows].reverse(), rows.length)),
+      rowId: (r: Row) => r.id,
+    });
+    table.apply(reset(0, rows, rows.length));
+    press('ArrowUp');
+    press('Enter');
+    // The cursor followed its row (id t0) to rank 3; the header still has the focus.
+    expect(table.list.selectedRank).toBe(3);
+    expect(focusedHeader()).toBe(headerCell(1));
+  });
+
+  it('gives the rows focus back when the grid loses and regains it', () => {
+    const table = mount();
+    table.apply(reset(0, mkRows(0, 5), 5));
+    container.focus();
+    press('ArrowUp');
+    expect(focusedHeader()).not.toBeNull();
+    container.blur();
+    expect(focusedHeader()).toBeNull();
+    expect(container.hasAttribute('data-active-cell')).toBe(false);
+    expect(headerRow().querySelector('[data-active-cell]')).toBeNull();
+    container.focus();
+    press('ArrowDown');
+    expect(table.list.selectedRank).toBe(1);
+  });
+
+  it('leaves the keys alone while a table has no sortable column', () => {
+    const table = mount({ columns: [{ cell: (r: Row) => r.id, header: 'ID', key: 'id' }] });
+    table.apply(reset(0, mkRows(0, 3), 3));
+    const event = press('ArrowUp');
+    expect(focusedHeader()).toBeNull();
+    expect(table.list.selectedRank).toBe(0);
+    expect(event.defaultPrevented).toBe(true); // the list's own (clamped) move
   });
 
   it('is single-sort: sorting a second column resets the first back to none', () => {
     const calls: Array<[string, string]> = [];
     mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
 
-    affordance(1)!.click(); // id → ascending
-    affordance(2)!.click(); // title → ascending, id resets
+    headerCell(1).click(); // id → ascending
+    headerCell(2).click(); // title → ascending, id resets
     expect(headerCell(1).getAttribute('aria-sort')).toBe('none');
     expect(headerCell(2).getAttribute('aria-sort')).toBe('ascending');
     expect(calls).toEqual([

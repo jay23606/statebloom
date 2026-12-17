@@ -18,13 +18,19 @@ export const section: GallerySection = {
   group: 'Data display',
   module: '@statebloom/view/table',
   summary:
-    'The virtual list with a caption and a sortable header: the header button cycles unsorted, ascending and descending, and the caller sorts the rows.',
+    'The virtual list with a caption and sortable headers: a header cycles unsorted, ascending and descending, and the caller sorts the rows.',
   keys: [
-    { keys: 'Tab', action: 'Move from the grid to the sortable header button, and on.' },
+    { keys: 'Tab', action: 'Move into the grid or out of it; the headers are not Tab stops.' },
+    { keys: 'Arrow Up (on the first row)', action: 'Move to the header row.' },
     {
-      keys: 'Enter or Space (on a header button)',
+      keys: 'Arrow Left / Arrow Right (on a header)',
+      action: 'Move to the previous or next sortable header. Home and End: first and last.',
+    },
+    {
+      keys: 'Enter or Space (on a header)',
       action: 'Sort by that column: ascending, then descending, then unsorted.',
     },
+    { keys: 'Arrow Down (on a header)', action: 'Return to the cursor row.' },
     {
       keys: 'Arrow Down / Arrow Up',
       action: 'Move the cursor one row and select it; a multi-selection collapses.',
@@ -55,8 +61,8 @@ export const section: GallerySection = {
         caption: 'Tasks',
         columns: [
           { key: 'title', header: 'Task', cell: (row) => row.title, sortable: true },
-          { key: 'owner', header: 'Owner', cell: (row) => row.owner },
-          { key: 'status', header: 'Status', cell: (row) => row.status },
+          { key: 'owner', header: 'Owner', cell: (row) => row.owner, sortable: true },
+          { key: 'status', header: 'Status', cell: (row) => row.status, sortable: true },
         ],
         container,
         gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)',
@@ -79,7 +85,7 @@ export const section: GallerySection = {
       table.apply({ result: { count: original.length, rows: original, start: 0 }, type: 'reset' });
     });
     return html`<div class="gallery-stack">
-      <h3 class="gallery-label">Sort by Task, select rows, open one with Enter</h3>
+      <h3 class="gallery-label">Sort by any header, select rows, open one with Enter</h3>
       ${grid}
       <div class="gallery-row">
         ${readout('Order', () => order())} ${readout('Selected', () => selected())}
