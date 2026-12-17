@@ -484,7 +484,7 @@ describe('docs-site-build-output', () => {
     'api/vite-hmr',
   ];
   const CSP =
-    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'";
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'";
   const headersFile = (csp = CSP, extra = '') =>
     `/*\n  Content-Security-Policy: ${csp}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${extra}`;
   const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
@@ -516,6 +516,8 @@ describe('docs-site-build-output', () => {
         .concat([
           ['site/dist/_headers', headersFile()],
           ['site/dist/404.html', page('Not found')],
+          ['site/dist/pagefind/pagefind.js', 'export {};\n'],
+          ['site/dist/pagefind/fragment/en_a.pf_fragment', 'fragment'],
         ])
     );
   const withPage = (html: string, headers = headersFile()) => ({
@@ -685,6 +687,24 @@ describe('docs-site-build-output', () => {
     expect(run(headersFile().replace('/*', '/other/*')).out).toContain(
       'no `Content-Security-Policy`'
     );
+  });
+
+  it('fails when the search index is missing, has no fragment, or the policy blocks its WebAssembly', () => {
+    const noEntry = built();
+    delete noEntry['site/dist/pagefind/pagefind.js'];
+    expect(guard('docs-site-build-output', ['--root', fixture(noEntry)]).status).toBe(1);
+    const noFragment = built();
+    delete noFragment['site/dist/pagefind/fragment/en_a.pf_fragment'];
+    expect(guard('docs-site-build-output', ['--root', fixture(noFragment)]).status).toBe(1);
+    const blocked = guard('docs-site-build-output', [
+      '--root',
+      fixture({
+        ...built(),
+        'site/dist/_headers': headersFile(CSP.replace(" 'wasm-unsafe-eval'", '')),
+      }),
+    ]);
+    expect(blocked.status).toBe(1);
+    expect(blocked.out).toContain("'wasm-unsafe-eval'");
   });
 
   it('fails on a missing or empty agent-readiness file', () => {

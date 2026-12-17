@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "description": "StateBloom public docs site — standalone Astro 7 SSG project, intentionally outside the pnpm workspace.",
   "comments": {
+    "pagefind": "The search index: `npm run build` runs `pagefind --site dist` after `astro build`, which writes dist/pagefind/ (src/components/Search.astro loads it). Pinned exact, as site/ pins are. 1.6.0 published 2026-11-01, past the 7-day npm release-age cooldown (pnpm-workspace.yaml). Its binary comes from an optional dependency per platform (@pagefind/<os>-<cpu>), so no install script is needed under ignore-scripts.",
     "typescript": "Pinned to ^6.0.2, not the repo default ^7.0.2. scripts/lib/ts-extract.mjs (used by gen:api) uses the classic TS compiler API (ts.createProgram, ts.createPrinter, ts.NewLineKind, ts.parseJsonConfigFileContent, checker.getExportsOfModule, checker.getAliasedSymbol, ts.SymbolFlags), which typescript@7's published package does not expose outside./unstable/* subpaths, so a ^7 pin breaks `docs-site-build` at the gen:api step. docs-site-build-check (path-gated in check-full) catches that. Lift this once ts-extract.mjs no longer needs the classic compiler API, or typescript@7 ships an equivalent.",
     "zod": "Overridden to 4.6.6 for GHSA-mrhx-c7xc-m3w5 (high; memory exhaustion validating oversized constrained collections; <4.6.6, first patched 4.6.6). astro 7.3.5 and @astrojs/sitemap declare zod ^4.5.4 and the lockfile held 4.5.4; this floor keeps the resolution patched. 4.6.6 published 2026-10-11, past the 7-day npm release-age cooldown. Drop it once astro itself declares zod >= 4.6.6.",
     "devalue": "Overridden to ^5.9.3 for GHSA-j22f-vq7h-c4qm, GHSA-hx4r-w6wj-j8fg, GHSA-mcm9-63f2-9j32, GHSA-x5rw-q4pp-hg5g and GHSA-4q55-j62x-fr9h (all <= 5.9.2, first patched 5.9.3). astro 7.3.2 declares devalue ^5.8.1 and the lockfile held 5.9.2; this floor keeps the resolution patched. Drop it once astro itself declares devalue >= 5.9.3.",
@@ -22,7 +23,7 @@
     "gen:llms-full": "node ./scripts/gen-llms-full.mjs",
     "sync:gallery": "node ./scripts/sync-gallery.mjs",
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && pagefind --site dist",
     "preview": "astro preview"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "@astrojs/sitemap": "^3.7.4"
   },
   "devDependencies": {
+    "pagefind": "1.6.0",
     "typescript": "^6.0.2"
   },
   "overrides": {

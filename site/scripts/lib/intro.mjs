@@ -1,13 +1,12 @@
 // intro.mjs: what StateBloom's entry docs say first, stated once.
 //
-// `DEFINITION` is the one sentence that says what StateBloom is. Six places print it:
-//   - rendered from this module: the docs home page (src/pages/index.astro), the Getting Started
-//     opener (src/pages/getting-started.astro) and the default page description
-//     (src/layouts/DocsLayout.astro);
+// `DEFINITION` is the one sentence that says what StateBloom is. Five places print it:
+//   - rendered from this module: the docs home page (src/pages/index.astro, as its title and its
+//     opening paragraph) and the Getting Started opener (src/pages/getting-started.astro);
 //   - stamped into a `<!-- generated:definition -->` region by scripts/gen-statebloom-intro.mjs:
 //     the repository README.md, site/public/llms.txt and packages/view/README.md.
 // `node scripts/check-statebloom-generated.mjs` fails when a stamped copy differs or one of the
-// three pages stops rendering `DEFINITION`. Change the wording here, then run it with `--write`.
+// two pages stops rendering `DEFINITION`. Change the wording here, then run it with `--write`.
 //
 // The other helpers turn tested files into the home page's code sample and its SB201 exchange, so
 // the home page and the README (which follows the home page's order) print the same text:

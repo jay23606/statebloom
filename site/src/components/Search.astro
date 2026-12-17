@@ -1,0 +1,325 @@
+---
+// The header search box. The index is Pagefind's (`pagefind --site dist`, run by the site's build
+// script after `astro build`), written to /pagefind/; this component loads its JavaScript API on
+// first use and draws the results itself, so the site ships no third-party stylesheet and the
+// Content-Security-Policy in public/_headers needs only `'wasm-unsafe-eval'` for the index's
+// WebAssembly.
+//
+// Pattern: a labelled search field and a list of links, not an ARIA combobox. Tab reaches the field
+// right after the skip link and the brand link. While the list is open ArrowDown moves from the
+// field to the first result and on through the list, ArrowUp moves back (the first result returns
+// to the field), Escape empties the field and closes the list from either place, and every
+// result is an ordinary link, so Tab and Shift+Tab reach it too. A polite live region announces
+// the number of results.
+//
+// Without JavaScript the form stays hidden (it is useless there) and the `<noscript>` link points
+// at /llms.txt, the plain-text list of the pages with a sentence on each, which the browser's own
+// find can search. A form that sent the query to a web search engine would be blocked by the
+// policy's `form-action 'self'`, and sending readers off the site is not wanted.
+//
+// What is indexed is decided in DocsLayout.astro (`data-pagefind-body` on <main>); the sidebar,
+// this header and the footer are outside it.
+---
+<div class="search">
+  <noscript>
+    <a class="no-script" href="/llms.txt">Page index (llms.txt)</a>
+  </noscript>
+  <form class="search-form" role="search" hidden>
+    <label class="visually-hidden" for="docs-search-input">Search the documentation</label>
+    <input
+      id="docs-search-input"
+      type="search"
+      name="q"
+      placeholder="Search the docs"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      aria-controls="docs-search-results"
+    />
+    <div class="search-panel" hidden>
+      <p class="search-message" hidden></p>
+      <ul id="docs-search-results" class="search-results" aria-label="Search results"></ul>
+    </div>
+    <p class="visually-hidden" role="status" aria-live="polite" id="docs-search-status"></p>
+  </form>
+</div>
+<style>
+  .search {
+    position: relative;
+    flex: 0 1 22rem;
+    min-width: 0;
+  }
+  .search-form {
+    position: relative;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  input[type='search'] {
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    font: inherit;
+    color: var(--docs-fg);
+    background: var(--docs-bg);
+    border: 1px solid var(--docs-muted);
+    border-radius: 6px;
+  }
+  input[type='search']:focus-visible {
+    outline: 2px solid var(--docs-accent);
+    outline-offset: 2px;
+  }
+  .search-panel {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: calc(100% + 0.25rem);
+    z-index: 20;
+    width: min(36rem, calc(100vw - 3rem));
+    max-height: min(70vh, 32rem);
+    overflow-y: auto;
+    padding: 0.5rem;
+    background: var(--docs-bg);
+    border: 1px solid var(--docs-border);
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  }
+  .search-panel[hidden],
+  .search-message[hidden] {
+    display: none;
+  }
+  .search-message {
+    margin: 0.25rem;
+    color: var(--docs-muted);
+  }
+  .no-script {
+    font-size: 0.875rem;
+  }
+  @media (forced-colors: active) {
+    .search-panel {
+      border-color: CanvasText;
+    }
+  }
+</style>
+<style is:global>
+  /* The results are built by the script below, so Astro's scoped selectors would not match them;
+     everything here sits under .search-results. */
+  .search-results {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .search-results li {
+    position: relative;
+    padding: 0.6rem 0.6rem;
+    border-radius: 4px;
+  }
+  .search-results li + li {
+    border-block-start: 1px solid var(--docs-border);
+  }
+  .search-results li:hover {
+    background: color-mix(in srgb, var(--docs-fg) 8%, transparent);
+  }
+  /* The link is the page title only; its ::after stretches the click target over the whole row. */
+  .search-results a {
+    display: block;
+    font-weight: 600;
+    color: var(--docs-accent);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .search-results a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .search-results a:hover,
+  .search-results a:focus-visible {
+    text-decoration: underline;
+  }
+  .search-results a:focus-visible {
+    outline: none;
+  }
+  .search-results li:has(a:focus-visible) {
+    outline: 2px solid var(--docs-accent);
+    outline-offset: -2px;
+  }
+  .search-results .result-kind {
+    display: block;
+    margin-block-start: 0.1rem;
+    font-size: 0.75rem;
+    color: var(--docs-muted);
+  }
+  .search-results .result-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+    color: var(--docs-muted);
+    overflow-wrap: anywhere;
+  }
+  .search-results mark {
+    padding: 0 0.1em;
+    color: var(--docs-fg);
+    background: color-mix(in srgb, #d4a72c 40%, transparent);
+    border-radius: 2px;
+  }
+  @media (forced-colors: active) {
+    .search-results mark {
+      color: HighlightText;
+      background: Highlight;
+    }
+    .search-results li:has(a:focus-visible) {
+      outline-color: Highlight;
+    }
+  }
+</style>
+<script>
+  const form = document.querySelector<HTMLFormElement>('.search-form')!;
+  const input = form.querySelector<HTMLInputElement>('input')!;
+  const panel = form.querySelector<HTMLElement>('.search-panel')!;
+  const message = form.querySelector<HTMLElement>('.search-message')!;
+  const list = form.querySelector<HTMLUListElement>('.search-results')!;
+  const status = form.querySelector<HTMLElement>('#docs-search-status')!;
+  const MAX_RESULTS = 8;
+
+  interface Result {
+    url: string;
+    excerpt: string;
+    meta: { title?: string };
+  }
+  interface PagefindApi {
+    init(): Promise<void>;
+    debouncedSearch(
+      term: string,
+      options?: object,
+      debounceMs?: number
+    ): Promise<{ results: { data(): Promise<Result> }[] } | null>;
+  }
+
+  // The index exists only in a built site; the development server has none, so the field says so.
+  let pagefind: Promise<PagefindApi> | undefined;
+  const load = () => {
+    pagefind ??= (async () => {
+      const url = '/pagefind/pagefind.js';
+      const api = (await import(/* @vite-ignore */ url)) as PagefindApi;
+      await api.init();
+      return api;
+    })();
+    pagefind.catch(() => {
+      pagefind = undefined;
+    });
+    return pagefind;
+  };
+
+  const resultLinks = () => [...list.querySelectorAll<HTMLAnchorElement>('a')];
+  const close = () => {
+    panel.hidden = true;
+  };
+  const say = (text: string) => {
+    status.textContent = text;
+    message.textContent = text;
+    message.hidden = text === '';
+  };
+
+  // An excerpt is the page's own text, HTML-escaped by Pagefind, with <mark> around the matches.
+  const excerptNodes = (html: string) =>
+    [...new DOMParser().parseFromString(html, 'text/html').body.childNodes];
+
+  const render = (term: string, results: Result[]) => {
+    list.replaceChildren(
+      ...results.map((result) => {
+        const link = document.createElement('a');
+        link.href = result.url;
+        link.textContent = result.meta.title ?? result.url;
+        const kind = document.createElement('span');
+        kind.className = 'result-kind';
+        kind.textContent = result.url.startsWith('/api/') ? 'API reference' : 'Guide';
+        const excerpt = document.createElement('span');
+        excerpt.className = 'result-excerpt';
+        excerpt.append(...excerptNodes(result.excerpt));
+        const item = document.createElement('li');
+        item.append(link, kind, excerpt);
+        return item;
+      })
+    );
+    say(
+      results.length === 0
+        ? `No results for “${term}”.`
+        : `${results.length === MAX_RESULTS ? 'First ' : ''}${results.length} result${results.length === 1 ? '' : 's'} for “${term}”.`
+    );
+    // The results are their own visible text; only "no results" needs the message line.
+    message.hidden = results.length > 0;
+    panel.hidden = false;
+  };
+
+  let latest = 0;
+  const search = async () => {
+    const term = input.value.trim();
+    const mine = ++latest;
+    if (term === '') {
+      list.replaceChildren();
+      say('');
+      close();
+      return;
+    }
+    try {
+      const api = await load();
+      const found = await api.debouncedSearch(term, {}, 120);
+      if (found === null || mine !== latest) return;
+      const results = await Promise.all(found.results.slice(0, MAX_RESULTS).map((r) => r.data()));
+      if (mine !== latest) return;
+      render(term, results);
+    } catch {
+      if (mine !== latest) return;
+      list.replaceChildren();
+      say('Search is not available: the search index is written by the site build.');
+      panel.hidden = false;
+    }
+  };
+
+  const clear = () => {
+    input.value = '';
+    void search();
+    input.focus();
+  };
+
+  input.addEventListener('focus', () => void load().catch(() => {}), { once: true });
+  input.addEventListener('input', () => void search());
+  // Enter must not reload the page with `?q=`; the results are already live.
+  form.addEventListener('submit', (event) => event.preventDefault());
+  input.addEventListener('focus', () => {
+    if (input.value.trim() !== '' && list.childElementCount > 0) panel.hidden = false;
+  });
+
+  form.addEventListener('keydown', (event) => {
+    const links = resultLinks();
+    const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      clear();
+    } else if (event.key === 'ArrowDown' && links.length > 0 && !panel.hidden) {
+      event.preventDefault();
+      links[Math.min(at + 1, links.length - 1)]!.focus();
+    } else if (event.key === 'ArrowUp' && at >= 0) {
+      event.preventDefault();
+      (at === 0 ? input : links[at - 1]!).focus();
+    }
+  });
+
+  // Moving focus out of the search closes the list; the query stays.
+  form.addEventListener('focusout', (event) => {
+    if (!form.contains(event.relatedTarget as Node | null)) close();
+  });
+
+  form.hidden = false;
+</script>

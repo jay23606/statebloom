@@ -22,14 +22,16 @@
 # bootstrap is its own `theme.js`. So `script-src` and `style-src` are `'self'`, with no hash and no
 # `'unsafe-inline'`. The code blocks Astro highlights carry `style="color:..."` attributes, which
 # `style-src-attr 'unsafe-inline'` allows; that directive covers attributes only, not `<style>`
-# elements, and a style attribute cannot run script. `img-src data:` is for the gallery's avatar
+# elements, and a style attribute cannot run script. `'wasm-unsafe-eval'` in `script-src` lets the
+# browser compile the WebAssembly that the search index (Pagefind, /pagefind/, loaded by
+# src/components/Search.astro) runs in; it allows WebAssembly only, not `eval()` or inline script. `img-src data:` is for the gallery's avatar
 # placeholder, an SVG data URI used as an image. `frame-ancestors 'self'` lets /components/ frame
 # /gallery/ and no other site frame either. scripts/statebloom-guards/docs-site-build-output.mjs
 # fails when a built page has an inline script or style the policy does not cover, so adding one
 # means adding its `'sha256-...'` here.
 
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Link: </llms.txt>; rel="describedby"; type="text/markdown"; title="StateBloom docs — agent index"
