@@ -38,6 +38,7 @@ import {
   type IntentLogSource,
   type RedactedIntentLogSource,
 } from './intent-log-source.js';
+import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureTimeTravelStyles } from './styles.js';
 
 /** Intent statuses a synced store can re-emit (mirrors the inspector's Re-emit affordance). */
@@ -97,6 +98,8 @@ export class TimeTravelPanelElement extends HTMLElementBase {
   // intercepts its clicks. While closed the element renders `nothing`, so there is no fixed overlay
   // in the DOM at all; ⌥⇧T toggles it open.
   private isOpen = false;
+  // The element focused when the panel opened, restored on close (the inspector's behaviour).
+  private previousFocus: HTMLElement | null = null;
 
   public connectedCallback(): void {
     ensureTimeTravelStyles();
@@ -114,6 +117,8 @@ export class TimeTravelPanelElement extends HTMLElementBase {
         this.requestRender();
       }) ?? null;
     window.addEventListener('keydown', this.onGlobalKeyDown);
+    // An open panel resumes Escape handling when its host is moved.
+    if (this.isOpen) pushOpenPanel(this);
     this.requestRender();
   }
 
@@ -121,6 +126,7 @@ export class TimeTravelPanelElement extends HTMLElementBase {
     window.removeEventListener('keydown', this.onGlobalKeyDown);
     this.sourceUnsub?.();
     this.sourceUnsub = null;
+    removeOpenPanel(this);
   }
 
   /** ⌥⇧T toggles the panel — the time-travel analogue of the inspector's ⌥⇧I and the HUD's ⌥⇧P. */
@@ -145,6 +151,8 @@ export class TimeTravelPanelElement extends HTMLElementBase {
   public open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
+    this.previousFocus = document.activeElement as HTMLElement | null;
+    pushOpenPanel(this);
     // Re-sync to the end of history each time it opens (the connect-time default), then focus the
     // slider so a keyboard user lands on the operable control.
     this.currentStep = this.knownTotal = this.total();
@@ -155,7 +163,9 @@ export class TimeTravelPanelElement extends HTMLElementBase {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    removeOpenPanel(this);
     this.requestRender();
+    this.previousFocus?.focus?.();
   }
 
   /** The current step (0 = nothing applied, `total()` = every recorded intent applied). */
@@ -251,7 +261,14 @@ export class TimeTravelPanelElement extends HTMLElementBase {
             <div class="sb-time-travel__thumb" ${styleProperties({ left: `${pct}%` })}></div>
           </div>
         </div>
-        <div class="sb-time-travel__body">${this.body(step)}</div>
+        <div
+          aria-label="Time-travel details"
+          class="sb-time-travel__body"
+          role="region"
+          tabindex="0"
+        >
+          ${this.body(step)}
+        </div>
       </section>
     `;
   }

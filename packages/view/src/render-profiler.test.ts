@@ -36,17 +36,34 @@ describe('render-metrics registry', () => {
     expect(detail).toEqual({ name: 'taskDetail', count: 1, lastMs: 2, avgMs: 2, maxMs: 2 });
   });
 
-  it('notifies subscribers on each record and stops after unsubscribe', () => {
+  it('notifies subscribers once per tick, however many renders it recorded, and stops after unsubscribe', async () => {
     const seen: number[] = [];
     const unsub = subscribeRenderStats((stats) => {
       seen.push(stats.reduce((n, s) => n + s.count, 0));
     });
+    for (let i = 0; i < 50; i += 1) recordRender('a', 1);
+    expect(seen).toEqual([]); // nothing is delivered inside the recording turn
+    await Promise.resolve();
+    expect(seen).toEqual([50]);
+
     recordRender('a', 1);
-    recordRender('a', 1);
+    recordRender('b', 1);
+    await Promise.resolve();
+    expect(seen).toEqual([50, 52]);
+
     unsub();
     recordRender('a', 1);
+    await Promise.resolve();
+    expect(seen).toEqual([50, 52]);
+  });
 
-    expect(seen).toEqual([1, 2]);
+  it('does not notify a listener that unsubscribed before the pending tick', async () => {
+    const seen: number[] = [];
+    const unsub = subscribeRenderStats(() => seen.push(1));
+    recordRender('a', 1);
+    unsub();
+    await Promise.resolve();
+    expect(seen).toEqual([]);
   });
 
   it('resetRenderStats clears the registry', () => {
@@ -87,6 +104,41 @@ describe('RenderProfilerController', () => {
     expect(stats).toHaveLength(1);
     expect(stats[0]!.name).toMatch(/^unnamed-host-\d+$/);
     expect(stats[0]!.count).toBe(1);
+  });
+
+  it('drops the row of an unnamed host when it disconnects, and tells subscribers', async () => {
+    const host = new MountHost(() => {});
+    host.addController(new RenderProfilerController(host, { now: fakeClock([0, 3]) }));
+    host.connect();
+    await Promise.resolve();
+    const seen: number[] = [];
+    const unsub = subscribeRenderStats((stats) => seen.push(stats.length));
+    expect(getRenderStats()).toHaveLength(1);
+
+    host.disconnect();
+
+    expect(getRenderStats()).toEqual([]);
+    await Promise.resolve();
+    expect(seen).toEqual([0]);
+    unsub();
+  });
+
+  it('does not grow the registry across many unnamed hosts that come and go', () => {
+    for (let i = 0; i < 25; i += 1) {
+      const host = new MountHost(() => {});
+      host.addController(new RenderProfilerController(host, { now: fakeClock([0, 1]) }));
+      host.connect();
+      host.disconnect();
+    }
+    expect(getRenderStats()).toEqual([]);
+  });
+
+  it('keeps a named host row after disconnect: the name is shared and bounded', () => {
+    const host = new MountHost(() => {}, undefined, { name: 'projectBoard' });
+    host.addController(new RenderProfilerController(host, { now: fakeClock([0, 2]) }));
+    host.connect();
+    host.disconnect();
+    expect(getRenderStats().map((s) => s.name)).toEqual(['projectBoard']);
   });
 });
 

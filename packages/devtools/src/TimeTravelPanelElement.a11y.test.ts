@@ -47,7 +47,7 @@ function pressKey(target: HTMLElement, key: string): void {
 }
 
 afterEach(() => {
-  document.body.querySelectorAll(TIME_TRAVEL_TAG).forEach((el) => el.remove());
+  document.body.replaceChildren();
 });
 
 describe('TimeTravelPanelElement a11y (AC3)', () => {
@@ -86,6 +86,42 @@ describe('TimeTravelPanelElement a11y (AC3)', () => {
     pressKey(slider(el), 'ArrowRight');
     expect(slider(el)).toHaveAttribute('aria-valuenow', '3');
     expect(el.step).toBe(3);
+  });
+
+  it('returns focus to the element that had it before the panel opened', () => {
+    const trigger = document.createElement('button');
+    document.body.append(trigger);
+    trigger.focus();
+    const el = mount(fourStepSource());
+    expect(document.activeElement).toBe(slider(el));
+    el.close();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes on Escape from the slider and from outside the panel, restoring focus', () => {
+    const trigger = document.createElement('button');
+    const elsewhere = document.createElement('button');
+    document.body.append(trigger, elsewhere);
+    trigger.focus();
+    const el = mount(fourStepSource());
+    pressKey(slider(el), 'Escape');
+    expect(el.querySelector('section')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    el.open();
+    elsewhere.focus();
+    expect(el.contains(document.activeElement)).toBe(false);
+    pressKey(elsewhere, 'Escape');
+    expect(el.querySelector('section')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('makes the scrolling body a named, focusable region', () => {
+    const el = mount(fourStepSource());
+    const body = el.querySelector<HTMLElement>('.sb-time-travel__body')!;
+    expect(body).toHaveAttribute('role', 'region');
+    expect(body).toHaveAttribute('aria-label', 'Time-travel details');
+    expect(body).toHaveAttribute('tabindex', '0');
   });
 
   it('keeps keyboard focus on the slider across a step (focus is not stranded)', () => {

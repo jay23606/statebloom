@@ -111,12 +111,13 @@ describe('RenderHudElement', () => {
     expect(region).toHaveAttribute('aria-label');
   });
 
-  it('live-updates while open as new renders are recorded', () => {
+  it('live-updates while open as new renders are recorded', async () => {
     const el = mount();
     el.open();
     expect(el.querySelector('[data-host="taskDetail"]')).toBeNull();
 
     recordRender('taskDetail', 3);
+    await Promise.resolve();
     expect(el.querySelector('[data-host="taskDetail"]')).not.toBeNull();
   });
 
@@ -151,7 +152,7 @@ describe('RenderHudElement', () => {
     expect(el.querySelector('[data-host="late"]')).not.toBeNull();
   });
 
-  it('resumes watching after reconnect while open', () => {
+  it('resumes watching after reconnect while open', async () => {
     const el = mount();
     el.open();
     recordRender('before', 1);
@@ -159,6 +160,7 @@ describe('RenderHudElement', () => {
     el.remove();
     document.body.append(el);
     recordRender('after', 2);
+    await Promise.resolve();
     expect(el.querySelector('[data-host="after"]')).not.toBeNull();
   });
 
@@ -173,7 +175,7 @@ describe('RenderHudElement', () => {
     expect(el.querySelector('[data-host="closedReconnect"]')).not.toBeNull();
   });
 
-  it('reconnecting twice shows each render once', () => {
+  it('reconnecting twice shows each render once', async () => {
     const el = mount();
     el.open();
     el.remove();
@@ -182,6 +184,7 @@ describe('RenderHudElement', () => {
     document.body.append(el);
 
     recordRender('twice', 5);
+    await Promise.resolve();
     const row = el.querySelector('[data-host="twice"]');
     expect(row).not.toBeNull();
     expect(row!.textContent).toContain('1');

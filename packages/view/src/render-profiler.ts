@@ -47,6 +47,7 @@ interface HostAccumulator {
 
 const accumulators = new Map<string, HostAccumulator>();
 const listeners = new Set<(stats: readonly RenderStat[]) => void>();
+let notifyQueued = false;
 
 /** Round to 3 decimals so the HUD renders a stable, readable number rather than a float tail. */
 function round(ms: number): number {
@@ -70,7 +71,8 @@ function snapshot(): readonly RenderStat[] {
 /**
  * Record one flush's update duration for a host. Called by {@link RenderProfilerController} per
  * flush, but exported so a caller can feed metrics from another measurement point (e.g. a manual
- * `measureBudget` span) into the same HUD. Notifies every {@link subscribeRenderStats} listener.
+ * `measureBudget` span) into the same HUD. Notifies every {@link subscribeRenderStats} listener, once
+ * per microtask turn however many renders were recorded in it.
  */
 export function recordRender(name: string, durationMs: number): void {
   const existing = accumulators.get(name);
@@ -87,10 +89,20 @@ export function recordRender(name: string, durationMs: number): void {
       maxMs: durationMs,
     });
   }
-  if (listeners.size > 0) {
+  scheduleNotify();
+}
+
+/** Notifies listeners once per microtask turn, however many renders were recorded in it, so a burst
+ *  of renders (mounting N views) allocates one snapshot and drives one HUD render, not N. */
+function scheduleNotify(): void {
+  if (notifyQueued || listeners.size === 0) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    if (listeners.size === 0) return;
     const stats = snapshot();
     for (const listener of listeners) listener(stats);
-  }
+  });
 }
 
 /** Current per-host render metrics, one {@link RenderStat} per host seen since the last reset. */
@@ -99,8 +111,9 @@ export function getRenderStats(): readonly RenderStat[] {
 }
 
 /**
- * Subscribe to render-metric changes — the HUD's data source. Fires on every {@link recordRender}
- * with the full current snapshot. Returns an unsubscribe. Does NOT fire immediately on subscribe;
+ * Subscribe to render-metric changes — the HUD's data source. Fires after {@link recordRender} (or a
+ * host's disconnect pruning its row), at most once per microtask turn, with the full current
+ * snapshot. Returns an unsubscribe. Does NOT fire immediately on subscribe;
  * read {@link getRenderStats} for the initial paint.
  */
 export function subscribeRenderStats(fn: (stats: readonly RenderStat[]) => void): () => void {
@@ -147,10 +160,13 @@ export interface RenderProfilerOptions {
 export class RenderProfilerController implements ReactiveController {
   readonly #now: () => number;
   readonly #label: string;
+  // An unnamed host owns its synthetic label; a named host's row is shared by name, so it stays.
+  readonly #ownsLabel: boolean;
   #start = 0;
 
   constructor(host: NamedHost, options?: RenderProfilerOptions) {
     this.#now = options?.now ?? (() => performance.now());
+    this.#ownsLabel = host.name === undefined;
     this.#label = host.name ?? `unnamed-host-${(syntheticHostCounter += 1)}`;
   }
 
@@ -160,6 +176,12 @@ export class RenderProfilerController implements ReactiveController {
 
   hostUpdated(): void {
     recordRender(this.#label, this.#now() - this.#start);
+  }
+
+  /** Drops the row of an unnamed host that left, so a page that mounts and removes many unnamed
+   *  hosts does not grow the registry without bound. */
+  hostDisconnected(): void {
+    if (this.#ownsLabel && accumulators.delete(this.#label)) scheduleNotify();
   }
 }
 

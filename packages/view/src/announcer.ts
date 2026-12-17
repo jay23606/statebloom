@@ -83,7 +83,7 @@ interface Regions {
 }
 
 import { subscribeOpenModals, topmostOpenModal } from './open-modals.js';
-import { visuallyHiddenClass } from './visually-hidden.js';
+import { applyVisuallyHidden, visuallyHiddenClass } from './visually-hidden.js';
 
 // Module-level singleton, created once per document. `undefined` until the first `announce()`
 // call lazily creates it; cleared by `teardownAnnouncer()`.
@@ -106,8 +106,12 @@ function createRegion(politeness: AnnouncePoliteness): HTMLElement {
   el.setAttribute('aria-live', politeness);
   el.setAttribute('aria-atomic', 'true');
   el.setAttribute('role', politeness === 'assertive' ? 'alert' : 'status');
-  // Visually hidden but present in the accessibility tree, via the shared `visuallyHiddenClass`.
-  // Never `hidden`/`display:none`, which would remove the node from the accessibility tree.
+  // Visually hidden but present in the accessibility tree. The declarations are written through the
+  // CSSOM, so the region is hidden in an app with no stylesheet (a scaffolded project ships none)
+  // and under a CSP that forbids inline styles; `sr-only` stays as an additive class hook for a
+  // consumer's own selectors. Never `hidden`/`display:none`, which would remove the node from the
+  // accessibility tree.
+  applyVisuallyHidden(el);
   el.className = visuallyHiddenClass();
   // Mounted empty, before any text is written; see `writeMessage` below.
   document.body.append(el);

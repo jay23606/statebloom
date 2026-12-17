@@ -66,6 +66,25 @@ describe('rename-title (keyboard and focus)', () => {
     );
   });
 
+  it('keeps the announcement out of the page: the live region is hidden with no stylesheet', async () => {
+    const { user } = setup();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Control>}a{/Control}Ship the release{Enter}');
+    await vi.waitFor(() =>
+      expect(document.querySelector('[aria-live="polite"]')?.textContent?.trim()).toBe(
+        'Renamed to Ship the release'
+      )
+    );
+    // The scaffold's index.html links no stylesheet, so the region has to hide itself.
+    expect(document.styleSheets).toHaveLength(0);
+    const style = getComputedStyle(document.querySelector('[aria-live="polite"]') as Element);
+    expect(style.position).toBe('absolute');
+    expect(style.width).toBe('1px');
+    expect(style.height).toBe('1px');
+    expect(style.overflow).toBe('hidden');
+  });
+
   it('cancels on Escape without saving, and returns focus to Rename', async () => {
     const { view, user } = setup();
     await user.tab();

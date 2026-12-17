@@ -1,8 +1,9 @@
+// @vitest-environment happy-dom
 // Coverage for the shared `visuallyHiddenClass` primitive, which returns the `sr-only` utility
 // class for visually hidden text. The `focusable` mode serves the skip-to-content link
 // (`skip-link.ts`), which is hidden until it receives focus.
 import { describe, expect, it } from 'vitest';
-import { visuallyHiddenClass } from './visually-hidden.js';
+import { applyVisuallyHidden, visuallyHiddenClass } from './visually-hidden.js';
 
 describe('visuallyHiddenClass', () => {
   it('defaults to the plain `sr-only` convention (always visually hidden)', () => {
@@ -28,5 +29,21 @@ describe('visuallyHiddenClass', () => {
     expect(visuallyHiddenClass({ focusable: true, class: 'extra-class' })).toBe(
       'sr-only focus:not-sr-only extra-class'
     );
+  });
+});
+
+describe('applyVisuallyHidden', () => {
+  it('writes the clipped one-pixel box onto the element itself, with no stylesheet', () => {
+    const el = document.createElement('div');
+    applyVisuallyHidden(el);
+    expect(el.style.getPropertyValue('position')).toBe('absolute');
+    expect(el.style.getPropertyValue('width')).toBe('1px');
+    expect(el.style.getPropertyValue('height')).toBe('1px');
+    expect(el.style.getPropertyValue('margin')).toBe('-1px');
+    expect(el.style.getPropertyValue('overflow')).toBe('hidden');
+    expect(el.style.getPropertyValue('clip-path')).toBe('inset(50%)');
+    // Hidden from sight, not from the accessibility tree.
+    expect(el.style.getPropertyValue('display')).toBe('');
+    expect(el.hidden).toBe(false);
   });
 });

@@ -49,6 +49,26 @@ describe('announce() — region lifecycle (AC1, AC2)', () => {
     expect(assertive?.hasAttribute('hidden')).toBe(false);
   });
 
+  it('is clipped to one pixel with no stylesheet loaded, so it never shows as page text', () => {
+    expect(document.styleSheets).toHaveLength(0);
+    announce('Hello');
+    announce('Alert', { politeness: 'assertive' });
+    for (const region of [politeRegion(), assertiveRegion()]) {
+      expect(region).not.toBeNull();
+      const style = getComputedStyle(region as Element);
+      expect(style.position).toBe('absolute');
+      expect(style.width).toBe('1px');
+      expect(style.height).toBe('1px');
+      expect(style.overflow).toBe('hidden');
+      expect(style.whiteSpace).toBe('nowrap');
+      expect(style.display).not.toBe('none');
+      expect(style.visibility).not.toBe('hidden');
+      // Written through the CSSOM: no `style` attribute in markup for a CSP to block is needed, and
+      // the declarations are on the element itself rather than on a class.
+      expect((region as HTMLElement).style.getPropertyValue('clip-path')).toBe('inset(50%)');
+    }
+  });
+
   it('is idempotent: two calls (simulating two independent modules) create exactly one region pair', () => {
     announce('First');
     announce('Second', { politeness: 'assertive' });

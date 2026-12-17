@@ -55,6 +55,26 @@ describe('SignalGraphPanelElement a11y', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('closes on Escape from anywhere on the page, not only from inside the panel', () => {
+    const trigger = document.createElement('button');
+    const elsewhere = document.createElement('button');
+    document.body.append(trigger, elsewhere);
+    trigger.focus();
+    const el = mountOpen();
+    elsewhere.focus();
+    elsewhere.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('makes the scrolling body a named, focusable region', () => {
+    const el = mountOpen();
+    const body = el.querySelector<HTMLElement>('.sb-signal-graph__body')!;
+    expect(body).toHaveAttribute('role', 'region');
+    expect(body).toHaveAttribute('aria-label', 'Signal graph details');
+    expect(body).toHaveAttribute('tabindex', '0');
+  });
+
   it('toggles with Alt+Shift+G', () => {
     const el = mountOpen();
     el.close();

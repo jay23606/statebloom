@@ -215,6 +215,7 @@ export class RenderHudElement extends HTMLElementBase {
         class="sb-render-hud"
         data-testid="dev.renderHud"
         role="region"
+        tabindex="0"
       >
         <div class="sb-render-hud__title">${this.heading}</div>
         ${this.measuresTemplate()}

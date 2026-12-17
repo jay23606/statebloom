@@ -25,6 +25,7 @@ import {
   subscribeNodeChanges,
 } from '@statebloom/view';
 import type { NodeInspection, NodeRef } from '@statebloom/view';
+import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureSignalGraphStyles } from './styles.js';
 
 const MAX_VALUE_CHARS = 200;
@@ -89,13 +90,17 @@ export class SignalGraphPanelElement extends HTMLElementBase {
     ensureSignalGraphStyles();
     window.addEventListener('keydown', this.onGlobalKeyDown);
     // An open panel resumes its subscription when its host is moved.
-    if (this.isOpen) this.startWatching();
+    if (this.isOpen) {
+      this.startWatching();
+      pushOpenPanel(this);
+    }
     this.requestRender();
   }
 
   public disconnectedCallback(): void {
     window.removeEventListener('keydown', this.onGlobalKeyDown);
     this.stopWatching();
+    removeOpenPanel(this);
   }
 
   /** Open or close the panel. Exposed for the ⌥⇧G hotkey and for tests. */
@@ -108,6 +113,7 @@ export class SignalGraphPanelElement extends HTMLElementBase {
     if (this.isOpen) return;
     this.isOpen = true;
     this.previousFocus = document.activeElement as HTMLElement | null;
+    pushOpenPanel(this);
     this.startWatching();
     this.requestRender();
     this.querySelector<HTMLElement>('[role="dialog"]')?.focus();
@@ -116,6 +122,7 @@ export class SignalGraphPanelElement extends HTMLElementBase {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    removeOpenPanel(this);
     this.stopWatching();
     this.requestRender();
     this.previousFocus?.focus?.();
@@ -173,10 +180,6 @@ export class SignalGraphPanelElement extends HTMLElementBase {
     }
   };
 
-  private readonly onDialogKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') this.close();
-  };
-
   private readonly onPick = (event: Event): void => {
     const id = Number((event.target as HTMLSelectElement).value);
     const ref = getNamedNodes().find((node) => node.id === id);
@@ -216,7 +219,6 @@ export class SignalGraphPanelElement extends HTMLElementBase {
         data-testid="dev.signalGraph"
         role="dialog"
         tabindex="-1"
-        @keydown=${this.onDialogKeyDown}
       >
         <div class="sb-signal-graph__header">
           <p class="sb-signal-graph__title">${this.heading}</p>
@@ -236,7 +238,12 @@ export class SignalGraphPanelElement extends HTMLElementBase {
             </button>
           </div>
         </div>
-        <div class="sb-signal-graph__body">
+        <div
+          aria-label="Signal graph details"
+          class="sb-signal-graph__body"
+          role="region"
+          tabindex="0"
+        >
           ${inspection === null ? this.emptyBody() : this.nodeBody(inspection)}
         </div>
       </div>

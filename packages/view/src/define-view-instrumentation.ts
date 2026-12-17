@@ -31,11 +31,19 @@ export interface InspectableComponent {
 const inspectables = new Map<number, InspectableComponent>();
 const inspectListeners = new Set<(components: readonly InspectableComponent[]) => void>();
 let instanceCounter = 0;
+let inspectNotifyQueued = false;
 
+// One notification per microtask turn: mounting N views connects N instances in a row, and a
+// per-connect copy of the registry would cost O(N²) while every listener re-rendered N times.
 function notifyInspectables(): void {
-  if (inspectListeners.size === 0) return;
-  const list = [...inspectables.values()];
-  for (const fn of inspectListeners) fn(list);
+  if (inspectNotifyQueued || inspectListeners.size === 0) return;
+  inspectNotifyQueued = true;
+  queueMicrotask(() => {
+    inspectNotifyQueued = false;
+    if (inspectListeners.size === 0) return;
+    const list = [...inspectables.values()];
+    for (const fn of inspectListeners) fn(list);
+  });
 }
 
 /** Current live inspectable `defineView` instances, one per connected element. */
@@ -43,8 +51,8 @@ export function getInspectableComponents(): readonly InspectableComponent[] {
   return [...inspectables.values()];
 }
 
-/** Subscribe to inspectable-registry changes (register/deregister). Returns an unsubscribe. Does
- * not fire immediately; read {@link getInspectableComponents} for the initial state. */
+/** Subscribe to inspectable-registry changes (register/deregister), at most once per microtask turn.
+ * Returns an unsubscribe. Does not fire immediately; read {@link getInspectableComponents} for the initial state. */
 export function subscribeInspectable(
   fn: (components: readonly InspectableComponent[]) => void
 ): () => void {
