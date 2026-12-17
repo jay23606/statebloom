@@ -19,7 +19,7 @@
 // The HTTP transport is an injected `send` so this stays testable headless and the app supplies the
 // real fetch adapter (auth headers, base URL); HTTP never leaks into the store core.
 
-import type { EntityId, WorkspaceId } from '@statebloom/core';
+import type { EntityId, IntentId, WorkspaceId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
 import type { PgliteEngine } from '../engine.js';
 import type { RowChange, SyncSink } from '../sync/sync-source.js';
@@ -340,7 +340,7 @@ export function createSyncBackSink<V extends object>(
         // A `reset` empties the store table, so rows before the last one are gone and the
         // coordinator base drops them too; only what follows it is adopted.
         const lastReset = changes.findLastIndex((change) => change.op === 'reset');
-        if (lastReset >= 0) removeSyncedRows(coordinator, 'all');
+        if (lastReset >= 0) removeSyncedRows(coordinator);
         let unusable = 0;
         const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
           if (index < lastReset) return [];
@@ -444,6 +444,18 @@ export interface BootCoordinatorOptions<V extends object> {
    */
   onBootReport?: (report: BootReport) => void;
   /**
+   * Told when the flush at the end of a boot with `schema` rejects, and passed on as
+   * {@link CoordinatorOptions.onFlushError} for the coordinator's own delayed flushes. Absent: the
+   * error is dropped, and the writes stay queued for the next flush.
+   */
+  onFlushError?: (error: unknown) => void;
+  /** Passed on as {@link CoordinatorOptions.onSubmitError}. Absent: a submit's error is dropped. */
+  onSubmitError?: (intentId: IntentId, error: unknown) => void;
+  /**
+   * Passed on as {@link CoordinatorOptions.retryAttemptCap}. Absent: `DEFAULT_RETRY_ATTEMPT_CAP`.
+   */
+  retryAttemptCap?: number;
+  /**
    * Schedules the coordinator's delayed load-shed re-flush; passed on as
    * {@link CoordinatorOptions.scheduleRetry}. Absent: `setTimeout`.
    */
@@ -455,11 +467,12 @@ export interface BootCoordinatorOptions<V extends object> {
    * the same version with a different DDL hash, drops the local tables; an unparseable intent row
    * is copied to the quarantine first), the schema load, a re-insert of the intents the discard
    * preserved and the new version stamp; then the rehydrate below, then a `flush` of the queued
-   * writes that is not awaited (a failure leaves them queued for the next flush, as for the
-   * coordinator's own retry replay). A boot interrupted, or failing, inside the transaction leaves
-   * the previous schema, its intent log, the quarantine and the owner stamp for the next boot. A
-   * store stamped with a higher version than this schema's was written by a newer version of the
-   * application: the boot throws `SchemaDowngradeError` and nothing is dropped, loaded or sent.
+   * writes that is not awaited (a failure goes to `onFlushError` and leaves them queued for the
+   * next flush, as for the coordinator's own retry replay). A boot interrupted, or failing, inside
+   * the transaction leaves the previous schema, its intent log, the quarantine and the owner stamp
+   * for the next boot. A store stamped with a higher version than this schema's was written by a
+   * newer version of the application: the boot throws `SchemaDowngradeError` and nothing is
+   * dropped, loaded or sent.
    */
   schema?: ClientSchema;
   submit: IntentSubmitPort<V>;
@@ -507,6 +520,9 @@ export async function bootCoordinator<V extends object>(
     submit,
     base,
     onBootReport,
+    onFlushError,
+    onSubmitError,
+    retryAttemptCap,
     scheduleRetry,
     schema,
     takeOver,
@@ -551,14 +567,17 @@ export async function bootCoordinator<V extends object>(
     submit,
     initial: log,
     workspaceId,
+    ...(onFlushError ? { onFlushError } : {}),
+    ...(onSubmitError ? { onSubmitError } : {}),
+    ...(retryAttemptCap === undefined ? {} : { retryAttemptCap }),
     ...(scheduleRetry ? { scheduleRetry } : {}),
     ...(trace ? { trace } : {}),
   });
   if (schema) {
     // Not awaited: boot must not wait on the network. A rejection means `flush()` itself threw
-    // (persistence I/O); the writes stay queued and the next flush trigger replays them. The owner
-    // check above makes every rehydrated write this boot user's own.
-    void coordinator.flush().catch(() => {});
+    // (persistence I/O), which goes to `onFlushError`; the writes stay queued and the next flush
+    // trigger replays them. The owner check above makes every rehydrated write this boot user's own.
+    void coordinator.flush().catch((error: unknown) => onFlushError?.(error));
   }
   return coordinator;
 }
@@ -583,6 +602,6 @@ export interface WipeStoreOptions<V extends object> {
  */
 export async function wipeStore<V extends object>(options: WipeStoreOptions<V>): Promise<void> {
   const { coordinator, engine, schema, workspaceId } = options;
-  await coordinator.evictWorkspace(workspaceId);
+  await coordinator.evictWorkspace(workspaceId, 'revoked');
   await wipeSchema(engine, schema);
 }

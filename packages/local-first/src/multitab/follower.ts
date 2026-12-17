@@ -16,9 +16,8 @@
 // answer. A refused tab stops (`onEnd`). So does every tab once a leader reports a wipe, after
 // dropping what it held for replay: nothing of the wiped store is sent to a later leader. The one
 // exception is a tab whose `takeOver` boot caused the wipe: it waits for the next leader.
-import type { StoreEvent, StoreRequest } from '../protocol.js';
+import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
 import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT } from '../store-owner.js';
-import { REQUEST_FAILURE } from './leader.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 
 const LEADER_REPLACED = 'the store leader changed before this sync was acknowledged';

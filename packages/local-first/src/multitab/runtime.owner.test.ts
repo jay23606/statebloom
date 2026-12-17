@@ -17,7 +17,7 @@ import { createFollower } from './follower.js';
 import { createLeader } from './leader.js';
 import type { ChannelLike, ChannelMessage } from './protocol.js';
 import { createMultiTabRuntime, type MultiTabRuntime } from './runtime.js';
-import { createStore, type WorkerLike } from '../client.js';
+import { createStore, EmitError, type WorkerLike } from '../client.js';
 import { createChannelBus, makeFakeLockManager, waitFor } from './testing.js';
 
 const WS = asWorkspaceId('7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b');
@@ -306,6 +306,7 @@ function storeCore(engine: PgliteEngine, handled: string[], sent: string[], sche
             id: asIntentId(req.spec.id),
             entityId: asEntityId(req.spec.entityId),
           });
+          emit({ kind: 'emitted', intentId: req.spec.id });
         } else if (req.kind === 'wipe' && coordinator) {
           await wipeStore({ coordinator, engine, schema, workspaceId: WS });
           emit({ kind: 'closed' });
@@ -625,6 +626,113 @@ describe('createMultiTabRuntime with tabs of different users', () => {
     await expect(store.inspect()).rejects.toThrow('closed');
     await expect(store.source('notes').query({})).rejects.toThrow('closed');
     await expect(store.applyChanges('notes', [])).rejects.toThrow('closed');
+    const unsaved = {
+      id: 'c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91',
+      entityId: '5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c',
+      change: { title: 'written by user-a' },
+      expectedRevision: 1,
+      auditLabel: 'note.title.update',
+      ts: 1,
+    };
+    await expect(store.emit(unsaved)).rejects.toMatchObject({ failure: 'closed' });
     await expect(store.wipe()).resolves.toBeUndefined();
+  });
+});
+
+// `emit()` resolves once the leader's store core has stored the write, whichever tab made it, and
+// rejects when the core could not store it. A write a follower holds while its leader goes away is
+// stored by the next leader, and the promise waits for that answer.
+describe('StoreHandle.emit across tabs', () => {
+  let engine: PgliteEngine | undefined;
+  afterEach(async () => {
+    await engine?.close();
+    engine = undefined;
+  });
+
+  const schedule = (fn: () => void): void => fn();
+  const watchdog = { startTimer: () => () => {} };
+  const options = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+  const note = (id: string, entityId = '5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c') => ({
+    id,
+    entityId,
+    change: { title: 'typed' },
+    expectedRevision: 1,
+    auditLabel: 'note.title.update',
+    ts: 1,
+  });
+
+  /** Tabs on one bus, lock manager and engine, each with a store handle over its runtime. */
+  async function tabs() {
+    engine = await openEngine({ dataDir: 'memory://' });
+    const shared = engine;
+    const bus = createChannelBus();
+    const locks = makeFakeLockManager();
+    return {
+      stored: async () => (await loadIntents(shared, WS)).map((it) => it.id),
+      async open(clientId: string) {
+        const channel = bus.open();
+        const worker: WorkerLike = {
+          onmessage: null,
+          postMessage: (req) => runtime.handleTabRequest(req),
+          terminate: () => {},
+        };
+        const runtime: MultiTabRuntime = createMultiTabRuntime({
+          channel,
+          clientId,
+          createCore: storeCore(shared, [], []),
+          dataDir: 'idb://notes',
+          emitToTab: (e) => worker.onmessage?.({ data: e }),
+          locks,
+        });
+        const store = await createStore({ ...options, worker });
+        return { channel, runtime, store };
+      },
+    };
+  }
+
+  it('resolves once the write is stored, in the leader tab and in a follower tab', async () => {
+    const t = await tabs();
+    const a = await t.open('tab-a');
+    const b = await t.open('tab-b');
+
+    await a.store.emit(note('c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91'));
+    expect(await t.stored()).toEqual(['c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91']);
+    await b.store.emit(note('d1b9123f-8a4e-4c32-8f66-1e7a3b5c9d02'));
+    expect(await t.stored()).toContain('d1b9123f-8a4e-4c32-8f66-1e7a3b5c9d02');
+  });
+
+  it('rejects with EmitError when the leader could not store the write', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const t = await tabs();
+    await t.open('tab-a');
+    const b = await t.open('tab-b');
+
+    // The entity id is not a uuid, so the `intents` insert fails and the coordinator rolls it back.
+    const error = await b.store
+      .emit(note('c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91', 'not-a-uuid'))
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(EmitError);
+    expect(error).toMatchObject({ failure: 'not-stored' });
+    expect(await t.stored()).toEqual([]);
+    errors.mockRestore();
+  });
+
+  it('waits through a leader change: a write held by a follower is stored by the next leader', async () => {
+    const t = await tabs();
+    const a = await t.open('tab-a');
+    const b = await t.open('tab-b');
+    a.channel.close(); // the leader goes silent before it sees the write
+
+    let settled = false;
+    const saved = b.store.emit(note('c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91')).then(() => {
+      settled = true;
+    });
+    await waitFor(() => false, 5);
+    expect(settled).toBe(false);
+
+    await a.runtime.dispose(); // its lock passes to tab B, which stores the write itself
+    await saved;
+    expect(await t.stored()).toEqual(['c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91']);
   });
 });

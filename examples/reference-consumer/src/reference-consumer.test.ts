@@ -12,6 +12,8 @@ import {
   SchemaDowngradeError,
   StoreOwnerError,
   type BootReport,
+  type MutationResponse,
+  type MutationSender,
 } from '@statebloom/local-first';
 import { openEngine, type PgliteEngine } from '@statebloom/local-first/internal';
 import {
@@ -614,5 +616,131 @@ describe('reference consumer: one store per user', () => {
     expect(server.head(B1)).toBeUndefined(); // the refused boot sent nothing
     const kept = await store.query<{ id: string }>('SELECT id::text AS id FROM intents');
     expect(kept.rows.map((row) => row.id)).toEqual([createIntent.id]);
+  });
+});
+
+// Leaving a workspace (a workspace switch, an app dispose) keeps its unsent writes for its next
+// boot; only a confirmed access withdrawal deletes them.
+describe('reference consumer: leaving a workspace', () => {
+  const createIntent = createBookmarkIntent({
+    id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
+    bookmarkId: asEntityId(B1),
+    workspaceId: WS,
+    folderId: FOLDER,
+    title: 'Saved offline',
+    url: 'https://example.test/docs',
+    sortOrder: 0,
+    ts: 1,
+  });
+
+  let engine: PgliteEngine | undefined;
+  afterEach(async () => {
+    await engine?.close();
+    engine = undefined;
+  });
+
+  /** One data directory that each boot opens again, as a reload does (see above). */
+  async function dataDir(): Promise<PgliteEngine> {
+    engine = await openEngine({ dataDir: 'memory://' });
+    return { ...engine, close: async () => {} };
+  }
+
+  /** The fake server behind a connection the test turns on, recording each intent sent. */
+  function connection() {
+    const server = createFakeBookmarkServer();
+    const sent: unknown[] = [];
+    const link = { online: false };
+    const send: MutationSender = async (request) => {
+      if (!link.online) throw new TypeError('Failed to fetch');
+      sent.push(request.body['intent_id']);
+      return server.send(request);
+    };
+    return { link, send, sent, server };
+  }
+
+  it('a teardown keeps the unsent write, and the next boot of the workspace sends it', async () => {
+    const store = await dataDir();
+    const { link, send, server, sent } = connection();
+    const boot = () =>
+      createReferenceConsumer({ engine: store, send, userId: USER, workspaceId: WS });
+    const first = await boot();
+    await first.coordinator.emit(createIntent);
+    await first.coordinator.flush(); // offline: stays queued
+
+    await first.evict('teardown');
+    expect(first.coordinator.snapshot().intents).toEqual([]);
+
+    link.online = true;
+    await boot(); // its boot flush sends the rehydrated write
+    await vi.waitFor(() => expect(server.head(B1)?.record.title).toBe('Saved offline'));
+    expect(sent).toEqual([createIntent.id]);
+  });
+
+  it('a revoked eviction deletes the unsent write and the bookmarks; the next boot sends nothing', async () => {
+    const store = await dataDir();
+    const { link, send, server } = connection();
+    const boot = () =>
+      createReferenceConsumer({ engine: store, send, userId: USER, workspaceId: WS });
+    const first = await boot();
+    await first.coordinator.emit(createIntent);
+    await first.deliverBookmarks([
+      {
+        id: '44444444-4444-4444-4444-444444444444',
+        workspace_id: WS,
+        folder_id: FOLDER,
+        title: 'synced',
+        url: 'u',
+        sort_order: 1,
+        revision: 1,
+      },
+    ]);
+
+    await first.evict('revoked');
+
+    link.online = true;
+    const next = await boot();
+    await next.coordinator.flush();
+    expect(next.coordinator.snapshot().intents).toEqual([]);
+    expect((await next.queryBookmarks({ workspaceId: WS, folderId: FOLDER })).rows).toEqual([]);
+    expect(server.head(B1)).toBeUndefined();
+  });
+
+  it('a write on the wire during a teardown is applied once: not lost, and its resend is the same write', async () => {
+    const store = await dataDir();
+    const { link, send, server, sent } = connection();
+    link.online = true;
+    const answer = Promise.withResolvers<void>();
+    const parked: MutationSender = async (request) => {
+      const response: MutationResponse = await send(request);
+      await answer.promise;
+      return response;
+    };
+    const first = await createReferenceConsumer({
+      engine: store,
+      send: parked,
+      userId: USER,
+      workspaceId: WS,
+    });
+    await first.coordinator.emit(createIntent);
+    const flushing = first.coordinator.flush();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+    await first.evict('teardown');
+    answer.resolve();
+    await flushing;
+    await first.coordinator.flush();
+    expect(sent).toHaveLength(1); // the released coordinator sends nothing more
+
+    const next = await createReferenceConsumer({
+      engine: store,
+      send,
+      userId: USER,
+      workspaceId: WS,
+    });
+    await vi.waitFor(() =>
+      expect(next.coordinator.snapshot().intents[0]?.status).toBe('confirmed')
+    );
+    expect(sent).toEqual([createIntent.id, createIntent.id]); // the boot resends it once
+    expect(server.head(B1)?.rev).toBe(1); // and the server applied it once
   });
 });

@@ -8,7 +8,8 @@
 // that seam.
 //
 // This host wires the `bookmarks` overlay projection (descriptor → projection → overlay) and the
-// sync-back, then hands back a small facade the end-to-end test drives, with `wipe` for sign-out.
+// sync-back, then hands back a small facade the end-to-end test drives, with `evict` for leaving
+// the workspace and `wipe` for sign-out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { asWorkspaceId } from '@statebloom/core';
@@ -20,6 +21,7 @@ import {
   wipeStore,
   type BaseRow,
   type BootReport,
+  type EvictReason,
   type MutationSender,
   type ProjectionDefinition,
   type ProjectionResult,
@@ -29,6 +31,7 @@ import {
 } from '@statebloom/local-first';
 import {
   createQueryBuilder,
+  evictWorkspace,
   openEngine,
   type PgliteEngine,
 } from '@statebloom/local-first/internal';
@@ -133,6 +136,13 @@ export interface ReferenceConsumer {
   deliverBookmarkChanges(changes: ReadonlyArray<RowChange>): Promise<void>;
   /** Simulate the sync layer delivering authoritative bookmark rows (base upsert + confirm→sync handoff). */
   deliverBookmarks(rows: ReadonlyArray<Record<string, unknown>>): Promise<void>;
+  /**
+   * Leave the workspace, as a store core handles an `evict` request: the reason goes to the
+   * coordinator. `'teardown'` stops the write path serving the workspace and keeps its intents,
+   * unsent writes included, and its bookmarks, so the next boot sends those writes. `'revoked'`
+   * deletes its intents, unsent writes included, and its bookmarks.
+   */
+  evict(reason: EvictReason): Promise<void>;
   /** Run the overlay projection for a folder window. */
   queryBookmarks(
     params: { folderId: string; workspaceId: string } & Partial<
@@ -225,6 +235,14 @@ export async function createReferenceConsumer(
         'bookmarks',
         rows.map((row) => ({ op: 'upsert', row }))
       );
+    },
+    async evict(reason) {
+      const workspaceId = asWorkspaceId(options.workspaceId);
+      await coordinator.evictWorkspace(workspaceId, reason);
+      // The synced rows on a teardown are this host's choice: it keeps them for the next boot.
+      if (reason === 'revoked') {
+        await evictWorkspace(engine, workspaceId, { bookmarks: 'workspace_id' });
+      }
     },
     async wipe() {
       await wipeStore({

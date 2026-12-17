@@ -451,6 +451,96 @@ describe('bootCoordinator', () => {
     await coordinator.flush();
     expect(scheduleRetry).toHaveBeenCalledWith(expect.any(Function), 7);
   });
+
+  it('hands onSubmitError and retryAttemptCap to the coordinator it boots', async () => {
+    const empty = async () => ({ rows: [] });
+    const engine: PgliteEngine = {
+      close: async () => {},
+      exec: async () => {},
+      query: empty,
+      transaction: (fn) => fn({ copyFrom: async () => {}, exec: async () => {}, query: empty }),
+    };
+    const poison = asIntentId('aaaaaaaa-1111-4111-8111-111111111111');
+    const unsendable = new TypeError('Do not know how to serialize a BigInt');
+    const reported: unknown[] = [];
+    const coordinator = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      onSubmitError: (intentId, error) => reported.push([intentId, error]),
+      retryAttemptCap: 1,
+      submit: {
+        submit: async (intent) => {
+          if (intent.id === poison) throw unsendable;
+          return { type: 'ack', serverRevision: 2, rebaseSiblings: true };
+        },
+      },
+      workspaceId: asWorkspaceId('22222222-2222-4222-8222-222222222222'),
+    });
+    const write = (id: string, entityId: string) => ({
+      id: asIntentId(id),
+      entityId: asEntityId(entityId),
+      change: { status: 'done' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    await coordinator.emit(write(poison, TASK));
+    await coordinator.emit(write('bbbbbbbb-1111-4111-8111-111111111111', 'other-task'));
+    await coordinator.flush();
+
+    expect(reported).toEqual([[poison, unsendable]]);
+    // One failed attempt, while the server answered the other write, reaches a cap of 1.
+    expect(coordinator.listRejects()).toEqual([
+      expect.objectContaining({ intentId: poison, reason: 'unanswered' }),
+    ]);
+  });
+
+  it('hands a failure of its boot flush to onFlushError, and the write stays queued', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    const schema = { sql: INTENTS_DDL, version: 1 };
+    const workspaceId = asWorkspaceId('22222222-2222-4222-8222-222222222222');
+    const offline: IntentSubmitPort<Task> = {
+      submit: async () => {
+        throw new Error('offline');
+      },
+    };
+    const first = await bootCoordinator<Task>({
+      engine,
+      schema,
+      submit: offline,
+      userId: 'u',
+      workspaceId,
+    });
+    await first.emit({
+      id: asIntentId('aaaaaaaa-1111-4111-8111-111111111111'),
+      entityId: asEntityId(TASK),
+      change: { status: 'done' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    const diskFull = new Error('QuotaExceededError');
+    // The store refuses every status write from here on, as a full one does.
+    const full: PgliteEngine = {
+      ...engine,
+      query: (sql, params) =>
+        sql.startsWith('UPDATE intents') ? Promise.reject(diskFull) : engine.query(sql, params),
+    };
+    const flushErrors: unknown[] = [];
+
+    const second = await bootCoordinator<Task>({
+      engine: full,
+      onFlushError: (error) => flushErrors.push(error),
+      schema,
+      submit: offline,
+      userId: 'u',
+      workspaceId,
+    });
+
+    await vi.waitFor(() => expect(flushErrors).toEqual([diskFull]));
+    expect(second.snapshot().intents.map((it) => it.status)).toEqual(['queued']);
+    await engine.close();
+  });
 });
 
 // The durable log is rehydrated in `ts` order, not heap order. Every status UPDATE moves a row in

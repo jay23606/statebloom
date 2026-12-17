@@ -42,6 +42,8 @@ export type {
 // all of them.
 export {
   createStore,
+  EmitError,
+  type EmitFailure,
   type ProjectionReader,
   type StoreAdmin,
   type StoreDiagnostics,
@@ -54,10 +56,12 @@ export {
 } from './client.js';
 export type { EvictReason, WireNewIntent } from './protocol.js';
 // One store belongs to one user: the error a boot by another user fails with, and the
-// `context.failure` values an `error` event carries for it and for a wipe made in another tab.
+// `context.failure` values an `error` event carries for it, for a wipe made in another tab, and
+// for a request the store core rejected.
 export { STORE_OWNER_FAILURE, STORE_WIPED_FAILURE, StoreOwnerError } from './store-owner.js';
 // A store written by a newer schema version than the booting code's is refused, not discarded.
 export { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
+export { REQUEST_FAILURE } from './protocol.js';
 
 // ── Projection registry + source factories ──────────────────────────────────
 export {
@@ -137,6 +141,8 @@ export {
   type CoordinatorOptions,
   type IntentRetrying,
   type IntentSubmitPort,
+  type RejectReason,
+  type SurfacedReject,
   type WritePathCoordinator,
 } from './intent/coordinator.js';
 

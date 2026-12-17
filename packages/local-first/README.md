@@ -162,7 +162,8 @@ With several tabs on one `dataDir`:
   goes on with the next request from every tab, and the tab that sent the rejected one receives an
   `error` (seen through `onWorkerError`) with fixed text, `context.failure` `'request'`,
   `context.request` the request's kind and, for an emit, `context.intentId`; a sync's
-  `applyChanges` rejects. A rejected emit is not accepted: a follower tab does not replay it to a
+  `applyChanges` rejects, as do the tab's `emit()` (with `EmitError`), `query()` and `inspect()`
+  waiting on it. A rejected emit is not accepted: a follower tab does not replay it to a
   later leader, so emitting it again is the application's choice, as in a single tab where the
   coordinator rolls the write back (`multitab/leader.test.ts`, "createLeader with a core that
   rejects a request"; `multitab/runtime.handoff.test.ts`, "a follower emit the leader's core
@@ -241,12 +242,22 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
 - A refusal that is not a conflict (a 4xx or 5xx other than the retryable statuses) reverts the
   overlay and is recorded as a reject until `acknowledgeReject` (`intent/coordinator.test.ts`,
   "surfaces a plain reject"). A retryable status (408, 429, 502, 503, 504) keeps the overlay and
-  requeues the write; the coordinator re-flushes automatically up to `DEFAULT_RETRY_ATTEMPT_CAP`
-  (3) times, after which the write stays queued until the next flush (`intent/bindings.test.ts`,
-  "408/429/502/503/504 -> retry"; `intent/coordinator.test.ts`, "requeues on a retry verdict (load
-  shed), preserving the optimistic overlay, and auto-replays after the scheduled delay" and "stops
-  auto-scheduling once the retry attempt cap is reached, but keeps the intent queued (not
-  rejected)").
+  requeues the write. That write waits out the server's delay, then the coordinator flushes it
+  again; a flush that runs sooner does not send it, and goes on with other entities' writes
+  (`intent/bindings.test.ts`, "408/429/502/503/504 -> retry"; `intent/coordinator.test.ts`,
+  "requeues on a retry verdict (load shed), preserving the optimistic overlay, and auto-replays
+  after the scheduled delay" and "waits out a retry verdict before sending it again, even when
+  another flush runs first").
+- A write that fails `DEFAULT_RETRY_ATTEMPT_CAP` (3) times, by retry verdicts or by a submit that
+  throws in a flush in which the server answered another write, is listed by `listRejects` with
+  `reason` `'unanswered'`, beside the plain rejects (`reason` `'refused'`). It stays queued and its
+  overlay stays, the later writes to its entity wait behind it (it was sent, so even a write over
+  every field it wrote does not replace it), and no flush sends it until the user chooses: `retryUnanswered` sends it again with its attempts reset, `discardUnanswered` drops
+  it and reverts its overlay. `acknowledgeReject` does not drop it. In a worker, the store handle's
+  `retryUnanswered` and `discardUnanswered` send requests of those kinds, which the store core
+  passes to its coordinator. The unanswered state is kept in memory only: its row stays `pending`, so after a reload the
+  write is queued again, sent by the next flush, and listed again if it reaches the cap again
+  (`intent/coordinator.test.ts`, suite "a write that keeps failing").
 - Between two queued local writes to one entity, a later write replaces an earlier one only when it
   writes every key the earlier one wrote and the earlier one was never sent. Otherwise both stay
   queued, in order, each with its own `expectedRevision` (`intent/machine.ts`, `supersededBy`;
@@ -394,12 +405,30 @@ so it never alters an existing table. It stamps the version and a hash of the DD
 ### Offline behaviour
 
 - Reads and writes go to the local PGlite store, so they need no network. An emitted intent is
-  persisted before `emit` resolves (`intent/coordinator.test.ts`, "runs command → intent → ack →
-  sync-back → GC, persisting each transition").
-- If `submit` throws, the intent returns to `queued`, the batch stops, and the error goes to
-  `onSubmitError`. The next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending
-  intent when the transport fails, then replays it on the next flush"). Its row in `intents` stays
-  `pending`, the status the next boot reads as "sent before", as it does after a retryable status.
+  persisted before the coordinator's `emit` resolves (`intent/coordinator.test.ts`, "runs command →
+  intent → ack → sync-back → GC, persisting each transition"), and so before the store handle's
+  `emit` resolves: the store core answers each `emit` request with an `emitted` event once its
+  coordinator's `emit` resolved. When the write was not stored, `emit` rejects with `EmitError`
+  (`failure` `'not-stored'`, fixed text); when the store closes (`destroy`, `wipe`, another tab's
+  wipe) or the worker stops answering before the answer, it rejects with `failure` `'closed'` or
+  `'unresponsive'`. A write a follower tab holds while its leader changes is stored by the next
+  leader, and its `emit` waits for that answer (`client.emit.test.ts`;
+  `multitab/runtime.owner.test.ts`, suite "StoreHandle.emit across tabs"). A `query()` or
+  `inspect()` whose request the store core rejected rejects too.
+- A flush nobody awaits, the coordinator's own after a `retry` verdict and `bootCoordinator`'s at
+  boot, reports its failure (a store that cannot write an intent's status) to `onFlushError`; the
+  writes stay queued (`intent/coordinator.test.ts`, suite "flush failures reach the application";
+  `intent/bindings.test.ts`, "hands a failure of its boot flush to onFlushError, and the write stays
+  queued").
+- If `submit` throws, the intent returns to `queued`, the error goes to `onSubmitError`, and the
+  flush goes on with other entities' writes; later writes to the same entity wait behind it. The
+  next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending intent when the
+  transport fails, then replays it on the next flush" and "sends the other entity in the same flush
+  and holds the later write to its own entity"). Its row in `intents` stays `pending`, the status
+  the next boot reads as "sent before", as it does after a retryable status. A throw counts toward
+  the retry cap only in a flush in which the server answered another write, so a write is not
+  listed as unanswered for having been made offline ("does not count a throw while every submit of
+  the flush throws: an offline write is never surfaced").
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits
   (`intent/bindings.test.ts`, "sends the create before the edit after a reload, and both confirm"
   and "replays same-millisecond edits in emit order after a reload"). A write that was in flight
@@ -409,8 +438,22 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   reload.
 - The package does not detect connectivity. The application calls `flush` on reconnect and at boot
   (`intent/coordinator.ts`, retry notes on `IntentRetrying`).
-- Leaving a workspace (`evictWorkspace`) deletes its intents and rows, including unsent writes
-  (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
+- Leaving a workspace (an `evict` request with `reason` `'teardown'`, the default; the
+  coordinator's `evictWorkspace(workspaceId, 'teardown')`) keeps its intent log, unsent writes
+  included: the coordinator stops serving the workspace in memory, and the next boot of the
+  workspace sends those writes. Whether its synced tables are deleted is the store core's choice
+  (`intent/coordinator.test.ts`, "teardown drops the log in memory and keeps every durable row,
+  unsent writes included"; `examples/reference-consumer`, "a teardown keeps the unsent write, and
+  the next boot of the workspace sends it").
+- A confirmed access withdrawal (`reason` `'revoked'`) deletes the workspace's intents, unsent
+  writes included, and its synced rows (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
+- Revoking one project (`evict-project`): `evictProject` (`@statebloom/local-first/internal`)
+  deletes, in one transaction, the project's rows and the intents for its entities, unsent writes
+  included: the entities of its rows, and its creates that have not synced yet, found by the
+  project column or pivot key in their `change`. It returns those entities, and the store core
+  passes them to the coordinator's `evictEntities`, so none of their writes is sent, overlays or is
+  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). An edit of an entity
+  with no row and no create left in the log names no project and is not evicted.
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
   "wipeStore").

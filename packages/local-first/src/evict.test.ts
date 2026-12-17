@@ -10,8 +10,11 @@
 // the host app; the host app checks separately, against a
 // live `information_schema`, that these column names match the generated client schema.
 import { describe, expect, it } from 'vitest';
-import { asProjectId } from '@statebloom/core';
+import { asEntityId, asIntentId, asProjectId, asWorkspaceId } from '@statebloom/core';
 import { openEngine, type PgliteEngine } from './engine.js';
+import { createWritePathCoordinator } from './intent/coordinator.js';
+import { createLog } from './intent/machine.js';
+import { createPgliteIntentPersistence, loadIntents } from './intent/store.js';
 import {
   evictProject,
   projectEvictionOrder,
@@ -56,6 +59,18 @@ CREATE TABLE task_dependencies (
   workspace_id uuid NOT NULL,
   blocker_task_id uuid NOT NULL,
   blocked_task_id uuid NOT NULL
+);
+CREATE TABLE intents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_id uuid NOT NULL,
+  workspace_id uuid NOT NULL,
+  change jsonb NOT NULL,
+  expected_revision integer NOT NULL,
+  audit_label text NOT NULL,
+  status text NOT NULL CHECK (status IN ('queued', 'pending', 'confirmed', 'rejected', 'superseded', 'abandoned')),
+  server_revision integer,
+  conflict_snapshot jsonb,
+  ts bigint NOT NULL
 );
 `;
 
@@ -204,6 +219,128 @@ describe('evictProject', () => {
     const before = await counts(engine);
     await evictProject(engine, asProjectId('99999999-9999-4999-8999-999999999999'), SCOPED_TABLES);
     expect(await counts(engine)).toEqual(before);
+    await engine.close();
+  });
+});
+
+// The project's writes go with its rows: a queued create (no row yet) and a queued edit in the
+// evicted project are neither sent nor overlaid afterwards, and no reject names them. The intent
+// log is the only copy of an unsent write's field content, so leaving it would keep the revoked
+// project readable on disk and send its writes on.
+describe('evictProject and the intent log', () => {
+  const T_NEW = '00000005-1111-4111-8111-111111111111'; // created offline in the evicted project
+  const C_NEW = '0000000e-1111-4111-8111-111111111111'; // a comment on it, also unsynced
+
+  interface Row {
+    body?: string;
+    project_id?: string;
+    task_id?: string;
+    title?: string;
+    workspace_id?: string;
+  }
+  const write = (
+    id: string,
+    entityId: string,
+    change: Row,
+    expectedRevision: number,
+    auditLabel = 'task.title.update'
+  ) => ({
+    id: asIntentId(id),
+    entityId: asEntityId(entityId),
+    change,
+    expectedRevision,
+    auditLabel,
+    ts: 1,
+  });
+
+  it('deletes the queued create and edit of the evicted project in the same transaction; the coordinator drops them', async () => {
+    const engine = await seed();
+    const ws = asWorkspaceId(WS);
+    const sent: string[] = [];
+    const coordinator = createWritePathCoordinator<Row>({
+      workspaceId: ws,
+      persistence: createPgliteIntentPersistence<Row>(engine, ws),
+      submit: {
+        submit: async (intent) => {
+          sent.push(intent.id);
+          return { type: 'reject' };
+        },
+      },
+      initial: createLog<Row>({
+        [T1A]: { value: { title: 'evicted a' }, revision: 1 },
+        [T1B]: { value: { title: 'evicted b' }, revision: 1 },
+        [T2A]: { value: { title: 'kept a' }, revision: 1 },
+      }),
+    });
+    // Refused before the eviction, so a reject names the evicted project's task.
+    await coordinator.emit(write('a0000000-0000-4000-8000-000000000001', T1B, { title: 'x' }, 1));
+    await coordinator.flush();
+    expect(coordinator.listRejects()).toHaveLength(1);
+    sent.length = 0;
+
+    const create = write(
+      'a0000000-0000-4000-8000-000000000002',
+      T_NEW,
+      { workspace_id: WS, project_id: PROJECT_EVICTED, title: 'secret plan' },
+      0,
+      'task.create'
+    );
+    const comment = write(
+      'a0000000-0000-4000-8000-000000000003',
+      C_NEW,
+      { workspace_id: WS, task_id: T_NEW, body: 'secret comment' },
+      0,
+      'comment.create'
+    );
+    const edit = write('a0000000-0000-4000-8000-000000000004', T1A, { title: 'secret' }, 1);
+    const kept = write('a0000000-0000-4000-8000-000000000005', T2A, { title: 'still mine' }, 1);
+    for (const spec of [create, comment, edit, kept]) await coordinator.emit(spec);
+
+    const evicted = await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    await coordinator.evictEntities(evicted);
+
+    // The project, its tasks, the comment and status event on its task, and the two unsynced creates.
+    expect([...evicted].sort()).toEqual(
+      [
+        PROJECT_EVICTED,
+        T1A,
+        T1B,
+        T_NEW,
+        C_NEW,
+        '0000000a-1111-4111-8111-111111111111',
+        '0000000c-1111-4111-8111-111111111111',
+      ].sort()
+    );
+    // On disk: only the kept project's write is left in the log the overlay reads.
+    const durable = await loadIntents<Row>(engine, ws);
+    expect(durable.map((it) => it.id)).toEqual([kept.id]);
+    // In memory: none of them overlays, and no reject names one.
+    for (const entity of [T_NEW, C_NEW, T1A, T1B]) {
+      expect(coordinator.project(asEntityId(entity))).toBeUndefined();
+    }
+    expect(coordinator.listRejects()).toEqual([]);
+    await coordinator.flush();
+    expect(sent).toEqual([kept.id]);
+    await engine.close();
+  });
+
+  it('keeps every intent when the project holds no rows and no creates', async () => {
+    const engine = await seed();
+    const ws = asWorkspaceId(WS);
+    const persistence = createPgliteIntentPersistence<Row>(engine, ws);
+    await persistence.insert({
+      ...write('a0000000-0000-4000-8000-000000000006', T2A, { title: 'kept' }, 1),
+      status: 'queued',
+    });
+
+    const evicted = await evictProject(
+      engine,
+      asProjectId('99999999-9999-4999-8999-999999999999'),
+      SCOPED_TABLES
+    );
+
+    expect(evicted).toEqual([]);
+    expect(await countRows(engine, 'intents')).toBe(1);
     await engine.close();
   });
 });

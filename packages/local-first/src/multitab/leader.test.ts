@@ -180,7 +180,9 @@ describe('createLeader with a core that rejects a request', () => {
       const failure =
         kind === 'emit'
           ? { failure: 'request', request: 'emit', intentId: 'i1' }
-          : { failure: 'request', request: kind };
+          : kind === 'subscribe'
+            ? { failure: 'request', request: 'subscribe', subscriptionId: 'sub-1' }
+            : { failure: 'request', request: kind };
       const told: StoreEvent[] = [
         {
           kind: 'error',

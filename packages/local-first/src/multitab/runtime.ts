@@ -6,8 +6,8 @@
 // A tab ends when its user is refused (as a follower, or as a leader whose own boot the core
 // refused) or when the store is wiped: it gives up the election lock, so it never leads this
 // dataDir again, closes its channel, and from then on answers only what a handle waits on: `ping`
-// with `pong`, `dispose`, `wipe`, `inspect` and `subscribe` with `closed` (the store is gone for
-// this tab), and a `sync` with a failed ack.
+// with `pong`, `dispose`, `wipe`, `inspect`, `subscribe` and `emit` with `closed` (the store is gone
+// for this tab), and a `sync` with a failed ack.
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
 import type { ChannelLike, LockManagerLike } from './protocol.js';
@@ -142,12 +142,14 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
       }
       if (ended) {
         // Every request a handle awaits is answered: `closed` settles a dispose or wipe and rejects
-        // the reads (`inspect`, a `query`'s subscribe) still waiting; a sync gets a failed ack.
+        // the reads (`inspect`, a `query`'s subscribe) and the emits still waiting; a sync gets a
+        // failed ack.
         if (
           req.kind === 'dispose' ||
           req.kind === 'wipe' ||
           req.kind === 'inspect' ||
-          req.kind === 'subscribe'
+          req.kind === 'subscribe' ||
+          req.kind === 'emit'
         ) {
           emitToTab({ kind: 'closed' });
         } else if (req.kind === 'sync' && req.syncId !== undefined) {
