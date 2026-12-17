@@ -1,4 +1,4 @@
-# The one-spectrum tutorial: one component, `defineView` → controller → eject
+# Tutorial: one component from `defineView` to a controller to an ejected element
 
 > **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md) ·
 > **Source of truth:** `examples/devtools-demo/src/member-picker-stage{1,2,3}.ts`
@@ -427,7 +427,7 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
 - `signal('')` — the exact same reactive primitive, still the write API for the query text.
 - The `` html`...` `` template body: the `<input>`/`<ul>`/`<li>` markup and its `.value`/`@input`
   bindings are unchanged from stage 2 (only `query()` becomes `this.query()`, and each option gains an
-  `@click` for the audited `onSelect` and a static `role="option"`; see "What's genuinely new").
+  `@click` for the audited `onSelect` and a static `role="option"`; see "What stage 3 adds").
 - `render(...)` targeting `this` — the light-DOM, no-shadow-root rendering model is identical.
 - `effect(() => this.requestRender())` — the same "read a signal inside a re-render callback"
   subscription idiom `defineView`'s own internals use, hand-written here instead of generated.
@@ -438,7 +438,7 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
   `host` did in stage 2's `state()`). The controller itself is unchanged; stage 3 passes it one more
   option, `onActivate`, described below.
 
-### What's genuinely new (the honest part)
+### What stage 3 adds
 
 Stage 3 adds three things that were not choices in stages 1-2. All three are real costs of the audited
 boundary:
@@ -547,7 +547,7 @@ registered; it does not silently shadow the native property. Pick a distinct nam
 
 ---
 
-## Honest-cost table
+## What each stage costs
 
 Counted from the real files (imports through the closing brace; file-header comment blocks excluded,
 in the same way for every stage). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once, not per

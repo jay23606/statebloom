@@ -52,6 +52,20 @@
 // generator, site/scripts/gen-api-reference.mjs, fails first on the source it writes; this checks
 // the built mirrors, so a page that grew past the limit by another route still fails.
 //
+// Links. Every `<a href>` of a built page outside gallery/ that points into the site (a path, a
+// `#fragment` of the same page, or an absolute URL under the site's address) must name a file in
+// dist/, and, when it has a fragment, an element id of that page. A link into gallery/ (the
+// component gallery's own app) is checked for its file only. The site URLs written in the files that
+// ship with the packages or point readers at the site (`SHIPPED_LINK_FILES`, every package README and
+// AGENT_GUIDE.md) are checked the same way, so a page or anchor they name cannot be renamed away.
+//
+// Length. A page whose `<main>` carries `data-word-limit` (DocsLayout.astro sets it on the
+// hand-written pages of the Start, Concepts and Guides groups) may hold at most that many words of
+// prose: the text of `<main>` without its code blocks.
+//
+// Wording. No built page outside gallery/ may contain `WITHDRAWN_TERMS`: names of the application
+// StateBloom was extracted from and of its internal design documents, which a reader cannot open.
+//
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
 // Exit: 0 every expected file is present and non-empty and the headers cover the pages; 1 a file is
@@ -66,6 +80,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { loadGallerySections } from '../../site/scripts/lib/gallery-keys.mjs';
+import { SITE_URL } from '../../site/scripts/lib/site-url.mjs';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { parseOptions, rootFrom, runGuard } from './lib.mjs';
 
@@ -114,6 +129,25 @@ const MIRROR_SLUGS = [
 
 /** The search index's entry script, under dist/. */
 const SEARCH_ENTRY = 'pagefind/pagefind.js';
+
+/** Root-relative files whose docs-site URLs must resolve, besides every package README and
+ * AGENT_GUIDE.md (`shippedLinkFiles`). A missing file is skipped. */
+const SHIPPED_LINK_FILES = [
+  'README.md',
+  'site/public/llms.txt',
+  'packages/view/skills/statebloom/SKILL.md',
+  'packages/create-statebloom/template/.agents/skills/statebloom/SKILL.md',
+  'packages/create-statebloom/template/AGENTS.md',
+  'packages/create-statebloom/template/README.md',
+  'packages/view/src/diagnostic-registry.ts',
+];
+
+/** Text no built page may contain, each with what to write instead. */
+const WITHDRAWN_TERMS = [
+  [/\bhost app\b/i, '"host app" (name the application or say "an application")'],
+  [/\bAC2\b/, '"AC2" (an internal acceptance-criterion label)'],
+  [/§\s?5\.2\b/, '"§5.2" (a section of an internal design document)'],
+];
 
 /** The longest an API page may be, in words (runs of non-whitespace characters). */
 const MAX_API_PAGE_WORDS = 5000;
@@ -388,6 +422,165 @@ function exampleMarkerProblems(dist) {
   );
 }
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** `text` with its HTML character references decoded. */
+const decodeEntities = (text) =>
+  text.replaceAll(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
+    if (name[0] === '#')
+      return String.fromCodePoint(
+        name[1] === 'x' || name[1] === 'X'
+          ? Number.parseInt(name.slice(2), 16)
+          : Number.parseInt(name.slice(1), 10)
+      );
+    return ENTITIES[name.toLowerCase()] ?? whole;
+  });
+
+/** The site route of the dist-relative HTML file `page`: `a/index.html` -> `/a/`, `index.html` -> `/`. */
+const routeOf = (page) =>
+  `/${page === 'index.html' ? '' : page.endsWith('/index.html') ? page.slice(0, -'index.html'.length) : page}`;
+
+/** The element ids of each built HTML file, read once per file. */
+function idReader() {
+  const cache = new Map();
+  return (file) => {
+    if (!cache.has(file)) {
+      const html = readFileSync(file, 'utf8');
+      cache.set(
+        file,
+        new Set(
+          [...html.matchAll(/<[a-z][^>]*?\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map(
+            (match) => decodeEntities(match[1] ?? match[2] ?? match[3])
+          )
+        )
+      );
+    }
+    return cache.get(file);
+  };
+}
+
+/**
+ * Why the site URL `url` (absolute, under SITE_URL) does not resolve in `dist`, or null when it does.
+ * `idsOf` reads a built file's ids.
+ */
+function brokenSiteLink(dist, url, idsOf) {
+  let path;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return `${url.pathname} is not a valid path`;
+  }
+  const candidates = path.endsWith('/')
+    ? [`${path}index.html`]
+    : [path, `${path}/index.html`, `${path}.html`];
+  const found = candidates
+    .map((rel) => join(dist, rel))
+    .find((file) => existsSync(file) && statSync(file).isFile());
+  if (found === undefined) return `${path} is not a page or file of the built site`;
+  if (url.hash.length <= 1 || !found.endsWith('.html') || path.startsWith('/gallery/')) return null;
+  const id = decodeURIComponent(url.hash.slice(1));
+  return idsOf(found).has(id) ? null : `${path} has no element with id "${id}"`;
+}
+
+/** The broken internal links of the built pages under `dist` (outside gallery/), as messages. */
+function linkProblems(dist) {
+  const site = new URL(SITE_URL);
+  const idsOf = idReader();
+  const problems = [];
+  for (const file of htmlFiles(dist)) {
+    const page = file
+      .slice(dist.length + 1)
+      .split(sep)
+      .join('/');
+    if (page.startsWith('gallery/')) continue;
+    const html = readFileSync(file, 'utf8');
+    const base = new URL(routeOf(page), site);
+    const seen = new Set();
+    for (const match of html.matchAll(
+      /<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi
+    )) {
+      const href = decodeEntities(match[1] ?? match[2] ?? match[3]).trim();
+      if (href === '' || href === '#' || seen.has(href)) continue;
+      seen.add(href);
+      let url;
+      try {
+        url = new URL(href, base);
+      } catch {
+        problems.push(`${page}: links ${href}, which is not a valid URL.`);
+        continue;
+      }
+      if (url.origin !== site.origin) continue;
+      const reason = brokenSiteLink(dist, url, idsOf);
+      if (reason !== null) problems.push(`${page}: links ${href}: ${reason}.`);
+    }
+  }
+  return problems;
+}
+
+/** The root-relative files whose docs-site URLs `shippedLinkProblems` checks. */
+function shippedLinkFiles(root) {
+  const packages = join(root, 'packages');
+  const perPackage = existsSync(packages)
+    ? readdirSync(packages, { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? [`packages/${entry.name}/README.md`, `packages/${entry.name}/AGENT_GUIDE.md`]
+          : []
+      )
+    : [];
+  return [...new Set([...SHIPPED_LINK_FILES, ...perPackage])].filter((rel) =>
+    existsSync(join(root, rel))
+  );
+}
+
+/** The docs-site URLs in the shipped files under `root` that do not resolve in `dist`, as messages. */
+function shippedLinkProblems(root, dist) {
+  const idsOf = idReader();
+  const pattern = new RegExp(`${SITE_URL.replaceAll('.', String.raw`\.`)}/[^\\s)"'<>\\]\`]*`, 'g');
+  return shippedLinkFiles(root).flatMap((rel) => {
+    const found = new Set(
+      [...readFileSync(join(root, rel), 'utf8').matchAll(pattern)].map(([url]) =>
+        url.replace(/[.,;:!?]+$/, '')
+      )
+    );
+    return [...found].flatMap((url) => {
+      const reason = brokenSiteLink(dist, new URL(url), idsOf);
+      return reason === null ? [] : [`${rel}: links ${url}: ${reason}.`];
+    });
+  });
+}
+
+/** The text of a built page's `<main>` and its attributes, or null when it has none. */
+function mainOf(html) {
+  const match = /<main\b([^>]*)>([\s\S]*?)<\/main>/i.exec(html);
+  return match === null ? null : { tag: `<main${match[1]}>`, body: match[2] };
+}
+
+/** The words of prose in the HTML fragment `body`: its text without code blocks, scripts and styles. */
+const proseWords = (body) =>
+  decodeEntities(
+    body.replaceAll(/<(pre|script|style)\b[\s\S]*?<\/\1>/gi, ' ').replaceAll(/<[^>]*>/g, ' ')
+  ).match(/\S+/g)?.length ?? 0;
+
+/** A message when `main` holds more words of prose than its `data-word-limit`, without the page prefix. */
+function wordLimitProblems(main) {
+  const limit = Number(attribute(main.tag, 'data-word-limit'));
+  if (!Number.isFinite(limit) || limit <= 0) return [];
+  const words = proseWords(main.body);
+  return words > limit
+    ? [
+        `${words} words of prose; a guide or concept page holds at most ${limit} (move a topic to a page of its own and link it).`,
+      ]
+    : [];
+}
+
+/** The withdrawn terms `main` contains, as messages without the page prefix. */
+function withdrawnTermProblems(main) {
+  const text = decodeEntities(main.body.replaceAll(/<[^>]*>/g, ' '));
+  return WITHDRAWN_TERMS.filter(([pattern]) => pattern.test(text)).map(
+    ([, name]) => `contains ${name}, which a reader of the docs cannot look up.`
+  );
+}
+
 /** The problems of every built page under `dist` (focus, code blocks and bypass block), as messages. */
 function pageProblems(dist, handWritten) {
   return htmlFiles(dist).flatMap((file) => {
@@ -395,7 +588,11 @@ function pageProblems(dist, handWritten) {
     const html = readFileSync(file, 'utf8');
     const problems = focusProblems(html);
     if (handWritten.has(page)) problems.push(...codeBlockProblems(html));
-    if (!page.startsWith('gallery/')) problems.push(...bypassProblems(html));
+    if (!page.startsWith('gallery/')) {
+      problems.push(...bypassProblems(html));
+      const main = mainOf(html);
+      if (main !== null) problems.push(...wordLimitProblems(main), ...withdrawnTermProblems(main));
+    }
     return problems.map((problem) => `${page}: ${problem}`);
   });
 }
@@ -490,16 +687,18 @@ function main(argv) {
     ...searchIndexProblems(dist),
     ...mirrorProblems(dist),
     ...apiPageLengthProblems(dist),
+    ...linkProblems(dist),
+    ...shippedLinkProblems(root, dist),
   ];
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, code block, code contrast, example marker, Markdown mirror, search index or API page length problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, code block, code contrast, example marker, Markdown mirror, search index, page length, wording or link problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, every hand-written page prints code through the shared component, its colours have enough contrast, no page shows an example marker, the search index is in place, and no API page is over the word limit.'
+    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, every hand-written page prints code through the shared component, its colours have enough contrast, no page shows an example marker, the search index is in place, no page is over its word limit or names a withdrawn term, and every internal link and anchor resolves.'
   );
   return 0;
 }

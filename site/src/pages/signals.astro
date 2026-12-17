@@ -1,0 +1,141 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Signals, computed values and effects: the reactive core of @statebloom/view. Every sample is a
+// docgen-example region of examples/devtools-demo/src/docs/signals.ts (site/scripts/lib/
+// doc-examples.mjs), read at build time; signals.test.ts beside it checks what this page says each
+// one does. The behaviour is pinned in packages/view/src/signals.test.ts and from-object.test.ts.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/signals.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/signals.ts';
+const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
+---
+<DocsLayout
+  title="Signals, computed values and effects"
+  description="Hold state in signals, derive values from it with computed, and run side effects that follow it with effect, including when effects run and how they clean up."
+>
+  <h1>Signals, computed values and effects</h1>
+
+  <p>
+    Keep each piece of state in a <a href="/glossary/#signal">signal</a>. Derive values from it with
+    a <a href="/glossary/#computed">computed</a>, and do work that follows it, such as a timer or a
+    subscription, in an <a href="/glossary/#effect">effect</a>. Templates read signals the same way,
+    so a change reaches exactly the templates, computed values and effects that read the signal.
+    None of them declares what it depends on: what a function reads while it runs is what it
+    depends on, and that set is taken again on every run.
+  </p>
+
+  <h2 id="signals">Signals</h2>
+
+  <p>
+    <code>signal(initial)</code> returns a function. Call it to read the value; inside an effect, a
+    computed or a template, the read also subscribes that function to the signal. Call
+    <code>peek()</code> to read without subscribing, and <code>set(next)</code> to write.
+    <code>count.get()</code> is the same read as <code>count()</code>, in the shape of the TC39
+    Signals proposal.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('signal')} />
+
+  <h3 id="rmw">Writing from the current value</h3>
+
+  <p>
+    <code>set()</code> takes the next value. It has no form that takes an updater function, as
+    React's <code>setCount((n) =&gt; n + 1)</code> does, because a signal may hold a function, and
+    <code>set(fn)</code> could then mean either "store this function" or "compute from the previous
+    value". TC39's <code>Signal.State</code> makes the same choice. Read the current value with
+    <code>peek()</code> and write the result, as the last line above does. Use <code>peek()</code>
+    in an event handler: the handler computes one value and should not subscribe to anything.
+  </p>
+
+  <h3 id="sync-timing">When effects run</h3>
+
+  <p>
+    A write runs the effects that read the signal before <code>set()</code> returns. React and
+    Solid collect writes and apply them on a microtask; StateBloom does not, so two writes in a row
+    run an effect twice, in order, and each run is finished before the next write starts.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('sync-timing')} />
+
+  <p>
+    When several writes are one change, put them in <code>batch()</code>. The effects that read
+    them run once, after the last write, and see only the final values. A listener bound with
+    <code>@event</code> in a template already runs inside a batch.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('batch')} />
+
+  <h2 id="computed">Computed values</h2>
+
+  <p>
+    <code>computed(fn)</code> returns a read-only signal whose value is <code>fn()</code>. It runs
+    <code>fn</code> on the first read, keeps the result and runs it again only on a read after one of
+    the signals it read has changed. A write never runs it. When two computed values derive from one
+    signal and a third combines them, a write to the signal computes the third once.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('computed')} />
+
+  <p>
+    A computed stays subscribed to its sources only while an effect or a template reads it, directly
+    or through other computed values. Once none does (its view has been removed, say), the sources
+    let it go, and a later read computes it again if a source changed meanwhile. Call
+    <code>dispose()</code> to detach it for good; it then keeps its last value.
+  </p>
+
+  <h2 id="effects">Effects and cleanup</h2>
+
+  <p>
+    <code>effect(fn)</code> runs <code>fn</code> at once and again whenever a signal it read changes.
+    If <code>fn</code> returns a function, that function is the cleanup: it runs before the next
+    run and when the effect is stopped. <code>effect</code> returns the function that stops it.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('effect')} />
+
+  <p>
+    The cleanup belongs to one run of the effect, not to a component. An effect created in a
+    component's <code>state()</code> keeps running after the element is removed unless something
+    stops it: hand its stop function to <code>host.addDisposer()</code>, or start the work in a
+    <a href="/glossary/#controller">controller</a>'s <code>hostConnected</code>, as
+    <a href="/controllers/">Lifecycle and controllers</a> shows. There is no list of dependencies to
+    leave out to run an effect only once: it depends on exactly what it read.
+  </p>
+
+  <p id="nested-effects">
+    An effect created while another effect or a computed is running belongs to that one. It is
+    stopped before its parent runs again and when its parent stops, so an inner effect that follows
+    the current selection does not pile up a copy per selection. When an effect should outlive the
+    function that created it, such as one per entry of a collection, create it inside
+    <code>unowned(() =&gt; effect(…))</code> and stop it yourself.
+  </p>
+
+  <h2 id="from-object">Several fields with <code>fromObject</code></h2>
+
+  <p>
+    When a component's state is several fields that change on their own, such as a filter, a sort
+    order and a page number, <a href="/glossary/#from-object"><code>fromObject(obj)</code></a> makes
+    one signal per key instead of one <code>signal()</code> call per field. Reading a key subscribes
+    to that key only, and writing it updates only what read it.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('from-object')} />
+
+  <p id="kernel">
+    It is one level deep: a key whose value is an object holds the whole object, and you replace the
+    object to change one of its fields. It has no proxy, no <code>produce()</code> and no
+    <code>reconcile()</code>. Its signals live and end with the component and are never stored.
+    Data that is shared between components, kept across reloads or synced with a server belongs in
+    <a href="/local-first-data/">a local-first store</a>.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>signals.ts</code></a> holds the code above, and
+    <code>signals.test.ts</code> beside it runs each sample.
+  </p>
+</DocsLayout>

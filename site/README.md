@@ -90,6 +90,23 @@ Both pages render data modules, so their entries live in one place:
   not exist, naming the entry. It resolves against the sources (`src/pages/`, and the repository for
   example files), not `dist/`.
 
+## Links, moved sections and page length
+
+`pnpm run check:docs-site-build-output` (after `build:site`) resolves every internal link of every
+built page against `dist/`: a path must be a built file, and a `#fragment` an element id of that
+page. Links into `gallery/` are checked for the file only, and the gallery's own pages are not read.
+It checks the `https://docs.statebloom.dev/…` addresses in `llms.txt`, both skill copies, every
+package README and `AGENT_GUIDE.md`, and `diagnostic-registry.ts` the same way.
+
+When a section moves to another page, keep its old anchor: add an entry to
+`scripts/lib/moved-anchors.mjs` and place `<MovedSections page="/old/" />` at the foot of the old
+page. It lists the moved sections under their old ids, and its script forwards an old `#id` link to
+the new place.
+
+The hand-written pages of the Start, Concepts and Guides groups may hold at most 1,500 words of prose
+(the text of `<main>` without code blocks): the layout marks them with `data-word-limit` and the same
+check fails a longer one. A topic that does not fit gets a page of its own.
+
 ## Markdown copies
 
 Every built HTML page has a Markdown copy next to it: `/concepts/` is also at `/concepts.md`, the

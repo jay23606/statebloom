@@ -24,8 +24,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <strong>once</strong> rather than re-running on every update. If you already think in Solid,
     most of what follows will feel like a naming exercise, not a new mental model: this page says
     that plainly rather than manufacturing distance. It still maps to
-    <a href="/concepts/">StateBloom Concepts</a>, the canonical, framework-neutral source of truth, and
-    is still honest about the handful of places the two genuinely diverge.
+    the <a href="/concepts/">Concepts</a> pages and names the few places the two differ.
   </p>
 
   <p>
@@ -45,19 +44,19 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       <tbody>
         <tr>
           <td><code>const [n, setN] = createSignal(0)</code></td>
-          <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+          <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
           <td>Solid returns a <code>[getter, setter]</code> tuple; StateBloom returns one callable with
             <code>.set()</code> attached (<code>n()</code> to read either way). Reading is
             identical in spirit; call it to read, and to subscribe if inside a tracked scope.</td>
         </tr>
         <tr>
           <td><code>const d = createMemo(() =&gt; …)</code></td>
-          <td><a href="/concepts/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
+          <td><a href="/signals/#computed">Computed value</a>: <code>const d = computed(() =&gt; …)</code></td>
           <td>Same laziness, same memoization, same glitch-free diamond-settling algorithm family.</td>
         </tr>
         <tr>
           <td><code>createEffect(() =&gt; {'{'} … {'}'})</code> / <code>onCleanup(fn)</code></td>
-          <td><a href="/concepts/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code>
+          <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code>
             / <code>onCleanup(fn)</code></td>
           <td>Solid has both a returned-value convention and a separate <code>onCleanup()</code> call;
             StateBloom's <code>effect()</code> supports both too, and they compose (registered
@@ -65,14 +64,14 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td>a component function returning JSX (runs once)</td>
-          <td><a href="/concepts/#templates">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+          <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
           <td>Same "runs once, surgical updates" model. The template itself differs: StateBloom uses
             <code>lit-html</code> tagged templates (<code>html`…`</code>), not JSX, so there's no
             JSX transform in the build.</td>
         </tr>
         <tr>
           <td>component props (never destructure: a well-known Solid gotcha)</td>
-          <td><a href="/concepts/#inputs">props / properties</a></td>
+          <td><a href="/defining-components/#inputs">props / properties</a></td>
           <td>Solid's "don't destructure props, you'll lose reactivity" caution has a loose parallel
             here: a StateBloom input is a <a href="/glossary/#signal">signal</a> accessor you call (<code>heading()</code>), not a
             plain value; the two runtimes independently arrived at "an input is a live accessor,
@@ -80,39 +79,39 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td>a callback prop (<code>onSelect={'{'}fn{'}'}</code>)</td>
-          <td><a href="/concepts/#inputs">a callback <code>properties</code> entry</a></td>
+          <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
           <td>Same shape already: Solid has no separate emit/output channel either.</td>
         </tr>
         <tr>
           <td><code>props.children</code> / <code>&lt;Dynamic&gt;</code></td>
-          <td><a href="/concepts/#content"><code>inputs.content</code></a></td>
+          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
           <td>One unnamed, captured-once-at-connect zone; Solid's <code>children</code> stays
             reactive to a parent's JSX; <code>inputs.content</code> deliberately doesn't (see "What
             doesn't map" below).</td>
         </tr>
         <tr>
           <td><code>createContext</code> / <code>useContext</code></td>
-          <td><a href="/concepts/#context">Context</a>: <code>createContext</code> / <code>ContextProvider</code> / <code>consume</code></td>
+          <td><a href="/composition/#context">Context</a>: <code>createContext</code> / <code>ContextProvider</code> / <code>consume</code></td>
           <td>Closely parallel already: nearest-provider-wins, values can be reactive. StateBloom's is
             the Web Components CG protocol (a DOM event), not Solid's internal owner-tree lookup,
             so it also works across a Lit provider/consumer with zero shared dependency.</td>
         </tr>
         <tr>
           <td>a custom primitive built from Solid's primitives (a "hook")</td>
-          <td><a href="/concepts/#lifecycle">Reactive controller</a></td>
+          <td><a href="/controllers/">Reactive controller</a></td>
           <td>Solid has no <a href="/glossary/#controller">controller</a> class convention: reusable behavior is usually just a
             function. StateBloom formalizes it as a class with <code>hostConnected</code>/
             <code>hostDisconnected</code> lifecycle edges, matching Lit's shape.</td>
         </tr>
         <tr>
           <td><code>&lt;For each={'{'}items{'}'} &gt;</code></td>
-          <td><a href="/concepts/#templates"><code>keyedRepeat</code></a></td>
+          <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
           <td>Solid's <code>&lt;For&gt;</code> keys by referential identity already, same intent as
             <code>keyedRepeat</code>'s explicit key function.</td>
         </tr>
         <tr>
           <td>a controlled <code>&lt;input value={'{'}n(){'}'} onInput={'{'}…{'}'} /&gt;</code></td>
-          <td><a href="/concepts/#forms"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+          <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
           <td>Both are "value is a signal you write explicitly" already: <code>field()</code> adds
             the label/aria wiring; <code>FormAssociatedElement</code> adds native form
             participation and Zod-shaped draft validation on top.</td>
@@ -120,7 +119,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>createResource(fetcher)</code> <em>(Solid 1.x)</em> / an async-returning
             <code>createMemo</code> <em>(Solid 2.0)</em></td>
-          <td><a href="/concepts/#async"><code>createAsyncResource</code></a></td>
+          <td><a href="/async-resources/"><code>createAsyncResource</code></a></td>
           <td>Solid 1.x's <code>createResource</code> is the closest match on this page: both give
             you a loading/data/error-shaped async primitive with cancellation, and it drives
             <code>&lt;Suspense&gt;</code> (now <code>&lt;Loading&gt;</code>, see below). Solid 2.0
@@ -135,17 +134,17 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         </tr>
         <tr>
           <td>Solid Router</td>
-          <td><a href="/concepts/#routing"><code>@statebloom/router</code></a></td>
+          <td><a href="/routing/"><code>@statebloom/router</code></a></td>
           <td>A Navigation-API SPA router with zero domain coupling: no nested-route data loaders.</td>
         </tr>
         <tr>
           <td>@solidjs/testing-library</td>
-          <td><a href="/concepts/#testing"><code>@statebloom/testing</code></a></td>
+          <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
           <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
         </tr>
         <tr>
           <td>Solid Devtools</td>
-          <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
+          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
           <td>Plus <a href="/glossary/#intent">intent</a>-log time-travel, which has no Solid-devtools equivalent.</td>
         </tr>
       </tbody>
@@ -187,8 +186,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; mount one inside
     an existing Solid app with no wrapper, or keep Solid for a content-first shell while a StateBloom
     <a href="/glossary/#island">island</a> owns one interactive region. Neither runtime "takes over" the other; the boundary is the
-    DOM element itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and each
-    concept's honest non-equivalence note for where this reorientation costs something. Even
+    DOM element itself. <a href="/concepts/">Concepts</a> lists the concept pages, and each says
+    where StateBloom differs. Even
     coming from the closest sibling architecture, it is still a reorientation, not a recompile.
   </p>
 

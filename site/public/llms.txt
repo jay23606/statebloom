@@ -10,15 +10,28 @@ today.
 
 - [Getting Started](https://docs.statebloom.dev/getting-started/): install path and the verbatim `defineView` hello-world walkthrough.
 - [StateBloom for coding agents](https://docs.statebloom.dev/agents/): what ships for an agent (the skill, `AGENT_GUIDE.md`, `statebloom-help`), what `create-statebloom` sets up (`AGENTS.md`, `npm run verify`, the lint preset), the feedback loop in the order an agent meets it, a starter prompt, and the Markdown copy every page has.
-- [StateBloom Concepts](https://docs.statebloom.dev/concepts/): the mental model — signals, controllers, the owned-element approach — framework-neutral.
-- [The one-spectrum tutorial](https://docs.statebloom.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
+- [Concepts](https://docs.statebloom.dev/concepts/): the model in brief, and the concept pages below in reading order.
+- [Tutorial](https://docs.statebloom.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
 - [How do I…?](https://docs.statebloom.dev/how-do-i/): each need an app has (a list that keeps row identity, fetching with cancellation, a focus test, optimistic writes) with its guide, an example and the export to use; the agent skill shipped in `@statebloom/view` prints the same rows.
+
+## Concepts
+
+- [Signals, computed values and effects](https://docs.statebloom.dev/signals/): `signal`, `peek` and `set` (no updater form), effects that run inside `set()` unless the writes are in `batch()`, lazy `computed` values, effect cleanup and ownership, and `fromObject` for several fields of local state.
+- [Templates](https://docs.statebloom.dev/templates/): `html` bindings (text, attribute, `.property`, `?boolean`, `@event`), the `on` option of factory functions, lists with `.map()` and `keyedRepeat` (a `key` attribute does nothing), and classes with `cx`.
+- [Defining components](https://docs.statebloom.dev/defining-components/): `defineView`'s `state` and `template`, `props` for attributes and `properties` for objects, arrays and callbacks, reserved input names, declared events with `eventType` and `host.emit`, and `inputs.content` for children written between the tags.
+- [Composition and context](https://docs.statebloom.dev/composition/): which way to combine components, and `createContext`, `ContextProvider` and `consume` over the Web Components context protocol.
+- [Lifecycle and controllers](https://docs.statebloom.dev/controllers/): writing a `ReactiveController`, `host.addDisposer` for work that ends with the component, and `MountHost`.
+- [Forms](https://docs.statebloom.dev/forms/): `field()` for a labelled control with its help and error, and `FormAssociatedElement` for an element that takes part in a native form.
+- [Async resources](https://docs.statebloom.dev/async-resources/): `createAsyncResource` (loading, data, error, a superseded request aborted) and `createLazyComponent` for a component loaded on demand.
 
 ## Guides
 
 - [Local-first data](https://docs.statebloom.dev/local-first-data/): a typed `createLocalStore` store (`signalFactory: signal` is required), an optimistic write, a projection read through `computed` and rendered by a `defineView` template, a conflict surfaced by `store.resolve` and listed by `listConflicts`, and what a server supplies: `IntentSubmitPort`, a per-row revision, and a `SyncSource` feed of `RowChange` batches that ends each snapshot with `snapshot-end`.
 - [Routing](https://docs.statebloom.dev/routing/): `@statebloom/router` in an app: a route table matched with `matchRoutes`, a view that reads `currentMatch`, a router loop over a navigator, and `createRouteTransition` moving focus to the new heading, setting the title and announcing each navigation (a query-only change moves nothing), with its focus test.
 - [Testing components](https://docs.statebloom.dev/testing/): `mount`, `settle`, `cleanup`/`registerAutoCleanup` from `@statebloom/testing` in Vitest, a keyboard test with `user-event`, and where happy-dom differs from a browser (callback order, no `ElementInternals`, no layout).
+- [Hot reloading and devtools](https://docs.statebloom.dev/tools/): the `@statebloom/vite-hmr` plugin that keeps component state across edits, and the `@statebloom/devtools` inspector, render profiler, signal graph and time-travel slider.
+- [Without a build step](https://docs.statebloom.dev/no-build/): one HTML file with an import map, how it is checked before release, and why a production page bundles instead.
+- [Announcements, toasts and focus](https://docs.statebloom.dev/announcements/): `announce()` for screen reader messages, toasts that close and errors that stay (`toast.critical`, `toast.retract`), and keeping a focused control from being hidden.
 
 ## Reference
 
@@ -29,7 +42,7 @@ today.
 - [Editor support](https://docs.statebloom.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
 - [Accessible components](https://docs.statebloom.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
 - [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx --no statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
-- [Glossary](https://docs.statebloom.dev/glossary/): what StateBloom's own words mean (kernel, `mount*`, `MountHost`, `fromObject`, island, ownership profile, eject, host app), each with the page that teaches it.
+- [Glossary](https://docs.statebloom.dev/glossary/): what StateBloom's own words mean (kernel, `mount*`, `MountHost`, `fromObject`, island, ownership profile, eject), each with the page that teaches it.
 - [Where's context?](https://docs.statebloom.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
 - [Security model](https://docs.statebloom.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly or assigning to a platform HTML sink such as `innerHTML`), and the URL, `style` and `on*` bindings an application validates itself.
 - [Sync and conflict policy](https://docs.statebloom.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.

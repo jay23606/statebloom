@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+// What the Forms and "Async resources" pages say their samples (./forms-and-data.ts) do.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import './forms-and-data.js';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+function mount(tag: string): HTMLElement {
+  const el = document.createElement(tag);
+  document.body.append(el);
+  return el;
+}
+
+describe('the Forms page sample', () => {
+  it('labels the control and shows its error after a submit, wired to the control', () => {
+    const form = mount('docs-title-form');
+    const input = () => form.querySelector('input')!;
+    expect(form.querySelector('label')?.getAttribute('for')).toBe('docs-title');
+    expect(input().getAttribute('aria-invalid')).toBe('false');
+    expect(form.querySelector('[role="alert"]')).toBeNull();
+
+    form.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const error = form.querySelector('[role="alert"]');
+    expect(error?.textContent).toContain('Enter a title.');
+    expect(input().getAttribute('aria-invalid')).toBe('true');
+    expect(input().getAttribute('aria-describedby')).toContain(error?.id);
+
+    input().value = 'Plan';
+    input().dispatchEvent(new Event('input'));
+    expect(form.querySelector('[role="alert"]')).toBeNull();
+    expect(input().getAttribute('aria-invalid')).toBe('false');
+  });
+});
+
+describe('the Async resources page samples', () => {
+  it('shows loading, then the data, and aborts a load a newer one replaces', async () => {
+    const signals: AbortSignal[] = [];
+    const replies: Array<(items: string[]) => void> = [];
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      signals.push(init.signal!);
+      const { promise, resolve } = Promise.withResolvers<{ json: () => Promise<string[]> }>();
+      replies.push((items) => resolve({ json: () => Promise.resolve(items) }));
+      return promise;
+    });
+    const list = mount('docs-item-list');
+    expect(list.querySelector('[role="status"]')?.textContent).toBe('Loading the items…');
+
+    list.querySelector('button')!.click();
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    replies[1]?.(['a', 'b']);
+    await vi.waitFor(() => expect(list.querySelectorAll('li')).toHaveLength(2));
+    expect(list.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('reports a failed load', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    const list = mount('docs-item-list');
+    await vi.waitFor(() =>
+      expect(list.querySelector('[role="alert"]')?.textContent).toBe(
+        'The items could not be loaded.'
+      )
+    );
+  });
+
+  it('loads the chart module on the first click and renders it', async () => {
+    const panel = mount('docs-report-panel');
+    expect(customElements.get('docs-report-chart')).toBeUndefined();
+    panel.querySelector('button')!.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelector('figcaption')?.textContent).toBe('Monthly report')
+    );
+    expect(customElements.get('docs-report-chart')).toBeDefined();
+  });
+});

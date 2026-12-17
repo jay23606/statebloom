@@ -1,0 +1,76 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Async resources: createAsyncResource for a one-off request with loading, data, error and
+// cancellation, and createLazyComponent for a component loaded on demand. The samples are
+// docgen-example regions of examples/devtools-demo/src/docs/forms-and-data.ts (site/scripts/lib/
+// doc-examples.mjs), read at build time; forms-and-data.test.ts beside it checks what this page says
+// each one does. The behaviour is pinned in packages/view/src/async-resource.test.ts and
+// lazy-component.test.ts; examples/lazy-loading-demo is the larger lazy-loading example.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/forms-and-data.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/forms-and-data.ts';
+const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
+---
+<DocsLayout
+  title="Async resources"
+  description="Load data with createAsyncResource, which gives loading, data and error signals and cancels a superseded request, and load a component on demand with createLazyComponent."
+>
+  <h1>Async resources</h1>
+
+  <p>
+    A request that a component starts and renders, such as a REST call or a search, needs a loading
+    state, its data, its error and a way to cancel it. <code>createAsyncResource()</code> gives you
+    all four as <a href="/glossary/#signal">signals</a> and an abort signal, so the template
+    branches on them like on any other state.
+  </p>
+
+  <h2 id="fetch">Load data</h2>
+
+  <p>
+    Call <code>run(fetcher)</code>. The fetcher receives an <code>AbortSignal</code>;
+    <code>loading()</code> is true until it settles, and then <code>data()</code> holds the result or
+    <code>error()</code> the failure. A new <code>run()</code> aborts the one still in flight, so a
+    slow, older answer never replaces a newer one. <code>dispose()</code> aborts without changing the
+    signals; call it when the component goes away.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('async-resource')} />
+
+  <p>
+    There is no <code>&lt;Suspense&gt;</code>: nothing pauses a part of the page while data loads.
+    The template shows the loading and error states itself, as above. The resource is for data that
+    one component asks for. Data that several components share, that is kept across reloads or that a
+    server changes belongs in <a href="/local-first-data/">a local-first store</a>, whose reads are
+    signals too. In a route, fetch the same way inside the view the route renders
+    (<a href="/routing/">Routing</a>).
+  </p>
+
+  <h2 id="lazy">Load a component on demand</h2>
+
+  <p>
+    To keep a large component out of the first download, import its module when it is first needed.
+    <code>createLazyComponent(loader)</code> wraps the import in the same <code>data</code>,
+    <code>loading</code> and <code>error</code> signals and loads at most once, however many elements
+    call <code>load()</code> at the same time. After a failure, the next <code>load()</code> tries
+    again.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('lazy')} />
+
+  <p>
+    Announce the wait and the failure, as the <code>role="status"</code> and
+    <code>role="alert"</code> above do, and move focus into the new content when the user asked for
+    it. <a href={publicSourceUrl('examples/lazy-loading-demo', { tree: true })}><code>examples/lazy-loading-demo</code></a>
+    does both, with its tests.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>forms-and-data.ts</code></a> holds the code above, and
+    <code>forms-and-data.test.ts</code> beside it runs each sample.
+  </p>
+</DocsLayout>

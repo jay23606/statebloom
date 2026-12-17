@@ -1,0 +1,114 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Announcements, toasts and focus: announce() (packages/view/src/announcer.ts, announcer.test.ts),
+// the toast policy of @statebloom/ui (success, error, critical, retract) and WCAG 2.2 SC 2.4.11
+// Focus Not Obscured for sticky elements and the toast stack. The accessibility guide
+// (/accessibility/#live-regions) links here for repeats and de-duplication.
+---
+<DocsLayout
+  title="Announcements, toasts and focus"
+  description="Tell screen reader users about changes with announce(), choose between a toast that fades and an error that stays, and keep a focused control from being hidden behind sticky content."
+>
+  <h1>Announcements, toasts and focus</h1>
+
+  <p>
+    A screen reader reads where the user is, not everything that changes on the page. A save
+    confirmation, a validation summary or a sync notice that appears elsewhere has to be announced,
+    and a message the user must act on has to stay where they can find it again.
+  </p>
+
+  <h2 id="announcing">Announcing a message</h2>
+
+  <p>
+    Call <code>announce(message, options)</code> from <code>@statebloom/view</code> for a message that
+    comes and goes. It keeps one polite and one assertive live region per document, both in the DOM
+    before any text is written to them, because a live region inserted together with its text is
+    often not read at all. Do not give a component an <code>aria-live</code> element of its own for
+    such a message.
+  </p>
+
+  <p>
+    Writing the same text into a live region twice often produces no second announcement, since the
+    region's content did not change. A repeat that matters, such as the same error after a retry,
+    still has to be heard, so <code>announce()</code> clears the region and writes the message again
+    a moment later. A screen reader that groups changes made in one task can still merge the two.
+    The opposite case is two parts of the page reacting to one event, such as an inline error and a
+    toast for the same failed request: when both call <code>announce()</code> with the same text
+    within a short window, it is spoken once.
+  </p>
+
+  <p>
+    Pass <code>{'{ politeness: \'assertive\' }'}</code> only when interrupting is worth it: a session
+    about to expire, a destructive action about to commit by itself. For most errors, text that
+    stays on the page, such as an inline field error or a <code>role="alert"</code> summary, serves
+    better than an interruption that is gone once spoken. Pair it with a polite announcement, or
+    none when its appearance is enough.
+  </p>
+
+  <h2 id="notification-policy">Toasts and errors that stay</h2>
+
+  <p>
+    <code>toast.success()</code> is for an acknowledgement such as "Saved": it closes after 5 seconds
+    whether or not the user saw it. <code>toast.error()</code> and any toast with an action stay
+    until the user closes them, unless the call passes a <code>duration</code>. F6 moves focus to the
+    newest toast, and F6 or Escape moves it back; closing a focused toast moves focus to the next
+    toast, then back to where it was.
+  </p>
+
+  <p>
+    For a failure the user has to read and act on, call <code>toast.critical(message, options)</code>,
+    which is <code>toast.error(message, {'{ ...options, persistent: true }'})</code>. A persistent toast
+    starts no timer at all. It stays until the user closes it, with its close button always shown,
+    or until your code calls <code>toast.retract(id)</code> once the condition is resolved; the id is
+    what <code>toast.error</code>, <code>toast.success</code> and <code>toast.critical</code> return.
+    <code>{'{ duration: Infinity }'}</code> is not a way to get one: a reader of that call would need
+    to know the toaster's internals to know what it does.
+  </p>
+
+  <p>
+    A persistent toast is a second notice, not the place the failure lives. Show the failure where
+    it happened as well, as an inline field error, an <code>errorState()</code> banner or a dialog,
+    with a way to recover when there is one. If the toast is the only place a critical error
+    appears, the page lacks that surface.
+  </p>
+
+  <p>
+    That pairing would announce one failure twice. A persistent toast keeps its
+    <code>role="alert"</code> or <code>role="status"</code>, so a screen reader that inspects the
+    notification region still knows what it is, but sets <code>aria-live="off"</code> and speaks
+    through <code>announce()</code>. When the surface on the page calls <code>announce()</code> with
+    the same text within the window, the two are spoken once, with no code to coordinate them. Toasts
+    that are not persistent announce through their role as before.
+  </p>
+
+  <h2 id="focus-not-obscured">Keeping focus visible</h2>
+
+  <p>
+    WCAG 2.2 success criterion 2.4.11, Focus Not Obscured (Minimum), level AA: when a control receives
+    keyboard focus, content the author added must not hide it entirely. Sticky headers and footers
+    and toast notifications are the examples the criterion names, and StateBloom has both.
+  </p>
+
+  <p>
+    A sticky element in normal flow, such as a header pinned with <code>position: sticky</code> on a
+    narrow screen, can cover a control that Tab or <code>scrollIntoView()</code> brings into view,
+    unless the scroll container reserves the header's height as <code>scroll-padding-top</code>.
+    StateBloom sets the header's <code>min-height</code> and that padding from one CSS custom
+    property, so the two cannot drift apart.
+  </p>
+
+  <p>
+    The toast stack is fixed to the top of the window and can overlap a focused control. At level
+    AA a partial overlap conforms; only a control that is covered completely fails. No check in the
+    repository measures this, so measure it in your application: with a toast showing, at the
+    narrowest and shortest viewports you support, sample
+    <code>document.elementFromPoint()</code> over a grid of points on the focused control, not only
+    its centre, since the order in which elements are painted decides what is on top and comparing
+    rectangles does not.
+  </p>
+
+  <p>
+    <a href="/accessibility/">Accessible Components</a> covers names, keyboard interaction and focus
+    for the components you write, and the tests that prove them.
+  </p>
+</DocsLayout>

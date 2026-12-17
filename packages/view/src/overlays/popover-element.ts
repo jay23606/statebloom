@@ -1,5 +1,5 @@
 // The headless non-modal popover shell. A behavioral custom element wrapping light-DOM children: a
-// `[data-popover-trigger]` and a `[data-popover-content]`. No host app coupling, and no module-load
+// `[data-popover-trigger]` and a `[data-popover-content]`. No application coupling, and no module-load
 // registration side-effect (which would defeat tree-shaking): callers invoke {@link definePopover}
 // explicitly.
 import { AnchorController, type Placement } from '../anchor-controller.js';

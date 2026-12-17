@@ -30,8 +30,10 @@
 // Hand-written pages read a block without the registry: a page imports the file with `?raw` and
 // calls `exampleFromText`. The Local-first data, Routing and Testing guides read their samples
 // this way from the scaffold template, examples/router-demo, examples/reference-consumer and
-// packages/local-first/src/sync/sync-source.ts, which have no registry entry; a missing or
-// unbalanced block fails the build when the page renders.
+// packages/local-first/src/sync/sync-source.ts, and the Concepts pages (signals, templates,
+// defining-components, composition, controllers, forms, async-resources) and the Tools page from
+// examples/devtools-demo/src/docs/, where a test beside each file runs every sample; none of these
+// has a registry entry. A missing or unbalanced block fails the build when the page renders.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

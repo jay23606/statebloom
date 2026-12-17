@@ -1,0 +1,95 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Composition and context: putting components together (tags, properties and events in a template,
+// children between tags, controllers) and handing a value down the tree with the WCCG Context
+// Protocol. The context sample is a docgen-example region of
+// examples/devtools-demo/src/docs/composition.ts (site/scripts/lib/doc-examples.mjs), read at build
+// time; composition.test.ts beside it checks what this page says it does. /context/ maps React's
+// context onto it, and /content-projection/ has the depth on content and ownership.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/composition.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/composition.ts';
+const contextSample = exampleFromText(samplesSource, SAMPLES, 'context');
+---
+<DocsLayout
+  title="Composition and context"
+  description="Put StateBloom components together with tags, properties, events and children, and hand a value down the tree to any descendant with createContext, ContextProvider and consume."
+>
+  <h1>Composition and context</h1>
+
+  <p>
+    Components are elements, so you combine them the way you combine any HTML: one component's
+    template writes another's tag, sets its properties with <code>.name=${'{'}value{'}'}</code> and
+    listens to its events with <code>@name=${'{'}handler{'}'}</code>. For example,
+    <code>html`&lt;docs-member-card .member=${'{'}member{'}'} @select=${'{'}open{'}'}&gt;&lt;/docs-member-card&gt;`</code>.
+    Three more ways to compose cover the rest.
+  </p>
+
+  <h2 id="ways">Which way to compose</h2>
+
+  <ul>
+    <li>
+      <strong>Children between the tags.</strong> Markup an author writes inside a component's tags
+      reaches its template as <code>inputs.content</code>, taken once
+      (<a href="/defining-components/#content">Defining components</a>).
+    </li>
+    <li>
+      <strong>Behavior on an element.</strong> Keyboard handling, positioning or a subscription that
+      several components need goes in a <a href="/glossary/#controller">controller</a> the element
+      hosts (<a href="/controllers/">Lifecycle and controllers</a>).
+    </li>
+    <li>
+      <strong>A value for every descendant.</strong> A theme, a density or a service that components
+      deep in the tree need, and that the ones in between should not pass on, goes in a context
+      (below).
+    </li>
+  </ul>
+
+  <p>
+    Whichever you choose, each part of the DOM has one writer: a component writes what its template
+    rendered, and whoever placed the component owns its tag, its inputs and its position.
+    <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a> applies that
+    rule to the four kinds of component, including those you write by hand.
+  </p>
+
+  <h2 id="context">Context</h2>
+
+  <p>
+    Create a context with <code>createContext&lt;T&gt;(key)</code>, where <code>key</code> is any value
+    with a stable identity. A provider element serves it with
+    <code>new ContextProvider(host, () =&gt; host, context, value)</code>, and a descendant reads it
+    with <code>consume(host, () =&gt; host, context)</code>, which returns a signal of the value, or
+    <code>undefined</code> when no provider answers. Provide a signal, and every consumer renders
+    again when it changes.
+  </p>
+
+  <CodeBlock lang="ts" code={contextSample} />
+
+  <p>
+    A consumer asks by dispatching a <code>context-request</code> event that bubbles up the DOM; the
+    nearest provider of that context answers and stops it. There is no value held at module level,
+    so two applications on one page never see each other's providers. The event is the Web
+    Components Community Group
+    <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/context.md">Context
+    Protocol</a>, the one <code>@lit/context</code> implements, so a StateBloom provider serves a Lit
+    consumer and the other way round, with no shared package.
+  </p>
+
+  <p>
+    A consumer has to connect after its provider. One that the provider's own template renders gets
+    no value on the provider's first render, so place consumers between the provider's tags, as in
+    the sample. <a href="/context/">Where's context?</a> maps React's <code>createContext</code>,
+    <code>Provider</code> and <code>useContext</code> onto these calls and explains the
+    <code>getElement</code> argument.
+  </p>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>composition.ts</code></a> holds the code above, and
+    <code>composition.test.ts</code> beside it runs it.
+  </p>
+</DocsLayout>

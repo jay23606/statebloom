@@ -1,0 +1,37 @@
+---
+// The foot of a page whose sections moved to pages of their own: one list item per moved section,
+// carrying the section's old id and a link to its new place (scripts/lib/moved-anchors.mjs holds
+// the list). An old link such as /concepts/#signals lands on its item; the script below then
+// forwards it to the new place. Without script the reader sees the item and follows its link.
+import { MOVED_ANCHORS } from '../../scripts/lib/moved-anchors.mjs';
+
+interface Props {
+  // The route of the page this is placed on, a key of MOVED_ANCHORS: '/concepts/'.
+  page: string;
+}
+const { page } = Astro.props;
+const moved = MOVED_ANCHORS[page];
+if (moved === undefined) {
+  throw new Error(`MovedSections: scripts/lib/moved-anchors.mjs has no entries for ${page}.`);
+}
+---
+<h2 id="moved">Sections that moved</h2>
+<p>These sections now live on other pages.</p>
+<ul class="moved">
+  {moved.map(({ id, to, title }) => (
+    <li id={id} data-moved-to={to}>
+      <a href={to}>{title}</a>
+    </li>
+  ))}
+</ul>
+<script>
+  // Forward an old `#id` link to the section's new page. `replace` keeps the old address out of
+  // the history, so Back returns to where the reader came from.
+  const forward = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const target = id === '' ? undefined : document.getElementById(id)?.dataset.movedTo;
+    if (target !== undefined) location.replace(target);
+  };
+  forward();
+  window.addEventListener('hashchange', forward);
+</script>

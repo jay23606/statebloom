@@ -1,0 +1,63 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Without a build step: the single-file page create-statebloom ships, read verbatim at build time
+// from packages/create-statebloom/template/no-build.html (a `?raw` import, so it cannot drift), and
+// how it is checked (scripts/create-statebloom-nobuild-check.mjs, `pnpm
+// check:create-statebloom-nobuild`). The template README's "No-build CDN snippet" section is the
+// longer account.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import noBuildSource from '../../../packages/create-statebloom/template/no-build.html?raw';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+---
+<DocsLayout
+  title="Without a build step"
+  description="Run a StateBloom component from one HTML file with an import map and no bundler, how the file is checked before release, and why a production page bundles instead."
+>
+  <h1>Without a build step</h1>
+
+  <p>
+    A StateBloom component is a standard custom element, so a page can load it with no bundler, no
+    TypeScript and no dev server. The scaffold ships one such page,
+    <code>no-build.html</code>: an
+    <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap">import
+    map</a> that points <code>@statebloom/view/view</code> at esm.sh, and a module script that
+    defines the same counter as <a href="/getting-started/#first-component">Getting Started</a>.
+  </p>
+
+  <CodeBlock lang="html" code={noBuildSource} />
+
+  <h2 id="run">Run it</h2>
+
+  <p>
+    Serve the folder with any static file server, such as <code>npx serve .</code>, and open
+    <code>/no-build.html</code>. Do not open it through <code>npm run dev</code>: Vite's dev server
+    transforms modules, which is what the file does without. The page imports
+    <code>@statebloom/view/view</code>, the entry that holds <code>defineView</code>, signals and
+    templates, rather than the package root, which also loads the positioning and animation code and
+    their dependencies.
+  </p>
+
+  <h2 id="checked">How it is checked</h2>
+
+  <p>
+    The esm.sh address works only once <code>@statebloom/view</code> is on npm, which it is not yet.
+    Until then, <code>pnpm check:create-statebloom-nobuild</code> in a checkout serves the built
+    <code>packages/view/dist</code> locally, points a copy of the file's import map at it and loads
+    the page in headless Chromium, which must render the counter and count a click. It needs
+    Playwright's Chromium (<code>pnpm exec playwright install chromium</code>). What it cannot check
+    is the esm.sh address itself.
+  </p>
+
+  <h2 id="production">For a production page</h2>
+
+  <p>
+    Use the CDN form to try things. The page runs whatever esm.sh serves for those addresses, esm.sh
+    resolves the dependencies when the page asks, and the import map carries no
+    <code>integrity</code> hash. A production page installs the packages and bundles or hosts them
+    itself, as the scaffold's Vite setup does. The
+    <a href={publicSourceUrl('packages/create-statebloom/template/README.md', { suffix: '#no-build-cdn-snippet' })}>template
+    README</a> describes the check in full.
+  </p>
+</DocsLayout>

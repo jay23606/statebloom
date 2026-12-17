@@ -2,7 +2,7 @@
 // repository file that does not exist.
 //
 // What it resolves against: the sources, not a built `dist/`, so it runs before a build and in
-// `pnpm run test:guards`. A site path (`/concepts/#signals`) must be a page under `src/pages/`
+// `pnpm run test:guards`. A site path (`/signals/#computed`) must be a page under `src/pages/`
 // (`<slug>.astro`, `<slug>.md` or `<slug>/index.*`), and its `#anchor` an `id="…"` in that file or a
 // heading whose id the layout derives from its text (scripts/lib/page-contents.mjs), or, for a
 // Markdown page, a heading's GitHub-style slug, which is what Astro's Markdown renderer gives it.
@@ -66,7 +66,7 @@ export function astroAnchors(source) {
   return anchors;
 }
 
-/** The text and kind of the file behind site route `route` (`/concepts/`), or null when there is none. */
+/** The text and kind of the file behind site route `route` (`/signals/`), or null when there is none. */
 function pageSource(route, { pagesDir, repoRoot }) {
   const slug = route === '/' ? 'index' : route.replaceAll(/^\/|\/$/g, '');
   for (const rel of [`${slug}.astro`, `${slug}.md`, `${slug}/index.astro`, `${slug}/index.md`]) {

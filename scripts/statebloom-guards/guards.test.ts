@@ -518,6 +518,7 @@ describe('docs-site-build-output', () => {
         .map((f) => [`site/dist/${f}`, 'content\n'])
         .concat([
           ['site/dist/_headers', headersFile()],
+          ['site/dist/index.html', page('Home')],
           ['site/dist/404.html', page('Not found')],
           ['site/dist/pagefind/pagefind.js', 'export {};\n'],
           ['site/dist/pagefind/fragment/en_a.pf_fragment', 'fragment'],
@@ -847,6 +848,130 @@ describe('docs-site-build-output', () => {
         'site/dist/gallery/deep/index.html': '<body><main>x</main></body>',
       };
       expect(run(files).status).toBe(0);
+    });
+  });
+
+  describe('internal links', () => {
+    const target = page('<h2 id="install">Install</h2><p id="a&amp;b">x</p>');
+    const run = (html: string, extra: Record<string, string> = {}) =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({
+          ...built(),
+          'site/dist/a/index.html': page(html),
+          'site/dist/b/index.html': target,
+          'site/dist/b.md': 'content\n',
+          ...extra,
+        }),
+      ]);
+
+    it('passes links to a page, an anchor, a file, the same page, the site URL and the gallery', () => {
+      const html = [
+        '<a href="/b/">b</a>',
+        '<a href="/b">b without the slash</a>',
+        "<a href='/b/#install'>install</a>",
+        '<a href="/b/#a&amp;b">an escaped id</a>',
+        '<a href="/llms.txt">llms</a>',
+        '<a href="#main">top</a>',
+        '<a href="https://docs.statebloom.dev/b/#install">absolute</a>',
+        '<a href="/gallery/?section=button#anything">gallery</a>',
+        '<a href="https://example.com/#nowhere">elsewhere</a>',
+        '<a href="mailto:a@example.com">mail</a>',
+      ].join('');
+      expect(run(html).status).toBe(0);
+    });
+
+    it.each([
+      [
+        'a page that is not built',
+        '<a href="/missing/">x</a>',
+        'links /missing/: /missing/ is not a page or file',
+      ],
+      [
+        'an anchor the page lacks',
+        '<a href="/b/#gone">x</a>',
+        'links /b/#gone: /b/ has no element with id "gone"',
+      ],
+      [
+        'a fragment of its own page that is not there',
+        '<a href="#gone">x</a>',
+        'links #gone: /a/ has no element with id "gone"',
+      ],
+      [
+        'an absolute site URL to a missing anchor',
+        '<a href="https://docs.statebloom.dev/b/#gone">x</a>',
+        'links https://docs.statebloom.dev/b/#gone: /b/ has no element with id "gone"',
+      ],
+    ])('fails %s, naming the page and the link', (_name, html, message) => {
+      const result = run(html);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(`a/index.html: ${message}`);
+    });
+
+    it('does not read the links of the gallery app', () => {
+      const result = run('<a href="/b/">b</a>', {
+        'site/dist/gallery/deep/index.html': '<body><a href="/missing/">x</a></body>',
+      });
+      expect(result.status).toBe(0);
+    });
+
+    it('fails a shipped file whose docs-site URL names a missing page or anchor', () => {
+      const guide = 'See: https://docs.statebloom.dev/b/#install.\n';
+      expect(run('<p>x</p>', { 'packages/view/AGENT_GUIDE.md': guide }).status).toBe(0);
+      const result = run('<p>x</p>', {
+        'packages/view/AGENT_GUIDE.md': 'See: https://docs.statebloom.dev/b/#gone.\n',
+        'packages/view/skills/statebloom/SKILL.md':
+          '[Lists](https://docs.statebloom.dev/missing/#lists)\n',
+      });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(
+        'packages/view/AGENT_GUIDE.md: links https://docs.statebloom.dev/b/#gone: /b/ has no element with id "gone".'
+      );
+      expect(result.out).toContain(
+        'packages/view/skills/statebloom/SKILL.md: links https://docs.statebloom.dev/missing/#lists: /missing/ is not a page or file'
+      );
+    });
+  });
+
+  describe('word limit and withdrawn terms', () => {
+    const limited = (body: string) =>
+      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1" data-word-limit="5">${body}</main></body></html>\n`;
+    const run = (html: string) =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/a/index.html': html, 'site/dist/a.md': 'content\n' }),
+      ]);
+
+    it('passes a page at its word limit, not counting its code blocks', () => {
+      expect(
+        run(
+          limited(
+            '<p>one two three</p><h2>four five</h2><pre data-code tabindex="0">six seven</pre>'
+          )
+        ).status
+      ).toBe(0);
+    });
+
+    it('fails a page over its word limit, with the count', () => {
+      const result = run(limited('<p>one two three four five six</p>'));
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(
+        'a/index.html: 6 words of prose; a guide or concept page holds at most 5'
+      );
+    });
+
+    it('does not limit a page without the attribute', () => {
+      expect(run(page(`<p>${'word '.repeat(3000)}</p>`)).status).toBe(0);
+    });
+
+    it.each([
+      ['the host app', '"host app"'],
+      ['AC2 holds', '"AC2"'],
+      ['see §5.2', '"§5.2"'],
+    ])('fails a page whose text contains %s', (text, name) => {
+      const result = run(page(`<p>${text}</p>`));
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(`a/index.html: contains ${name}`);
     });
   });
 

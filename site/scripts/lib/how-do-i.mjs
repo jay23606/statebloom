@@ -27,63 +27,63 @@ import { SITE_URL } from './site-url.mjs';
 export const HOW_DO_I = [
   {
     need: 'Local reactive state',
-    guide: { title: 'Signals', path: '/concepts/#signals' },
+    guide: { title: 'Signals', path: '/signals/#signals' },
     example: { label: 'hello-counter.ts', repoPath: 'packages/create-statebloom/template/src/hello-counter.ts' },
     exports: ['signal'],
     from: '@statebloom/view',
   },
   {
     need: 'Values derived from other state',
-    guide: { title: 'Computed values', path: '/concepts/#computed' },
+    guide: { title: 'Computed values', path: '/signals/#computed' },
     example: { label: 'todo-store.ts', repoPath: 'packages/create-statebloom/template/src/todo-store.ts' },
     exports: ['computed'],
     from: '@statebloom/view',
   },
   {
     need: 'Side effects and their cleanup',
-    guide: { title: 'Effects & cleanup', path: '/concepts/#effects' },
+    guide: { title: 'Effects and cleanup', path: '/signals/#effects' },
     example: { label: 'member-picker-stage3.ts', repoPath: 'examples/devtools-demo/src/member-picker-stage3.ts' },
     exports: ['effect'],
     from: '@statebloom/view',
   },
   {
     need: 'A component with typed attributes, properties and events',
-    guide: { title: 'Component inputs & outputs', path: '/concepts/#inputs' },
+    guide: { title: 'Defining components', path: '/defining-components/#inputs' },
     example: { label: 'hello-counter.ts', repoPath: 'packages/create-statebloom/template/src/hello-counter.ts' },
     exports: ['defineView'],
     from: '@statebloom/view',
   },
   {
     need: "A list that keeps each row's identity",
-    guide: { title: 'Rendering lists: .map() vs. keyedRepeat', path: '/getting-started/#lists' },
+    guide: { title: 'Lists: .map() and keyedRepeat', path: '/templates/#lists' },
     example: null,
     exports: ['keyedRepeat'],
     from: '@statebloom/view',
   },
   {
     need: 'Conditional classes',
-    guide: { title: 'Dynamic classes: cx', path: '/getting-started/#classes' },
+    guide: { title: 'Classes with cx', path: '/templates/#classes' },
     example: null,
     exports: ['cx'],
     from: '@statebloom/view',
   },
   {
     need: 'A value shared with descendants',
-    guide: { title: 'Context', path: '/concepts/#context' },
+    guide: { title: 'Context', path: '/composition/#context' },
     example: null,
     exports: ['createContext'],
     from: '@statebloom/view',
   },
   {
     need: 'Reusable behavior tied to an element lifecycle',
-    guide: { title: 'Lifecycle & controllers', path: '/concepts/#lifecycle' },
-    example: { label: 'member-picker-stage3.ts', repoPath: 'examples/devtools-demo/src/member-picker-stage3.ts' },
-    exports: ['MountHost'],
+    guide: { title: 'Lifecycle and controllers', path: '/controllers/' },
+    example: { label: 'member-picker-stage2.ts', repoPath: 'examples/devtools-demo/src/member-picker-stage2.ts' },
+    exports: ['ReactiveController'],
     from: '@statebloom/view',
   },
   {
     need: 'Form fields with labels, validation and errors',
-    guide: { title: 'Forms', path: '/concepts/#forms' },
+    guide: { title: 'Forms', path: '/forms/' },
     example: null,
     exports: ['field'],
     from: '@statebloom/view/forms',
@@ -97,14 +97,14 @@ export const HOW_DO_I = [
   },
   {
     need: 'Fetching data with cancellation',
-    guide: { title: 'Async resources', path: '/concepts/#async' },
+    guide: { title: 'Async resources', path: '/async-resources/#fetch' },
     example: null,
     exports: ['createAsyncResource'],
     from: '@statebloom/view',
   },
   {
     need: 'Loading a component on demand',
-    guide: { title: 'Async resources', path: '/concepts/#async' },
+    guide: { title: 'Loading a component on demand', path: '/async-resources/#lazy' },
     example: { label: 'lazy-loading-demo', repoPath: 'examples/lazy-loading-demo', tree: true },
     exports: ['createLazyComponent'],
     from: '@statebloom/view',
@@ -159,14 +159,14 @@ export const HOW_DO_I = [
   },
   {
     need: 'Inspecting signals, renders and store history',
-    guide: { title: 'Debugging', path: '/concepts/#debugging' },
+    guide: { title: 'Devtools', path: '/tools/#devtools' },
     example: { label: 'Setup (one call)', repoPath: 'packages/devtools/README.md#setup-one-call' },
     exports: ['installStatebloomDevtools'],
     from: '@statebloom/devtools',
   },
 ];
 
-/** The absolute URL of a site path (`/concepts/#signals`). */
+/** The absolute URL of a site path (`/signals/#signals`). */
 export const siteUrl = (path) => `${SITE_URL}${path}`;
 
 /** The public URL of an example: its repository file or directory on `main`. */

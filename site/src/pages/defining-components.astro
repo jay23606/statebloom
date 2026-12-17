@@ -1,0 +1,195 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import DocsLayout from '../layouts/DocsLayout.astro';
+// Defining components: defineView's arguments, its two input channels (props and properties), the
+// reserved input names, declared events, and the children written between a component's tags
+// (inputs.content). Every sample is a docgen-example region of
+// examples/devtools-demo/src/docs/components.ts (site/scripts/lib/doc-examples.mjs), read at build
+// time; components.test.ts beside it checks what this page says each one does. The rules are pinned
+// in packages/view/src/define-view*.test.ts; /content-projection/ has the depth on content.
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import samplesSource from '../../../examples/devtools-demo/src/docs/components.ts?raw';
+import { exampleFromText } from '../../scripts/lib/doc-examples.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const SAMPLES = 'examples/devtools-demo/src/docs/components.ts';
+const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
+---
+<DocsLayout
+  title="Defining components"
+  description="Define a custom element with defineView: attributes with props, objects, arrays and callbacks with properties, declared events, and the children written between its tags."
+>
+  <h1>Defining components</h1>
+
+  <p>
+    Define a component with one <code>defineView</code> call. It registers a custom element under
+    <code>tag</code> and gives it two functions. <code>state(inputs, host)</code> runs once per
+    element, when it first connects, and returns the element's
+    <a href="/glossary/#signal">signals</a> and handlers; <code>host</code> is the element.
+    <code>template(state, inputs)</code> runs on every render and returns what the element shows,
+    rendered into the element itself (its <a href="/glossary/#light-dom">light DOM</a>), with no
+    shadow root. Note the order: <code>state</code> takes the inputs first, <code>template</code>
+    takes the state first.
+  </p>
+
+  <h2 id="inputs">Attributes and properties</h2>
+
+  <p>
+    A component takes values from outside through two channels, the
+    <a href="/glossary/#props-and-properties">props and properties</a>. Pick one per input by
+    asking whether the value could be written in HTML:
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>The input's value</th>
+          <th>Declare it in</th>
+          <th>Set it with</th>
+          <th>Converted?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>A string, number or boolean that markup should be able to set</td>
+          <td><code>props</code></td>
+          <td>
+            The attribute, kebab-cased (<code>maxCount</code> is <code>max-count</code>), or the
+            property
+          </td>
+          <td>
+            Yes: a present boolean attribute is <code>true</code>, a number goes through
+            <code>Number()</code>
+          </td>
+        </tr>
+        <tr>
+          <td>An object, array, function, <code>Node</code> or renderable content</td>
+          <td><code>properties</code></td>
+          <td>The property only: <code>el.member = {'{'} name: 'Ada' {'}'}</code></td>
+          <td>No: stored as given, never written to an attribute</td>
+        </tr>
+        <tr>
+          <td>Markup an author writes between the tags</td>
+          <td>Nothing: every element has <code>inputs.content</code></td>
+          <td>Children in the page, taken once at first connect (see <a href="#content">below</a>)</td>
+          <td>No</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <CodeBlock lang="ts" code={sample('inputs')} />
+
+  <p>Each input reaches <code>state</code> and <code>template</code> as a signal. From outside:</p>
+
+  <CodeBlock lang="ts" code={sample('use-inputs')} />
+
+  <p>
+    A property is compared with <code>Object.is</code> before it is stored. Assigning the same array
+    again does nothing; a new array with the same items renders again, so hand a component the same
+    object while its contents have not changed. A <code>properties</code> entry typed
+    <code>Renderable</code>, such as <code>footer</code> above, takes content from JavaScript and
+    can change at any time, unlike the children written between the tags.
+  </p>
+
+  <p>
+    Keeping the channels apart is deliberate. React and Vue pass one props object, and Lit's
+    <code>@property</code> decides per property whether to reflect it; here the declaration shows
+    which values become attributes and are converted.
+  </p>
+
+  <h3 id="reserved-names">Names an input cannot have</h3>
+
+  <p>
+    An input in <code>props</code> or <code>properties</code> may not have the name of a member of
+    the element: anything on the <code>HTMLElement</code>, <code>Element</code> and
+    <code>Node</code> prototypes, the generated class's own members (<code>connectedCallback</code>,
+    <code>requestUpdate</code>, <code>emit</code>, …), and <code>content</code>. Common clashes are
+    <code>title</code>, <code>id</code>, <code>hidden</code>, <code>slot</code>,
+    <code>style</code> and <code>className</code>. <code>defineView</code> throws when it is called
+    with such a name, before the element is registered, because the input would take over the
+    element's own member. Choose another name, such as <code>label</code> for <code>title</code>.
+  </p>
+
+  <h2 id="outputs">Events</h2>
+
+  <p>
+    Declare the events a component dispatches in <code>events</code>, each made with
+    <code>eventType&lt;Detail&gt;()</code>, and dispatch them with <code>host.emit(name, detail)</code>
+    from <code>state</code>. <code>emit</code> accepts only declared names, checks the detail's type,
+    and dispatches a bubbling <code>CustomEvent</code>. The declaration also goes into the package's
+    <code>custom-elements.json</code>, so editors and other frameworks can see the event.
+  </p>
+
+  <p>
+    A function in <code>properties</code>, such as <code>onSelect: (name: string) =&gt; {'{'}{'}'}</code>,
+    is the other way to report out. It reaches only the code that set it. Use an event when an
+    ancestor that does not know the component should hear it, and whenever the component is used
+    from another framework: React 19, for one, turns an <code>on*</code> prop into a listener and
+    never sets the property (<a href="/coming-from-react/#interop">Coming from React</a>).
+  </p>
+
+  <h2 id="content">Children written between the tags</h2>
+
+  <p>
+    An author can write markup between a component's tags, as with any HTML element:
+    <code>&lt;docs-panel&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/docs-panel&gt;</code>. The
+    element keeps those children in <code>inputs.content</code> and places them wherever the template
+    puts <code>${'{'}content{'}'}</code>. This is <a href="/glossary/#content-projection">content
+    projection</a>; <code>content</code> is not a signal, so the template reads it without calling it.
+  </p>
+
+  <CodeBlock lang="ts" code={sample('content')} />
+
+  <ul>
+    <li>
+      The children are taken once, when the element first connects, and moved into the template,
+      not copied: listeners, ids and ARIA attributes stay on the same nodes.
+    </li>
+    <li>
+      Children added or replaced later are not picked up. For content that changes, use a
+      <code>Renderable</code> property instead.
+    </li>
+    <li>
+      There is one region. A component that needs a header and a footer takes one of them as
+      <code>content</code> and the other as a property.
+    </li>
+    <li>
+      A template that never places <code>content</code> does not show the children.
+    </li>
+    <li>
+      <code>&lt;slot&gt;</code> does nothing here: slots work only in a shadow root, and these
+      components have none. <a href="/content-projection/">Content &amp; Slots</a> explains why and
+      which way of composing fits which case.
+    </li>
+  </ul>
+
+  <p>
+    <a href={publicSourceUrl(SAMPLES)}><code>components.ts</code></a> holds the code above, and
+    <code>components.test.ts</code> beside it runs each sample.
+  </p>
+
+  <style>
+    .tablewrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+    th,
+    td {
+      border: 1px solid var(--docs-border);
+      padding: 0.5rem 0.7rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
+    }
+  </style>
+</DocsLayout>

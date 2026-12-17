@@ -34,8 +34,8 @@ The gap this ADR closes: there was **no documented convention** for _how_ a head
 UI state (selected / cursor / open / disabled / …) to a consumer to style. Each primitive was free to
 invent its own signal, and the flagship one already had. The owned virtual list
 (`packages/view/src/virtual-list.ts`) set `aria-selected` correctly on each row host and toggled
-bare `.selected` / `.cursor` CSS classes — but a grep of the entire app (the host app
-CSS and templates) found **zero** consumers styling `.selected` or `.cursor`. So keyboard-first
+bare `.selected` / `.cursor` CSS classes — but a grep of the entire application StateBloom was
+extracted from (its CSS and templates) found **zero** consumers styling `.selected` or `.cursor`. So keyboard-first
 multi-selection and the roving cursor in the flagship grid were **visually invisible** — a real UX
 bug, not merely a docs gap. `aria-*` reached assistive tech but nothing reached the eye.
 
@@ -109,7 +109,7 @@ host.toggleAttribute('data-cursor', isCursor);
 `isSelected` is set membership, falling back to the roving cursor when the selection set is empty
 (single-select parity — the same rule `aria-selected` already used); `isCursor` is exactly the roving
 cursor row. The reference styling lives in the single app stylesheet
-(the host app's `index.css`) under `@layer components`, using only existing design tokens
+(that application's `index.css`) under `@layer components`, using only existing design tokens
 (`--accent-soft` / `--accent-soft-text` for the selected tint, `--focus-ring` for the cursor's inset
 ring), never invented hex. Selected rows read as a background tint; the cursor row reads as a distinct
 inset outline, so the two signals are independently visible (a row can be selected, cursored, or both).
@@ -253,8 +253,8 @@ a gate — `pnpm run check:aria-invalid-styling`, which runs on every change, wi
 plants the violation (`pnpm run test:guards`). It flags both the `aria-[invalid…` Tailwind variant and
 the `[aria-invalid…` attribute selector (`[&[aria-invalid=true]]:`, `has-[[aria-invalid]]:`, a plain
 CSS rule) in every `.ts`/`.tsx`/`.css` file under `packages/ui` (its sources, `tokens.css`,
-`variants.css`, the generated `styles.css` and `themes/`) and `packages/view/src`, and the host app's
-source where there is one; it deliberately does **not** flag the `aria-invalid` attribute itself (that
+`variants.css`, the generated `styles.css` and `themes/`) and `packages/view/src`, and the consuming
+application's source where there is one; it deliberately does **not** flag the `aria-invalid` attribute itself (that
 channel must keep being emitted), comments, or test files. It fails loud on an empty file list rather
 than reporting a green scan of nothing.
 
