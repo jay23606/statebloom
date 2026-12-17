@@ -599,6 +599,12 @@ full description. It checks:
 - **Text spacing**: with SC 1.4.12's line, letter, word and paragraph spacing applied over the
   page's styles, no text is cut off by an `overflow: hidden` or `clip` box, or overlaps other text,
   where it was not before.
+- **Keyboard**: Tab from the top of the page to the end finds no stop without a visible focus
+  indicator, outside the viewport or second inside one composite widget, no focus on `<body>` before
+  the end and no trap. Each overlay is opened with its pattern's key; focus must land in it, Tab
+  must cycle inside a modal one, Escape must return focus to the trigger, and a non-modal one must
+  close when Tab leaves it. The Tab walk and the containment check are `tabWalk` and
+  `expectFocusContained` from `@statebloom/testing`.
 
 A failure that another open issue owns, and a target-size exception that SC 2.5.8 allows, is listed
 in `scripts/gallery-check-exceptions.json` with the issue number or the exception and a reason. In a

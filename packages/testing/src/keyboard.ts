@@ -1,0 +1,460 @@
+// Keyboard checks for a page in a real browser: walk the Tab order and check each stop, and check
+// that Tab keeps focus inside a container. happy-dom and jsdom have no tab order (a Tab key event
+// moves no focus there), no `:focus-visible` and no layout, so these helpers drive a browser page
+// instead. They need only `keyboard.press(key)` and `evaluate(expression)`, which a Playwright
+// `Page` has; the inspection runs inside the page as a self-contained expression, so the package
+// still depends on nothing.
+
+/** The part of a browser page the keyboard helpers use. A Playwright `Page` satisfies it. */
+export interface KeyboardPage {
+  /** Evaluates a JavaScript expression in the page and resolves with its JSON-serialisable value. */
+  evaluate(expression: string): Promise<unknown>;
+  readonly keyboard: { press(key: string): Promise<unknown> };
+}
+
+/** One element that received focus. */
+export interface FocusStop {
+  /**
+   * The composite widget (`grid`, `listbox`, `menu`, `menubar`, `radiogroup`, `tablist`,
+   * `toolbar`, `tree`, `treegrid`) the element is in, as `<n>:<label>`, or null. A composite is one
+   * Tab stop; its items are reached with the arrow keys.
+   */
+  readonly composite: string | null;
+  /** The `id` of the closest ancestor matching the `group` option, or null. */
+  readonly group: string | null;
+  /**
+   * Something visibly changed when the element took focus: its outline, box-shadow, border,
+   * background, text colour or text decoration, or that of one of its two nearest ancestors,
+   * compared with the same element once focus moved on. When the element left the document before
+   * it could be compared, this is whether it drew an outline or a box-shadow while focused.
+   */
+  readonly indicator: boolean;
+  /** Some of the element's box is inside the viewport while it has focus. */
+  readonly inViewport: boolean;
+  /** `tag#id[role=…] "accessible name"`, for messages. */
+  readonly label: string;
+  /** The element draws an outline while focused: `outline-style` is not `none`, width above 0. */
+  readonly outline: boolean;
+  /** A CSS path to the element from its nearest ancestor with an id. */
+  readonly selector: string;
+}
+
+export type TabWalkProblemKind =
+  /** The stop shows no visible change when focused (or, with `indicator: 'outline'`, no outline). */
+  | 'indicator'
+  /** The stop is outside the viewport, or has no size. */
+  | 'viewport'
+  /** A second Tab stop inside one composite widget. */
+  | 'composite'
+  /** Tab came back to an earlier stop before the end of the page. */
+  | 'trap'
+  /** Focus fell to `<body>` before the end of the page; the next Tab continued after `stop`. */
+  | 'body'
+  /** `maxStops` presses did not reach the end of the page. */
+  | 'limit';
+
+export interface TabWalkProblem {
+  readonly kind: TabWalkProblemKind;
+  readonly message: string;
+  /** The stop the problem is about; for `body`, the stop focus fell from. Null for `limit`. */
+  readonly stop: FocusStop | null;
+}
+
+export interface TabWalkResult {
+  readonly problems: readonly TabWalkProblem[];
+  /** Every stop in Tab order, each element once. */
+  readonly stops: readonly FocusStop[];
+}
+
+export interface TabWalkOptions {
+  /** A CSS selector; each stop's `group` is the `id` of its closest ancestor matching it. */
+  readonly group?: string;
+  /**
+   * What counts as a visible focus indicator: `'change'` (default), any visible change listed on
+   * `FocusStop.indicator`; `'outline'`, a focus outline, which is what survives forced colors.
+   */
+  readonly indicator?: 'change' | 'outline';
+  /** The key to press: `'Tab'` (default) or `'Shift+Tab'`. */
+  readonly key?: string;
+  /** Presses before the walk gives up with a `limit` problem. Default 500. */
+  readonly maxStops?: number;
+}
+
+export interface FocusContainmentOptions {
+  /** The key to press: `'Tab'` (default) or `'Shift+Tab'`. */
+  readonly key?: string;
+  /** Presses before giving up when focus never comes back round. Default 100. */
+  readonly maxPresses?: number;
+}
+
+interface InspectOptions {
+  readonly container: string | null;
+  readonly group: string | null;
+  readonly reset: boolean;
+}
+
+interface RawStop extends Omit<FocusStop, 'indicator'> {
+  /** The fallback for `indicator`: an outline or a box-shadow while focused. */
+  readonly drawn: boolean;
+}
+
+interface Inspection {
+  /** Whether the focused element is inside `container`; null without one. */
+  readonly inContainer: boolean | null;
+  /** `container` matched no element. */
+  readonly missingContainer: boolean;
+  /** For the element focused at the previous call, now unfocused: did it look different focused? */
+  readonly previousIndicator: boolean | null;
+  /** The index of the earlier stop this element was, or -1. */
+  readonly repeatOf: number;
+  /** The focused element, or null when focus is on `<body>` or nowhere. */
+  readonly stop: RawStop | null;
+}
+
+/**
+ * Runs inside the page (serialised with `toString()`), so it references nothing outside itself.
+ * Keeps the elements seen so far on `globalThis.__statebloomKeyboard`.
+ */
+function inspectFocus(options: InspectOptions): Inspection {
+  interface State {
+    composites: Element[];
+    elements: Element[];
+    focused: string[];
+    last: Element | null;
+  }
+  const store = globalThis as unknown as { __statebloomKeyboard?: State };
+  if (options.reset || !store.__statebloomKeyboard) {
+    store.__statebloomKeyboard = { elements: [], focused: [], last: null, composites: [] };
+  }
+  const state = store.__statebloomKeyboard;
+
+  const parentOf = (node: Element): Element | null => {
+    if (node.parentElement) return node.parentElement;
+    const root = node.parentNode;
+    // Duck-typed (the repo's no-instanceof rule): only a shadow root has a `host`.
+    return root && 'host' in root ? (root as ShadowRoot).host : null;
+  };
+  const contains = (outer: Element, inner: Element): boolean => {
+    for (let node: Element | null = inner; node; node = parentOf(node)) {
+      if (node === outer) return true;
+    }
+    return false;
+  };
+  const signature = (el: Element): string => {
+    const parts: string[] = [];
+    let node: Element | null = el;
+    for (let depth = 0; node && depth < 3; depth += 1, node = parentOf(node)) {
+      for (const animation of node.getAnimations()) {
+        // Duck-typed (the repo's no-instanceof rule): only a CSSTransition has `transitionProperty`.
+        if ('transitionProperty' in animation) {
+          animation.finish();
+        }
+      }
+      const s = getComputedStyle(node);
+      parts.push(
+        [
+          s.outlineStyle,
+          s.outlineWidth,
+          s.outlineColor,
+          s.outlineOffset,
+          s.boxShadow,
+          s.borderTopColor,
+          s.borderRightColor,
+          s.borderBottomColor,
+          s.borderLeftColor,
+          s.borderTopWidth,
+          s.borderRightWidth,
+          s.borderBottomWidth,
+          s.borderLeftWidth,
+          s.backgroundColor,
+          s.color,
+          s.textDecorationLine,
+        ].join(' ')
+      );
+    }
+    return parts.join('|');
+  };
+  const path = (el: Element): string => {
+    const parts: string[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      if (node.id) {
+        parts.unshift(`#${CSS.escape(node.id)}`);
+        break;
+      }
+      const siblings = node.parentElement ? [...node.parentElement.children] : [node];
+      parts.unshift(`${node.localName}:nth-child(${siblings.indexOf(node) + 1})`);
+    }
+    return parts.join(' > ');
+  };
+  const label = (el: Element): string => {
+    const role = el.getAttribute('role');
+    const name = (el.getAttribute('aria-label') ?? el.textContent ?? '')
+      .trim()
+      .replaceAll(/\s+/g, ' ');
+    return `${el.localName}${el.id ? `#${el.id}` : ''}${role ? `[role=${role}]` : ''} "${name.slice(0, 40)}"`;
+  };
+
+  let active: Element | null = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  const el = active === document.body || active === document.documentElement ? null : active;
+
+  let previousIndicator: boolean | null = null;
+  const previous = state.last;
+  if (previous && previous !== el && previous.isConnected) {
+    const index = state.elements.indexOf(previous);
+    if (index >= 0) previousIndicator = state.focused[index] !== signature(previous);
+  }
+  state.last = el;
+
+  let inContainer: boolean | null = null;
+  let missingContainer = false;
+  if (options.container !== null) {
+    const container = document.querySelector(options.container);
+    missingContainer = container === null;
+    inContainer = container !== null && el !== null && contains(container, el);
+  }
+  if (el === null) {
+    return { stop: null, repeatOf: -1, previousIndicator, inContainer, missingContainer };
+  }
+
+  const repeatOf = state.elements.indexOf(el);
+  if (repeatOf < 0) {
+    state.elements.push(el);
+    state.focused.push(signature(el));
+  }
+  const style = getComputedStyle(el);
+  const outline = style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
+  const box = el.getBoundingClientRect();
+  const inViewport =
+    box.width > 0 &&
+    box.height > 0 &&
+    box.right > 0 &&
+    box.bottom > 0 &&
+    box.left < innerWidth &&
+    box.top < innerHeight &&
+    el.checkVisibility({ visibilityProperty: true });
+  const compositeRoles = [
+    'grid',
+    'listbox',
+    'menu',
+    'menubar',
+    'radiogroup',
+    'tablist',
+    'toolbar',
+    'tree',
+    'treegrid',
+  ];
+  let composite: string | null = null;
+  for (let node = parentOf(el); node; node = parentOf(node)) {
+    if (compositeRoles.includes(node.getAttribute('role') ?? '')) {
+      if (!state.composites.includes(node)) state.composites.push(node);
+      composite = `${state.composites.indexOf(node) + 1}:${label(node)}`;
+      break;
+    }
+  }
+  let group: string | null = null;
+  if (options.group !== null) {
+    for (let node: Element | null = el; node; node = parentOf(node)) {
+      if (node.matches(options.group)) {
+        group = node.id;
+        break;
+      }
+    }
+  }
+  return {
+    stop: {
+      label: label(el),
+      selector: path(el),
+      group,
+      outline,
+      drawn: outline || style.boxShadow !== 'none',
+      inViewport,
+      composite,
+    },
+    repeatOf,
+    previousIndicator,
+    inContainer,
+    missingContainer,
+  };
+}
+
+async function inspect(page: KeyboardPage, options: InspectOptions): Promise<Inspection> {
+  return (await page.evaluate(
+    `(${inspectFocus.toString()})(${JSON.stringify(options)})`
+  )) as Inspection;
+}
+
+function finish(stop: RawStop, indicator: boolean | null): FocusStop {
+  const { drawn, ...rest } = stop;
+  return { ...rest, indicator: indicator ?? drawn };
+}
+
+/** The element that has focus (through shadow roots), or null when focus is on `<body>`. */
+export async function focusedStop(
+  page: KeyboardPage,
+  options: Pick<TabWalkOptions, 'group'> = {}
+): Promise<FocusStop | null> {
+  const { stop } = await inspect(page, {
+    reset: true,
+    group: options.group ?? null,
+    container: null,
+  });
+  return stop === null ? null : finish(stop, null);
+}
+
+/**
+ * Presses Tab from where focus is now until focus has passed the last stop of the page, and reports
+ * each stop and every problem found: a stop with no visible focus indicator, a stop outside the
+ * viewport, a second stop inside one composite widget, focus falling to `<body>` before the end,
+ * and a trap (Tab returning to an earlier stop). Start from a freshly loaded page, where focus is
+ * on `<body>`, to walk the whole page.
+ *
+ * The walk ends when Tab comes back to the first stop. In Chromium focus passes through `<body>`
+ * after the last stop; the walk tells that from focus falling to `<body>` midway by pressing Tab
+ * once more: at the end of the page that press reaches the first stop again.
+ */
+export async function tabWalk(
+  page: KeyboardPage,
+  options: TabWalkOptions = {}
+): Promise<TabWalkResult> {
+  const key = options.key ?? 'Tab';
+  const maxStops = options.maxStops ?? 500;
+  const settings: InspectOptions = { reset: false, group: options.group ?? null, container: null };
+  const raw: RawStop[] = [];
+  const indicators: (boolean | null)[] = [];
+  const problems: TabWalkProblem[] = [];
+  const pending: { index: number; kind: 'body' | 'trap'; message: string }[] = [];
+
+  await inspect(page, { ...settings, reset: true });
+  let ended = false;
+  for (let press = 0; press < maxStops && !ended; press += 1) {
+    await page.keyboard.press(key);
+    let now = await inspect(page, settings);
+    // The element focused before this press is unfocused now: settle its indicator.
+    if (now.previousIndicator !== null && raw.length > 0) {
+      indicators[raw.length - 1] = now.previousIndicator;
+    }
+    if (now.stop === null) {
+      if (raw.length === 0) continue;
+      await page.keyboard.press(key);
+      now = await inspect(page, settings);
+      if (now.stop === null || now.repeatOf === 0) {
+        ended = true;
+        break;
+      }
+      pending.push({
+        kind: 'body',
+        index: raw.length - 1,
+        message: `focus fell to <body> after this stop, before the end of the page`,
+      });
+    }
+    const stop = now.stop;
+    if (stop === null) continue;
+    if (now.repeatOf === 0) {
+      ended = true;
+    } else if (now.repeatOf > 0) {
+      pending.push({
+        kind: 'trap',
+        index: now.repeatOf,
+        message: `${key} came back to stop ${now.repeatOf + 1} after stop ${raw.length}, before the end of the page`,
+      });
+      ended = true;
+    } else {
+      raw.push(stop);
+      indicators.push(null);
+    }
+  }
+
+  const stops = raw.map((stop, index) => finish(stop, indicators[index] ?? null));
+  const composites = new Set<string>();
+  for (const stop of stops) {
+    if (!(options.indicator === 'outline' ? stop.outline : stop.indicator)) {
+      problems.push({
+        kind: 'indicator',
+        stop,
+        message:
+          options.indicator === 'outline'
+            ? 'no focus outline while focused'
+            : 'no visible change when focused',
+      });
+    }
+    if (!stop.inViewport) {
+      problems.push({ kind: 'viewport', stop, message: 'outside the viewport while focused' });
+    }
+    if (stop.composite !== null) {
+      if (composites.has(stop.composite)) {
+        problems.push({
+          kind: 'composite',
+          stop,
+          message: `a second Tab stop inside ${stop.composite.slice(stop.composite.indexOf(':') + 1)}`,
+        });
+      }
+      composites.add(stop.composite);
+    }
+  }
+  for (const item of pending) {
+    problems.push({ kind: item.kind, stop: stops[item.index] ?? null, message: item.message });
+  }
+  if (!ended) {
+    problems.push({
+      kind: 'limit',
+      stop: null,
+      message: `${maxStops} presses of ${key} did not reach the end of the page`,
+    });
+  }
+  return { stops, problems };
+}
+
+/** `tabWalk`, throwing an `Error` that lists every problem when there is one. */
+export async function expectTabWalk(
+  page: KeyboardPage,
+  options: TabWalkOptions = {}
+): Promise<readonly FocusStop[]> {
+  const { stops, problems } = await tabWalk(page, options);
+  if (problems.length > 0) {
+    const lines = problems.map(
+      (problem) =>
+        `  ${problem.kind}: ${problem.stop ? `${problem.stop.label}: ` : ''}${problem.message}`
+    );
+    throw new Error(`Tab walk found ${problems.length} problem(s):\n${lines.join('\n')}`);
+  }
+  return stops;
+}
+
+/**
+ * Presses Tab from the focused element, which must be inside the element `selector` matches, until
+ * focus comes back to a stop it already visited (one full cycle), and throws when focus leaves the
+ * container or lands on `<body>` on the way. This is the check for a modal dialog. Resolves with
+ * the stops visited, the starting element first.
+ */
+export async function expectFocusContained(
+  page: KeyboardPage,
+  selector: string,
+  options: FocusContainmentOptions = {}
+): Promise<readonly FocusStop[]> {
+  const key = options.key ?? 'Tab';
+  const maxPresses = options.maxPresses ?? 100;
+  const settings: InspectOptions = { reset: false, group: null, container: selector };
+  const first = await inspect(page, { ...settings, reset: true });
+  if (first.missingContainer) throw new Error(`no element matches ${selector}`);
+  if (!first.inContainer) {
+    throw new Error(
+      `focus is not inside ${selector} to begin with: it is on ${first.stop?.label ?? '<body>'}`
+    );
+  }
+  const stops: FocusStop[] = first.stop ? [finish(first.stop, null)] : [];
+  for (let press = 1; press <= maxPresses; press += 1) {
+    await page.keyboard.press(key);
+    const now = await inspect(page, settings);
+    if (!now.inContainer) {
+      throw new Error(
+        `after ${press} press(es) of ${key} focus left ${selector}: it is on ${now.stop?.label ?? '<body>'}`
+      );
+    }
+    if (now.repeatOf >= 0) return stops;
+    if (now.stop) stops.push(finish(now.stop, null));
+  }
+  throw new Error(
+    `${maxPresses} presses of ${key} did not bring focus back round inside ${selector}`
+  );
+}

@@ -116,7 +116,12 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <code>packages/view/src/roving-tabindex-controller.a11y.test.ts</code> — "ArrowDown moves the
     active item forward, updating tabindex, aria-selected, and focus", "Home and End jump to the first
     and last item and focus them". In the scaffold: "cancels on Escape without saving, and returns
-    focus to Rename" and "reaches Save and Cancel in order with Tab from the field".
+    focus to Rename" and "reaches Save and Cancel in order with Tab from the field". In a real
+    browser, <code>pnpm check:gallery</code> presses Tab through the whole component gallery and
+    fails on a stop with no visible focus indicator, a stop outside the viewport, a second Tab stop
+    inside one composite widget, focus falling to <code>&lt;body&gt;</code> and a focus trap. To run
+    the same walk in your own Playwright tests, use <code>tabWalk</code> from
+    <code>@statebloom/testing</code>; happy-dom and jsdom have no tab order.
   </p>
 
   <h2 id="focus">Focus entry and return</h2>
@@ -151,8 +156,11 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <code>packages/view/src/overlays/menu-element.a11y.test.ts</code> — "closes on Escape and
     restores focus to the trigger". For the visible focus indicator, <code>checkbox.a11y.test.ts</code>
     in <code>packages/ui/src</code> checks "exposes a visible focus ring via focus-visible: utilities",
-    which is a check of the class names. <code>pnpm check:gallery</code> measures the rendered focus
-    outline of every control Tab reaches in the gallery with forced colors emulated. In the scaffold:
+    which is a check of the class names. <code>pnpm check:gallery</code> opens every gallery overlay
+    from the keyboard and checks that focus moves into it, stays inside a modal one
+    (<code>expectFocusContained</code> from <code>@statebloom/testing</code>) and returns to the
+    trigger on Escape; it also measures the rendered focus indicator of every control Tab reaches,
+    and the focus outline with forced colors emulated. In the scaffold:
     "is reached with Tab and opened with Enter, which moves focus
     into the named field" and "saves on Enter, returns focus to Rename, and announces the new title".
   </p>

@@ -56,6 +56,10 @@ import {
   reconnect,
   settle,
   renderSnapshot,
+  tabWalk,
+  expectTabWalk,
+  expectFocusContained,
+  focusedStop,
 } from '@statebloom/testing';
 ```
 
@@ -87,6 +91,58 @@ import {
   whitespace collapsed; comment nodes dropped; shadow roots not traversed; generated ids (and IDREF
   attributes) rewritten to stable `«idN»` tokens (`stableIds: false` keeps literals); live form state
   (`checked`, `selected`, `open`, `value`) is read from the property and shown as a pseudo-attribute.
+- **`tabWalk(page, options?)`, `expectTabWalk(page, options?)`, `expectFocusContained(page,
+  selector, options?)`, `focusedStop(page)`**: keyboard checks for a page in a real browser. See
+  "Keyboard checks in a real browser" below.
+
+## Keyboard checks in a real browser
+
+happy-dom and jsdom cannot show tab order. A `Tab` key event dispatched there moves no focus, and
+neither has `:focus-visible` or layout, so a unit test there can prove that a key handler runs but
+not that Tab reaches a control, that a modal keeps focus, or that a focused control is visible.
+These helpers drive a real browser page instead. They take any object with
+`keyboard.press(key)` and `evaluate(expression)`, which a Playwright `Page` has, and run their
+inspection inside the page, so the package still depends on nothing.
+
+- **`tabWalk(page, { group?, indicator?, key?, maxStops? })`** presses Tab from where focus is (on
+  `<body>` after a page load) until focus has passed the last stop, and resolves with
+  `{ stops, problems }`. Each stop is a `FocusStop` (`label`, `selector`, `group`, `outline`,
+  `indicator`, `inViewport`, `composite`). A problem is one of: `indicator`, a stop whose outline,
+  box-shadow, border, background, text colour and text decoration (and those of its two nearest
+  ancestors) look the same focused and unfocused, or, with `indicator: 'outline'`, a stop with no
+  focus outline (what survives forced colors); `viewport`, a stop outside the viewport; `composite`,
+  a second Tab stop inside one `grid`, `listbox`, `menu`, `menubar`, `radiogroup`, `tablist`,
+  `toolbar`, `tree` or `treegrid`; `body`, focus falling to `<body>` before the end of the page;
+  `trap`, Tab coming back to an earlier stop before the end; `limit`, `maxStops` (default 500)
+  presses without reaching the end. `group` is a CSS selector; each stop's `group` is the `id` of
+  its closest ancestor matching it.
+- **`expectTabWalk(page, options?)`** is `tabWalk` that throws an `Error` listing the problems.
+- **`expectFocusContained(page, selector, { key?, maxPresses? })`** presses Tab from the focused
+  element, which must be inside `selector`, until focus comes back round, and throws when focus
+  leaves the container or lands on `<body>`. Use it for a modal dialog.
+- **`focusedStop(page)`** describes the focused element, through shadow roots, or resolves with
+  `null` when focus is on `<body>`.
+
+```ts
+import { chromium } from '@playwright/test';
+import { expectFocusContained, expectTabWalk } from '@statebloom/testing';
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto('http://localhost:5173/');
+await expectTabWalk(page); // every stop visible, in the viewport, no trap
+
+await page.getByRole('button', { name: 'Rename project' }).focus();
+await page.keyboard.press('Enter');
+await expectFocusContained(page, 'dialog[open]'); // Tab cycles inside the dialog
+await page.keyboard.press('Escape');
+await browser.close();
+```
+
+The walk ends when Tab comes back to its first stop. In Chromium focus passes through `<body>`
+after the last stop; the walk tells that apart from focus falling to `<body>` midway by pressing Tab
+once more, which at the end of the page reaches the first stop again. In this repository
+`pnpm check:gallery` runs both helpers over the component gallery.
 
 ## Worked example (`defineView`)
 
@@ -204,7 +260,8 @@ None of these reproduce real browser behavior beyond attribute/state bookkeeping
   `contenteditable="inherit"` resolution does; it only reads the element's own attribute.
 
 If your test needs real layout, focus management, or inherited `contenteditable` resolution, that's
-a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test.
+a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test. For
+tab order and focus containment, see "Keyboard checks in a real browser" above.
 
 ## Checking an app in one command: `statebloom-verify`
 
