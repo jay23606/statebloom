@@ -1,52 +1,150 @@
 # StateBloom
 
-A local-first frontend runtime and component library. Components are standard custom elements,
-written in TypeScript, rendered with `lit-html` templates and kept up to date by signals.
+<!-- generated:definition -->
 
-> **Status: pre-release, nothing published yet.** The packages below are versioned `0.1.0` and
-> marked private until their first public release. On npm their names, including the
-> `create-statebloom` scaffolder, are reserved by empty `0.0.1` placeholders that contain no code.
+StateBloom is a frontend runtime and component library built on standard custom elements and signals, with a local-first data store.
 
-## What it is not
+<!-- /generated:definition -->
 
-- Not a virtual-DOM framework: there is no diffing pass, no JSX and no compiler step.
-- Not a server renderer: there is no SSR and no hydration.
-- Not Shadow DOM by default: components render into light DOM, and Shadow DOM is an explicit
-  opt-in.
-- Not something you have to adopt all at once. One element can live inside an existing app.
+> **Pre-release:** nothing is on npm yet. [Getting Started](https://docs.statebloom.dev/getting-started/)
+> says what works from a source checkout.
 
-## Why not an existing framework?
+This README follows the order of the [docs home page](https://docs.statebloom.dev/).
 
-StateBloom is built for code that coding agents write and humans review. It adds no language of its
-own: TypeScript, `lit-html` tagged templates and signals all have a large body of public code that an
-agent has already seen. What it adds is feedback an agent can act on without a person in the loop:
-strict types across the public API, `statebloom-lint-preset` (an oxlint config plus ast-grep rules
-for StateBloom's authoring patterns), `@statebloom/testing` for component tests, conformance suites
-that run real elements in Chromium, WebKit and Firefox and inside other frameworks, and an
-`AGENT_GUIDE.md` shipped inside `@statebloom/view`.
+## A component
 
-[Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/) says
-where StateBloom differs from its closest relatives, when each of them is the better choice, and what
-StateBloom is not: not a CRDT library, not a database and not a full framework.
+A counter written with `defineView`, taken from the demo source
+[`examples/devtools-demo/src/hello-counter.ts`](examples/devtools-demo/src/hello-counter.ts), which
+`hello-counter.test.ts` tests. The element renders into light DOM and the template reads the `count`
+signal, so a click updates the text.
 
-## Using it inside React or Vue
+<!-- generated:counter-sample -->
 
-A StateBloom element is a custom element, so a React or Vue app renders it like any other tag.
-ADR-0017 states which DOM regions the element
-writes and which the host framework may rerender: each region has exactly one writer.
-[`examples/framework-interop-conformance`](examples/framework-interop-conformance) checks that
-contract with one shared specification of 18 cases against eight hosts (plain DOM, React, Vue, Svelte,
-Solid, Angular, Lit and Preact): 128 tests under happy-dom, and all 18 cases on each host in three browser engines
-(`pnpm check:framework-interop`). [`examples/react-kernel-demo`](examples/react-kernel-demo) is a
-React 19 app that embeds one StateBloom element whose state lives in a local-first store.
+```ts
+import { defineView, html, signal } from '@statebloom/view';
 
-## The escape hatch
+/** Default tag the demo counter registers under (StateBloom's default `sb-*` prefix, ADR-0006 G4). */
+export const HELLO_COUNTER_TAG = 'sb-hello-counter';
 
-You can leave the high-level API one component at a time.
-The one-spectrum tutorial takes a single component from a
-`defineView()` call, to the same call hosting a controller, to an ejected, hand-written
-`HTMLElement` subclass that you own line by line. `signal`, `html`, `render`, `effect` and the
-controller carry over unchanged.
+/** Register the demonstration counter and return its generated class. Call it once per tag: `defineView` builds a new class on every call, so a second call for the same tag is a registration collision (SB102). */
+export function defineHelloCounter(
+  tag: `${string}-${string}` = HELLO_COUNTER_TAG
+): CustomElementConstructor {
+  return defineView({
+    tag,
+    state: () => ({ count: signal(0) }),
+    template: ({ count }) => html`
+      <button type="button" @click=${() => count.set(count() + 1)}>count is ${count()}</button>
+    `,
+  });
+}
+```
+
+<!-- /generated:counter-sample -->
+
+## Why use it
+
+### An agent can fix its own mistakes
+
+StateBloom is built for code that coding agents write and people review. A mistake it can detect
+raises a coded diagnostic that names the fix, so an agent can repair the code without asking a person.
+This exchange is captured from a real run by
+[`packages/view/src/sb201-exchange.test.ts`](packages/view/src/sb201-exchange.test.ts). The counter's
+template line with the signal read but not called:
+
+<!-- generated:sb201-wrong -->
+
+```text
+<button type="button" @click=${() => count.set(count() + 1)}>count is ${count}</button>
+```
+
+<!-- /generated:sb201-wrong -->
+
+Rendering the element throws:
+
+<!-- generated:sb201-thrown -->
+
+```text
+SignalStringifiedError: [SB201] A StateBloom signal was converted to a string — usually `${count}` in an html`` template or a string where `${count()}` was meant. Call the signal to read its value. See: https://docs.statebloom.dev/diagnostics/#bare-signal-read.
+```
+
+<!-- /generated:sb201-thrown -->
+
+`npx --no statebloom-help SB201` prints the rewrite, offline:
+
+<!-- generated:sb201-help -->
+
+```text
+SB201  Bare signal read in a template interpolation
+  Rewrite: Write ${count()} instead of ${count}: call the signal to read its value.
+  Docs:    https://docs.statebloom.dev/diagnostics/#bare-signal-read
+  Was:     SIGNAL_STRINGIFIED
+```
+
+<!-- /generated:sb201-help -->
+
+The corrected line, as the counter has it:
+
+<!-- generated:sb201-corrected -->
+
+```text
+<button type="button" @click=${() => count.set(count() + 1)}>count is ${count()}</button>
+```
+
+<!-- /generated:sb201-corrected -->
+
+[Diagnostics](https://docs.statebloom.dev/diagnostics/) lists every code with its rewrite. Strict
+types across the public API and `statebloom-lint-preset` report problems before the code runs, and
+`AGENT_GUIDE.md`, an authoring guide shipped inside `@statebloom/view`, matches the installed version.
+
+### Adopt one element at a time
+
+A StateBloom element is a custom element that an existing app renders like any other tag, and
+[`examples/framework-interop-conformance`](examples/framework-interop-conformance) checks inside eight
+hosts (plain DOM, React, Vue, Svelte, Solid, Angular, Lit and Preact) that the element and the host
+framework never write the same part of the DOM.
+
+### Leave one component at a time
+
+The [tutorial](https://docs.statebloom.dev/tutorial/) takes one component from a `defineView()` call
+to a hosted controller, then ejects it into a hand-written `HTMLElement` subclass that you own line by
+line. `signal`, `html`, `render`, `effect` and the controller carry over unchanged, and each stage
+passes the same tests.
+
+### More than a renderer
+
+Beside `@statebloom/view`, the repository ships `@statebloom/ui`, a styled component catalog that axe
+checks against WCAG 2.2 AA in every theme; `@statebloom/local-first`, a local store whose writes apply
+at once and sync to your server; `@statebloom/router`, `@statebloom/devtools` and
+`@statebloom/testing`. [Packages](#packages) lists them all. Lit, Solid and Preact Signals ship
+neither UI components nor a local data store.
+
+### Small, and runs without a build
+
+The lean entry, `@statebloom/view/view`, has a budget of <!-- generated:view-entry-budget -->15,850<!-- /generated:view-entry-budget -->
+bytes minified and gzipped, which `pnpm check:size-budget` enforces in CI.
+[`no-build.html`](packages/create-statebloom/template/no-build.html), shipped with
+`create-statebloom`, runs the counter from an import map and one module script, with no bundler.
+
+## Use it when, and pick something else when
+
+Use StateBloom when:
+
+- you want components that any page or framework renders as standard elements;
+- you want UI components, a local store and a router from one project;
+- coding agents write your code and people review it;
+- you can take a pre-release dependency.
+
+Pick something else when:
+
+- you need server rendering or hydration: Solid, SvelteKit, or Lit with its SSR package;
+- you publish a design system to other frameworks and want Shadow DOM encapsulation: Lit;
+- you already have a Preact or React app and only want signals: Preact Signals;
+- edits from several people must merge automatically: a CRDT library such as Yjs or Automerge;
+- you need a stable, published release today.
+
+[Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/) gives the
+reasons for each.
 
 ## Packages
 
@@ -113,10 +211,12 @@ dependencies through their built `dist/` output, so skipping the build step runs
 whatever build is on disk, which may be stale. `pnpm --filter @statebloom/view test` alone runs only
 that package's tests, against the dependencies' current `dist/`.
 
-Generated files (`API.md` in five packages, the API pages, `help-exports.json`, and the counts stamped
-into `site/public/llms.txt` and the view README): `pnpm gen:docs` regenerates them and
-`pnpm check:generated` fails when a committed one is stale; CI runs the check on every push and pull
-request.
+Generated files (`API.md` in five packages, the API pages, `help-exports.json`, the counts stamped
+into `site/public/llms.txt` and the view README, and the definition of StateBloom stamped into this
+README, `site/public/llms.txt` and the view README, with this README's code sample, SB201 exchange and
+size budget): `pnpm gen:docs` regenerates them and `pnpm check:generated` fails when a committed one is
+stale; CI runs the check on every push and pull request. The definition's one source is
+`site/scripts/lib/intro.mjs`; the docs pages render it from there.
 
 Prose: `pnpm check:prose` fails when a document has more em-dashes per 1,000 words, or more
 boilerplate constructions, than its ceiling in `scripts/statebloom-prose-baseline.json`. A new document

@@ -1,10 +1,16 @@
 # @statebloom/view
 
-`@statebloom/view` is the signals and custom-element renderer that draws StateBloom views.
+<!-- generated:definition -->
 
-The owned reactive-signals + custom-element runtime: the "view layer" half of StateBloom's kernel, per
-[ADR-0006](../../adrs/0006-reactive-controller-protocol-scoped-registry.md). It has
-two independent halves that compose but do not depend on each other beyond the shared signal core:
+StateBloom is a frontend runtime and component library built on standard custom elements and signals, with a local-first data store.
+
+<!-- /generated:definition -->
+
+`@statebloom/view` is its signals and custom-element renderer, the package that draws StateBloom
+views.
+
+Per [ADR-0006](../../adrs/0006-reactive-controller-protocol-scoped-registry.md), it has two
+independent halves that compose but do not depend on each other beyond the shared signal core:
 
 - **Reactivity core** (`signals.ts`): push-pull fine-grained signals/computed/effect, the
   lazy/glitch-free "reactively" (Solid/TC39-Signals-style) marking algorithm, with no virtual DOM and

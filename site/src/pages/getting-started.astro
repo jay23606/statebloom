@@ -17,14 +17,16 @@ import noBuildSource from '../../../packages/create-statebloom/template/no-build
 // The starter prompt below: one source (site/scripts/lib/agent-prompt.mjs), rendered into the static
 // HTML so it reads without scripts; the inline script at the end of the section only adds copying.
 import { AGENT_PROMPT } from '../../scripts/lib/agent-prompt.mjs';
+// The opener's first sentence is the one-sentence definition of StateBloom, from
+// site/scripts/lib/intro.mjs.
+import { DEFINITION } from '../../scripts/lib/intro.mjs';
 import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
 ---
 <DocsLayout title="Getting Started">
   <h1>Getting Started</h1>
 
   <p>
-    StateBloom is the owned reactive-signals + custom-element runtime behind the host app — no virtual
-    DOM, no framework, two idioms to learn: <code>defineView</code> for components and the
+    {DEFINITION} There are two idioms to learn: <code>defineView</code> for components and the
     <code>ReactiveController</code> protocol for composable behavior.
   </p>
 

@@ -51,6 +51,9 @@
 // marks the link for the current page with `aria-current="page"`.
 // scripts/statebloom-guards/docs-site-build-output.mjs checks both in the built pages. The site has
 // no runtime dependency on @statebloom/view, so this is plain markup rather than its `skipLink()`.
+// The default description is the one-sentence definition of StateBloom, from
+// site/scripts/lib/intro.mjs.
+import { DEFINITION } from '../../scripts/lib/intro.mjs';
 import { PUBLIC_REPO } from '../../scripts/lib/public-repo.mjs';
 
 interface Props {
@@ -63,7 +66,7 @@ interface Props {
 }
 const {
   title,
-  description = "StateBloom is a standalone frontend runtime and component library: custom elements, lit-html and signals. Pre-release, not yet on npm.",
+  description = DEFINITION,
   mdSourceHref,
 } = Astro.props;
 

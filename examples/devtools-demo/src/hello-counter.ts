@@ -6,7 +6,9 @@
 // (package.json `sideEffects: false`), following ADR-0006's "explicit register over module
 // side-effect" guidance. A consumer (or the test) calls `defineHelloCounter()` to register it.
 // The `docgen-example:start`/`:end` pair below is extracted verbatim into the generated API
-// reference's `defineView` entry by `site/scripts/lib/doc-examples.mjs`. It must stay real, working
+// reference's `defineView` entry by `site/scripts/lib/doc-examples.mjs`, and is the code sample
+// of the docs home page and README.md (`site/scripts/lib/intro.mjs`, which also takes its one
+// `${count()}` line as the corrected line of their SB201 exchange). It must stay real, working
 // code (hello-counter.test.ts exercises it) so the published example cannot drift from the
 // `defineView` contract. Do not remove or rename the markers without updating the site's
 // EXAMPLE_SOURCES registry.
