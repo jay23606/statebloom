@@ -78,7 +78,7 @@ export const GLOSSARY = [
     term: 'intent',
     definition:
       "A write that `@statebloom/local-first` records in its log before the server has answered. Each intent carries the `expectedRevision` of the row it was computed against, shows on top of the server's row while it waits, and is then confirmed, rejected or surfaced as a conflict.",
-    see: { title: 'Conflict policy: the server decides', path: '/local-first-sync/#conflicts' },
+    see: { title: 'Local-first data: write and read', path: '/local-first-data/#write' },
   },
   {
     id: 'island',
@@ -127,7 +127,7 @@ export const GLOSSARY = [
     term: 'projection',
     definition:
       "The current value of one entity in the local store: the server's row with the pending intents applied on top, read with `store.project(id)`. A `computed`, `effect` or template that reads it runs again after each write. For children placed in a template, see content projection.",
-    see: { title: 'Sync and conflict policy', path: '/local-first-sync/#conflicts' },
+    see: { title: 'Local-first data: write and read', path: '/local-first-data/#write' },
   },
   {
     id: 'props-and-properties',

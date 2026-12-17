@@ -14,6 +14,12 @@ today.
 - [The one-spectrum tutorial](https://docs.statebloom.dev/tutorial.md): one real component taken from `defineView` through a hosted controller to a fully audited, ejected element, with no paradigm switch.
 - [How do I…?](https://docs.statebloom.dev/how-do-i/): each need an app has (a list that keeps row identity, fetching with cancellation, a focus test, optimistic writes) with its guide, an example and the export to use; the agent skill shipped in `@statebloom/view` prints the same rows.
 
+## Guides
+
+- [Local-first data](https://docs.statebloom.dev/local-first-data/): a typed `createLocalStore` store (`signalFactory: signal` is required), an optimistic write, a projection read through `computed` and rendered by a `defineView` template, a conflict surfaced by `store.resolve` and listed by `listConflicts`, and what a server supplies: `IntentSubmitPort`, a per-row revision, and a `SyncSource` feed of `RowChange` batches that ends each snapshot with `snapshot-end`.
+- [Routing](https://docs.statebloom.dev/routing/): `@statebloom/router` in an app: a route table matched with `matchRoutes`, a view that reads `currentMatch`, a router loop over a navigator, and `createRouteTransition` moving focus to the new heading, setting the title and announcing each navigation (a query-only change moves nothing), with its focus test.
+- [Testing components](https://docs.statebloom.dev/testing/): `mount`, `settle`, `cleanup`/`registerAutoCleanup` from `@statebloom/testing` in Vitest, a keyboard test with `user-event`, and where happy-dom differs from a browser (callback order, no `ElementInternals`, no layout).
+
 ## Reference
 
 - [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/ui`, `@statebloom/local-first`, `@statebloom/router`, `@statebloom/testing`, `@statebloom/devtools`, `@statebloom/vite-hmr`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->930 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/devtools` 19, `@statebloom/local-first` 149, `@statebloom/observe` 69, `@statebloom/router` 42, `@statebloom/testing` 26, `@statebloom/ui` 214, `@statebloom/view` 343, `@statebloom/vite-hmr` 6)<!-- /generated:exports -->.

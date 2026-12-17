@@ -22,11 +22,12 @@ export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 // The internal packages the scaffold's install can reach: the template's declared @statebloom/* and
 // statebloom-lint-preset dependencies plus their workspace-internal dependencies
 // (@statebloom/boundaries and @statebloom/observe, through @statebloom/local-first and
-// @statebloom/view). Build order matters: each package's tsconfig `references` only its own
-// upstream deps, and `build` is plain `tsc` (not `tsc -b`), so a dependency's dist/ must exist
-// before its dependents type-check against it. This list is in topological order (core ->
-// boundaries -> observe -> view -> local-first); statebloom-lint-preset has no internal deps but
-// has its own build (it compiles oxlint/preset.ts to dist/oxlint/preset.js; see the smoke header).
+// @statebloom/view), and @statebloom/router, which a project adds itself. Build order matters:
+// each package's tsconfig `references` only its own upstream deps, and `build` is plain `tsc` (not
+// `tsc -b`), so a dependency's dist/ must exist before its dependents type-check against it. This
+// list is in topological order (core -> boundaries -> observe -> view -> local-first, router);
+// statebloom-lint-preset has no internal deps but has its own build (it compiles oxlint/preset.ts
+// to dist/oxlint/preset.js; see the smoke header).
 // @statebloom/devtools is not listed: the template neither declares nor reaches it.
 export const PACKAGES = [
   { name: '@statebloom/core', build: true },
@@ -34,6 +35,11 @@ export const PACKAGES = [
   { name: '@statebloom/observe', build: true },
   { name: '@statebloom/view', build: true },
   { name: '@statebloom/local-first', build: true },
+  // @statebloom/router: the template does not declare it. It is packed and pinned so that
+  // `pnpm add @statebloom/router` in a project made from a checkout installs it, as the docs site's
+  // Routing guide tells a reader to. Its only internal reference is a peer on @statebloom/view,
+  // built above.
+  { name: '@statebloom/router', build: true },
   { name: 'statebloom-lint-preset', build: true },
   // @statebloom/vite-hmr: the versioned Vite plugin behind state-preserving defineView HMR. A
   // devDependency: `apply: 'serve'` means it never runs in a production build. Its only internal

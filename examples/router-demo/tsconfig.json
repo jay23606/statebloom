@@ -11,6 +11,6 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "references": [{ "path": "../../packages/router" }],
+  "references": [{ "path": "../../packages/router" }, { "path": "../../packages/view" }],
   "include": ["src/**/*"]
 }

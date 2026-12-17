@@ -13,6 +13,9 @@
 // registers it (the two imports below), `ElementOf<typeof X>` gives its element type, and
 // `@statebloom/vite-hmr` makes the module its own hot-reload boundary. To add a component, create a
 // module like hello-counter.ts and import it here; nothing else needs editing.
+//
+// src/app.test.ts checks that `<sb-todo-view>` renders the store. The docs site's Local-first data
+// guide prints the code between the docgen-example markers.
 import { defineView, html, installUnregisteredElementCheck, skipLink } from '@statebloom/view';
 import './hello-counter';
 import './rename-title';
@@ -25,6 +28,7 @@ import { createTodoStore } from './todo-store';
 // does not count as one.
 document.body.prepend(skipLink({ href: '#main-content', label: 'Skip to content' }));
 
+// docgen-example:start todo-view
 export const TodoView = defineView({
   tag: 'sb-todo-view',
   state: () => createTodoStore(),
@@ -32,6 +36,7 @@ export const TodoView = defineView({
     <p>${title()} — <strong>${done() ? 'done' : 'not done'}</strong></p>
   `,
 });
+// docgen-example:end todo-view
 
 // `<sb-todo-view>` for TypeScript and the template diagnostics — the same declaration
 // hello-counter.ts carries for its element, and for the same reason (see the comment there).

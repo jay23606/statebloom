@@ -8,6 +8,8 @@
 // `local-store-todo.ts`.
 //
 // The `Todo` entity type lives here, in the app, not the kernel (the store is generic over `V`).
+// The docs site's Local-first data guide prints the code between the docgen-example markers.
+// docgen-example:start todo-store
 import { asEntityId, type EntityId } from '@statebloom/core';
 import { createLocalStore, type LocalStore } from '@statebloom/local-first';
 import { computed, signal, type Computed } from '@statebloom/view';
@@ -29,15 +31,15 @@ export interface TodoStore {
 
 /** Build the demo todo store: create + update via `createLocalStore`, with signals-reactive reads. */
 export function createTodoStore(): TodoStore {
-  // Inject the real `signal` → `store.project(...)` reads are tracked, so the `computed`s below
-  // re-run automatically on every `update`. Swap `signal` for nothing and reactivity moves to
-  // `store.subscribe` — same store, no paradigm switch.
+  // `signalFactory` is required. With `signal`, `store.project(...)` reads are tracked, so the
+  // `computed`s below re-run on every `update`. Pass `plainSignalFactory` instead for a store you
+  // read through `store.subscribe`; a `computed` over that store never re-runs.
   const store = createLocalStore<Todo>({ signalFactory: signal });
   const todo = asEntityId('todo-write-docs');
 
-  // In the local tier there is no server confirm/sync to advance `base`, so `project` overlays base
-  // (∅ here) ⊕ the single most-recent intent — each `update` therefore carries the whole todo value,
-  // reducer-style. (In the synced tier a confirmed edit hands off to base, so partial deltas compose.)
+  // Each `update` is an optimistic write: `project` shows it at once, over the earlier writes in the
+  // order they were made. The first write to an id the store has no row for is the create. Nothing
+  // answers these writes here; `store.resolve` applies a server's answer to one.
   store.update(todo, { title: 'Write the docs', done: false }); // create (one line, auto id/ts)
   store.update(todo, { title: 'Write the docs', done: true }); // mark done (latest intent wins)
 
@@ -46,3 +48,4 @@ export function createTodoStore(): TodoStore {
 
   return { store, todo, title, done };
 }
+// docgen-example:end todo-store

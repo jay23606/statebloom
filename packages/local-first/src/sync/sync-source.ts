@@ -1,5 +1,6 @@
 // The sync feed seam behind which sync adapters sit. Any implementation (a sync transport, a test
-// fake, a native feed) satisfies this; the store cannot tell which.
+// fake, a native feed) satisfies this; the store cannot tell which. The docs site's Local-first data
+// guide prints the code between the docgen-example markers.
 export type Unsubscribe = () => void;
 
 /**
@@ -23,6 +24,7 @@ export type Unsubscribe = () => void;
  * in the middle of a snapshot) collects nothing, and a second `reset` before the `snapshot-end`
  * starts the snapshot again.
  */
+// docgen-example:start sync-source
 export type RowChange =
   | { op: 'upsert'; row: Record<string, unknown> }
   | { key: Record<string, unknown>; op: 'delete' }
@@ -38,3 +40,4 @@ export interface SyncSource {
   /** Begin streaming changes for the granted scope into the sink. */
   start(sink: SyncSink): Promise<Unsubscribe>;
 }
+// docgen-example:end sync-source

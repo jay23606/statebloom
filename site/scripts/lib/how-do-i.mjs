@@ -90,7 +90,7 @@ export const HOW_DO_I = [
   },
   {
     need: 'Routing, and focus, title and announcement on navigation',
-    guide: { title: 'Routing boundaries', path: '/concepts/#routing' },
+    guide: { title: 'Routing', path: '/routing/' },
     example: { label: 'router-demo', repoPath: 'examples/router-demo', tree: true },
     exports: ['matchRoutes', 'currentMatch', 'createRouteTransition'],
     from: '@statebloom/router',
@@ -135,20 +135,17 @@ export const HOW_DO_I = [
   },
   {
     need: 'Component tests',
-    guide: { title: 'Testing', path: '/concepts/#testing' },
+    guide: { title: 'Testing components', path: '/testing/' },
     example: {
-      label: 'Worked example (`defineView`)',
-      repoPath: 'packages/testing/README.md#worked-example-defineview',
+      label: 'hello-counter.test.ts',
+      repoPath: 'packages/create-statebloom/template/src/hello-counter.test.ts',
     },
     exports: ['mount', 'settle', 'cleanup'],
     from: '@statebloom/testing',
   },
   {
     need: 'Local-first data with optimistic writes and surfaced conflicts',
-    guide: {
-      title: 'Conflict policy: the server decides, the client never merges',
-      path: '/local-first-sync/#conflicts',
-    },
+    guide: { title: 'Local-first data', path: '/local-first-data/' },
     example: { label: 'todo-store.ts', repoPath: 'packages/create-statebloom/template/src/todo-store.ts' },
     exports: ['createLocalStore'],
     from: '@statebloom/local-first',

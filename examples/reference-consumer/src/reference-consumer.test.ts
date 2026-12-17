@@ -431,6 +431,7 @@ describe('reference consumer: an acknowledged create a completed snapshot omits'
     const shownIds = async (consumer: ReferenceConsumer) =>
       (await consumer.queryBookmarks(query)).rows.map((row) => row.id).sort();
 
+    // docgen-example:start snapshot-end
     // The snapshot spans two batches; the first does not settle whether the row is in it.
     await app.deliverBookmarkChanges([
       { op: 'reset' },
@@ -442,7 +443,9 @@ describe('reference consumer: an acknowledged create a completed snapshot omits'
       { op: 'snapshot-end' },
     ]);
 
+    // B1 was created here and confirmed, but the completed snapshot did not deliver it.
     expect(await shownIds(app)).toEqual([B2, B3]);
+    // docgen-example:end snapshot-end
     expect(app.coordinator.snapshot().intents).toEqual([]);
     const reloaded = await boot();
     expect(reloaded.coordinator.snapshot().intents).toEqual([]);

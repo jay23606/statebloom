@@ -112,7 +112,11 @@ const done = computed(() => store.project(todo)?.value.done ?? false);
 `state()` factory is `() => createTodoStore()` and whose `template()` reads `title()`/`done()` —
 the same subscribe-on-read behavior as the counter's `count()` above, just sourced from a store
 round-trip instead of a bare signal. See `src/todo-store.test.ts` for the behavior it's tested
-against, including time-travel (`store.projectionAt(todo, step)`) over the same intent log.
+against, including time-travel (`store.projectionAt(todo, step)`) over the same intent log and a
+conflict: `store.resolve` answers the writes as a server would, and the refused write is listed by
+`listConflicts(store.log)`. `src/app.test.ts` checks that `<sb-todo-view>` renders the store. The
+[Local-first data guide](https://docs.statebloom.dev/local-first-data/) walks through these files
+and says where a server plugs in.
 
 ## Keyboard, focus and an accessibility test
 
@@ -338,6 +342,7 @@ those tags yourself.
 
 - `src/hello-counter.ts` / `src/hello-counter.test.ts` — the counter and its test.
 - `src/todo-store.ts` / `src/todo-store.test.ts` — the store and its test.
+- `src/app.test.ts` — checks that `<sb-todo-view>` in `src/app.ts` renders the store.
 - `src/rename-title.ts` / `src/rename-title.a11y.test.ts` — the keyboard-and-focus example and its
   accessibility test.
 - `src/app.ts` — mounts all three into `index.html` and adds the skip link that moves focus to
