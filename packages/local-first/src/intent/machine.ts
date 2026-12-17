@@ -295,12 +295,15 @@ export function createIntent<V extends object>(
 /**
  * Mark a queued intent as submitted (queued → pending). No-op otherwise, and for an intent held
  * behind its entity's unacknowledged insert (see `awaitsInsert`) or behind another write to its
- * entity still in flight (see `awaitsInFlight`).
+ * entity still in flight (see `awaitsInFlight`). An intent sent on an earlier attempt keeps its
+ * sent mark, so `unsubmit` can hand it back.
  */
 export function submit<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
   if (awaitsInsert(log, intentId) || awaitsInFlight(log, intentId)) return log;
   return transition(log, intentId, (it) =>
-    it.status === 'queued' ? Object.freeze({ ...it, status: 'pending' as const }) : it
+    it.status === 'queued'
+      ? carrySent(it, Object.freeze({ ...it, status: 'pending' as const }))
+      : it
   );
 }
 
@@ -316,13 +319,16 @@ export function requeue<V extends object>(log: IntentLog<V>, intentId: IntentId)
 }
 
 /**
- * Undo `submit` for an intent the submit port was never handed (pending → queued), as when
- * persisting the claim failed. Unlike `requeue`, the intent is not marked sent, so a later write
- * to the same keys still supersedes it. No-op otherwise.
+ * Undo `submit` for a claim the submit port was never handed (pending → queued), as when
+ * persisting the claim failed. Unlike `requeue`, this claim does not mark the intent sent: one
+ * never sent before stays unmarked, so a later write to the same keys still supersedes it, and one
+ * sent on an earlier attempt keeps its mark, so none does. No-op otherwise.
  */
 export function unsubmit<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
   return transition(log, intentId, (it) =>
-    it.status === 'pending' ? Object.freeze({ ...it, status: 'queued' as const }) : it
+    it.status === 'pending'
+      ? carrySent(it, Object.freeze({ ...it, status: 'queued' as const }))
+      : it
   );
 }
 
@@ -712,19 +718,24 @@ function rebaseOnAck<V extends object>(
   if (result.type !== 'ack' || !result.rebaseSiblings) return it;
   if (it.entityId !== target.entityId || it.status !== 'queued') return it;
   if (it.expectedRevision >= result.serverRevision) return it;
-  const rebased = Object.freeze({ ...it, expectedRevision: result.serverRevision });
-  if (sentIntents.has(it)) sentIntents.add(rebased);
-  return rebased;
+  return carrySent(it, Object.freeze({ ...it, expectedRevision: result.serverRevision }));
 }
 
 /**
- * Queued intents the submit port has been handed at least once (see `requeue`), which
- * `supersededBy` never selects. Held out of band like {@link provenRevision}, keyed by the frozen
+ * Intents the submit port has been handed at least once (see `requeue`), which `supersededBy`
+ * never selects while they are queued. Every copy of a marked intent (`submit`, `unsubmit`,
+ * `rebaseOnAck`) is marked too. Held out of band like {@link provenRevision}, keyed by the frozen
  * intent, because the fact is not part of the exported `Intent` shape. Durably it is the row's
  * status: the coordinator leaves the row `pending` when it requeues the intent in memory, and boot
  * `requeue`s every `pending` row, which marks it again.
  */
 const sentIntents = new WeakSet<object>();
+
+/** `next`, a copy of `it`, marked sent when `it` is. */
+function carrySent<T extends object>(it: object, next: T): T {
+  if (sentIntents.has(it)) sentIntents.add(next);
+  return next;
+}
 
 /** `it` as `queued`, marked sent. */
 function sentCopy<V extends object>(it: Intent<Partial<V>>): Intent<Partial<V>> {

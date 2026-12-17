@@ -758,19 +758,10 @@ export function createWritePathCoordinator<V extends object>(
       const queued: IntentTrace | undefined =
         tracing === null ? undefined : { trace: spec.trace, queuedAt: spanClock(tracing) };
       if (queued !== undefined) intentTraces.set(created.id, queued);
-      // A superseded intent never reaches `flush`'s settle path, so its bookkeeping goes here. A
-      // write the port was handed is not superseded (`supersededBy`), so one waiting out a `retry`
-      // delay or surfaced as unanswered never is; but one whose next claim failed to persist is
-      // queued again unmarked (`unsubmit`) and can be, with its failed attempts. Kept aside, so a
-      // failed emit can hand them back with the intent it restores.
-      const supersededRetries = superseded.map(
-        (it) => [it.id, retryAttempts.get(it.id), retrying.get(it.id)] as const
-      );
-      for (const it of superseded) {
-        retryAttempts.delete(it.id);
-        intentTraces.delete(it.id);
-        retrying.delete(it.id);
-      }
+      // A superseded intent never reaches `flush`'s settle path, so its trace goes here. It has no
+      // retry bookkeeping to drop: only a write the port was handed counts failed attempts, and
+      // such a write stays marked sent while queued, so `supersededBy` never selects it.
+      for (const it of superseded) intentTraces.delete(it.id);
       unpersisted.add(created.id);
       // The span opens when the write's turn on the persist chain comes, so its `queuedMs` is the
       // wait behind the emits ahead of it.
@@ -790,11 +781,6 @@ export function createWritePathCoordinator<V extends object>(
             const restored = superseded.filter(
               (it) => before.intents.find((prior) => prior.id === it.id)?.status === 'superseded'
             );
-            for (const [id, attempt, record] of supersededRetries) {
-              if (!restored.some((it) => it.id === id)) continue;
-              if (attempt !== undefined) retryAttempts.set(id, attempt);
-              if (record !== undefined) retrying.set(id, record);
-            }
             for (const it of restored) {
               // Best effort: the persistence error being reported is the one that matters,
               // and a row whose `superseded` update never landed is still `queued` anyway.
@@ -874,7 +860,8 @@ export function createWritePathCoordinator<V extends object>(
       const ids = collectGarbage(log);
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      // Retry bookkeeping is never left on a collectable intent: a settle and a supersede drop it.
+      // Retry bookkeeping is never left on a collectable intent: a settle drops it, and a
+      // superseded intent never had any (see `emit`).
       for (const id of ids) {
         intentTraces.delete(id);
         heldWrites.delete(id);
