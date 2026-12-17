@@ -88,16 +88,9 @@ export class InspectorElement extends HTMLElementBase {
     // An overlay open when its host was moved resumes its feed; a closed one holds none.
     if (this.isOpen) {
       this.startInspection();
+      this.watchComponents();
       pushOpenPanel(this);
     }
-    this.componentsUnsub = subscribeInspectable((components) => {
-      this.components = components;
-      this.requestRender();
-    });
-    // `subscribeInspectable` deliberately doesn't fire on subscribe, so after a
-    // disconnect->reconnect the list would otherwise stay stale until the next register/deregister.
-    // Mirror the `this.store` refresh above.
-    this.components = getInspectableComponents();
     this.requestRender();
   }
 
@@ -105,10 +98,27 @@ export class InspectorElement extends HTMLElementBase {
     window.removeEventListener('keydown', this.onGlobalKeyDown);
     this.storeUnsub?.();
     this.storeUnsub = null;
-    this.componentsUnsub?.();
-    this.componentsUnsub = null;
+    this.unwatchComponents();
     this.stopInspection();
     removeOpenPanel(this);
+  }
+
+  // The Components tab feed runs only while the dialog is open: a closed inspector renders nothing,
+  // so a registry change must not cost it a copy and a render. `subscribeInspectable` deliberately
+  // doesn't fire on subscribe, so the list is read afresh here (after a close, a disconnect and
+  // reconnect, or a first open) instead of staying stale until the next register/deregister.
+  private watchComponents(): void {
+    this.unwatchComponents();
+    this.components = getInspectableComponents();
+    this.componentsUnsub = subscribeInspectable((components) => {
+      this.components = components;
+      this.requestRender();
+    });
+  }
+
+  private unwatchComponents(): void {
+    this.componentsUnsub?.();
+    this.componentsUnsub = null;
   }
 
   /** Open or close the dialog. Exposed for the ⌥⇧I hotkey and for tests. */
@@ -126,6 +136,7 @@ export class InspectorElement extends HTMLElementBase {
     this.previousFocus = document.activeElement as HTMLElement | null;
     pushOpenPanel(this);
     this.startInspection();
+    this.watchComponents();
     this.requestRender();
     this.querySelector<HTMLElement>('[role="dialog"]')?.focus();
   }
@@ -135,6 +146,7 @@ export class InspectorElement extends HTMLElementBase {
     this.isOpen = false;
     removeOpenPanel(this);
     this.stopInspection();
+    this.unwatchComponents();
     this.requestRender();
     this.previousFocus?.focus?.();
   }
@@ -221,12 +233,7 @@ export class InspectorElement extends HTMLElementBase {
       return nothing;
     }
     return html`
-      <div
-        aria-label=${this.accessibleName}
-        class="sb-inspector"
-        role="dialog"
-        tabindex="-1"
-      >
+      <div aria-label=${this.accessibleName} class="sb-inspector" role="dialog" tabindex="-1">
         ${
           this.label
             ? html`<p class="sb-inspector__label" data-testid="dev.inspector.label">

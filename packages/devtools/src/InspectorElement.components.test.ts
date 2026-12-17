@@ -48,6 +48,29 @@ describe('InspectorElement Components section', () => {
     expect(text).toContain('label');
   });
 
+  it('follows views mounted while it is open, and picks up the ones mounted while it was closed', async () => {
+    const tag = freshTag();
+    defineView({ tag, state: () => ({ n: signal(0) }), template: () => html`<span>x</span>` });
+    const inspector = document.createElement(INSPECTOR_TAG) as InspectorElement;
+    document.body.append(inspector);
+    inspector.open();
+    inspector.selectTab('components');
+    expect(inspector.textContent).not.toContain(tag);
+
+    document.body.append(document.createElement(tag));
+    await Promise.resolve();
+    expect(inspector.textContent).toContain(tag);
+
+    inspector.close();
+    document.body.append(document.createElement(tag));
+    await Promise.resolve();
+    inspector.open();
+    inspector.selectTab('components');
+    expect(inspector.querySelectorAll('[data-testid="dev.inspector.componentRow"]')).toHaveLength(
+      2
+    );
+  });
+
   it('never surfaces a redacted or unavailable value even with "Show values" on', () => {
     const tag = freshTag();
     defineView({

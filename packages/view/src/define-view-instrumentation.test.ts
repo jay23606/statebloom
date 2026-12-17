@@ -193,7 +193,7 @@ describe('defineView instrumentation module', () => {
     expect(getRenderStats()).toEqual([]);
   });
 
-  it('subscribeInspectable notifies on register/deregister and stops after unsubscribe', () => {
+  it('subscribeInspectable notifies on register/deregister and stops after unsubscribe', async () => {
     installDefineViewProfiler();
     const counts: number[] = [];
     const unsub = subscribeInspectable((cs) => counts.push(cs.length));
@@ -201,10 +201,37 @@ describe('defineView instrumentation module', () => {
     defineView({ tag, state: () => ({ n: signal(0) }), template: () => html`<span>x</span>` });
     const el = document.createElement(tag);
     document.body.append(el); // +1
+    await Promise.resolve();
     el.remove(); // back to 0
+    await Promise.resolve();
     unsub();
     document.body.append(document.createElement(tag)); // no notification
+    await Promise.resolve();
     expect(counts).toEqual([1, 0]);
+  });
+
+  it('coalesces the notifications of N synchronous connects into one, with the full list', async () => {
+    installDefineViewProfiler();
+    const counts: number[] = [];
+    const unsub = subscribeInspectable((cs) => counts.push(cs.length));
+    const tag = freshTag();
+    defineView({ tag, state: () => ({ n: signal(0) }), template: () => html`<span>x</span>` });
+    for (let i = 0; i < 20; i += 1) document.body.append(document.createElement(tag));
+    expect(counts).toEqual([]);
+    await Promise.resolve();
+    expect(counts).toEqual([20]);
+    unsub();
+  });
+
+  it('drops an instance from the registry when its element disconnects', () => {
+    installDefineViewProfiler();
+    const tag = freshTag();
+    defineView({ tag, state: () => ({ n: signal(0) }), template: () => html`<span>x</span>` });
+    const el = document.createElement(tag);
+    document.body.append(el);
+    expect(getInspectableComponents()).toHaveLength(1);
+    el.remove();
+    expect(getInspectableComponents()).toEqual([]);
   });
 
   it('DefineViewInstrumentationController times flushes and (de)registers via direct calls', () => {

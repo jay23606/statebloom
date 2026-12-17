@@ -652,6 +652,11 @@ for the devtools render HUD and inspector. The target and the inspection code be
 development-only too: a production bundle contains none of it, `installDefineViewProfiler()` has no
 effect there, and the cost is one `undefined` check per constructed element.
 
+`subscribeRenderStats` and `subscribeInspectable` call their listeners once per microtask turn with
+the state at the end of it, so mounting N views is one notification, not N. A `MountHost` without a
+`name` gets a row named `unnamed-host-N`; that row is removed when the host disconnects. A named
+host's row stays, since the name is shared across instances.
+
 In development, a render scheduled from inside an `@statebloom/observe` `traced()` op records a
 `view:flush` span and a `view:commit` span in that op's trace. The span code loads with a dynamic
 import when a render host module (`defineView`'s element or `MountHost`) is first evaluated, and
