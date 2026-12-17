@@ -2,7 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineElement, tag } from '@statebloom/view';
 import { asEntityId } from '@statebloom/core';
-import { createLocalStore, type InspectionSnapshot, StoreHandle } from '@statebloom/local-first';
+import {
+  createLocalStore,
+  plainSignalFactory,
+  type InspectionSnapshot,
+  StoreHandle,
+} from '@statebloom/local-first';
 import {
   localStoreIntentLogSource,
   syncedStoreIntentLogSourceFromHandle,
@@ -58,6 +63,7 @@ function textOf(el: Element, selector: string): string | undefined {
 describe('TimeTravelPanelElement — full fidelity (createLocalStore)', () => {
   function threeStepStore() {
     const store = createLocalStore<Todo>({
+      signalFactory: plainSignalFactory,
       base: { [TASK_A]: { value: { title: 'A', status: 'todo' }, revision: 1 } },
     });
     store.update(TASK_A, { status: 'in-progress' }); // step 1
@@ -116,6 +122,7 @@ describe('TimeTravelPanelElement — full fidelity (createLocalStore)', () => {
 describe('TimeTravelPanelElement — closed by default', () => {
   it('renders nothing until opened, so its fixed overlay cannot intercept app pointer events', () => {
     const store = createLocalStore<Todo>({
+      signalFactory: plainSignalFactory,
       base: { [TASK_A]: { value: { title: 'A', status: 'todo' }, revision: 1 } },
     });
     store.update(TASK_A, { status: 'in-progress' });
@@ -199,6 +206,7 @@ describe('TimeTravelPanelElement — redaction boundary (synced store)', () => {
 describe('TimeTravelPanelElement — per-instance isolation', () => {
   function threeStepStore() {
     const store = createLocalStore<Todo>({
+      signalFactory: plainSignalFactory,
       base: { [TASK_A]: { value: { title: 'A', status: 'todo' }, revision: 1 } },
     });
     store.update(TASK_A, { status: 'in-progress' });
@@ -239,6 +247,7 @@ describe('TimeTravelPanelElement — per-instance isolation', () => {
 describe('TimeTravelPanelElement — following the log tail', () => {
   function store() {
     const s = createLocalStore<Todo>({
+      signalFactory: plainSignalFactory,
       base: { [TASK_A]: { value: { status: 'todo', title: 't' }, revision: 1 } },
     });
     s.update(TASK_A, { status: 'a' });

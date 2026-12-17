@@ -63,6 +63,7 @@ const LIT_HTML_SPECIFIERS = [
   'lit-html',
   'lit-html/directive.js',
   'lit-html/directives/if-defined.js',
+  'lit-html/directives/live.js',
   'lit-html/directives/ref.js',
   'lit-html/directives/repeat.js',
 ];

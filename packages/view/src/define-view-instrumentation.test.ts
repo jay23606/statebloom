@@ -17,7 +17,7 @@ import {
 import { getRenderStats, resetRenderStats } from './render-profiler.js';
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-instr-view-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-instr-view-${tagSeq++}`;
 
 afterEach(() => {
   document.body.replaceChildren();

@@ -63,7 +63,10 @@ type ViewCallbacks = HTMLElement & { connectedCallback(): void; disconnectedCall
  * records the platform's constructor and connection callbacks, so the record shows what the
  * engine invoked, not only what the runtime did with it. Leaves the element disconnected.
  */
-export function recordLifecycle(steps: readonly LifecycleStep[], tag: string): LifecycleRecord {
+export function recordLifecycle(
+  steps: readonly LifecycleStep[],
+  tag: `${string}-${string}`
+): LifecycleRecord {
   const events: string[] = [];
   const count = signal(0);
   let el: HTMLElement | undefined;

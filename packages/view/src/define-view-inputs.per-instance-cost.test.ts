@@ -25,7 +25,7 @@ const ROW_INPUTS: ReadonlySet<PropertyKey> = new Set([
   ...Object.keys(ROW_PROPERTIES),
 ]);
 
-function defineRow(tag: string) {
+function defineRow(tag: `${string}-${string}`) {
   return defineView({
     tag,
     props: ROW_PROPS,

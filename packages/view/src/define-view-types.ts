@@ -599,8 +599,12 @@ export interface DefineViewOptions<
    * `NotSupportedError`. Each `defineView` call builds a new class, so calling it twice for the
    * same tag is a collision (not the idempotent no-op of re-registering an identical constructor).
    * Omit to defer registration.
+   *
+   * Typed `${string}-${string}`: a custom-element name needs a dash, so `tag: 'counter'` is a type
+   * error rather than a `customElements.define` failure at run time. A tag built at run time is a
+   * `string`; return it from {@link tag} or annotate it with the same type.
    */
-  tag?: string;
+  tag?: `${string}-${string}`;
   /**
    * Pure view of the state as a renderable root. Reading a signal here (state or prop) subscribes the
    * element's render effect to it, so a later write re-renders surgically. Colocate event handlers

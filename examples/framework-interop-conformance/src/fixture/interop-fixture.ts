@@ -94,7 +94,7 @@ const definedTags = new Set<string>();
  * The tag is a parameter for the same scenario: once any host has defined the shared tag, no later
  * host could test pre-upgrade replay against it, so each host's late-upgrade case gets its own tag.
  */
-export function defineInteropFixture(tag: string = INTEROP_FIXTURE_TAG): void {
+export function defineInteropFixture(tag: `${string}-${string}` = INTEROP_FIXTURE_TAG): void {
   if (definedTags.has(tag)) return;
   definedTags.add(tag);
 

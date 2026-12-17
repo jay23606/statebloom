@@ -2,8 +2,9 @@
 // module-level set so `cleanup()` can remove exactly the fixtures created since the last cleanup —
 // mirroring Testing Library's auto-cleanup, but for arbitrary custom elements rather than a
 // framework-rendered tree.
-export interface MountHandle {
-  readonly el: HTMLElement;
+export interface MountHandle<E extends HTMLElement = HTMLElement> {
+  /** The mounted element, typed from the tag (through `HTMLElementTagNameMap`) or the class. */
+  readonly el: E;
   /** Remove this fixture from the DOM (idempotent) and drop it from the cleanup set. */
   unmount(): void;
 }
@@ -27,7 +28,7 @@ function removeFixture(fixture: Fixture): void {
   fixture.container?.remove();
 }
 
-function track(el: HTMLElement, container: HTMLElement | null): MountHandle {
+function track<E extends HTMLElement>(el: E, container: HTMLElement | null): MountHandle<E> {
   const fixture: Fixture = { el, container };
   fixtures.add(fixture);
   return {
@@ -40,13 +41,34 @@ function track(el: HTMLElement, container: HTMLElement | null): MountHandle {
   };
 }
 
-/** Create an element for `tag`, append it (connecting it), and track it for `cleanup()`. */
-export function mount(tag: string, opts: MountOptions = {}): MountHandle {
-  return mountElement(document.createElement(tag), opts);
+/**
+ * Create an element, append it (connecting it), and track it for `cleanup()`. Pass a tag, or a
+ * registered custom-element class (`new Class()` creates the element). `el` is typed from
+ * `HTMLElementTagNameMap` for a tag listed there (`mount('input').el` is an `HTMLInputElement`),
+ * and as the class's instance type for a class; any other tag gives an `HTMLElement`.
+ */
+export function mount<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  opts?: MountOptions
+): MountHandle<HTMLElementTagNameMap[K]>;
+export function mount(tag: string, opts?: MountOptions): MountHandle;
+export function mount<E extends HTMLElement>(
+  ctor: new () => E,
+  opts?: MountOptions
+): MountHandle<E>;
+export function mount(
+  tagOrCtor: string | (new () => HTMLElement),
+  opts: MountOptions = {}
+): MountHandle {
+  const el = typeof tagOrCtor === 'string' ? document.createElement(tagOrCtor) : new tagOrCtor();
+  return mountElement(el, opts);
 }
 
 /** Same, for an element you already constructed (e.g. via `document.createElement` + props). */
-export function mountElement(el: HTMLElement, opts: MountOptions = {}): MountHandle {
+export function mountElement<E extends HTMLElement>(
+  el: E,
+  opts: MountOptions = {}
+): MountHandle<E> {
   if (opts.parent) {
     opts.parent.append(el);
     return track(el, null);

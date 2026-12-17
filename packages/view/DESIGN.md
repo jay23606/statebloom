@@ -706,7 +706,11 @@ The included names and their reasons:
   neither costs bytes.
 - `signal`, `computed` and `effect` are the reactive primitives every basic example reads or writes,
   with the types needed to annotate them.
-- `html`, `svg`, `nothing`, `ifDefined` and `render` are the owned templating surface.
+- `untrack`, `batch`, `onCleanup` and `readonly` are the signal helpers a component's own code calls:
+  SB203 and SB205 name `untrack()` as their fix. They live in `signals.ts` beside the primitives, so
+  they add no module.
+- `html`, `svg`, `nothing`, `ifDefined` and `render` are the owned templating surface, and `live` is
+  the directive a checkbox's `.checked` or an input's `.value` binding needs.
 - `keyedRepeat`, `createRef` and `ref` are the owned template directives.
 - `fromObject` and `cx` are the small, dependency-free helpers the basic tutorial uses.
 - Manual registration, `visuallyHiddenClass`, `resolveTextDirection` and the icon functions are

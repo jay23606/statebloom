@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { asEntityId, asIntentId, asWorkspaceId } from '@statebloom/core';
 import {
   createLocalStore,
+  plainSignalFactory,
   type LocalStore,
   type SignalFactory,
   type WritableSignal,
@@ -63,6 +64,7 @@ function inMemoryPersistence<V extends object>(): IntentPersistence<V> {
 describe('createLocalStore — create + seed', () => {
   it('projects a seeded base row with no overlay', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 3 } },
     });
     expect(store.project(DOC)).toEqual({
@@ -74,7 +76,7 @@ describe('createLocalStore — create + seed', () => {
   });
 
   it('projects undefined for an unknown entity', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     expect(store.project(asEntityId('missing'))).toBeUndefined();
   });
 });
@@ -82,6 +84,7 @@ describe('createLocalStore — create + seed', () => {
 describe('createLocalStore — update advances the projection', () => {
   it('reflects the latest change as an optimistic overlay', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     store.update(DOC, { status: 'in-progress' });
@@ -93,7 +96,7 @@ describe('createLocalStore — update advances the projection', () => {
   });
 
   it('synthesizes an optimistic row for an entity with no seeded base', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     store.update(DOC, { title: 'New', status: 'todo' });
     expect(store.project(DOC)).toMatchObject({
       value: { title: 'New', status: 'todo' },
@@ -103,6 +106,7 @@ describe('createLocalStore — update advances the projection', () => {
 
   it('lets the most recent update win over earlier ones for the same entity', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     store.update(DOC, { status: 'in-progress' });
@@ -114,6 +118,7 @@ describe('createLocalStore — update advances the projection', () => {
 describe('createLocalStore — time-travel out of the box (AC2)', () => {
   it('grows stepCount per update and projects the value as of a historical step', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     expect(store.stepCount()).toBe(0);
@@ -128,7 +133,7 @@ describe('createLocalStore — time-travel out of the box (AC2)', () => {
   });
 
   it('exposes the log truncated to a step via logAt', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     store.update(DOC, { title: 'a', status: 'todo' });
     store.update(DOC, { title: 'b', status: 'todo' });
     expect(store.logAt(0).intents).toHaveLength(0);
@@ -137,9 +142,18 @@ describe('createLocalStore — time-travel out of the box (AC2)', () => {
   });
 });
 
+describe('createLocalStore — signalFactory is required', () => {
+  it('omitting it is a type error and throws a TypeError that names both factories', () => {
+    // @ts-expect-error `signalFactory` is required
+    expect(() => createLocalStore<Doc>()).toThrow(/signalFactory.*plainSignalFactory/);
+    // @ts-expect-error `signalFactory` is required
+    expect(() => createLocalStore<Doc>({ base: {} })).toThrow(TypeError);
+  });
+});
+
 describe('createLocalStore — reactivity', () => {
   it('notifies subscribers with the new log on every dispatch, and stops after unsubscribe', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const seen: IntentLog<Doc>[] = [];
     const unsubscribe = store.subscribe((log) => seen.push(log));
     store.update(DOC, { status: 'a', title: 't' });
@@ -256,7 +270,7 @@ describe('createLocalStore — additive 2→3 migration (AC3)', () => {
     ];
 
     // Tier 2, the in-memory local store: dispatch the shared specs, no transport at all.
-    const local = createLocalStore<Doc>();
+    const local = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     for (const spec of specs) local.dispatch(spec);
     const localProjection = local.project(DOC);
 
@@ -290,6 +304,7 @@ function neverSettlingPort<V extends object>(): IntentSubmitPort<V> {
 describe('server-result seam (resolve / acknowledgeReject)', () => {
   const seeded = () =>
     createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { 'doc-1': { revision: 1, value: { title: 'base', status: 'open' } } },
     });
 
@@ -346,7 +361,7 @@ describe('queued intents and edits of a local create', () => {
     store.logAt(store.stepCount()).intents.map((it) => `${it.status}@${it.expectedRevision}`);
 
   it('a partial edit of a local create keeps the create fields in the projection', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     store.update(DOC, { title: 'Write the docs', status: 'todo' }); // the create
     store.update(DOC, { status: 'done' }); // a partial edit
     expect(store.project(DOC)?.value).toEqual({ title: 'Write the docs', status: 'done' });
@@ -355,7 +370,7 @@ describe('queued intents and edits of a local create', () => {
   });
 
   it('an edit held behind the create becomes pending on the create ack, and can be rejected', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const create = store.update(DOC, { title: 'Write the docs', status: 'todo' });
     const edit = store.update(DOC, { status: 'done' });
     expect(store.log.intents.find((it) => it.id === edit)?.status).toBe('queued');
@@ -369,7 +384,7 @@ describe('queued intents and edits of a local create', () => {
   });
 
   it('an edit held behind the create becomes pending on the create ack, and can be acked', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const create = store.update(DOC, { title: 'Write the docs', status: 'todo' });
     const edit = store.update(DOC, { status: 'done' });
     store.resolve(create, { type: 'ack', serverRevision: 3, rebaseSiblings: true });
@@ -381,7 +396,7 @@ describe('queued intents and edits of a local create', () => {
   });
 
   it('a rejected create rejects the edit held behind it, recorded', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const create = store.update(DOC, { title: 'Write the docs', status: 'todo' });
     const edit = store.update(DOC, { status: 'done' });
     store.resolve(create, { type: 'reject' });
@@ -390,6 +405,7 @@ describe('queued intents and edits of a local create', () => {
 
   it('an intent returned to queued by a retry verdict is submitted again and resolvable', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     const id = store.update(DOC, { status: 'done' });
@@ -400,7 +416,7 @@ describe('queued intents and edits of a local create', () => {
   });
 
   it('resolve commits once: subscribers see the settle and the release together', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const create = store.update(DOC, { title: 'Write the docs', status: 'todo' });
     store.update(DOC, { status: 'done' });
     const seen: string[][] = [];
@@ -411,7 +427,7 @@ describe('queued intents and edits of a local create', () => {
   });
 
   it('explicit expectedRevision and ts metadata are honoured', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     store.update(DOC, { title: 'Write the docs', status: 'todo' });
     store.update(DOC, { status: 'done' }, { expectedRevision: 5, ts: 42 });
     expect(store.log.intents.at(-1)).toMatchObject({ expectedRevision: 5, ts: 42 });
@@ -421,6 +437,7 @@ describe('queued intents and edits of a local create', () => {
 
   it('an edit of a seeded base still defaults to the base revision', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     store.update(DOC, { status: 'done' });
@@ -430,16 +447,18 @@ describe('queued intents and edits of a local create', () => {
   it('a base row at revision 0 is refused', () => {
     expect(() =>
       createLocalStore<Doc>({
+        signalFactory: plainSignalFactory,
         base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 0 } },
       })
     ).toThrow(/revision 0.*means no row yet/);
   });
 
   it('a create at revision 0 with no base still works, an edit at 0 of an existing base throws', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     store.update(DOC, { title: 'Draft', status: 'todo' });
     expect(statuses(store)).toEqual(['pending@0']);
     const seeded = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     expect(() => seeded.update(DOC, { status: 'done' }, { expectedRevision: 0 })).toThrow(
@@ -449,6 +468,7 @@ describe('queued intents and edits of a local create', () => {
 
   it('edits to different fields of a revision-1 base all land', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     const a = store.update(DOC, { title: 'A' });
@@ -471,7 +491,7 @@ describe('growth path into the synced tier', () => {
   };
 
   it('a non-semantic auditLabel throws the coordinator message at the first tier', () => {
-    const local = createLocalStore<Todo>();
+    const local = createLocalStore<Todo>({ signalFactory: plainSignalFactory });
     expect(() =>
       local.update(asEntityId('todo-1'), { done: true }, { auditLabel: 'toggleTodo' })
     ).toThrow('intent for todo-1 has a non-semantic auditLabel: "toggleTodo"');
@@ -479,7 +499,7 @@ describe('growth path into the synced tier', () => {
   });
 
   it('a default-options intent is accepted by the coordinator with a UUID id', async () => {
-    const local = createLocalStore<Todo>();
+    const local = createLocalStore<Todo>({ signalFactory: plainSignalFactory });
     local.update(asEntityId('todo-1'), { done: true });
     const [recorded] = local.log.intents;
     if (recorded === undefined) throw new Error('local store recorded nothing');
@@ -501,6 +521,7 @@ describe('the live log lets go of settled intents', () => {
   const N = 2000;
   const seeded = (options: { historyLimit?: number } = {}) =>
     createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       ...options,
       base: { [DOC]: { value: { title: '', status: 'todo' }, revision: 1 } },
     });
@@ -521,6 +542,7 @@ describe('the live log lets go of settled intents', () => {
 
   it('an ack at a revision base already holds still lands its change', () => {
     const store = createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
       base: { [DOC]: { value: { title: 'Draft', status: 'todo' }, revision: 1 } },
     });
     store.resolve(store.update(DOC, { title: 'Final' }), {
@@ -542,7 +564,7 @@ describe('the live log lets go of settled intents', () => {
   });
 
   it('an acknowledged create becomes the base the edits queued behind it overlay', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     const create = store.update(DOC, { title: 'Write the docs', status: 'todo' });
     const edit = store.update(DOC, { status: 'done' });
     store.resolve(create, { type: 'ack', serverRevision: 1, rebaseSiblings: true });
@@ -623,7 +645,7 @@ describe('the live log lets go of settled intents', () => {
   });
 
   it('a listener that writes leaves later listeners on the current log', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     let wrote = false;
     store.subscribe(() => {
       if (wrote) return;
@@ -638,7 +660,7 @@ describe('the live log lets go of settled intents', () => {
   });
 
   it('without reentrancy each listener is called once per write', () => {
-    const store = createLocalStore<Doc>();
+    const store = createLocalStore<Doc>({ signalFactory: plainSignalFactory });
     let a = 0;
     let b = 0;
     store.subscribe(() => a++);

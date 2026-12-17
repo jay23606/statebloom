@@ -16,7 +16,7 @@ const INSPECTOR_TAG = resolveTag('inspector');
 if (!customElements.get(INSPECTOR_TAG)) customElements.define(INSPECTOR_TAG, InspectorElement);
 
 let tagSeq = 0;
-const freshTag = (): string => `sb-inspector-view-${tagSeq++}`;
+const freshTag = (): `${string}-${string}` => `sb-inspector-view-${tagSeq++}`;
 
 afterEach(() => {
   installDefineViewProfiler(false);

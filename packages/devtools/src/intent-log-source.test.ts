@@ -1,6 +1,11 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { asEntityId } from '@statebloom/core';
-import { createLocalStore, type InspectionSnapshot, StoreHandle } from '@statebloom/local-first';
+import {
+  createLocalStore,
+  plainSignalFactory,
+  type InspectionSnapshot,
+  StoreHandle,
+} from '@statebloom/local-first';
 import {
   entityIdsInLog,
   localStoreIntentLogSource,
@@ -18,6 +23,7 @@ const TASK_B = asEntityId('task-b');
 
 function seededStore() {
   return createLocalStore<Todo>({
+    signalFactory: plainSignalFactory,
     base: {
       [TASK_A]: { value: { title: 'A', status: 'todo' }, revision: 1 },
       [TASK_B]: { value: { title: 'B', status: 'todo' }, revision: 1 },

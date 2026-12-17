@@ -42,6 +42,64 @@ export default defineConfig({
 "Environment limitations" below). `setupFiles: ['@statebloom/testing/setup']` bare-imports the shims
 entry — its own module-load side effect installs every shim once, no explicit call needed.
 
+happy-dom has gaps of its own: it orders and counts some custom-element callbacks differently from
+the DOM specification, and it has no `ElementInternals`. Read "Where happy-dom differs from a
+browser" below before you test connect order, ARIA defaults or `:state()` hooks there.
+
+## Where happy-dom differs from a browser
+
+happy-dom 21 departs from the DOM specification in three ways that change the order or count of
+custom-element callbacks. A test that observes any of them can pass or fail for the wrong reason.
+
+1. It calls `connectedCallback` twice when it upgrades an element on connect: an element created
+   before its tag is defined and not yet in the document, defined, then appended.
+
+   ```ts
+   const el = document.createElement(tag); // undefined, disconnected
+   customElements.define(tag, Recorder);
+   document.body.append(el);
+   expect(connects).toBe(1); // happy-dom: 2
+   ```
+
+   An element already in the document when its tag is defined gets one call, as does one created
+   after the definition, which is what `mount(tag)` does after `defineView({ tag })`.
+
+2. It upgrades nested instances of one tag inner-first.
+
+   ```ts
+   document.body.innerHTML = `<${tag} id="outer"><${tag} id="inner"></${tag}></${tag}>`;
+   customElements.define(tag, Recorder); // expect(order).toEqual(['outer', 'inner']);
+   ```
+
+   happy-dom records `['inner', 'outer']`.
+
+3. It runs `connectedCallback` on an appended subtree's children before its root.
+
+   ```ts
+   root.append(child);
+   document.body.append(root);
+   expect(order).toEqual(['root', 'child']); // happy-dom: ['child', 'root']
+   ```
+
+happy-dom 21 also has no `attachInternals()`, so an element there has no `ElementInternals`. A
+`defineView` element's `host.ariaDefaults` (default `role` and ARIA states) and `host.cssStates`
+(`:state()` hooks) do nothing: the element renders, but a test cannot observe its default role or
+match `my-tag:state(open)`. jsdom has `attachInternals()`, so ARIA defaults work there, but it has no
+`CustomStateSet`, so `:state()` hooks need a real browser.
+
+How to choose:
+
+- A test whose assertions depend on connect order, upgrade order, or the number of
+  `connectedCallback` calls runs in jsdom (`/** @vitest-environment jsdom */` on line 1), which
+  follows the specification for all three.
+- A test of one element created after its tag is defined, connected once, or one that asserts only
+  the rendered result, is fine under happy-dom.
+- A test of a default role or ARIA state from `host.ariaDefaults` runs in jsdom or a real browser. A
+  test of a `:state()` hook runs in a real browser (Playwright, or Vitest's browser mode).
+- Neither simulation has a layout engine or real focus: test layout and focus in a real browser.
+- When a happy-dom test would need a workaround for one of the three (a guard against the second
+  `connectedCallback`, a simulated order), write it for jsdom or a real browser instead.
+
 ## The API
 
 ```ts
@@ -66,10 +124,14 @@ import {
 - **`freshTag(prefix = 'sb-test')`** — a registry-safe unique tag: `sb-test-1`,
   `sb-test-2`, … A module-level counter that skips tags already in `customElements`, so repeated calls never collide, even across `vi.resetModules()` and across
   many test cases in the same file.
-- **`mount(tag, opts?)`** — creates an element for `tag`, connects it to the DOM, and tracks it for
-  `cleanup()`. Returns a `MountHandle` (`{ el, unmount() }`).
+- **`mount(tag, opts?)`** / **`mount(Class, opts?)`** — creates an element for `tag`, or with
+  `new Class()` for a registered custom-element class, connects it to the DOM, and tracks it for
+  `cleanup()`. Returns a `MountHandle` (`{ el, unmount() }`). `el` is typed: the class's instance
+  type for `mount(Class)`, the `HTMLElementTagNameMap` entry for a tag listed there
+  (`mount('input').el` is an `HTMLInputElement`, and a tag you declare in that map gets your type),
+  and `HTMLElement` for any other tag.
 - **`mountElement(el, opts?)`** — same, for an element you already constructed (e.g. via
-  `document.createElement` plus some property assignments before connecting it).
+  `document.createElement` plus some property assignments before connecting it). `el` keeps its type.
 - **`cleanup()`** — removes every fixture mounted since the last cleanup, disconnecting each.
   Failure-safe: if one fixture's removal throws, the rest are still cleaned up. Safe to call twice.
 - **`registerAutoCleanup()`** — registers `cleanup()` against a global `afterEach` (Vitest's
@@ -188,19 +250,30 @@ pnpm add -D @testing-library/dom @testing-library/user-event
 ```ts
 import { within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import { defineView, html, signal } from '@statebloom/view';
 import { freshTag, mount } from '@statebloom/testing';
 
 it('increments via a real click', async () => {
   const tag = freshTag();
-  defineCounter(tag); // your component
+  defineView({
+    tag,
+    state: () => ({ count: signal(0) }),
+    template: ({ count }) =>
+      html`<button @click=${() => count.set(count() + 1)}>${count()}</button>`,
+  });
   const { el } = mount(tag);
   const user = userEvent.setup();
 
   const button = within(el).getByRole('button');
   await user.click(button);
-  expect(button).toHaveTextContent('1');
+  expect(button.textContent).toBe('1');
 });
 ```
+
+The assertion reads `textContent` with Vitest's own `expect`. Matchers such as `toHaveTextContent`
+come from `@testing-library/jest-dom`, a separate package with its own setup file; without it they
+are not defined.
 
 ### `axe-core`
 
@@ -214,7 +287,7 @@ import { freshTag, mount } from '@statebloom/testing';
 
 it('has no obvious accessibility violations', async () => {
   const tag = freshTag();
-  defineWidget(tag);
+  defineWidget(tag); // your component's function that calls defineView({ tag, … })
   const { el } = mount(tag);
 
   const results = await run(el);
@@ -260,8 +333,10 @@ None of these reproduce real browser behavior beyond attribute/state bookkeeping
   `contenteditable="inherit"` resolution does; it only reads the element's own attribute.
 
 If your test needs real layout, focus management, or inherited `contenteditable` resolution, that's
-a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test. For
-tab order and focus containment, see "Keyboard checks in a real browser" above.
+a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test. The
+shims add no `ElementInternals` and do not change happy-dom's callback order; see "Where happy-dom
+differs from a browser" above. For tab order and focus containment, see "Keyboard checks in a real
+browser" above.
 
 ## Checking an app in one command: `statebloom-verify`
 

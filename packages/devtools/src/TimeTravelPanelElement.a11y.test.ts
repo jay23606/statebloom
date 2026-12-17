@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineElement, tag } from '@statebloom/view';
 import { asEntityId } from '@statebloom/core';
-import { createLocalStore } from '@statebloom/local-first';
+import { createLocalStore, plainSignalFactory } from '@statebloom/local-first';
 import { localStoreIntentLogSource, type IntentLogSource } from './intent-log-source.js';
 import { TimeTravelPanelElement } from './TimeTravelPanelElement.js';
 
@@ -19,6 +19,7 @@ const TASK_A = asEntityId('task-a');
 /** A local store with 3 recorded intents, so the slider ranges over [0, 3]. */
 function fourStepSource(): IntentLogSource {
   const store = createLocalStore<Todo>({
+    signalFactory: plainSignalFactory,
     base: { [TASK_A]: { value: { status: 'todo' }, revision: 1 } },
   });
   store.update(TASK_A, { status: 's1' });

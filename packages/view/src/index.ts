@@ -209,7 +209,9 @@ export {
 // animated primitive/view runs through, so no consumer imports `motion` directly (as
 // AnchorController does for floating-ui). Also the AnimatePresence-equivalent enter/exit controller
 // (exit animation completes before DOM removal) that delegates to it, the shared timing constants,
-// and the Motion One type surface consumers need.
+// and the keyframe/transition/gesture types consumers need. Those types are StateBloom's own, not
+// re-exports of Motion's, so importing this barrel never type-checks Motion's `.d.ts` files (which
+// fail under `skipLibCheck: false`; `lib-check.test.ts`).
 export {
   AnimationController,
   DEFAULT_SPRING_BOUNCE,
@@ -219,13 +221,19 @@ export {
   MOTION_EASE_STANDARD,
   defaultAnimationEngine,
   springTransition,
+  type AnimationBezier,
   type AnimationControllerOptions,
+  type AnimationEasing,
   type AnimationEngine,
   type AnimationHandle,
+  type AnimationKeyframeValue,
   type AnimationOptions,
   type AnimationPlaybackControls,
+  type AnimationValueKeyframes,
   type DOMKeyframesDefinition,
+  type OnHoverEndEvent,
   type OnHoverStartEvent,
+  type OnPressEndEvent,
   type OnPressStartEvent,
   type SpringConfig,
 } from './animation-controller.js';

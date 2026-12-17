@@ -20,15 +20,17 @@
 // Reactivity without a `@statebloom/view` dependency. Signals live only in `@statebloom/view`, which
 // `@statebloom/local-first` must not depend on (it would invert the layering and pull
 // lit-html/motion into the zero-infrastructure tier). So the store inverts the dependency: it holds
-// its current log in one injected `WritableSignal`, created via an optional `SignalFactory` the
+// its current log in one injected `WritableSignal`, created via the required `SignalFactory` the
 // caller supplies. A consumer that injects `@statebloom/view`'s `signal` gets signals-reactive
 // projections: a `computed`/`effect` that calls `store.project(id)` reads that signal and re-runs on
 // the next `update`, because `project` reads through the same signal `update` writes to.
 // `@statebloom/local-first` itself stays signal-library-agnostic: the structural
 // `WritableSignal`/`SignalFactory` types below are defined here and match `@statebloom/view`'s
-// `signal`. When no factory is injected the store falls back to a trivial non-tracking holder, and
-// a plain `subscribe(listener)` is always available for non-signals consumers. An example with the
-// real `signal`, where a computed re-runs on dispatch, is examples/devtools-demo/src/local-store-todo.ts.
+// `signal`. The factory is required, not defaulted: a default non-tracking holder made a store whose
+// `project()` a `computed` or a `defineView` template could read and never see change, with no
+// error (#67). A consumer without signals passes `plainSignalFactory` by name and reacts through
+// `subscribe(listener)`, which every store has. An example with the real `signal`, where a computed
+// re-runs on dispatch, is examples/devtools-demo/src/local-store-todo.ts.
 
 import { asIntentId, type EntityId, type IntentId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
@@ -93,9 +95,10 @@ export interface LocalStoreOptions<V extends object> {
    *  or pending, a later step that no longer shows (superseded, rejected) goes instead; with none,
    *  the history stays over the limit until one settles. Default: every step is kept. */
   readonly historyLimit?: number;
-  /** Optional reactive-cell factory (inject `@statebloom/view`'s `signal` for signals-reactive projections).
-   *  When omitted, a trivial non-tracking holder is used and reactivity is available via `subscribe`. */
-  readonly signalFactory?: SignalFactory;
+  /** The reactive-cell factory the store keeps its log in. Pass `@statebloom/view`'s `signal` so a
+   *  `computed`, `effect` or `defineView` template that reads `project()` re-runs on the next write.
+   *  Without signals, pass {@link plainSignalFactory} and react through `subscribe`. */
+  readonly signalFactory: SignalFactory;
 }
 
 export interface LocalStore<V extends object> {
@@ -137,17 +140,18 @@ export interface LocalStore<V extends object> {
    *  ranges over `[0, stepCount()]`. */
   stepCount(): number;
   /** Subscribe to log changes (fires after every `update`/`dispatch` with the new log). Returns an
-   *  unsubscribe. Always available, whether or not a `signalFactory` was injected. */
+   *  unsubscribe. Works with any `signalFactory`, including {@link plainSignalFactory}. */
   subscribe(listener: (log: IntentLog<V>) => void): () => void;
   /** The one-line ergonomic path: append + submit an optimistic change to `entityId`, auto-assigning a
    *  monotonic id/ts and defaulting the audit label + expected revision. Returns the intent id. */
   update(entityId: EntityId, change: Partial<V>, meta?: LocalStoreUpdateMeta): IntentId;
 }
 
-/** A trivial, non-tracking {@link SignalFactory}: a plain holder used when the caller injects none. It
- *  satisfies the `WritableSignal` shape (read via call, write via `.set`) but has no dependency
- *  tracking; reactivity for such a store is delivered through `subscribe` instead. */
-const plainSignalFactory: SignalFactory = <T>(initial: T): WritableSignal<T> => {
+/** A non-tracking {@link SignalFactory} for a store used without signals: a plain holder with the
+ *  `WritableSignal` shape (read via call, write via `.set`) and no dependency tracking. A `computed`,
+ *  `effect` or template that reads such a store's `project()` does not re-run when it changes; use
+ *  `subscribe` instead, or pass `@statebloom/view`'s `signal`. */
+export const plainSignalFactory: SignalFactory = <T>(initial: T): WritableSignal<T> => {
   let current = initial;
   const read = (() => current) as WritableSignal<T>;
   read.set = (next: T) => {
@@ -162,14 +166,19 @@ const plainSignalFactory: SignalFactory = <T>(initial: T): WritableSignal<T> => 
  * no reconciliation logic of its own. Entity-agnostic: `V` is any row value; the concrete entity
  * type (a todo, a bookmark, …) lives in the consumer, never here.
  */
-export function createLocalStore<V extends object>(
-  options: LocalStoreOptions<V> = {}
-): LocalStore<V> {
-  const makeSignal = options.signalFactory ?? plainSignalFactory;
+export function createLocalStore<V extends object>(options: LocalStoreOptions<V>): LocalStore<V> {
+  // The type requires it; this names the fix for a caller without TypeScript (a no-build page).
+  if (typeof options?.signalFactory !== 'function') {
+    throw new TypeError(
+      "createLocalStore: pass `signalFactory`: `signal` from '@statebloom/view' for a store that " +
+        "templates and computeds re-read, or `plainSignalFactory` from '@statebloom/local-first' " +
+        'for a store you read through subscribe().'
+    );
+  }
   const initial = createLog<V>(options.base);
   // The store's one piece of reactive state: the current log. `project` reads it (so a real signal
   // tracks); `dispatch` writes it via `.set` (so a real signal notifies).
-  const state: WritableSignal<IntentLog<V>> = makeSignal(initial);
+  const state: WritableSignal<IntentLog<V>> = options.signalFactory(initial);
   // The same log, untracked. The write paths read this one, so `update`/`dispatch` called inside an
   // `effect`, a `computed` or a `defineView` `state()` neither subscribes it to the log nor reports
   // a top-level signal read (SB203). `commit` sets both.

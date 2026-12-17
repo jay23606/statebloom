@@ -15,7 +15,7 @@ import {
   uninstallDefineViewHotReload,
 } from './define-view-hmr.js';
 
-const freshTag = (): string => statebloomFreshTag('sb-test-view');
+const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
 /** The terminal `addDisposer` teardown runs at the end of the microtask (a DOM move is a
  * synchronous disconnect + reconnect, so it must not be terminal). Let it run. */

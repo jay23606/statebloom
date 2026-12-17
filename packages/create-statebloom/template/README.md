@@ -92,9 +92,10 @@ the behavior it's tested against.
 ## The `createLocalStore` round-trip
 
 `src/todo-store.ts` shows StateBloom's other half: an in-memory, append-only intent log with no
-sync/Postgres/worker required — "time-travel your todo app in ~20 lines". Injecting
-`@statebloom/view`'s real `signal` makes every projection genuinely signals-reactive: a `computed`
-over `store.project(id)` re-runs on every `update`, with no manual subscription wiring.
+sync/Postgres/worker required — "time-travel your todo app in ~20 lines". `signalFactory` is a
+required option: passing `@statebloom/view`'s `signal` makes every projection signals-reactive, so a
+`computed` over `store.project(id)` re-runs on every `update`, with no manual subscription wiring.
+(`plainSignalFactory` from `@statebloom/local-first` is for a store read only through `subscribe()`.)
 
 ```ts
 const store = createLocalStore<Todo>({ signalFactory: signal });
