@@ -241,12 +241,22 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
 - A refusal that is not a conflict (a 4xx or 5xx other than the retryable statuses) reverts the
   overlay and is recorded as a reject until `acknowledgeReject` (`intent/coordinator.test.ts`,
   "surfaces a plain reject"). A retryable status (408, 429, 502, 503, 504) keeps the overlay and
-  requeues the write; the coordinator re-flushes automatically up to `DEFAULT_RETRY_ATTEMPT_CAP`
-  (3) times, after which the write stays queued until the next flush (`intent/bindings.test.ts`,
-  "408/429/502/503/504 -> retry"; `intent/coordinator.test.ts`, "requeues on a retry verdict (load
-  shed), preserving the optimistic overlay, and auto-replays after the scheduled delay" and "stops
-  auto-scheduling once the retry attempt cap is reached, but keeps the intent queued (not
-  rejected)").
+  requeues the write. That write waits out the server's delay, then the coordinator flushes it
+  again; a flush that runs sooner does not send it, and goes on with other entities' writes
+  (`intent/bindings.test.ts`, "408/429/502/503/504 -> retry"; `intent/coordinator.test.ts`,
+  "requeues on a retry verdict (load shed), preserving the optimistic overlay, and auto-replays
+  after the scheduled delay" and "waits out a retry verdict before sending it again, even when
+  another flush runs first").
+- A write that fails `DEFAULT_RETRY_ATTEMPT_CAP` (3) times, by retry verdicts or by a submit that
+  throws in a flush in which the server answered another write, is listed by `listRejects` with
+  `reason` `'unanswered'`, beside the plain rejects (`reason` `'refused'`). It stays queued and its
+  overlay stays, the later writes to its entity wait behind it (it was sent, so even a write over
+  every field it wrote does not replace it), and no flush sends it until the user chooses: `retryUnanswered` sends it again with its attempts reset, `discardUnanswered` drops
+  it and reverts its overlay. `acknowledgeReject` does not drop it. In a worker, the store handle's
+  `retryUnanswered` and `discardUnanswered` send requests of those kinds, which the store core
+  passes to its coordinator. The unanswered state is kept in memory only: its row stays `pending`, so after a reload the
+  write is queued again, sent by the next flush, and listed again if it reaches the cap again
+  (`intent/coordinator.test.ts`, suite "a write that keeps failing").
 - Between two queued local writes to one entity, a later write replaces an earlier one only when it
   writes every key the earlier one wrote and the earlier one was never sent. Otherwise both stay
   queued, in order, each with its own `expectedRevision` (`intent/machine.ts`, `supersededBy`;
@@ -396,10 +406,15 @@ so it never alters an existing table. It stamps the version and a hash of the DD
 - Reads and writes go to the local PGlite store, so they need no network. An emitted intent is
   persisted before `emit` resolves (`intent/coordinator.test.ts`, "runs command → intent → ack →
   sync-back → GC, persisting each transition").
-- If `submit` throws, the intent returns to `queued`, the batch stops, and the error goes to
-  `onSubmitError`. The next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending
-  intent when the transport fails, then replays it on the next flush"). Its row in `intents` stays
-  `pending`, the status the next boot reads as "sent before", as it does after a retryable status.
+- If `submit` throws, the intent returns to `queued`, the error goes to `onSubmitError`, and the
+  flush goes on with other entities' writes; later writes to the same entity wait behind it. The
+  next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending intent when the
+  transport fails, then replays it on the next flush" and "sends the other entity in the same flush
+  and holds the later write to its own entity"). Its row in `intents` stays `pending`, the status
+  the next boot reads as "sent before", as it does after a retryable status. A throw counts toward
+  the retry cap only in a flush in which the server answered another write, so a write is not
+  listed as unanswered for having been made offline ("does not count a throw while every submit of
+  the flush throws: an offline write is never surfaced").
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits
   (`intent/bindings.test.ts`, "sends the create before the edit after a reload, and both confirm"
   and "replays same-millisecond edits in emit order after a reload"). A write that was in flight

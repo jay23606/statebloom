@@ -19,7 +19,7 @@
 // The HTTP transport is an injected `send` so this stays testable headless and the app supplies the
 // real fetch adapter (auth headers, base URL); HTTP never leaks into the store core.
 
-import type { EntityId, WorkspaceId } from '@statebloom/core';
+import type { EntityId, IntentId, WorkspaceId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
 import type { PgliteEngine } from '../engine.js';
 import type { RowChange, SyncSink } from '../sync/sync-source.js';
@@ -443,6 +443,12 @@ export interface BootCoordinatorOptions<V extends object> {
    * the rehydrate left it. Absent: the outcome is not reported; the quarantine can still be read.
    */
   onBootReport?: (report: BootReport) => void;
+  /** Passed on as {@link CoordinatorOptions.onSubmitError}. Absent: a submit's error is dropped. */
+  onSubmitError?: (intentId: IntentId, error: unknown) => void;
+  /**
+   * Passed on as {@link CoordinatorOptions.retryAttemptCap}. Absent: `DEFAULT_RETRY_ATTEMPT_CAP`.
+   */
+  retryAttemptCap?: number;
   /**
    * Schedules the coordinator's delayed load-shed re-flush; passed on as
    * {@link CoordinatorOptions.scheduleRetry}. Absent: `setTimeout`.
@@ -507,6 +513,8 @@ export async function bootCoordinator<V extends object>(
     submit,
     base,
     onBootReport,
+    onSubmitError,
+    retryAttemptCap,
     scheduleRetry,
     schema,
     takeOver,
@@ -551,6 +559,8 @@ export async function bootCoordinator<V extends object>(
     submit,
     initial: log,
     workspaceId,
+    ...(onSubmitError ? { onSubmitError } : {}),
+    ...(retryAttemptCap === undefined ? {} : { retryAttemptCap }),
     ...(scheduleRetry ? { scheduleRetry } : {}),
     ...(trace ? { trace } : {}),
   });

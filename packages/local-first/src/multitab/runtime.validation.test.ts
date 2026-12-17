@@ -142,6 +142,8 @@ const REQUESTS = {
   flush: { kind: 'flush' },
   resolveConflict: { intentId: 'i-1', kind: 'resolveConflict' },
   acknowledgeReject: { intentId: 'i-1', kind: 'acknowledgeReject' },
+  retryUnanswered: { intentId: 'i-1', kind: 'retryUnanswered' },
+  discardUnanswered: { intentId: 'i-1', kind: 'discardUnanswered' },
   inspect: { kind: 'inspect' },
   replay: { intentId: 'i-1', kind: 'replay' },
   dispose: { kind: 'dispose' },

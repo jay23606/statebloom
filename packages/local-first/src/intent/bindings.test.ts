@@ -451,6 +451,49 @@ describe('bootCoordinator', () => {
     await coordinator.flush();
     expect(scheduleRetry).toHaveBeenCalledWith(expect.any(Function), 7);
   });
+
+  it('hands onSubmitError and retryAttemptCap to the coordinator it boots', async () => {
+    const empty = async () => ({ rows: [] });
+    const engine: PgliteEngine = {
+      close: async () => {},
+      exec: async () => {},
+      query: empty,
+      transaction: (fn) => fn({ copyFrom: async () => {}, exec: async () => {}, query: empty }),
+    };
+    const poison = asIntentId('aaaaaaaa-1111-4111-8111-111111111111');
+    const unsendable = new TypeError('Do not know how to serialize a BigInt');
+    const reported: unknown[] = [];
+    const coordinator = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      onSubmitError: (intentId, error) => reported.push([intentId, error]),
+      retryAttemptCap: 1,
+      submit: {
+        submit: async (intent) => {
+          if (intent.id === poison) throw unsendable;
+          return { type: 'ack', serverRevision: 2, rebaseSiblings: true };
+        },
+      },
+      workspaceId: asWorkspaceId('22222222-2222-4222-8222-222222222222'),
+    });
+    const write = (id: string, entityId: string) => ({
+      id: asIntentId(id),
+      entityId: asEntityId(entityId),
+      change: { status: 'done' },
+      expectedRevision: 1,
+      auditLabel: 'task.status.update',
+      ts: 1,
+    });
+    await coordinator.emit(write(poison, TASK));
+    await coordinator.emit(write('bbbbbbbb-1111-4111-8111-111111111111', 'other-task'));
+    await coordinator.flush();
+
+    expect(reported).toEqual([[poison, unsendable]]);
+    // One failed attempt, while the server answered the other write, reaches a cap of 1.
+    expect(coordinator.listRejects()).toEqual([
+      expect.objectContaining({ intentId: poison, reason: 'unanswered' }),
+    ]);
+  });
 });
 
 // The durable log is rehydrated in `ts` order, not heap order. Every status UPDATE moves a row in

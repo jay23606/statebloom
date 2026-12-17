@@ -130,6 +130,11 @@ export interface ProjectionReader {
 export interface WritePath {
   /** Durably acknowledge a surfaced plain reject once its notice has shown. */
   acknowledgeReject(intentId: string): void; // parse-once-exempt: postMessage wire boundary
+  /**
+   * The user's choice to drop a write surfaced as unanswered: the worker's coordinator removes it
+   * and reverts its overlay (`WritePathCoordinator.discardUnanswered`).
+   */
+  discardUnanswered(intentId: string): void; // parse-once-exempt: postMessage wire boundary
   /** Command to intent: enqueue an optimistic write through the worker-hosted coordinator. */
   emit(spec: WireNewIntent): void;
   /**
@@ -140,6 +145,11 @@ export interface WritePath {
   flush(): void;
   /** Clear a surfaced conflict by its intent id once the user has decided. */
   resolveConflict(intentId: string): void; // parse-once-exempt: postMessage wire boundary
+  /**
+   * The user's choice to send a write surfaced as unanswered again
+   * (`WritePathCoordinator.retryUnanswered`); the next {@link flush} sends it.
+   */
+  retryUnanswered(intentId: string): void; // parse-once-exempt: postMessage wire boundary
 }
 
 /** Admin/lifecycle role: worker teardown, eviction, leadership/liveness seams, and auth. */
@@ -746,6 +756,12 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       },
       acknowledgeReject(intentId) {
         send('store', { kind: 'acknowledgeReject', intentId });
+      },
+      retryUnanswered(intentId) {
+        send('store', { kind: 'retryUnanswered', intentId });
+      },
+      discardUnanswered(intentId) {
+        send('store', { kind: 'discardUnanswered', intentId });
       },
       setAuth(auth) {
         send('store', { kind: 'setAuth', ...auth });

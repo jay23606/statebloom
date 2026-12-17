@@ -669,7 +669,8 @@ describe('the write path', () => {
       }),
     ]);
 
-    // A flush takes the first intent at 150; its submit fails at 155 and puts it back.
+    // A flush takes the first intent at 150; its submit fails at 155 and puts it back. The flush
+    // goes on to the other two entities, whose submits fail at 160 and 165.
     now = 150;
     await coordinator.flush();
 
@@ -684,9 +685,13 @@ describe('the write path', () => {
       ['intent/queued', 120, 3],
       ['intent/queued', 150, 2],
       ['intent/queued', 155, 3],
+      ['intent/queued', 155, 2],
+      ['intent/queued', 160, 3],
+      ['intent/queued', 160, 2],
+      ['intent/queued', 165, 3],
     ]);
-    expect(resourceUsage(buffer.all(), { from: 100, to: 160, resources })).toEqual([
-      expect.objectContaining({ waitMs: 50, errors: 1, queueLength: 3, maxQueueLength: 3 }),
+    expect(resourceUsage(buffer.all(), { from: 100, to: 170, resources })).toEqual([
+      expect.objectContaining({ waitMs: 135, errors: 3, queueLength: 3, maxQueueLength: 3 }),
     ]);
   });
 

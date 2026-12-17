@@ -138,6 +138,11 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   traced({ intentId: z.string(), kind: z.literal('resolveConflict') }),
   // Durably acknowledge a surfaced plain reject once the UI has shown its notice.
   traced({ intentId: z.string(), kind: z.literal('acknowledgeReject') }),
+  // The user's choice for a write surfaced as unanswered (the coordinator's `listRejects`, `reason`
+  // `'unanswered'`): send it again, or drop it and revert its overlay. The store core calls the
+  // coordinator's `retryUnanswered` or `discardUnanswered`.
+  traced({ intentId: z.string(), kind: z.literal('retryUnanswered') }),
+  traced({ intentId: z.string(), kind: z.literal('discardUnanswered') }),
   // Dev inspection: pull a redacted snapshot; replay re-emits an intent worker-side.
   traced({ kind: z.literal('inspect') }),
   traced({ intentId: z.string(), kind: z.literal('replay') }),

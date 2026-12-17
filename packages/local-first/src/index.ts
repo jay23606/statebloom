@@ -137,6 +137,8 @@ export {
   type CoordinatorOptions,
   type IntentRetrying,
   type IntentSubmitPort,
+  type RejectReason,
+  type SurfacedReject,
   type WritePathCoordinator,
 } from './intent/coordinator.js';
 
