@@ -14,6 +14,10 @@
 // the CSP (or, for a style element, `'unsafe-inline'`), so a page that grows an inline script cannot
 // ship under a policy that blocks it.
 //
+// Every docs page (each built HTML file outside gallery/, which is its own app with its own skip
+// link) must also keep its bypass block: the first focusable element in <body> is an `<a
+// href="#main">`, and the page has a `<main id="main" tabindex="-1">` for it to land on (SC 2.4.1).
+//
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
 // Exit: 0 every expected file is present and non-empty and the headers cover the pages; 1 a file is
@@ -128,6 +132,40 @@ function htmlFiles(dir) {
   });
 }
 
+const FOCUSABLE_TAG =
+  /<(?:a|button|input|select|textarea|summary|iframe|audio|video)\b[^>]*>|<[a-z][^>]*\stabindex\s*=\s*["']?\d[^>]*>/i;
+
+const attribute = (tag, name) =>
+  new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')
+    .exec(tag)
+    ?.slice(1)
+    .find((value) => value !== undefined);
+
+/** The bypass-block problems of one built docs page, as messages without the page prefix. */
+function bypassProblems(html) {
+  const problems = [];
+  const bodyAt = html.search(/<body\b[^>]*>/i);
+  const body = bodyAt < 0 ? html : html.slice(bodyAt);
+  const first = FOCUSABLE_TAG.exec(body)?.[0];
+  if (!first || !/^<a\b/i.test(first) || attribute(first, 'href') !== '#main')
+    problems.push(
+      'the first focusable element in <body> is not the skip link (`<a href="#main">`).'
+    );
+  const main = /<main\b[^>]*>/i.exec(body)?.[0];
+  if (!main || attribute(main, 'id') !== 'main' || attribute(main, 'tabindex') !== '-1')
+    problems.push('there is no `<main id="main" tabindex="-1">` for the skip link to target.');
+  return problems;
+}
+
+/** The bypass-block problems of every docs page under `dist`, as messages. */
+function pageProblems(dist) {
+  return htmlFiles(dist).flatMap((file) => {
+    const page = file.slice(dist.length + 1);
+    if (page.startsWith('gallery/')) return [];
+    return bypassProblems(readFileSync(file, 'utf8')).map((problem) => `${page}: ${problem}`);
+  });
+}
+
 /** The policy violations in dist/_headers and the pages under `dist`, as messages. */
 function headerProblems(dist) {
   const headersPath = join(dist, '_headers');
@@ -206,16 +244,16 @@ function main(argv) {
       console.log(`OK ${label}`);
     }
   }
-  const problems = headerProblems(dist);
+  const problems = [...headerProblems(dist), ...pageProblems(dist)];
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header or inline-content problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content or skip-link problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, and the security headers cover every page.'
+    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, and every page has its skip link and main target.'
   );
   return 0;
 }

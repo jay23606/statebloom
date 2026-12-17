@@ -141,6 +141,57 @@ describe('member picker — stage 3 (ejected element + mount* + configuration)',
     expect(selectedName).toBe(MEMBERS[0]?.name);
   });
 
+  function mountWithSelection(): { el: Element; selected: string[] } {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const selected: string[] = [];
+    mountMemberPicker(container, {
+      members: MEMBERS,
+      onSelect: (member) => selected.push(member.name),
+    });
+    const el = container.querySelector(MEMBER_PICKER_STAGE3_TAG);
+    if (!el) throw new Error('member picker element not mounted');
+    return { el, selected };
+  }
+
+  function press(target: Element, key: string): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it.each(['Enter', ' '])(
+    'invokes onSelect with the focused member when %j is pressed, like a click',
+    (key) => {
+      const { el, selected } = mountWithSelection();
+      const options = el.querySelectorAll('[data-testid="member-picker-option"]');
+
+      press(options[0]!, 'ArrowDown');
+      press(options[1]!, key);
+      expect(selected).toEqual([MEMBERS[1]?.name]);
+    }
+  );
+
+  it('selects from the filtered list: the keyboard picks the member shown, not the one at that index in the full list', () => {
+    const { el, selected } = mountWithSelection();
+    typeQuery(el, 'hopper');
+    const options = el.querySelectorAll('[data-testid="member-picker-option"]');
+    expect(options.length).toBe(1);
+
+    press(options[0]!, 'Enter');
+    expect(selected).toEqual(['Grace Hopper']);
+  });
+
+  it('does not select again while Enter is held down', () => {
+    const { el, selected } = mountWithSelection();
+    const option = el.querySelector('[data-testid="member-picker-option"]')!;
+    option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    option.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, repeat: true })
+    );
+    expect(selected).toEqual([MEMBERS[0]?.name]);
+  });
+
   it('tears down cleanly via the mount* disposer', () => {
     const container = document.createElement('div');
     document.body.append(container);

@@ -129,6 +129,39 @@ it behaves the same in this monorepo and in an adopter's project.
 a call already routed through `defineElement` are the `valid` (non-firing) fixtures; a literal-tag bare
 `customElements.define(...)` call is the `invalid` (firing) fixture.
 
+### `click-on-non-interactive` (ast-grep, `rules/click-on-non-interactive.yml`)
+
+**Pattern doc:** the [Keyboard interaction](https://docs.statebloom.dev/accessibility/#keyboard) section of
+the accessibility guide, and WCAG 2.1.1 (Keyboard).
+
+A `@click` binding on a `<div>`, `<li>`, `<span>`, `<article>` or any other element that is not
+focusable does nothing for a keyboard or switch user: the element takes no focus and no Enter or Space
+press. The rule reports an `@click=` in an `html`/`raw` template whose opening tag
+
+- is not natively interactive (`button`, `input`, `select`, `textarea`, `summary`, `label`, `details`,
+  `option`, `optgroup`, `audio`, `video`, `iframe`, `embed`, `object`, `datalist`), and
+- has none of `role`, `tabindex`, `href` or a key handler (`@keydown`, `@keyup`, `@keypress`) anywhere
+  in the same tag, before or after the `@click`, including across `${...}` interpolations.
+
+An `<a>` without an `href` is reported; an `<a href>` is not. A custom element (`<sb-card>`) is never
+reported, since it may be focusable on its own. The fix is a `<button>` (or an `<a href>` for
+navigation). For another element, a `role` with `tabindex="0"` and a key handler for Enter and Space
+makes it operable; the rule accepts any one of those attributes and does not check that they agree.
+
+Severity is `warning`: a click handler on a static element is sometimes a mouse-only shortcut whose
+keyboard path is elsewhere (a row that also holds the same action as a button). Put
+`// ast-grep-ignore: click-on-non-interactive` on the line above the template to keep one. Like
+`inert-key-attribute`, the rule reads the template's literal text pieces with regexes, because ast-grep
+does not parse the markup. A tag whose name is itself interpolated (`<${tag} @click=...>`) is not
+read, and an attribute value that contains text shaped like an attribute (`title="role=x"`) can hide a
+tag. The rule has no SB code.
+
+**Tested via `ast-grep test`** (`rule-tests/click-on-non-interactive-test.yml` +
+`rule-tests/__snapshots__/`): `valid` cases are the native interactive elements, a role, tabindex or key
+handler in the tag in every position (including across interpolations), a custom element and a
+`role` on a neighbouring tag; `invalid` cases are static elements with a `@click`, with and without an
+interpolation before it.
+
 ### Runtime-footgun rules (ast-grep, `rules/<rule>.yml`)
 
 **Pattern doc:** the public [diagnostics page](https://docs.statebloom.dev/diagnostics/). Each

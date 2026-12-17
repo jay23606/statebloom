@@ -263,9 +263,10 @@ defineView({
   },
   state: () => ({}),
   template: (_state, { user, roles, onSelect, footer }) => html\`
-    <article @click=\${() => onSelect()(user().name)}>
+    <article>
       <h3>\${user().name}</h3>
       <p>\${roles().join(', ')}</p>
+      <button type="button" @click=\${() => onSelect()(user().name)}>Select</button>
       \${footer()}
     </article>
   \`,

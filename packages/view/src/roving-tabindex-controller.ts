@@ -24,6 +24,14 @@ export interface RovingTabindexOptions {
   container: () => HTMLElement | null;
   /** The focusable items, in DOM order; each gets `role="option"` + managed tabindex/aria-selected. */
   items: () => HTMLElement[];
+  /**
+   * Called when Enter or Space is pressed on an item (the keyboard counterpart of a click on it),
+   * with that item and its index. It fires once per press, not on key repeat. With this option set,
+   * the controller also cancels the key's default (Space would otherwise scroll the page); without
+   * it, Enter and Space are left alone. A key pressed in an element nested inside an item (a button
+   * in the row, say) belongs to that element and does not activate the item.
+   */
+  onActivate?: (index: number, item: HTMLElement) => void;
   /** Notified after the active item changes (keyboard move). Not called for the initial application. */
   onActiveChange?: (index: number, item: HTMLElement) => void;
 }
@@ -32,7 +40,8 @@ export interface RovingTabindexOptions {
  * Manages roving-tabindex focus (arrow-key navigation) over a set of items as a listbox. On connect it applies the listbox
  * roles and the initial tabindex/aria-selected state (item 0 active); it handles ArrowUp/ArrowDown to
  * move the active item and Home/End to jump to the ends, clamping at the bounds (no wrap, as a
- * deterministic default; a consumer wanting wrap can layer it via `onActiveChange`). Each move updates
+ * deterministic default; a consumer wanting wrap can layer it via `onActiveChange`). With `onActivate`
+ * set, Enter and Space on an item call it, so an item selected by click is selectable by keyboard too. Each move updates
  * `tabindex`/`aria-selected` and moves real DOM focus to the newly-active item. The keydown listener
  * is attached in `hostConnected` and detached in `hostDisconnected`, like every other controller.
  *
@@ -136,9 +145,24 @@ export class RovingTabindexController implements ReactiveController {
     if (index !== -1) this.applyActive(index, false);
   };
 
+  /** Enter or Space on an item itself: report it through `onActivate`, once per press. */
+  private handleActivationKey(event: KeyboardEvent, items: HTMLElement[]): void {
+    const { onActivate } = this.options;
+    if (!onActivate || event.ctrlKey || event.metaKey || event.altKey) return;
+    const index = items.indexOf(event.target as HTMLElement);
+    const item = items[index];
+    if (!item) return; // a nested control or the container itself: not an activation of an item
+    event.preventDefault(); // Space would scroll, Enter would submit a surrounding form
+    if (!event.repeat) onActivate(index, item);
+  }
+
   private readonly handleKeydown = (event: KeyboardEvent): void => {
     const items = this.options.items();
     if (items.length === 0) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      this.handleActivationKey(event, items);
+      return;
+    }
     const last = items.length - 1;
     const current = this.resolveActiveIndex(); // start from the active item's current place
     let next: number;

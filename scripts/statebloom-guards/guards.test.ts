@@ -385,14 +385,14 @@ describe('docs-site-build-output', () => {
   const headersFile = (csp = CSP, extra = '') =>
     `/*\n  Content-Security-Policy: ${csp}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${extra}`;
   const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
-  const page = (body: string) => `<!doctype html><html><body>${body}</body></html>\n`;
+  const page = (body: string) =>
+    `<!doctype html><html><body><a class="skip" href="#main">Skip to content</a><header><nav><a href="/">Home</a></nav></header><main id="main" tabindex="-1">${body}</main></body></html>\n`;
   const built = () =>
     Object.fromEntries(
       [
         'llms.txt',
         'llms-full.txt',
         'sitemap-index.xml',
-        '404.html',
         'gallery/index.html',
         ...[
           ...MIRRORS,
@@ -409,7 +409,10 @@ describe('docs-site-build-output', () => {
         ].map((s) => `${s}.md`),
       ]
         .map((f) => [`site/dist/${f}`, 'content\n'])
-        .concat([['site/dist/_headers', headersFile()]])
+        .concat([
+          ['site/dist/_headers', headersFile()],
+          ['site/dist/404.html', page('Not found')],
+        ])
     );
   const withPage = (html: string, headers = headersFile()) => ({
     ...built(),
@@ -471,6 +474,54 @@ describe('docs-site-build-output', () => {
     ]);
     expect(handler.status).toBe(1);
     expect(handler.out).toContain('event-handler attribute');
+  });
+
+  describe('bypass block', () => {
+    const run = (html: string) =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/a/index.html': html }),
+      ]);
+    const skip = '<a class="skip" href="#main">Skip to content</a>';
+    const main = '<main id="main" tabindex="-1">x</main>';
+
+    it('passes a page whose first focusable is the skip link, with attributes in any order', () => {
+      const html = `<html><body data-x="1"><a data-astro-cid-1 href='#main' class="skip">Skip</a><nav><a href="/">Home</a></nav><main tabindex=-1 id=main>x</main></body></html>`;
+      expect(run(html).status).toBe(0);
+    });
+
+    it('does not check the gallery, which is its own app', () => {
+      const files = { ...built(), 'site/dist/gallery/index.html': '<body><main>x</main></body>' };
+      expect(guard('docs-site-build-output', ['--root', fixture(files)]).status).toBe(0);
+    });
+
+    it.each([
+      ['has no skip link', `<body><nav><a href="/">Home</a></nav>${main}</body>`],
+      ['puts a link before it', `<body><a href="/">Home</a>${skip}${main}</body>`],
+      ['puts a button before it', `<body><button>Menu</button>${skip}${main}</body>`],
+      ['points it at another target', `<body><a href="#content">Skip</a>${main}</body>`],
+    ])('fails a page that %s', (_name, html) => {
+      const result = run(html);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: the first focusable element in <body>');
+    });
+
+    it.each([
+      ['has no main', `<body>${skip}<div>x</div></body>`],
+      ['has a main without the id', `<body>${skip}<main tabindex="-1">x</main></body>`],
+      ['has a main that cannot take focus', `<body>${skip}<main id="main">x</main></body>`],
+    ])('fails a page that %s', (_name, html) => {
+      const result = run(html);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: there is no `<main id="main" tabindex="-1">`');
+    });
+
+    it('fails the 404 page as well', () => {
+      const files = { ...built(), 'site/dist/404.html': '<body><main>x</main></body>' };
+      const result = guard('docs-site-build-output', ['--root', fixture(files)]);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('404.html: the first focusable element');
+    });
   });
 
   it('fails when a security header or a CSP directive is missing or weakened', () => {
