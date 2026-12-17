@@ -15,7 +15,10 @@ html\`<a href=\${userUrl}>profile</a>\`;
 const safe = /^https?:\\/\\//.test(userUrl) ? userUrl : '#';
 html\`<a href=\${safe}>profile</a>\`;`;
 ---
-<DocsLayout title="Security model">
+<DocsLayout
+  title="Security model"
+  description="What html and render escape and what they leave to you, how projected content is handled, the escape hatches and how to report a vulnerability."
+>
   <h1>Security model of <code>html</code> and <code>render</code></h1>
 
   <p>

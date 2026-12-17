@@ -14,7 +14,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 // minimal example each and links to the ADR as the canonical, normative source. This page restates
 // nothing the ADR states normatively; it is the teaching layer above it.
 ---
-<DocsLayout title="Content & Slots">
+<DocsLayout
+  title="Content & Slots"
+  description="How StateBloom passes content between a component's tags without slots: the inputs.content contract, which composition mechanism to use and when."
+>
   <h1>Content & Slots</h1>
 
   <p>

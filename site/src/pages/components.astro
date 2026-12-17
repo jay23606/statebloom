@@ -44,7 +44,10 @@ import { loadGalleryKeys } from '../../scripts/lib/gallery-keys.mjs';
 // `astro build` and `astro dev` run from the site root; the gallery is its sibling in the repository.
 const KEY_SECTIONS = loadGalleryKeys(path.resolve(process.cwd(), '..', 'examples', 'gallery'));
 ---
-<DocsLayout title="Component Gallery">
+<DocsLayout
+  title="Component Gallery"
+  description="The @statebloom/ui primitives rendered live in the component gallery in eight themes, with a keyboard reference."
+>
   <h1>Component Gallery</h1>
   <p>
     The primitives of <code>@statebloom/ui</code>, rendered live in the component gallery below. It

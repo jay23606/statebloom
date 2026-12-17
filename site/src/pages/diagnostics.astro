@@ -137,7 +137,10 @@ measureBudget('render-list', 50, () => renderList(rows));
 setBudgetMode('lenient');
 measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onReport: log });`;
 ---
-<DocsLayout title="Diagnostics">
+<DocsLayout
+  title="Diagnostics"
+  description="Every development-time diagnostic with its SBnnn code, what causes it and the rewrite that fixes it, and how to look a code up offline with statebloom-help."
+>
   <h1>Diagnostics</h1>
 
   <p>

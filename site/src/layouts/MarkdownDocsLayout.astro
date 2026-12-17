@@ -12,6 +12,9 @@
 // `Astro.url.pathname` here, rather than passing it from each page, gives any `.md`-authored page
 // the `<link rel="alternate">` with no extra wiring.
 //
+// `description` is required: a page without one in its frontmatter fails the build with a message
+// naming the page (DocsLayout.astro does the same for an `.astro` page).
+//
 // "Edit this page" links to `source`, the repo-relative path of the README, guide or source file a
 // generated page is built from, which its generator writes into the frontmatter. A hand-written
 // Markdown page has none, so it links to its own file under site/src/pages/.
@@ -19,11 +22,16 @@ import DocsLayout from './DocsLayout.astro';
 
 interface Frontmatter {
   title: string;
-  description?: string;
+  description: string;
   source?: string;
 }
 
 const { frontmatter } = Astro.props as { frontmatter: Frontmatter };
+if (typeof frontmatter.description !== 'string' || frontmatter.description.trim() === '') {
+  throw new Error(
+    `${Astro.url.pathname}: the page has no \`description\` in its frontmatter. Add one plain sentence that says what the page covers (the generator that writes the page sets it).`
+  );
+}
 const mdSourceHref = `${Astro.url.pathname.replace(/\/$/, '')}.md`;
 const slug = Astro.url.pathname.replace(/^\/|\/$/g, '');
 const source = frontmatter.source ?? `site/src/pages/${slug === '' ? 'index' : slug}.md`;

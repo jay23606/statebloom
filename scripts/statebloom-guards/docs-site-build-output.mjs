@@ -22,6 +22,10 @@
 // can be scrolled from the keyboard (SC 2.1.1). The docs site's build sets it
 // (site/scripts/lib/focusable-pre.mjs); this guard fails a page the build did not reach.
 //
+// The search index (Pagefind, `pagefind --site dist`, the last step of the site's `build` script) must
+// be in dist/pagefind/: `pagefind.js`, which the header search loads, and at least one index fragment
+// (`fragment/*.pf_fragment`), so a build whose index step was dropped or found no page fails here.
+//
 // No generated API page (dist/api/**/*.md) may be longer than `MAX_API_PAGE_WORDS` words. The
 // generator, site/scripts/gen-api-reference.mjs, fails first on the source it writes; this checks
 // the built mirrors, so a page that grew past the limit by another route still fails.
@@ -79,6 +83,9 @@ const MIRROR_SLUGS = [
   'api/view/virtual-list',
   'api/ui/forms',
 ];
+
+/** The search index's entry script, under dist/. */
+const SEARCH_ENTRY = 'pagefind/pagefind.js';
 
 /** The longest an API page may be, in words (runs of non-whitespace characters). */
 const MAX_API_PAGE_WORDS = 5000;
@@ -212,6 +219,22 @@ function apiPageLengthProblems(dist) {
   });
 }
 
+/** The problems of the Pagefind index under `dist`, as messages. */
+function searchIndexProblems(dist) {
+  const entry = join(dist, SEARCH_ENTRY);
+  if (!existsSync(entry) || statSync(entry).size === 0)
+    return [
+      `${SEARCH_ENTRY}: missing or empty; the site's build script runs \`pagefind --site dist\` after \`astro build\` (site/package.json).`,
+    ];
+  const fragments = join(dist, 'pagefind/fragment');
+  const count = existsSync(fragments)
+    ? readdirSync(fragments).filter((name) => name.endsWith('.pf_fragment')).length
+    : 0;
+  return count === 0
+    ? ['pagefind/fragment: no index fragment (*.pf_fragment); the search index is empty.']
+    : [];
+}
+
 /** The problems of every built page under `dist` (focus and bypass block), as messages. */
 function pageProblems(dist) {
   return htmlFiles(dist).flatMap((file) => {
@@ -251,6 +274,10 @@ function headerProblems(dist) {
   if (scriptSources.includes("'unsafe-inline'") || scriptSources.includes('*'))
     problems.push(
       "_headers: the policy allows any inline or remote script ('unsafe-inline' or *)."
+    );
+  if (!effectiveSources(policy, ['script-src']).includes("'wasm-unsafe-eval'"))
+    problems.push(
+      "_headers: the policy's script-src lacks 'wasm-unsafe-eval', which the search index's WebAssembly needs."
     );
   const styleSources = effectiveSources(policy, ['style-src-elem', 'style-src']);
   const handlerSources = effectiveSources(policy, ['script-src-attr', 'script-src']);
@@ -301,16 +328,21 @@ function main(argv) {
       console.log(`OK ${label}`);
     }
   }
-  const problems = [...headerProblems(dist), ...pageProblems(dist), ...apiPageLengthProblems(dist)];
+  const problems = [
+    ...headerProblems(dist),
+    ...pageProblems(dist),
+    ...searchIndexProblems(dist),
+    ...apiPageLengthProblems(dist),
+  ];
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link or API page length problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, search index or API page length problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, every page has its skip link and main target, and no API page is over the word limit.'
+    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, every page has its skip link and main target, the search index is in place, and no API page is over the word limit.'
   );
   return 0;
 }

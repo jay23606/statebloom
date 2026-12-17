@@ -69,10 +69,13 @@ describe('the definition guard', () => {
     const root = copyRoot();
     const file = join(root, rel);
     const text = readFileSync(file, 'utf8');
-    // The page's one use of DEFINITION (its last mention) becomes a sentence of its own.
-    const at = text.lastIndexOf('DEFINITION');
+    // Every use of DEFINITION after the import (the home page has two) becomes a sentence of its own.
+    const importEnd = text.indexOf("intro.mjs';") + "intro.mjs';".length;
     const own = "'StateBloom is a local-first UI toolkit.'";
-    writeFileSync(file, text.slice(0, at) + own + text.slice(at + 'DEFINITION'.length));
+    writeFileSync(
+      file,
+      text.slice(0, importEnd) + text.slice(importEnd).replaceAll(/\bDEFINITION\b/g, own)
+    );
     expect(() => generateIntro({ root })).toThrow(rel);
   });
 });

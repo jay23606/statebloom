@@ -16,6 +16,7 @@ npm run sync:gallery       # copy examples/gallery/dist/ to public/gallery/ (fai
 npm run gen:api            # src/pages/api/** (the API reference) and src/pages/tutorial.md; see CONTRIBUTING.md, "The API reference"
 npm run gen:designer-docs  # src/pages/tokens.md and src/pages/override-contract.md
 npx astro build            # -> dist/
+npx pagefind --site dist   # the search index -> dist/pagefind/ (after astro build; `npm run build` runs both)
 npm run gen:md-mirrors     # -> dist/<slug>.md siblings (needs dist/ to exist)
 npm run gen:llms-full      # -> dist/llms-full.txt: the text of every page llms.txt lists (after gen:md-mirrors)
 npx astro preview          # serve dist/ locally
@@ -45,6 +46,28 @@ Components, Reference). It is the one place a page is listed:
   file it is built from, which its generator writes into the page's `source` frontmatter.
 - On a narrow screen the sidebar and the contents collapse into `<details>` elements, so they work
   without a script.
+
+## Search
+
+The header of every page has a search box (`src/components/Search.astro`). Its index is built by
+[Pagefind](https://pagefind.app/): `npm run build` runs `pagefind --site dist` after `astro build`,
+so `pnpm build:site` writes `dist/pagefind/`. Pagefind indexes only the content of
+`<main data-pagefind-body>`, set in `src/layouts/DocsLayout.astro`: the sidebar, header and footer
+are not indexed, and neither is the 404 page. Guide pages carry `data-pagefind-weight="5"` on
+`<main>`, so they rank above the generated API pages (default weight 1). The index is not written
+by `astro dev`; the box says so there.
+
+The box is a labelled search field with a list of links: Tab reaches it, ArrowDown and ArrowUp move
+through the results, Escape clears it. Without JavaScript the form is hidden and a link to
+`/llms.txt`, the plain-text list of the pages, takes its place. `public/_headers` allows the
+index's WebAssembly with `'wasm-unsafe-eval'` in `script-src`.
+
+`pnpm run check:docs-search` (CI's `docs-site` job, after `build:site`) serves `dist/` in Chromium
+and searches for `SB201`, `keyedRepeat` and `createLocalStore`; `check:docs-site-build-output`
+fails when the index is missing from `dist/`.
+
+A page must give `DocsLayout` a `description`, one plain sentence; a page without one fails the
+build with a message naming it. A generated Markdown page gets it from its frontmatter.
 
 ## Component gallery
 

@@ -37,7 +37,10 @@ const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.test.ts'
 const INTEROP = publicSourceUrl('examples/framework-interop-conformance', { tree: true });
 const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.html');
 ---
-<DocsLayout title="Home">
+<DocsLayout
+  title={DEFINITION}
+  description="A counter written with defineView, the reasons to use StateBloom with their evidence, when to pick something else, and where to start reading."
+>
   <h1>StateBloom</h1>
   <p>{DEFINITION}</p>
 

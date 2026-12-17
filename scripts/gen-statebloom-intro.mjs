@@ -10,9 +10,9 @@
 //     `sb201-thrown`, `sb201-help`, `sb201-corrected`, from the fixtures
 //     packages/view/src/sb201-exchange.test.ts captures) and `view-entry-budget` (the `./view` entry
 //     of packages/view/size-budget.json).
-// The home page (site/src/pages/index.astro), the Getting Started opener and the default page
-// description in site/src/layouts/DocsLayout.astro render `DEFINITION` from the module itself, so
-// they cannot hold another wording; this script fails when one of them no longer imports and uses it.
+// The home page (site/src/pages/index.astro: its title and opening paragraph) and the Getting Started
+// opener render `DEFINITION` from the module itself, so they cannot hold another wording; this
+// script fails when one of them no longer imports and uses it.
 //
 // `node scripts/check-statebloom-generated.mjs` runs this and fails when a stamped file changed;
 // `--write` (or running this script) restamps them.
@@ -40,7 +40,6 @@ export const INTRO_ARTIFACTS = ['README.md', 'site/public/llms.txt', 'packages/v
 export const DEFINITION_PAGES = [
   'site/src/pages/index.astro',
   'site/src/pages/getting-started.astro',
-  'site/src/layouts/DocsLayout.astro',
 ];
 
 const IMPORTS_DEFINITION =
