@@ -770,6 +770,15 @@ Dialog pattern. Keyboard focus stays inside it while it is open:
 
 The page behind the dialog is not made `inert`.
 
+## `date-picker`: sizes
+
+`size: 'sm' | 'md' | 'lg'` (default `'md'`) sets the height, inline padding and type size of the
+trigger button, or in text-entry mode of the field(s) and the calendar button beside them. The steps
+are `input`'s: 32px, 40px and 48px, with 16px type below the `md` breakpoint (see "Text-entry
+controls are 16px below the `md` breakpoint"), so a date picker in a row of inputs lines up. The
+trigger button and the calendar button use a height floor (`min-h-*`), so a wrapped value grows them
+instead of clipping; the text field keeps a fixed height. The calendar popup does not change size.
+
 ## `date-picker`: direct text entry
 
 `date-picker` is picker-only by default. Passing **`textEntry: true`** adds a real

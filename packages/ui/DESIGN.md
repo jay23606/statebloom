@@ -251,6 +251,8 @@ column tracks follow the inline axis, so the columns mirror under `dir="rtl"`.
 
 The consumer contract and most of the design reasoning for the date picker are in the README:
 
+- [`date-picker`: the calendar dialog](./README.md#date-picker-the-calendar-dialog)
+- [`date-picker`: sizes](./README.md#date-picker-sizes)
 - [`date-picker`: direct text entry](./README.md#date-picker-direct-text-entry)
 - [`date-picker`: typed entry in range mode](./README.md#date-picker-typed-entry-in-range-mode)
 - [`date-picker` and `slider`: native form participation](./README.md#date-picker-and-slider-native-form-participation)

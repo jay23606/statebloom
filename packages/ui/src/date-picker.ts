@@ -88,6 +88,10 @@ export interface DatePickerPreset {
   readonly range: DateRange;
 }
 
+/** The control sizes of the date picker's trigger and text-entry fields: the `sm | md | lg` scale
+ * every sized control uses. */
+export type DatePickerSize = 'lg' | 'md' | 'sm';
+
 /** Fields shared by both the single-date and range configurations. */
 interface DatePickerSharedConfiguration {
   /**
@@ -195,6 +199,13 @@ interface DatePickerSharedConfiguration {
   readonly placeholder?: string;
   /** Override for the previous-month button's accessible label. Default `'Previous month'`. */
   readonly previousMonthLabel?: string;
+  /**
+   * Height, inline padding and type size of the trigger button, and of the text-entry field and its
+   * calendar button: `sm` is 32px tall, `md` (the default) 40px, `lg` 48px with `text-base`. The
+   * same steps as `size` on `input`, so the controls in a row line up. The calendar
+   * popup is not resized.
+   */
+  readonly size?: DatePickerSize;
   readonly testId?: string;
   /**
    * Opt-in direct text entry. Renders `<input type="text">` field(s) beside an icon-only calendar
@@ -705,7 +716,30 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
 // usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
-  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-base md:text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+// `size`: the same sm / md / lg steps as `input.ts`'s `inputSizes` (32 / 40 / 48px; 16px type below
+// `md`, `text-sm` from `md` up for `sm` and `md`, `text-base` throughout for `lg`: iOS Safari zooms
+// on a focused field under 16px), so a date picker lines up with the inputs beside it. They are
+// copied rather than imported, since `input.ts` pulls in the form-associated base and the addon
+// markup, which a date picker does not otherwise load. Only the height floor, inline padding and type size
+// vary; the three maps below apply them to the trigger button, the text-entry `<input>` and the
+// icon-only trigger beside it. The trigger and the icon button keep `min-h-*` (see the SC 1.4.12 note
+// above); the native `<input>` keeps a fixed `h-*`, as `input.ts` does.
+const triggerSizes: Record<DatePickerSize, string> = {
+  sm: 'min-h-8 px-3 py-1 text-base md:text-sm',
+  md: 'min-h-10 px-3 py-2 text-base md:text-sm',
+  lg: 'min-h-12 px-4 py-2.5 text-base',
+};
+const entryInputSizes: Record<DatePickerSize, string> = {
+  sm: 'h-8 px-3 py-1 text-base md:text-sm',
+  md: 'h-10 px-3 py-2 text-base md:text-sm',
+  lg: 'h-12 px-4 py-2.5 text-base',
+};
+const entryTriggerSizes: Record<DatePickerSize, string> = {
+  sm: 'min-h-8 min-w-8',
+  md: 'min-h-10 min-w-10',
+  lg: 'min-h-12 min-w-12',
+};
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
 // different jobs: the `<input>` carries the value and grows, the trigger is a square icon-only
 // control beside it.
@@ -722,7 +756,7 @@ const triggerBase =
 // content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
 // scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
-  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-base md:text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
+  'min-w-0 flex-1 rounded-control border border-border-control bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is
@@ -745,7 +779,7 @@ const rangeEntryFieldBase = 'min-w-0 grow basis-40';
 // a fixed size can only help it. `shrink-0` keeps the trigger's square target when the field beside
 // it is squeezed.
 const entryTriggerBase =
-  'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // `fixed m-0` are the position and margin `AnchorController` writes through the CSSOM once it
 // places the dialog, as classes rather than a `style` attribute, which a strict CSP blocks.
 const dialogBase =
@@ -1775,7 +1809,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="off"
-          class=${entryInputBase}
+          class=${cn(entryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}
           data-testid=${config.testId ? `${config.testId}-input` : nothing}
@@ -1794,7 +1828,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-expanded=${this.#open ? 'true' : 'false'}
           aria-haspopup="dialog"
           aria-label=${config.openLabel ?? 'Choose date'}
-          class=${cn(entryTriggerBase, config.class)}
+          class=${cn(entryTriggerBase, entryTriggerSizes[config.size ?? 'md'], config.class)}
           data-dp-trigger
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
@@ -1872,7 +1906,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-describedby=${describedBy(own) ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="off"
-          class=${rangeEntryInputBase}
+          class=${cn(rangeEntryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}
           data-testid=${config.testId ? `${config.testId}-${endpoint}-input` : nothing}
@@ -1933,7 +1967,7 @@ export class DatePickerElement extends HTMLElementBase {
             aria-expanded=${this.#open ? 'true' : 'false'}
             aria-haspopup="dialog"
             aria-label=${config.openLabel ?? 'Choose date'}
-            class=${cn(entryTriggerBase, config.class)}
+            class=${cn(entryTriggerBase, entryTriggerSizes[config.size ?? 'md'], config.class)}
             data-dp-trigger
             data-testid=${config.testId ?? nothing}
             ?disabled=${disabled}
@@ -1989,7 +2023,7 @@ export class DatePickerElement extends HTMLElementBase {
         aria-haspopup="dialog"
         aria-invalid=${ifDefined(invalid ? 'true' : undefined)}
         aria-labelledby=${`${labelId} ${valueId}`}
-        class=${cn(triggerBase, config.class)}
+        class=${cn(triggerBase, triggerSizes[config.size ?? 'md'], config.class)}
         data-dp-trigger
         ?data-invalid=${invalid}
         data-testid=${config.testId ?? nothing}
