@@ -7,8 +7,114 @@ import { asWorkspaceId } from '@statebloom/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
 import { createLeader } from './leader.js';
-import type { ChannelLike, ChannelMessage } from './protocol.js';
+import { splitSub, type ChannelLike, type ChannelMessage } from './protocol.js';
 import { waitFor } from './testing.js';
+
+// A fast scroll sends a `setWindow` per row boundary. Only the latest window of a subscription is
+// worth a windowed query, so a queued one that has not started is replaced, in its place; the other
+// requests keep the order they arrived in.
+describe('createLeader window requests', () => {
+  function parkedLeader() {
+    const handled: StoreRequest[] = [];
+    const { promise: parked, resolve: release } = Promise.withResolvers<void>();
+    const createCore = (): StoreCore => ({
+      handle: async (req) => {
+        handled.push(req);
+        // The first request holds the queue, so everything after it waits, not started.
+        if (handled.length === 1) await parked;
+      },
+      dispose: async () => {},
+    });
+    const leader = createLeader({
+      channel: { close() {}, onmessage: null, postMessage: () => {} },
+      clientId: 'tab-a',
+      createCore,
+      emitToTab: () => {},
+    });
+    return { handled, leader, release };
+  }
+  const windowRequest = (subscriptionId: string, start: number): StoreRequest => ({
+    kind: 'setWindow',
+    subscriptionId,
+    start,
+    end: start + 50,
+  });
+  const describeRequest = (req: StoreRequest): string => {
+    if (req.kind === 'setWindow') {
+      const sub = splitSub(req.subscriptionId);
+      return `setWindow:${sub?.clientId}:${sub?.localId}:${req.start}`;
+    }
+    return req.kind === 'sync' ? `sync:${req.table}` : req.kind;
+  };
+
+  it('a burst of setWindow for one subscription leaves only the latest queued, and other requests keep their order', async () => {
+    const { handled, leader, release } = parkedLeader();
+    leader.handleTabRequest({ kind: 'flush' });
+    await waitFor(() => handled.length === 1);
+
+    leader.handleTabRequest(windowRequest('sub-1', 0));
+    leader.handleTabRequest({ changes: [], kind: 'sync', table: 'first' });
+    leader.handleTabRequest(windowRequest('sub-1', 10));
+    leader.handleTabRequest(windowRequest('sub-2', 0));
+    leader.handleTabRequest({ changes: [], kind: 'sync', table: 'second' });
+    leader.handleTabRequest(windowRequest('sub-1', 20));
+    leader.onChannelMessage({ clientId: 'tab-b', req: windowRequest('sub-1', 5), type: 'req' });
+    leader.onChannelMessage({ clientId: 'tab-b', req: windowRequest('sub-1', 15), type: 'req' });
+    release();
+    await waitFor(() => handled.length === 6);
+    await Promise.resolve();
+
+    expect(handled.map(describeRequest)).toEqual([
+      'flush',
+      'setWindow:tab-a:sub-1:20',
+      'sync:first',
+      'setWindow:tab-a:sub-2:0',
+      'sync:second',
+      'setWindow:tab-b:sub-1:15',
+    ]);
+  });
+
+  it('a window is not moved across an unsubscribe or subscribe of its subscription', async () => {
+    const { handled, leader, release } = parkedLeader();
+    leader.handleTabRequest({ kind: 'flush' });
+    await waitFor(() => handled.length === 1);
+
+    leader.handleTabRequest(windowRequest('sub-1', 0));
+    leader.handleTabRequest({ kind: 'unsubscribe', subscriptionId: 'sub-1' });
+    leader.handleTabRequest({
+      kind: 'subscribe',
+      subscriptionId: 'sub-1',
+      projection: 'notes',
+      params: {},
+    });
+    leader.handleTabRequest(windowRequest('sub-1', 10));
+    leader.handleTabRequest(windowRequest('sub-1', 20));
+    release();
+    await waitFor(() => handled.length === 5);
+
+    expect(handled.map(describeRequest)).toEqual([
+      'flush',
+      'setWindow:tab-a:sub-1:0',
+      'unsubscribe',
+      'subscribe',
+      'setWindow:tab-a:sub-1:20',
+    ]);
+  });
+
+  it('a setWindow that arrives while the previous one runs is queued, not dropped', async () => {
+    const { handled, leader, release } = parkedLeader();
+    leader.handleTabRequest(windowRequest('sub-1', 0));
+    await waitFor(() => handled.length === 1);
+    leader.handleTabRequest(windowRequest('sub-1', 10));
+    release();
+    await waitFor(() => handled.length === 2);
+
+    expect(handled.map(describeRequest)).toEqual([
+      'setWindow:tab-a:sub-1:0',
+      'setWindow:tab-a:sub-1:10',
+    ]);
+  });
+});
 
 describe('createLeader sync acknowledgement routing', () => {
   it('routes each ack to the tab that sent the sync, with its local id, even when acked late', async () => {

@@ -118,7 +118,11 @@ export interface StoreOptions {
    */
   bootTimeoutMs?: number;
   dataDir: string;
-  /** Frame scheduler; default requestAnimationFrame. Injectable for tests. */
+  /**
+   * Frame scheduler for delivering deltas and for posting a source's latest `setWindow`; default
+   * `requestAnimationFrame`, or a microtask where it does not exist (a worker, Node). Injectable for
+   * tests.
+   */
   schedule?: (flush: () => void) => void;
   /**
    * Take over a store that belongs to another user, deleting that user's data, unsent writes
@@ -348,7 +352,11 @@ function traceSetup(
 
 export function createStore(options: StoreOptions): Promise<StoreHandle> {
   const { worker } = options;
-  const schedule = options.schedule ?? ((flush) => requestAnimationFrame(flush));
+  const schedule =
+    options.schedule ??
+    (typeof requestAnimationFrame === 'function'
+      ? (flush: () => void) => requestAnimationFrame(flush)
+      : (flush: () => void) => queueMicrotask(flush));
   const channels = new Map<string, Channel>();
   const setup = traceSetup(options.trace);
   const tracing: TraceSettings | null = setup?.settings ?? null;
@@ -696,6 +704,16 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       ...(tracing === null ? {} : { trace: tracing }),
       source<Params, Row>(name: string): ProjectionSource<Params, Row> {
         let activeSubId: string | null = null; // parse-once-exempt: worker-protocol sub id, re-branded in worker
+        // The window `setWindow` asked for since the last frame, posted once at the next frame: a
+        // scroll asks for a window per row boundary, and only the latest one is worth a query.
+        let requestedWindow: Extract<StoreRequest, { kind: 'setWindow' }> | null = null;
+        const postWindow = (): void => {
+          const requested = requestedWindow;
+          requestedWindow = null;
+          // Dropped when its subscription closed or another live one replaced it meanwhile.
+          if (requested === null || destroyed || requested.subscriptionId !== activeSubId) return;
+          worker.postMessage(requested);
+        };
         // Opens worker subscription `id` without touching `activeSubId`, so a one-shot `query()`
         // never takes the live subscription's `setWindow` slot.
         const open = (
@@ -776,9 +794,10 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
           },
           subscribeFrames: live,
           setWindow(start, end) {
-            if (activeSubId) {
-              worker.postMessage({ kind: 'setWindow', subscriptionId: activeSubId, start, end });
-            }
+            if (!activeSubId) return;
+            const scheduled = requestedWindow !== null;
+            requestedWindow = { kind: 'setWindow', subscriptionId: activeSubId, start, end };
+            if (!scheduled) schedule(postWindow);
           },
         };
       },

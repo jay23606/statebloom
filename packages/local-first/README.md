@@ -142,6 +142,15 @@ holds one user's copy of one workspace: name it after both.
   another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen through
   `onWorkerError`), and the core keeps the credentials it had. `flush` does not wait for
   `setAuth`: the core's submit port decides what a submit without credentials does.
+- **Windows.** A source's `setWindow` is posted at the next animation frame, or the next microtask
+  where `requestAnimationFrame` does not exist (or through `schedule` when given), once, with the
+  latest window asked for since the last post; a window whose subscription closed before then is
+  not posted (`client.source.test.ts`, suite "setWindow is posted once per frame"). The tab that
+  runs the store core hands requests to it one at a time, in the order they arrive; a `setWindow`
+  for a subscription whose previous `setWindow` has not started yet replaces that one in its place,
+  so a scroll does not leave a queue of windows nobody will see. Other requests are never
+  reordered, and a window does not move past a `subscribe` or `unsubscribe` of its subscription
+  (`multitab/leader.test.ts`, suite "createLeader window requests").
 
 With several tabs on one `dataDir`:
 
