@@ -4,7 +4,9 @@
 # Each runs with the repository's own scripts; nothing here needs a task runner, and none has a
 # prerequisite that is not in the command (the generated, pack and docs-site jobs regenerate their
 # docs and install site/'s dependencies themselves; the unit-tests job builds the packages and the
-# browser-conformance job builds the runtime, and both install the three browser engines).
+# browser-conformance job builds the runtime, and both install the three browser engines). Every job
+# runs on the Node in .node-version except `smoke-minimum-node`, which runs the scaffold smoke on the
+# oldest Node the packages' `engines` field allows.
 name: CI
 
 on:
@@ -194,4 +196,29 @@ jobs:
       - run: pnpm run check:create-statebloom-nobuild
       - run: pnpm run check:gallery
       - run: pnpm run check:size-budget
+      - run: pnpm run smoke:create-statebloom
+
+  smoke-minimum-node:
+    # The `engines.node` floor in every manifest is `^22.18 || ^24 || >=26`: Vite 8 and Vitest 5 refuse
+    # anything older, and the scaffold's `oxlint.config.ts` loads only from Node 22.18. Every other job
+    # runs on .node-version (the newest line), so nothing else would notice the floor breaking. This one
+    # builds the workspace, packs the packages, scaffolds a new app and installs, builds, lints, tests and runs it on exactly
+    # 22.18. Remedy: when the floor moves, change the version here with every `engines` field and README
+    # line that states it.
+    name: Scaffold smoke on the minimum Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.18'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      # The smoke script builds only the packages it packs, in its own order; @statebloom/view's
+      # type-check needs @statebloom/testing's build output, which the other jobs get from earlier
+      # steps. Build the whole workspace first.
+      - run: pnpm run build
       - run: pnpm run smoke:create-statebloom

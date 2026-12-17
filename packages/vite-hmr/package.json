@@ -13,7 +13,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^22.11 || ^24 || >=26"
+    "node": "^22.18 || ^24 || >=26"
   },
   "description": "State-preserving, custom-element-aware defineView HMR as a versioned, installable Vite plugin — the supported way to add StateBloom's HMR protocol to a Vite app, scaffolded via create-statebloom or adopted directly into an existing project. Dev-only (apply: 'serve'); zero production footprint.",
   "main": "./dist/index.js",

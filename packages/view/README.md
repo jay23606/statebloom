@@ -89,7 +89,7 @@ never reaches Motion. The root barrel keeps these re-exports.
 
 ## Supported environments
 
-Every published StateBloom package declares `"engines": { "node": "^22.11 || ^24 || >=26" }`:
+Every published StateBloom package declares `"engines": { "node": "^22.18 || ^24 || >=26" }`:
 the Node.js versions for building, testing and server-side imports (see "Importing without a DOM"
 above). The packages use ES2024 built-ins such as `Promise.withResolvers` without a polyfill.
 

@@ -13,7 +13,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^22.11 || ^24 || >=26"
+    "node": "^22.18 || ^24 || >=26"
   },
   "description": "StateBloom's dev-only debugging surface as a shippable package: the owned <sb-inspector> (intents/traces/subs/components), the <sb-render-hud> profiler, the <sb-time-travel-panel> scrubber over an IntentLog, and the <sb-signal-graph-panel> (sources, dependents and last change of a signal) — enabled with a single installStatebloomDevtools() call. Depends on @statebloom/view + @statebloom/local-first; dev-only, zero production cost.",
   "main": "./dist/index.js",

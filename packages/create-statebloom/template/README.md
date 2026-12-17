@@ -13,7 +13,7 @@ npm run dev
 
 This README writes `npm`; with pnpm, Yarn or Bun use that tool's own commands (`pnpm install`,
 `pnpm dev`, and so on). The scaffold printed the right ones for the tool you created it with. The
-project needs Node.js `^22.11 || ^24 || >=26` and a browser at the StateBloom support floor (Baseline
+project needs Node.js `^22.18 || ^24 || >=26` and a browser at the StateBloom support floor (Baseline
 widely available; see `@statebloom/view`'s README).
 
 Use Yarn with `nodeLinker: node-modules`, not Yarn's Plug'n'Play default: the lint step's `sgconfig.yml` and the editor's TypeScript setup read `node_modules` directly.

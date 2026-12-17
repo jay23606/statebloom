@@ -83,7 +83,7 @@ scripts/           pack, scaffold and browser conformance checks
 
 ## Develop
 
-Requires Node `^22.11 || ^24 || >=26` and pnpm 11 (`corepack enable` picks up the pinned version).
+Requires Node `^22.18 || ^24 || >=26` and pnpm 11 (`corepack enable` picks up the pinned version).
 The `statebloom-lint-preset` tests need the [`ast-grep`](https://ast-grep.github.io) CLI on `PATH`,
 and the browser tests need a Playwright Chromium.
 
