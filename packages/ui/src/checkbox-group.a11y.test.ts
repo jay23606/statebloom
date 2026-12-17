@@ -273,16 +273,16 @@ describe('checkboxGroup — destroy()', () => {
   });
 });
 
-describe('checkboxGroup — variant threading', () => {
-  it('threads variant onto every rendered checkbox (summary + items)', () => {
+describe('checkboxGroup — layout threading', () => {
+  it('threads layout onto every rendered checkbox (summary + items)', () => {
     const onChange = vi.fn();
     const { element } = checkboxGroup({
       items: ITEMS,
       label: 'Plans',
+      layout: 'card',
       onChange,
-      variant: 'card',
     });
-    // Card variant nests the button inside the label — see checkbox.a11y.test.ts's structural test.
+    // Card layout nests the button inside the label — see checkbox.a11y.test.ts's structural test.
     const labels = element.querySelectorAll('label');
     for (const label of labels) {
       const button = label.querySelector('[role="checkbox"]');

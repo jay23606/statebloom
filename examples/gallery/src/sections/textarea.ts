@@ -45,6 +45,8 @@ const FIELDS: ReadonlyArray<[string, TextareaConfiguration]> = [
     },
   ],
   ['Hidden label', { label: 'Comment', hideLabel: true, placeholder: 'Add a comment' }],
+  ['Small', { label: 'Note', name: 'note-sm', size: 'sm' }],
+  ['Large', { label: 'Summary', name: 'summary-lg', size: 'lg' }],
 ];
 
 export const section: GallerySection = {

@@ -9,6 +9,7 @@ import { buttonClass, type ButtonSize, type ButtonTone, type ButtonVariant } fro
 import { cardClass, type CardSize, type CardTone } from './src/card.js';
 import { emptyStateClass } from './src/emptyState.js';
 import { errorStateClass } from './src/errorState.js';
+import { selectTriggerClass, type SelectSize } from './src/select.js';
 import { skeletonClass } from './src/skeleton.js';
 import { spinnerClass } from './src/spinner.js';
 
@@ -134,10 +135,11 @@ describe('styles.css (no-build island stylesheet)', () => {
     for (const tone of tones satisfies readonly CardTone[]) {
       for (const size of sizes satisfies readonly CardSize[]) add(cardClass({ tone, size }));
     }
-    for (const variant of ['text', 'block', 'circle'] as const) add(skeletonClass({ variant }));
+    for (const shape of ['text', 'block', 'circle'] as const) add(skeletonClass({ shape }));
     for (const size of sizes) add(spinnerClass({ size }));
     for (const size of ['lg', 'sm'] as const) add(emptyStateClass({ title: 'x', size }));
-    for (const variant of ['banner', 'page'] as const) add(errorStateClass({ variant }));
+    for (const layout of ['banner', 'page'] as const) add(errorStateClass({ layout }));
+    for (const size of sizes satisfies readonly SelectSize[]) add(selectTriggerClass({ size }));
 
     // Tailwind escapes every character outside [A-Za-z0-9_-] with a backslash in a class selector.
     const selector = (c: string): string =>

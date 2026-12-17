@@ -6,7 +6,10 @@
 import { html, nothing, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 
-/** Size axis of `emptyState()`. */
+/** Size axis of `emptyState()`: two steps of the naming spine's `sm`/`md`/`lg` scale, with the same
+ * meaning as everywhere else (`lg` is the bigger box). There is no `md` step because there is no
+ * look between "a list view's whole body" and "one compact line"; the default is `lg`, not `md`,
+ * for the same reason. */
 export type EmptyStateSize = 'lg' | 'sm';
 
 /** The title's heading rank. Heading levels must not skip, so the caller picks the one

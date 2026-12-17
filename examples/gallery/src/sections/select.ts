@@ -3,6 +3,7 @@ import {
   selectContentClass,
   selectItemClass,
   selectTriggerClass,
+  type SelectSize,
 } from '@statebloom/ui/select';
 import { defineSelect, type SelectChangeDetail } from '@statebloom/view/overlays';
 import { html, signal, type TemplateResult } from '@statebloom/view/view';
@@ -41,6 +42,12 @@ function items(options: ReadonlyArray<Option>): TemplateResult[] {
       >`
   );
 }
+
+const SIZES: ReadonlyArray<[SelectSize, string]> = [
+  ['sm', 'Small'],
+  ['md', 'Medium (default)'],
+  ['lg', 'Large'],
+];
 
 export const section: GallerySection = {
   id: 'select',
@@ -132,6 +139,30 @@ export const section: GallerySection = {
           </sb-select-content>
         </sb-select>
       </div>
+      ${SIZES.map(
+        ([size, title]) =>
+          html`<div class="gallery-stack">
+            <h3 class="gallery-label">${title}</h3>
+            <span id=${`select-size-${size}-label`}>Shirt size (${size})</span>
+            <sb-select class=${selectClass()} name=${`size-${size}`} value="m">
+              <sb-select-trigger
+                aria-labelledby=${`select-size-${size}-label`}
+                class=${selectTriggerClass({ size })}
+                >Choose a size</sb-select-trigger
+              >
+              <sb-select-content
+                aria-labelledby=${`select-size-${size}-label`}
+                class=${selectContentClass()}
+              >
+                ${items([
+                  { value: 's', label: 'S' },
+                  { value: 'm', label: 'M' },
+                  { value: 'l', label: 'L' },
+                ])}
+              </sb-select-content>
+            </sb-select>
+          </div>`
+      )}
     </div>`;
   },
 };

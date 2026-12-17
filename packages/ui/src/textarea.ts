@@ -115,16 +115,23 @@ export interface TextareaConfiguration {
    * default (2) applies when omitted.
    */
   readonly rows?: number;
+  /** Starting height floor, padding and type size; see {@link TextareaSize}. Defaults to `'md'`. */
+  readonly size?: TextareaSize;
   readonly testId?: string;
   readonly value?: string;
 }
+
+/** One size scale everywhere (§1), the same steps as `input`'s `size`: padding and type size match
+ * an `<sb-input>` of the same size, and the starting height floor grows with it (`md` keeps the
+ * 110px floor). */
+export type TextareaSize = 'sm' | 'md' | 'lg';
 
 interface TextareaDraft {
   value: string;
 }
 
-// SC 1.4.12 (Text Spacing, AA): `min-h-[110px]`, never a fixed `h-*`. This contrasts with
-// `input.ts`'s `inputBase`, which stays a fixed `h-10` because a native `<input>` never wraps its own
+// SC 1.4.12 (Text Spacing, AA): `min-h-*`, never a fixed `h-*`. This contrasts with
+// `input.ts`'s `inputBase`, which stays a fixed `h-*` because a native `<input>` never wraps its own
 // content. That reasoning does not transfer here: a `<textarea>` exists to hold multi-line, wrapping
 // content, so a fixed height is the failure mode SC 1.4.12 cares about (content clipped by a container
 // too short for its own wrapped text). The `min-h` floor matches
@@ -133,7 +140,14 @@ interface TextareaDraft {
 // using this file's own bridged-utility naming (`bg-surface`, `text-app-fg`, …) rather than
 // `formClasses`' `[color:var(--…)]` form, as `input.ts` does.
 const textareaBase =
-  'flex min-h-[110px] w-full resize-y rounded-control border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex w-full resize-y rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+
+// size → starting floor, padding and type size (the `md` floor is the `formClasses` match above).
+const textareaSizes: Record<TextareaSize, string> = {
+  sm: 'min-h-20 px-3 py-1 text-sm',
+  md: 'min-h-[110px] px-3 py-2 text-sm',
+  lg: 'min-h-36 px-4 py-2.5 text-base',
+};
 
 let textareaSeq = 0;
 
@@ -297,6 +311,7 @@ export class TextareaElement extends FormAssociatedElement<
         aria-invalid=${invalid ? 'true' : 'false'}
         class=${cn(
           textareaBase,
+          textareaSizes[config.size ?? 'md'],
           // As in `input.ts`'s forced-colors channel: `border-style: dashed` is never
           // color-adjusted, so it stays the invalid signal even when the color channel collapses.
           invalid

@@ -84,6 +84,16 @@ questions: _how heavy does this look_ (`variant`), _how big_ (`size`), _what doe
 (`tone`), and compose independently (a filled destructive button is `variant:'primary', tone:'destructive'`).
 Collapsing them into one enum is the exact combinatorial mess this system exists to prevent.
 
+**An axis that is not weight, size or intent gets its own name.** `variant` means only the four
+weights above and `size` only the `sm`/`md`/`lg` scale. A choice of markup arrangement is `layout`
+(`checkbox`'s `inline`/`card`, `errorState`'s `page`/`banner`), and a choice of outline is `shape`
+(`skeleton`'s `text`/`block`/`circle`). A primitive may use fewer steps of the size scale
+(`emptyState` has `sm` and `lg`) or extend it outward (`OverlaySize` adds `xl` for `dialog` and
+`drawer`, `icon()` adds `xs`), but a step keeps its name and its meaning: `md` is never renamed and
+`sm` is always the smaller one. The form controls share one `size` scale: `input` and
+`selectTriggerClass()` are 32px (`sm`), 40px (`md`) and 48px (`lg`) tall, and `textarea` takes the
+same padding and type size per step with a taller starting height.
+
 ---
 
 ## 2. The CSS substrate (what everything sits on)
@@ -1275,8 +1285,8 @@ and if so, does it need an action.
 **When to reach for `errorState()` versus the other three failure surfaces:**
 
 - **`errorState()`**: a **durable, inline** representation of a failure that blocks or degrades the
-  content it replaces: a view body that failed to load (`variant: 'page'`) or a strip above other,
-  still-usable content (`variant: 'banner'`, e.g. `LoginElement`'s failed-auth banner above its still-
+  content it replaces: a view body that failed to load (`layout: 'page'`) or a strip above other,
+  still-usable content (`layout: 'banner'`, e.g. `LoginElement`'s failed-auth banner above its still-
   interactive form). It is durable in the sense that it stays on screen for as long as the underlying
   condition is true; there is no auto-dismiss, and it is the right home for a **recovery action**:
   the failure and the fix live in the same place, so "retry" or "go back" reads as an obvious next
@@ -1298,9 +1308,9 @@ and if so, does it need an action.
   so an action button on it would either disappear before it's used or outlive the failure it acted
   on.
 - **A page-level failure with no durable region to inline into** (e.g. the whole route failed to
-  resolve, not just one view's data), still expressed as `errorState({ variant: 'page' })`, mounted
+  resolve, not just one view's data), still expressed as `errorState({ layout: 'page' })`, mounted
   in place of the route's content; there is no separate fourth primitive for this case; it is the same
-  primitive at the same `page` variant, just with nothing else on the page around it.
+  primitive at the same `page` layout, just with nothing else on the page around it.
 
 **The two typed actions, and why they are structured fields, not markup.** `action` is the sole
 primary (rendered `button({ variant: 'primary', tone: 'neutral' })`, e.g. Retry) and

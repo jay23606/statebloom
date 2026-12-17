@@ -42,7 +42,7 @@ export const section: GallerySection = {
         <h3 class="gallery-label">Banner</h3>
         ${errorState({
           message: 'Changes could not be saved. Check your connection.',
-          variant: 'banner',
+          layout: 'banner',
         })}
       </div>
       <div class="gallery-stack">
@@ -50,7 +50,7 @@ export const section: GallerySection = {
         ${errorState({
           action: { label: 'Try again', onActivate: () => undefined },
           message: 'Changes could not be saved.',
-          variant: 'banner',
+          layout: 'banner',
         })}
       </div>
     </div>`;

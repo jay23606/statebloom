@@ -56,7 +56,10 @@ import {
   unregisterMountedOverlay,
 } from './overlay-messages.js';
 
-/** Width presets for the modal surface. */
+/** Width presets for the modal surface: the naming spine's `sm`/`md`/`lg` scale with the same
+ * meaning as every other `size`, plus one larger step, `xl`, for a dialog or drawer that holds a
+ * whole form or table. `guides/design_system_authoring.md` §1 allows extending the scale outward
+ * this way (`icon()`'s `xs` is the other case); a step is never renamed. */
 export type OverlaySize = 'sm' | 'md' | 'lg' | 'xl';
 
 /**

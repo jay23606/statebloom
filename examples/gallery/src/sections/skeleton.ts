@@ -17,18 +17,18 @@ export const section: GallerySection = {
       </div>
       <div class="gallery-stack gallery-narrow">
         <h3 class="gallery-label">Block</h3>
-        ${skeleton({ variant: 'block' })} ${skeleton({ variant: 'block', class: 'h-40' })}
+        ${skeleton({ shape: 'block' })} ${skeleton({ shape: 'block', class: 'h-40' })}
       </div>
       <div class="gallery-stack">
         <h3 class="gallery-label">Circle</h3>
         <div class="gallery-row">
-          ${skeleton({ variant: 'circle' })} ${skeleton({ variant: 'circle', class: 'h-12 w-12' })}
+          ${skeleton({ shape: 'circle' })} ${skeleton({ shape: 'circle', class: 'h-12 w-12' })}
         </div>
       </div>
       <div class="gallery-stack gallery-narrow">
         <h3 class="gallery-label">Composed: a list row</h3>
         <div class="gallery-row">
-          ${skeleton({ variant: 'circle' })}
+          ${skeleton({ shape: 'circle' })}
           <div class="gallery-stack">${skeleton({ class: 'w-1/2' })} ${skeleton()}</div>
         </div>
       </div>

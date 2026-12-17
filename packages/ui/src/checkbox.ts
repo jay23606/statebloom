@@ -24,7 +24,7 @@
 //   - The Space handler calls `preventDefault()` to suppress the button's native click.
 //   - Indicator glyphs: CSS-drawn `aria-hidden` spans (a rotated two-border square, a filled bar),
 //     never inline SVG. The state is never carried by a glyph alone.
-//   - Card variant: `variant: 'card'` changes only `template()`. It nests the same button inside the
+//   - Card layout: `layout: 'card'` changes only `template()`. It nests the same button inside the
 //     `<label>`, so the whole card is the click target and there is still one focusable element. The
 //     card also rings via `has-[:focus-visible]:`. Forced colors: `border-2` plus `Highlight`.
 //     Disabled text uses `data-[disabled]:text-text-muted`, never opacity on the card. No `h-*`;
@@ -43,10 +43,11 @@ import {
   type FormSchemaResult,
 } from '@statebloom/view/forms';
 
-/** `'default'` (label and box as siblings) or `'card'` (the whole rendered control is the
+/** `'inline'` (label and box as siblings) or `'card'` (the whole rendered control is the
  * label/click target; see the file header). Purely visual; changes no role, ARIA, keyboard, or form
- * behavior. */
-export type CheckboxVariant = 'card' | 'default';
+ * behavior. A `layout` axis, not a `variant`: `variant` is the naming spine's visual weight
+ * (`primary`/`outline`/`ghost`/`subtle`), and this picks the markup arrangement instead. */
+export type CheckboxLayout = 'card' | 'inline';
 
 /** Configuration for `<sb-checkbox>`. */
 export interface CheckboxConfiguration {
@@ -70,6 +71,9 @@ export interface CheckboxConfiguration {
   readonly indeterminate?: boolean;
   /** Required accessible name, rendered as an associated `<label>` (see file header / `switch.ts`). */
   readonly label: string;
+  /** Markup arrangement only; see {@link CheckboxLayout} and the file header. Defaults to
+   * `'inline'`. */
+  readonly layout?: CheckboxLayout;
   readonly name?: string;
   /** Called with the resulting checked state on every activation (keyboard Space or pointer click). */
   readonly onChange?: (checked: boolean) => void;
@@ -77,9 +81,6 @@ export interface CheckboxConfiguration {
   /** The value contributed to the owning form when checked. Defaults to `'on'`, the same default a
    * native `<input type="checkbox">` without an explicit `value` contributes. */
   readonly value?: string;
-  /** Visual variant only; see {@link CheckboxVariant} and the file header. Defaults to
-   * `'default'`. */
-  readonly variant?: CheckboxVariant;
 }
 
 interface CheckboxDraft {
@@ -104,7 +105,7 @@ const checkMarkClass =
 // Short filled bar → indeterminate dash.
 const indeterminateMarkClass = 'block h-0.5 w-2.5 rounded-full bg-[color:var(--accent-contrast)]';
 
-// The card variant's outer `<label>` classes. Rules: the file header's card variant note;
+// The card layout's outer `<label>` classes. Rules: the file header's card layout note;
 // reasoning: packages/ui/DESIGN.md (structure, focus, forced colors, disabled, no fixed height).
 const cardClass =
   'inline-flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-surface border p-3 text-start transition-colors duration-fast ease-standard has-[:focus-visible]:ring-focus has-[:focus-visible]:ring-focus-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface data-[state=unchecked]:border-border data-[state=unchecked]:bg-surface data-[state=checked]:border-[color:var(--accent-strong)] data-[state=checked]:bg-accent-soft data-[state=indeterminate]:border-[color:var(--accent-strong)] data-[state=indeterminate]:bg-accent-soft data-[disabled]:cursor-not-allowed forced-colors:data-[state=checked]:border-2 forced-colors:data-[state=checked]:[border-color:Highlight] forced-colors:data-[state=indeterminate]:border-2 forced-colors:data-[state=indeterminate]:[border-color:Highlight]';
@@ -173,7 +174,7 @@ export class CheckboxElement extends FormAssociatedElement<
    *
    * Returns a primitive, not an object: the base compares with `Object.is`, so an object literal would
    * be reference-unequal on every call and force the full path unconditionally, losing the cheap
-   * in-place update for cosmetic-only changes (label/variant/testId) that `checkbox-group.ts` relies on.
+   * in-place update for cosmetic-only changes (label/layout/testId) that `checkbox-group.ts` relies on.
    * The leading segments are booleans, so a `|` inside the caller-supplied `value` (the last segment)
    * cannot make two distinct states collide on one key.
    */
@@ -226,12 +227,12 @@ export class CheckboxElement extends FormAssociatedElement<
       this.removeAttribute('name');
     }
 
-    // The card variant is a separate branch (never a shared abstraction with the default markup
-    // below), so the default markup cannot drift; see checkbox.a11y.test.ts's regression suite.
-    if ((config.variant ?? 'default') === 'card') {
+    // The card layout is a separate branch (never a shared abstraction with the inline markup
+    // below), so the inline markup cannot drift; see checkbox.a11y.test.ts's regression suite.
+    if (config.layout === 'card') {
       // Override-contract routing (§2/§9): in card mode `config.class` merges onto the card (the
       // label), not the small indicator box. The card is "the control" a caller styling this
-      // variant means, matching where `radioCardClass()`/`radioGroupCardClass()` (radio-card.ts) and
+      // layout means, matching where `radioCardClass()`/`radioGroupCardClass()` (radio-card.ts) and
       // `checkboxGroup()`'s own class param land theirs.
       return html`
         <label class=${cn(cardClass, config.class)} ?data-disabled=${disabled} data-state=${state}>

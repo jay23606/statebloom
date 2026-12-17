@@ -143,7 +143,7 @@ export function resizableHandleClass(options: ResizableHandleClassOptions = {}):
  */
 export function resizableStepClass(options: ResizableStepClassOptions = {}): string {
   return cn(
-    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring`,
+    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text active:translate-y-px active:bg-accent-soft active:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring`,
     options.class
   );
 }

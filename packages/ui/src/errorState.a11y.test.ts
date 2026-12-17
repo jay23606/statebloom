@@ -34,15 +34,15 @@ describe('errorState — semantics', () => {
   });
 });
 
-describe('errorStateClass — variant mapping (bridged @theme utilities only, danger not destructive)', () => {
-  it('defaults to the page (centered) variant', () => {
+describe('errorStateClass — layout mapping (bridged @theme utilities only, danger not destructive)', () => {
+  it('defaults to the page (centered) layout', () => {
     const cls = errorStateClass({ message: 'x' });
     expect(cls).toContain('text-center');
     expect(cls).toContain('text-danger-soft-text');
   });
 
-  it('maps the banner variant', () => {
-    const cls = errorStateClass({ message: 'x', variant: 'banner' });
+  it('maps the banner layout', () => {
+    const cls = errorStateClass({ message: 'x', layout: 'banner' });
     expect(cls).toContain('bg-danger-soft');
   });
 
@@ -50,12 +50,12 @@ describe('errorStateClass — variant mapping (bridged @theme utilities only, da
     expect(errorStateClass({ message: 'x', class: 'mt-4' }).endsWith('mt-4')).toBe(true);
   });
 
-  // both variants rely purely on `text-danger-soft-text`/`bg-danger-soft`, which
+  // both layouts rely purely on `text-danger-soft-text`/`bg-danger-soft`, which
   // collapse identically under forced-colors; each must carry a non-color channel too.
-  it('carries a forced-colors channel on both variants, and never opts out via forced-color-adjust', () => {
-    for (const variant of ['page', 'banner'] as const) {
-      const cls = errorStateClass({ message: 'x', variant });
-      expect(cls, `${variant} must carry a forced-colors: class`).toMatch(/forced-colors:\S+/);
+  it('carries a forced-colors channel on both layouts, and never opts out via forced-color-adjust', () => {
+    for (const layout of ['page', 'banner'] as const) {
+      const cls = errorStateClass({ message: 'x', layout });
+      expect(cls, `${layout} must carry a forced-colors: class`).toMatch(/forced-colors:\S+/);
       expect(cls).not.toContain('forced-color-adjust');
     }
   });

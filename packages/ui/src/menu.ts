@@ -172,12 +172,13 @@ export function menubarClass(options: MenubarClassOptions = {}): string {
 
 /**
  * Classes for one top-level `[data-menubar-item]`: a quiet item that takes the muted surface on
- * hover and while its menu is open (`aria-expanded`). The item contains its own popup, so the popup
+ * hover, while it is pressed (`active:`, the only feedback a touch screen gets) and while its menu
+ * is open (`aria-expanded`). The item contains its own popup, so the popup
  * sets its own type and colour rather than inheriting these.
  */
 export function menubarTriggerClass(options: MenubarTriggerClassOptions = {}): string {
   return cn(
-    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--sb-radius-md)-4px)] bg-transparent px-3 py-1.5 text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
+    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--sb-radius-md)-4px)] bg-transparent px-3 py-1.5 text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
     options.class
   );
 }

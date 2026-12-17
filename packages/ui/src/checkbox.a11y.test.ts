@@ -105,8 +105,8 @@ describe('CheckboxElement a11y', () => {
   });
 
   it('a repeated keydown does not toggle again', () => {
-    for (const variant of ['default', 'card'] as const) {
-      const { control, onChange } = mount({ checked: false, variant });
+    for (const layout of ['inline', 'card'] as const) {
+      const { control, onChange } = mount({ checked: false, layout });
       const first = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: ' ' });
       control.dispatchEvent(first);
       expect(first.defaultPrevented).toBe(true);
@@ -354,23 +354,23 @@ describe('CheckboxElement a11y', () => {
   });
 });
 
-// Card-styled selectable visual variant. These assert the variant's central constraint ("visual
-// variant, not new interaction behavior") as concretely as a jsdom unit suite can: full class-string
-// equality (not `.toContain`), exact child structure, and cross-variant attribute equality for the
+// Card-styled selectable layout. These assert the layout's central constraint ("visual
+// layout, not new interaction behavior") as concretely as a jsdom unit suite can: full class-string
+// equality (not `.toContain`), exact child structure, and cross-layout attribute equality for the
 // same logical state. A full `outerHTML` snapshot would be flaky here: lit-html's dev-mode comment
 // markers embed a per-process random template id (`<!--?lit$<random>$-->`), so a literal string
 // comparison of rendered markup is not reproducible across runs.
 const BOX_BASE_CLASS =
   'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
 
-describe('CheckboxElement — default variant markup', () => {
-  it('omitting `variant` and passing `variant: "default"` render identical markup', () => {
+describe('CheckboxElement — inline layout markup', () => {
+  it('omitting `layout` and passing `layout: "inline"` render identical markup', () => {
     // Normalize the per-instance auto id (`sb-checkbox-<seq>`, a package-wide monotonic counter):
     // the only expected difference between two separately mounted instances.
     const normalize = (html: string): string =>
       html.replaceAll(/sb-checkbox-\d+/g, 'sb-checkbox-N');
     const { el: elOmitted } = mount({ checked: true, label: 'Subscribe' });
-    const { el: elDefault } = mount({ checked: true, label: 'Subscribe', variant: 'default' });
+    const { el: elDefault } = mount({ checked: true, label: 'Subscribe', layout: 'inline' });
     expect(normalize(elOmitted.innerHTML)).toBe(normalize(elDefault.innerHTML));
   });
 
@@ -393,9 +393,9 @@ describe('CheckboxElement — default variant markup', () => {
   });
 });
 
-describe('CheckboxElement — card variant', () => {
-  it('nests the button INSIDE the label (wrap-the-control), unlike the default variant’s siblings', () => {
-    const { el } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
+describe('CheckboxElement — card layout', () => {
+  it('nests the button INSIDE the label (wrap-the-control), unlike the inline layout’s siblings', () => {
+    const { el } = mount({ checked: false, label: 'Subscribe', layout: 'card' });
     const label = el.querySelector('label');
     const button = el.querySelector('[role="checkbox"]');
     expect(label).not.toBeNull();
@@ -403,9 +403,9 @@ describe('CheckboxElement — card variant', () => {
     expect(label?.contains(button)).toBe(true);
   });
 
-  it('role/aria-checked/data-state are IDENTICAL to the default variant for the same logical state — the AC’s central constraint', () => {
+  it('role/aria-checked/data-state are IDENTICAL to the inline layout for the same logical state — the AC’s central constraint', () => {
     const { control: defaultControl } = mount({ checked: true, indeterminate: true });
-    const { control: cardControl } = mount({ checked: true, indeterminate: true, variant: 'card' });
+    const { control: cardControl } = mount({ checked: true, indeterminate: true, layout: 'card' });
     expect(cardControl.getAttribute('role')).toBe(defaultControl.getAttribute('role'));
     expect(cardControl.getAttribute('aria-checked')).toBe(
       defaultControl.getAttribute('aria-checked')
@@ -414,14 +414,14 @@ describe('CheckboxElement — card variant', () => {
   });
 
   it('there is exactly ONE focusable/interactive element — the button — no second focusable control introduced', () => {
-    const { el } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
+    const { el } = mount({ checked: false, label: 'Subscribe', layout: 'card' });
     const focusable = el.querySelectorAll('button, [tabindex], input, select, textarea, a[href]');
     expect(focusable).toHaveLength(1);
     expect(focusable[0]?.getAttribute('role')).toBe('checkbox');
   });
 
   it('clicking anywhere in the card (the label, NOT the button) activates the control — whole-card click target', () => {
-    const { el, onChange } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
+    const { el, onChange } = mount({ checked: false, label: 'Subscribe', layout: 'card' });
     const label = el.querySelector('label');
     if (!label) throw new Error('card label not rendered');
     label.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -429,8 +429,8 @@ describe('CheckboxElement — card variant', () => {
   });
 
   it('the card carries a non-color forced-colors channel for BOTH checked and indeterminate', () => {
-    const { el: checkedEl } = mount({ checked: true, variant: 'card' });
-    const { el: mixedEl } = mount({ checked: false, indeterminate: true, variant: 'card' });
+    const { el: checkedEl } = mount({ checked: true, layout: 'card' });
+    const { el: mixedEl } = mount({ checked: false, indeterminate: true, layout: 'card' });
     const checkedLabel = checkedEl.querySelector('label');
     const mixedLabel = mixedEl.querySelector('label');
     expect(checkedLabel?.className).toContain('forced-colors:data-[state=checked]:border-2');
@@ -444,7 +444,7 @@ describe('CheckboxElement — card variant', () => {
   });
 
   it('disabled uses a muted TEXT TOKEN on the label span, never opacity on the card container', () => {
-    const { el } = mount({ checked: false, disabled: true, label: 'Subscribe', variant: 'card' });
+    const { el } = mount({ checked: false, disabled: true, label: 'Subscribe', layout: 'card' });
     const label = el.querySelector('label');
     const span = el.querySelector('span[data-disabled]');
     expect(label?.className).not.toContain('opacity-');
@@ -453,14 +453,14 @@ describe('CheckboxElement — card variant', () => {
   });
 
   it('renders no fixed height utility on the card', () => {
-    const { el } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
+    const { el } = mount({ checked: false, label: 'Subscribe', layout: 'card' });
     const label = el.querySelector('label');
     expect(label?.className).not.toMatch(/(^|\s)h-\d/);
     expect(label?.className).not.toMatch(/(^|\s)h-\[/);
   });
 
   it('`config.class` merges onto the CARD (the label), not the button, in card mode', () => {
-    const { el } = mount({ checked: false, class: 'ring-4', variant: 'card' });
+    const { el } = mount({ checked: false, class: 'ring-4', layout: 'card' });
     const label = el.querySelector('label');
     const button = el.querySelector('[role="checkbox"]');
     expect(label?.className).toContain('ring-4');
@@ -468,7 +468,7 @@ describe('CheckboxElement — card variant', () => {
   });
 
   it('the card shows a focus-visible ring via has-[:focus-visible] (visible on the CARD, not just the tiny box)', () => {
-    const { el } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
+    const { el } = mount({ checked: false, label: 'Subscribe', layout: 'card' });
     const label = el.querySelector('label');
     expect(label?.className).toContain('has-[:focus-visible]:ring-focus');
   });

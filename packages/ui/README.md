@@ -49,7 +49,7 @@ document.body.append(tabs);
 ```
 
 **3. Template-function primitives** return a lit `TemplateResult` (or a class string) and need no
-registration: `render(button({ tone: 'primary' }, 'Save'), host)`.
+registration: `render(button({ variant: 'primary' }, 'Save'), host)`.
 
 ### Components
 
@@ -98,6 +98,33 @@ Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/u
 
 `cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
 primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
+
+### Size, variant, tone and the other axes
+
+Each option name means one thing in every primitive (`guides/design_system_authoring.md` §1):
+`variant` is visual weight, `size` is the `sm`/`md`/`lg` scale, `tone` is semantic intent. A
+choice of markup arrangement is `layout` and a choice of outline is `shape`. The default is in bold.
+
+| Primitive                                       | `variant`                                   | `size`                                     | `tone`                                                      | Other                                    |
+| ----------------------------------------------- | ------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- | ---------------------------------------- |
+| `button`, `buttonClass`                         | **`primary`**, `outline`, `ghost`, `subtle` | `sm`, **`md`**, `lg`                       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                          |
+| `badge`, `badgeClass`                           |                                             |                                            | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                          |
+| `card`, `cardClass`                             |                                             | `sm`, **`md`**, `lg`                       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                          |
+| `input`, `textarea`, `selectTriggerClass`       |                                             | `sm`, **`md`**, `lg`                       |                                                             |                                          |
+| `avatar`, `spinner`, `progress`                 |                                             | `sm`, **`md`**, `lg`                       |                                                             |                                          |
+| `dialog`, `drawer`                              |                                             | `sm`, **`md`**, `lg`, `xl`                 |                                                             |                                          |
+| `emptyState`                                    |                                             | `sm`, **`lg`**                             |                                                             |                                          |
+| `checkbox`, `checkboxGroup`                     |                                             |                                            |                                                             | `layout`: **`inline`**, `card`           |
+| `errorState`                                    |                                             |                                            |                                                             | `layout`: **`page`**, `banner`           |
+| `skeleton`                                      |                                             |                                            |                                                             | `shape`: **`text`**, `block`, `circle`   |
+
+The form controls share their heights: `input` and `selectTriggerClass` are 32px at `sm`, 40px at
+`md` and 48px at `lg`, and `textarea` takes the same padding and type size per step.
+
+Every `button` variant and tone changes its background on hover. A pressed button moves down 1px and
+takes its hover background, which is the only colour change a touch screen shows; the 1px move is
+also visible in forced-colors mode. The gallery's Button section renders the whole variant and tone
+matrix.
 
 ## Styling contract (ADR-0008)
 

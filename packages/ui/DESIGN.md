@@ -191,12 +191,12 @@ registry has no bare check or minus glyph. The check mark is a small box with `b
 rotated 45 degrees, with `-translate-y-0.5` to re-centre its optical weight; the dash is a short filled
 bar.
 
-The card variant is visual only: every method except `template()` is shared, and the default
-variant's markup is pinned by an `outerHTML` baseline in `checkbox.a11y.test.ts`. It nests the
+The card layout (`layout: 'card'`) is visual only: every method except `template()` is shared, and
+the inline layout's markup is pinned by an `outerHTML` baseline in `checkbox.a11y.test.ts`. It nests the
 button in the `<label>`, the native "wrap the control" pattern. A `<button>` is labelable, so a click
 anywhere in the card reaches it through the same bindings with no new listener, and the card still
 has exactly one focusable element. The card shows two focus rings on purpose: the box keeps the ring
-every variant has, and `has-[:focus-visible]:` rings the whole card so a keyboard user's position is
+every layout has, and `has-[:focus-visible]:` rings the whole card so a keyboard user's position is
 obvious at the scale the card promises. Under forced colors the background and accent border are
 overridden, so `border-2` and the `Highlight` keyword mark both the checked and indeterminate states,
 as the gallery's radio-group and toggle-group cards do. Disabled card text uses
@@ -595,7 +595,7 @@ what goes inside is the consumer's, and the element has no close hook to style.
 ## radio-card.ts
 
 `radio-group.ts` ships no CSS by design: a consumer of the bare primitive writes the equivalent rules
-against its own tokens. `checkbox.ts` can have a card `variant` field because `CheckboxElement` owns
+against its own tokens. `checkbox.ts` can have a card `layout` field because `CheckboxElement` owns
 its `template()`. `RadioGroupElement` and `RadioElement` own no template: as `CompoundHostElement`s
 they render nothing, and the light-DOM children are the view, styled by author-supplied `class`. There
 is no configuration object to add a field to, and a variant on the primitive would mean shipping

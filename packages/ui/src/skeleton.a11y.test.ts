@@ -34,17 +34,17 @@ describe('skeleton — semantics', () => {
   });
 });
 
-describe('skeletonClass — variant mapping (bridged @theme utilities only)', () => {
-  it('defaults to the text variant', () => {
+describe('skeletonClass — shape mapping (bridged @theme utilities only)', () => {
+  it('defaults to the text shape', () => {
     const cls = skeletonClass({});
     expect(cls).toContain('h-4 w-full');
     expect(cls).toContain('animate-pulse');
     expect(cls).toContain('bg-surface-muted');
   });
 
-  it('maps block and circle variants', () => {
-    expect(skeletonClass({ variant: 'block' })).toContain('h-24 w-full');
-    expect(skeletonClass({ variant: 'circle' })).toContain('rounded-full');
+  it('maps block and circle shapes', () => {
+    expect(skeletonClass({ shape: 'block' })).toContain('h-24 w-full');
+    expect(skeletonClass({ shape: 'circle' })).toContain('rounded-full');
   });
 
   it('appends escape-hatch class last', () => {

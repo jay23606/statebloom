@@ -392,8 +392,14 @@
 .min-h-12 {
   min-height: calc(var(--spacing) * 12);
 }
+.min-h-20 {
+  min-height: calc(var(--spacing) * 20);
+}
 .min-h-24 {
   min-height: calc(var(--spacing) * 24);
+}
+.min-h-36 {
+  min-height: calc(var(--spacing) * 36);
 }
 .min-h-40 {
   min-height: calc(var(--spacing) * 40);
@@ -1682,6 +1688,49 @@
 .focus-visible\:ring-inset:focus-visible {
   --tw-ring-inset: inset;
 }
+.active\:translate-y-px:active {
+  --tw-translate-y: 1px;
+  translate: var(--tw-translate-x) var(--tw-translate-y);
+}
+.active\:bg-accent-soft:active {
+  background-color: var(--accent-soft);
+}
+.active\:bg-destructive-hover:active {
+  background-color: var(--danger-strong-hover);
+}
+.active\:bg-destructive-soft:active {
+  background-color: var(--danger-soft);
+}
+.active\:bg-info-soft:active {
+  background-color: var(--info-soft);
+}
+.active\:bg-info-strong-hover:active {
+  background-color: var(--info-strong-hover);
+}
+.active\:bg-neutral-strong-hover:active {
+  background-color: var(--neutral-strong-hover);
+}
+.active\:bg-success-soft:active {
+  background-color: var(--success-soft);
+}
+.active\:bg-success-strong-hover:active {
+  background-color: var(--success-strong-hover);
+}
+.active\:bg-surface:active {
+  background-color: var(--surface);
+}
+.active\:bg-surface-muted:active {
+  background-color: var(--surface-muted);
+}
+.active\:bg-warning-soft:active {
+  background-color: var(--warning-soft);
+}
+.active\:bg-warning-strong-hover:active {
+  background-color: var(--warning-strong-hover);
+}
+.active\:text-accent-soft-text:active {
+  color: var(--accent-soft-text);
+}
 .disabled\:pointer-events-none:disabled {
   pointer-events: none;
 }
@@ -1747,6 +1796,13 @@
   .aria-disabled\:hover\:bg-transparent[aria-disabled='true']:hover {
     background-color: transparent;
   }
+}
+.aria-disabled\:active\:translate-y-0[aria-disabled='true']:active {
+  --tw-translate-y: 0px;
+  translate: var(--tw-translate-x) var(--tw-translate-y);
+}
+.aria-disabled\:active\:bg-transparent[aria-disabled='true']:active {
+  background-color: transparent;
 }
 .aria-expanded\:border-solid[aria-expanded='true'] {
   --tw-border-style: solid;
@@ -2331,6 +2387,9 @@
   .state-disabled\:hover\:bg-transparent:state(disabled):hover {
     background-color: transparent;
   }
+}
+.state-disabled\:active\:bg-transparent:state(disabled):active {
+  background-color: transparent;
 }
 @media (forced-colors: active) {
   .forced-colors\:state-disabled\:\[color\:GrayText\]:state(disabled) {

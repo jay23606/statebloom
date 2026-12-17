@@ -114,13 +114,13 @@ export const section: GallerySection = {
         ${stateful('Select row 3', 'unchecked', { hideLabel: true })}
       </div>
       <div class="gallery-stack">
-        <h3 class="gallery-label">Card variant</h3>
+        <h3 class="gallery-label">Card layout</h3>
         <div class="gallery-grid">
-          ${stateful('Email me product updates', 'checked', { variant: 'card' })}
-          ${stateful('Share usage data', 'unchecked', { variant: 'card' })}
+          ${stateful('Email me product updates', 'checked', { layout: 'card' })}
+          ${stateful('Share usage data', 'unchecked', { layout: 'card' })}
           ${stateful('Managed by an administrator', 'unchecked', {
             disabled: true,
-            variant: 'card',
+            layout: 'card',
           })}
         </div>
       </div>

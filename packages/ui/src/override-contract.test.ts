@@ -62,7 +62,7 @@ describe('override contract — a consumer utility deterministically beats a pri
   });
 
   it('errorState: p-2 replaces the page default p-8', () => {
-    expect(has(errorStateClass({ message: 'x', variant: 'page', class: 'p-2' }), 'p-8')).toBe(
+    expect(has(errorStateClass({ message: 'x', layout: 'page', class: 'p-2' }), 'p-8')).toBe(
       false
     );
   });

@@ -37,6 +37,10 @@ export interface SelectClassOptions {
   readonly class?: string;
 }
 
+/** One size scale everywhere (§1), the same steps as `<sb-input>`'s `size`: `sm` 32px, `md` (the
+ * default) 40px, `lg` 48px, each a floor rather than a fixed height. */
+export type SelectSize = 'sm' | 'md' | 'lg';
+
 /** Options for `selectTriggerClass()`. */
 export interface SelectTriggerClassOptions {
   /**
@@ -45,7 +49,17 @@ export interface SelectTriggerClassOptions {
    * deterministically wins.
    */
   readonly class?: string;
+  /** Height floor, padding and type size; see {@link SelectSize}. Defaults to `'md'`. */
+  readonly size?: SelectSize;
 }
+
+// size → height floor, padding and type size, matching `input.ts`'s `inputSizes` step for step
+// with `min-h-*` in place of `h-*` (see `selectTriggerClass()` for why the trigger takes a floor).
+const selectTriggerSizes: Record<SelectSize, string> = {
+  sm: 'min-h-8 px-3 py-1 text-sm',
+  md: 'min-h-10 px-3 py-2 text-sm',
+  lg: 'min-h-12 px-4 py-2.5 text-base',
+};
 
 /** Options for `selectContentClass()`. */
 export interface SelectContentClassOptions {
@@ -79,8 +93,8 @@ export function selectClass(options: SelectClassOptions = {}): string {
  * Field classes for the `<sb-select-trigger>`, matching `<sb-input>`'s field. Purely visual: it
  * selects off the trigger's `:state(open)` and the Root's (or an ancestor fieldset's) `disabled`
  * attribute, and adds no attribute, listener or element. The open/closed chevron is the trigger's own
- * `::after`. `min-h-10` rather than `<sb-input>`'s `h-10`: in multiple mode the trigger shows every
- * selected label and may wrap.
+ * `::after`. A `min-h-*` floor rather than `<sb-input>`'s fixed `h-*`: in multiple mode the trigger
+ * shows every selected label and may wrap. `size` picks the same steps as `<sb-input>`'s `size`.
  *
  * ```ts
  * html`<span id="fruit-label">Fruit</span>
@@ -97,7 +111,8 @@ export function selectClass(options: SelectClassOptions = {}): string {
  */
 export function selectTriggerClass(options: SelectTriggerClassOptions = {}): string {
   return cn(
-    "flex min-h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-control border border-border-control bg-surface px-3 py-2 text-start text-sm text-app-fg focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-focus state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] in-[[disabled]]:cursor-not-allowed in-[[disabled]]:text-text-muted forced-colors:in-[[disabled]]:border-dashed forced-colors:in-[[disabled]]:[color:GrayText]",
+    "flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-control border border-border-control bg-surface text-start text-app-fg focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-focus state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] in-[[disabled]]:cursor-not-allowed in-[[disabled]]:text-text-muted forced-colors:in-[[disabled]]:border-dashed forced-colors:in-[[disabled]]:[color:GrayText]",
+    selectTriggerSizes[options.size ?? 'md'],
     options.class
   );
 }
