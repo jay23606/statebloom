@@ -183,6 +183,44 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
   });
 
+  it('pages the highlight by ten with PageDown/PageUp and clamps at the ends', () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ label: `Item ${i}`, value: `v${i}` }));
+    const { trigger, items } = mount({ options: many });
+    key(trigger, 'ArrowDown'); // open, highlight item 0
+    key(trigger, 'PageDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[10]!.id);
+    key(trigger, 'PageDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[20]!.id);
+    key(trigger, 'PageDown'); // clamps at the last item
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[24]!.id);
+    key(trigger, 'PageUp');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[14]!.id);
+    key(trigger, 'PageUp');
+    key(trigger, 'PageUp'); // clamps at the first item
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+  });
+
+  it('PageDown/PageUp skip disabled items and leave a closed select alone', () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({
+      disabled: i === 10,
+      label: `Item ${i}`,
+      value: `v${i}`,
+    }));
+    const { trigger, items } = mount({ options: many });
+    const closed = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'PageDown',
+    });
+    trigger.dispatchEvent(closed);
+    expect(closed.defaultPrevented).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    key(trigger, 'ArrowDown'); // open at item 0
+    key(trigger, 'PageDown'); // ten enabled steps on: item 10 is disabled, so 0 + 10 lands on item 11
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[11]!.id);
+  });
+
   it('type-ahead highlights the matching option when open', () => {
     const { trigger, items } = mount();
     key(trigger, 'ArrowDown'); // open
@@ -221,6 +259,70 @@ describe('Select — single selection', () => {
     expect(items[1]!.hasCustomState('selected')).toBe(true);
   });
 
+  it('Tab commits the highlighted option, closes, and is not prevented so focus moves on', () => {
+    const { trigger, content, items, changes, el } = mount({ value: 'c' });
+    key(trigger, 'ArrowDown'); // open on the selected item, Gamma
+    key(trigger, 'Home'); // Alpha
+    const tab = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Tab' });
+    trigger.dispatchEvent(tab);
+
+    expect(tab.defaultPrevented).toBe(false);
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([{ value: 'a', values: ['a'] }]);
+    expect(content.hidden).toBe(true);
+    expect(trigger.textContent).toBe('Alpha');
+    expect(items[0]!.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('Tab on the already-selected option closes without a second change event', () => {
+    const { trigger, content, changes } = mount({ value: 'b' });
+    key(trigger, 'ArrowDown'); // highlights the selected Beta
+    key(trigger, 'Tab');
+    expect(content.hidden).toBe(true);
+    expect(changes).toEqual([]);
+  });
+
+  it('Tab with the list closed does nothing', () => {
+    const { trigger, changes } = mount();
+    key(trigger, 'Tab');
+    expect(changes).toEqual([]);
+  });
+
+  it('Escape closes without committing the highlighted option', () => {
+    const { trigger, changes, el } = mount({ value: 'c' });
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Home');
+    key(trigger, 'Escape');
+    expect(el.value).toBe('c');
+    expect(changes).toEqual([]);
+  });
+
+  it('Alt+ArrowUp commits the highlighted option and closes', () => {
+    const { trigger, content, changes, el } = mount();
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowDown'); // Beta
+    const event = new KeyboardEvent('keydown', {
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+      key: 'ArrowUp',
+    });
+    trigger.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([{ value: 'b', values: ['b'] }]);
+    expect(content.hidden).toBe(true);
+  });
+
+  it('plain ArrowUp still only moves the highlight', () => {
+    const { trigger, content, changes } = mount();
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowUp');
+    expect(content.hidden).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
   it('selects an option on pointer click', () => {
     const { trigger, items, changes, el } = mount();
     trigger.click(); // open
@@ -257,6 +359,12 @@ describe('Select — multiple selection', () => {
     expect(el.values).toEqual(['a', 'c']);
 
     items[0]!.click(); // toggle Alpha off
+    expect(el.values).toEqual(['c']);
+
+    // Tab and Alt+ArrowUp only close a multiple select: leaving it must not toggle a value.
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Tab');
+    expect(content.hidden).toBe(true);
     expect(el.values).toEqual(['c']);
     expect(items[0]!.getAttribute('aria-selected')).toBe('false');
     expect(items[2]!.getAttribute('aria-selected')).toBe('true');

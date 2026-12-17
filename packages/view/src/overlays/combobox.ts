@@ -8,10 +8,12 @@
 // role="combobox">` owns focus throughout; the filtered options live in a sibling `role="listbox"`;
 // the active option is tracked with `aria-activedescendant` (not roving tabindex: focus never leaves
 // the input, which is what lets the user keep typing). Keyboard: ArrowDown/Up move the active option
-// (opening the list if closed), Home/End jump to the ends, Enter selects the active option, Escape
-// closes. Positioning is delegated to the owned AnchorController (D6, flip/shift/scroll-reposition);
-// state is exposed via the ADR-0008 seams (`data-state` on the listbox, `data-highlighted` /
-// `data-selected` on options) so the appearance is entirely the consumer's.
+// (opening the list if closed), Enter selects the active option, Escape closes. Home and End are not
+// handled: in a text field they move the caret, and the list is open whenever the user is typing
+// (APG "Editable Combobox With List Autocomplete"). Positioning is delegated to the owned
+// AnchorController (D6, flip/shift/scroll-reposition); state is exposed via the ADR-0008 seams
+// (`data-state` on the listbox, `data-highlighted` / `data-selected` on options) so the appearance
+// is entirely the consumer's.
 import { html, nothing, type TemplateResult } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { cx } from '../cx.js';
@@ -262,18 +264,6 @@ export class ComboboxElement extends HTMLElementBase {
           this.#openList(clampedStep(this.#activeIndex, -1, filtered.length));
         }
         break;
-      case 'Home':
-        if (this.#open) {
-          event.preventDefault();
-          this.#openList(0);
-        }
-        break;
-      case 'End':
-        if (this.#open) {
-          event.preventDefault();
-          this.#openList(filtered.length - 1);
-        }
-        break;
       case 'Enter': {
         const active = filtered[this.#activeIndex];
         if (this.#open && active) {
@@ -298,8 +288,12 @@ export class ComboboxElement extends HTMLElementBase {
     if (!config) return html`${nothing}`;
     const filtered = this.#filtered();
     const listboxId = `${this.#baseId}-listbox`;
+    // Only an index that names a rendered option: ArrowUp on an empty list steps from -1 to 0, and a
+    // `configuration` update can shrink the list under a stale index; either would point at no element.
     const activeId =
-      this.#open && this.#activeIndex >= 0 ? `${this.#baseId}-opt-${this.#activeIndex}` : nothing;
+      this.#open && this.#activeIndex >= 0 && this.#activeIndex < filtered.length
+        ? `${this.#baseId}-opt-${this.#activeIndex}`
+        : nothing;
     const disabled = config.disabled === true;
 
     return html`

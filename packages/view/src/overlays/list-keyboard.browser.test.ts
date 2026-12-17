@@ -20,8 +20,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const path = (name: string): string => JSON.stringify(resolve(here, name));
 
 const entry = `
+import { defineCombobox } from ${path('combobox.ts')};
 import { defineCommand } from ${path('command-element.ts')};
+import { defineSelect } from ${path('select.ts')};
+defineCombobox();
 defineCommand();
+defineSelect('sb');
+document.getElementById('combo').configuration = {
+  label: 'City',
+  options: ['Berlin', 'Bergen', 'Madrid'].map((label) => ({ label, value: label.toLowerCase() })),
+};
 document.getElementById('palette').configuration = {
   label: 'Command palette',
   items: ['Open file', 'Settings', 'Export as CSV', 'Search files', 'Set theme'].map((label, i) => ({
@@ -38,6 +46,16 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>list keyboard fixtu
 <button id="before" type="button">Before</button>
 <sb-command id="palette"></sb-command>
 <button id="after" type="button">After</button>
+<sb-combobox id="combo"></sb-combobox>
+<sb-select id="sel" value="pt">
+  <sb-select-trigger>Choose a country</sb-select-trigger>
+  <sb-select-content>
+    <sb-select-item value="de">Germany</sb-select-item>
+    <sb-select-item value="pt">Portugal</sb-select-item>
+    <sb-select-item value="es">Spain</sb-select-item>
+  </sb-select-content>
+</sb-select>
+<button id="sel-after" type="button">After select</button>
 <script type="module" src="/bundle.js"></script>`;
 
 async function bundle(): Promise<string> {
@@ -112,5 +130,51 @@ describe('command palette', () => {
     const button = page.locator('#palette [role="gridcell"]').first();
     await button.click();
     expect(await button.getAttribute('tabindex')).toBe('-1');
+  });
+});
+
+describe('combobox', () => {
+  it('Home and End move the text caret while the list is open', async () => {
+    const input = page.locator('#combo input');
+    await input.focus();
+    await page.keyboard.type('Ber');
+    expect(await page.locator('#combo [role="option"]').count()).toBe(2);
+    await page.keyboard.press('Home');
+    await page.keyboard.type('X');
+    expect(await input.inputValue()).toBe('XBer');
+    await page.keyboard.press('End');
+    await page.keyboard.type('Y');
+    expect(await input.inputValue()).toBe('XBerY');
+  });
+
+  it('writes no aria-activedescendant when nothing matches', async () => {
+    const input = page.locator('#combo input');
+    await input.focus();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('zzz');
+    await page.keyboard.press('ArrowUp');
+    expect(await input.getAttribute('aria-activedescendant')).toBeNull();
+  });
+});
+
+describe('select', () => {
+  it('Tab commits the highlighted option and focus moves to the next field', async () => {
+    const trigger = page.locator('#sel sb-select-trigger');
+    await trigger.focus();
+    await page.keyboard.press('ArrowDown'); // opens on Portugal
+    await page.keyboard.press('Home'); // Germany
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('sel-after');
+    expect(await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)).toBe('de');
+    expect(await trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('Escape closes without committing', async () => {
+    const trigger = page.locator('#sel sb-select-trigger');
+    await trigger.focus();
+    await page.keyboard.press('ArrowDown'); // opens on Germany
+    await page.keyboard.press('End'); // Spain
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)).toBe('de');
   });
 });

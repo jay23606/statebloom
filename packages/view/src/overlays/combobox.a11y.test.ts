@@ -154,6 +154,34 @@ describe('ComboboxElement a11y', () => {
     expect(selected!.textContent).toContain('Ada Lovelace');
   });
 
+  // In a text field Home and End move the caret, and the list is open whenever the user types, so
+  // the combobox must leave both keys to the input (#124).
+  it('leaves Home and End to the text caret while the list is open', () => {
+    const { el, input } = mount();
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown'); // highlight index 1
+    for (const k of ['Home', 'End']) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-1`);
+    expect(options(el)[1]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  it('never points aria-activedescendant at an option that is not rendered', () => {
+    const { el, input } = mount();
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    expect(options(el)).toHaveLength(0);
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    // ArrowUp steps the empty list's index from -1 to 0, which names no rendered option.
+    key(input, 'ArrowUp');
+    key(input, 'ArrowDown');
+    key(input, 'ArrowUp');
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
   it('shows a no-match row when nothing matches', () => {
     const { el, input } = mount({ noMatchLabel: 'Nobody here' });
     input.value = 'zzz';
