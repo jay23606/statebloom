@@ -529,6 +529,14 @@ in one place. The `button()` template cannot be used because the current page ne
 `aria-current="page"`, which its options do not expose. That attribute is the state's native ARIA
 home, so no `data-*` duplicates it (the same reasoning as `button.ts`'s `disabled`).
 
+Previous and Next at the first or last page carry `aria-disabled="true"` and no click binding rather
+than the native `disabled`. A native `disabled` button loses focus, so a keyboard user who pages to the
+end with Next would land on `<body>` and have to find the control again (SC 2.4.3). `aria-disabled` keeps
+the button focusable and announced as unavailable; `button({ loading })` makes the same choice, and the
+fade and pointer treatment of `disabled:` is repeated for `aria-disabled:` in the primitive. The page
+buttons are keyed by page number with `keyedRepeat`, so when the numbered window shifts the button the
+user pressed is the same element and keeps focus. The ellipses are keyed by the page they follow.
+
 Native buttons give Tab, Enter, Space and `:focus-visible`, and one Tab stop per button is the right
 pattern for pagination, unlike a tablist, which is a single roving stop.
 
