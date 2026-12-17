@@ -1,7 +1,7 @@
 // Any script on the origin that knows the dataDir can post on the multi-tab channel. The runtime
 // parses each message before its leader or follower sees it: one that does not match the protocol
 // is dropped with a warning, the handler does not throw, and later valid messages still arrive.
-import { asProjectId, asWorkspaceId } from '@statebloom/core';
+import { asEntityId, asIntentId, asProjectId, asWorkspaceId } from '@statebloom/core';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
 import { channelMessageSchema, type ChannelMessage, type LockManagerLike } from './protocol.js';
@@ -144,6 +144,8 @@ const REQUESTS = {
   acknowledgeReject: { intentId: 'i-1', kind: 'acknowledgeReject' },
   retryUnanswered: { intentId: 'i-1', kind: 'retryUnanswered' },
   discardUnanswered: { intentId: 'i-1', kind: 'discardUnanswered' },
+  subscribeSyncState: { kind: 'subscribeSyncState', subscriptionId: 's-2' },
+  unsubscribeSyncState: { kind: 'unsubscribeSyncState', subscriptionId: 's-2' },
   inspect: { kind: 'inspect' },
   replay: { intentId: 'i-1', kind: 'replay' },
   dispose: { kind: 'dispose' },
@@ -161,6 +163,31 @@ const EVENTS = {
   inspection: {
     kind: 'inspection',
     snapshot: { conflicts: [], intents: [], subscriptions: [], traces: [] },
+  },
+  syncState: {
+    kind: 'syncState',
+    state: {
+      pending: 2,
+      rejects: [
+        {
+          auditLabel: 'note.title.update',
+          change: { title: 'renamed' },
+          entityId: asEntityId('n-1'),
+          intentId: asIntentId('i-1'),
+          reason: 'unanswered',
+        },
+      ],
+      retrying: [
+        {
+          attempt: 1,
+          auditLabel: 'note.title.update',
+          change: { title: 'again' },
+          entityId: asEntityId('n-2'),
+          intentId: asIntentId('i-2'),
+        },
+      ],
+    },
+    subscriptionId: 's-2',
   },
   error: { context: { op: 'evict' }, kind: 'error', message: 'failed' },
   closed: { kind: 'closed' },

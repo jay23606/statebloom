@@ -1,6 +1,7 @@
 // The follower relay: no engine. Forwards its tab's requests to the leader and pipes the leader's
 // events (addressed to this client) back to the tab. Boot is answered synthetically once a leader
-// exists. Active subscriptions are shadowed so they can be replayed to a promoted leader, and so are
+// exists. Active subscriptions, projection and sync-state ones, are shadowed so they can be replayed
+// to a promoted leader, which answers them from its own store core, and so are
 // emits until the leader acks them; syncs still awaiting their ack are failed instead, since one may
 // already be applied. Given a lock manager, it holds its liveness lock for its lifetime and names it
 // in `hello` (the rule is in `protocol.ts`).
@@ -34,7 +35,7 @@ export interface FollowerDeps {
 
 export interface Follower {
   /** The requests that re-create this tab's subscriptions on a new leader: each `subscribe` as the
-   *  tab sent it, then its latest `setWindow`. */
+   *  tab sent it, then its latest `setWindow`, then each `subscribeSyncState`. */
   activeSubscriptions(): StoreRequest[];
   dispose(): void;
   /**
@@ -97,6 +98,8 @@ export function reduceShadow(
 export function createFollower(deps: FollowerDeps): Follower {
   const { clientId: ownId, channel, emitToTab } = deps;
   let shadow: ReadonlyMap<string, ShadowedSubscription> = new Map(); // localId to subscription
+  // The tab's open sync-state subscriptions, by localId: a new leader answers each with its state.
+  const syncStateShadow = new Map<string, StoreRequest>();
   // syncIds forwarded to the current leader and not yet acked. Not replayed on a leader change like
   // subscriptions: the old leader may have applied the batch before going away, and re-applying it
   // on the new one could overwrite newer rows with it. Failed instead, so the tab's applyChanges
@@ -113,10 +116,12 @@ export function createFollower(deps: FollowerDeps): Follower {
 
   const forward = (req: StoreRequest): void =>
     channel.postMessage({ type: 'req', clientId: ownId, req });
-  const subscriptionRequests = (): StoreRequest[] =>
-    [...shadow.values()].flatMap(({ subscribe, window }) =>
+  const subscriptionRequests = (): StoreRequest[] => [
+    ...[...shadow.values()].flatMap(({ subscribe, window }) =>
       window === undefined ? [subscribe] : [subscribe, window]
-    );
+    ),
+    ...syncStateShadow.values(),
+  ];
   const replay = (): void => {
     for (const req of subscriptionRequests()) forward(req);
   };
@@ -176,12 +181,15 @@ export function createFollower(deps: FollowerDeps): Follower {
         // The tab is signing out: the subscriptions and emits it holds are not replayed to a next
         // leader, only the wipe is, until a leader reports it done.
         shadow = new Map();
+        syncStateShadow.clear();
         unackedEmits.clear();
         wipe = req;
         forward(req);
         return;
       }
       shadow = reduceShadow(shadow, req);
+      if (req.kind === 'subscribeSyncState') syncStateShadow.set(req.subscriptionId, req);
+      else if (req.kind === 'unsubscribeSyncState') syncStateShadow.delete(req.subscriptionId);
       if (req.kind === 'sync' && req.syncId !== undefined) inFlightSyncs.add(req.syncId);
       if (req.kind === 'emit') unackedEmits.set(req.spec.id, req);
       forward(req);
@@ -208,6 +216,7 @@ export function createFollower(deps: FollowerDeps): Follower {
         }
       } else if (msg.type === 'wiped') {
         shadow = new Map();
+        syncStateShadow.clear();
         unackedEmits.clear();
         failInFlightSyncs();
         wipe = undefined;

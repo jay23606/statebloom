@@ -1,8 +1,8 @@
 // SyncStatus primitive: a stateless lit-html template function, `syncStatus(opts) =>
 // TemplateResult`, one line saying whether the writes made on this device have reached the server:
 // offline, saving N changes, retrying, or N changes not sent. The numbers come from the application;
-// `syncStatusState()` derives them from a local-first intent log, with no dependency on
-// `@statebloom/local-first`.
+// `syncStatusState()` derives them from a local-first intent log or the worker store handle's sync
+// state, with no dependency on `@statebloom/local-first`.
 //
 // Rules:
 //   - Quiet when synced: the line renders empty. It keeps its one-line height in every phase, so
@@ -83,21 +83,33 @@ export function syncStatusPhase(state: SyncStatusState): SyncStatusPhase {
   return state.pending > 0 ? 'saving' : 'synced';
 }
 
-/** What `syncStatusState()` reads: an intent log, with the coordinator's lists when there is one. */
-export interface SyncStatusSource {
-  /** The log's intents: `coordinator.snapshot().intents` or `localStore.log.intents`. */
-  readonly intents: ReadonlyArray<{ readonly status: string }>;
+/**
+ * What `syncStatusState()` reads: an intent log (`intents`) or the number of writes not confirmed
+ * yet (`pending`), with the coordinator's lists when there is one. The sync state of the worker
+ * store handle (`subscribeSyncState`) and of the coordinator (`syncState()`) carries `pending`,
+ * `rejects` and `retrying`, so `{ online, ...state }` fits.
+ */
+export type SyncStatusSource = {
   readonly online: boolean;
   /** `coordinator.listRejects()`; the entries with `reason: 'unanswered'` are counted. */
   readonly rejects?: ReadonlyArray<{ readonly reason?: string }>;
   /** `coordinator.listRetrying()`. */
   readonly retrying?: ReadonlyArray<unknown>;
-}
+} & (
+  | {
+      /** The log's intents: `coordinator.snapshot().intents` or `localStore.log.intents`. */
+      readonly intents: ReadonlyArray<{ readonly status: string }>;
+    }
+  | {
+      /** The writes not confirmed yet, as the store counts them. */
+      readonly pending: number;
+    }
+);
 
 /**
- * The numbers for `syncStatus()` from a local-first intent log: `pending` counts the `queued` and
- * `pending` intents, `retrying` the retried writes and `unanswered` the rejects with reason
- * `'unanswered'`.
+ * The numbers for `syncStatus()` from a local-first intent log or sync state: `pending` counts the
+ * `queued` and `pending` intents (or is the given count), `retrying` the retried writes and
+ * `unanswered` the rejects with reason `'unanswered'`.
  *
  * ```ts
  * syncStatus(syncStatusState({
@@ -106,12 +118,17 @@ export interface SyncStatusSource {
  *   retrying: coordinator.listRetrying(),
  *   rejects: coordinator.listRejects(),
  * }));
+ * // In a worker-tier app, from the store handle:
+ * store.subscribeSyncState((state) => render(syncStatus(syncStatusState({ online, ...state }))));
  * ```
  */
 export function syncStatusState(source: SyncStatusSource): SyncStatusState {
   let pending = 0;
-  for (const intent of source.intents) {
-    if (intent.status === 'queued' || intent.status === 'pending') pending++;
+  if ('pending' in source) pending = source.pending;
+  else {
+    for (const intent of source.intents) {
+      if (intent.status === 'queued' || intent.status === 'pending') pending++;
+    }
   }
   let unanswered = 0;
   for (const reject of source.rejects ?? []) {

@@ -1,13 +1,14 @@
 // The leader runtime: owns the single StoreCore and multiplexes it across every tab. Subscriptions
-// and sync acks are namespaced by clientId so one core serves all tabs; deltas and `synced` acks
-// route by that prefix, other events to the client whose request is in flight. The main-thread
-// client and createStoreCore need no multi-tab awareness: subscriptionId and syncId are opaque
-// strings to them.
+// (projection and sync-state ones) and sync acks are namespaced by clientId so one core serves all
+// tabs; deltas, `syncState` events and `synced` acks route by that prefix, other events to the
+// client whose request is in flight. The main-thread client and createStoreCore need no multi-tab
+// awareness: subscriptionId and syncId are opaque strings to them.
 //
 // Client liveness: a tab that dies never posts `gone`. Every LIVENESS_PROBE_MS (30 s) while any
 // client that advertised a liveness lock in its `hello` is attached, the leader runs `locks.query()`
-// and drops each such client whose lock is no longer held: its subscriptions are unsubscribed in the
-// core and it leaves `clients`, so a later teardown `evict` is honoured. A dead client is therefore
+// and drops each such client whose lock is no longer held: its subscriptions (projection and
+// sync-state ones) are unsubscribed in the core and it leaves `clients`, so a later teardown `evict`
+// is honoured. A dead client is therefore
 // dropped at most 30 s (one probe, plus the query's own latency) after the browser frees its lock. A
 // live tab, frozen or backgrounded included, keeps its lock and is never dropped however long it
 // stays silent; a client that advertised no lock (an older build) is never probed. The rule and the
@@ -72,7 +73,7 @@ function rejectionEvent(req: StoreRequest): StoreEvent {
   }
   const context: Record<string, unknown> = { failure: REQUEST_FAILURE, request: req.kind };
   if (req.kind === 'emit') context['intentId'] = req.spec.id;
-  if (req.kind === 'subscribe') {
+  if (req.kind === 'subscribe' || req.kind === 'subscribeSyncState') {
     context['subscriptionId'] = splitSub(req.subscriptionId)?.localId ?? req.subscriptionId;
   }
   return { kind: 'error', message: '[store] the store core failed to handle a request', context };
@@ -108,7 +109,8 @@ export function createLeader(deps: LeaderDeps): Leader {
   const { clientId: ownId, channel, emitToTab, createCore, locks } = deps;
   const epoch = deps.epoch ?? Date.now();
   const clients = new Set<string>([ownId]);
-  const subsByClient = new Map<string, Set<string>>(); // clientId to set of local subscriptionIds
+  // clientId to its local subscription ids, each with the request kind that ends it
+  const subsByClient = new Map<string, Map<string, 'unsubscribe' | 'unsubscribeSyncState'>>();
   const livenessLocks = new Map<string, string>(); // clientId to the lock its hello advertised
   let probeTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -131,7 +133,8 @@ export function createLeader(deps: LeaderDeps): Leader {
   };
 
   const deliver = (event: StoreEvent): void => {
-    if (event.kind === 'delta') {
+    if (event.kind === 'delta' || event.kind === 'syncState') {
+      // By the id: a `syncState` follows a coordinator change, whichever request is in flight.
       const split = splitSub(event.subscriptionId);
       if (split) sendToClient(split.clientId, { ...event, subscriptionId: split.localId });
       else sendToClient(ownId, event);
@@ -211,8 +214,8 @@ export function createLeader(deps: LeaderDeps): Leader {
     }
     const subs = subsByClient.get(from);
     if (subs) {
-      for (const localId of subs)
-        enqueue(from, { kind: 'unsubscribe', subscriptionId: prefixSub(from, localId) });
+      for (const [localId, kind] of subs)
+        enqueue(from, { kind, subscriptionId: prefixSub(from, localId) });
       subsByClient.delete(from);
     }
   };
@@ -334,11 +337,11 @@ export function createLeader(deps: LeaderDeps): Leader {
       const othersConnected = [...clients].some((c) => c !== from);
       if (othersConnected) return;
     }
-    if (req.kind === 'subscribe') {
+    if (req.kind === 'subscribe' || req.kind === 'subscribeSyncState') {
       let s = subsByClient.get(from);
-      if (!s) subsByClient.set(from, (s = new Set()));
-      s.add(req.subscriptionId);
-    } else if (req.kind === 'unsubscribe') {
+      if (!s) subsByClient.set(from, (s = new Map()));
+      s.set(req.subscriptionId, req.kind === 'subscribe' ? 'unsubscribe' : 'unsubscribeSyncState');
+    } else if (req.kind === 'unsubscribe' || req.kind === 'unsubscribeSyncState') {
       subsByClient.get(from)?.delete(req.subscriptionId);
     }
     // Namespace the subscription id by client so two tabs' `sub-1`s never collide, and a sync's

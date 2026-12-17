@@ -142,4 +142,15 @@ describe('syncStatusState', () => {
     expect(state).toEqual({ online: true, pending: 3, retrying: 1, unanswered: 1 });
     expect(syncStatusPhase(state)).toBe('stalled');
   });
+
+  it('takes the count of a sync state, as the worker store handle delivers it', () => {
+    const state = syncStatusState({
+      online: true,
+      pending: 2,
+      rejects: [{ reason: 'refused' }],
+      retrying: [{}],
+    });
+    expect(state).toEqual({ online: true, pending: 2, retrying: 1, unanswered: 0 });
+    expect(syncStatusPhase(state)).toBe('retrying');
+  });
 });

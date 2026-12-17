@@ -12,6 +12,7 @@ import {
   createWritePathCoordinator,
   isSemanticAuditLabel,
   type IntentSubmitPort,
+  type SyncState,
   type WritePathCoordinator,
 } from './coordinator.js';
 import {
@@ -3212,5 +3213,46 @@ describe('overlapping flushes settling different entities', () => {
     expect(ops.filter((op) => op.startsWith('update:b1:') && !op.includes(':pending:'))).toEqual([
       'update:b1:rejected:-:conflict',
     ]);
+  });
+});
+
+// A store core forwards these to its tabs (`createSyncStateFeed`), so each change is told once, and
+// a transition that leaves the lists and the count as they were (a submit, a redundant
+// acknowledgement) tells nothing.
+describe('coordinator.subscribeSyncState', () => {
+  it('tells each change once, never an equal state, and nothing once unsubscribed', async () => {
+    const { persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'reject' }),
+      initial: base(),
+    });
+    const told: Array<SyncState<Task>> = [];
+    const off = c.subscribeSyncState((state) => told.push(state));
+    await flushAsync();
+    expect(told).toEqual([]);
+
+    await c.emit(emitSpec());
+    await flushAsync();
+    await c.flush();
+    await flushAsync();
+    await c.acknowledgeReject(asIntentId('i1'));
+    await c.acknowledgeReject(asIntentId('i1'));
+    await flushAsync();
+    off();
+    await c.emit({ ...emitSpec(), id: asIntentId('i2') });
+    await flushAsync();
+
+    expect(told).toEqual([
+      { pending: 1, rejects: [], retrying: [] },
+      {
+        pending: 0,
+        rejects: [expect.objectContaining({ intentId: 'i1', reason: 'refused' })],
+        retrying: [],
+      },
+      { pending: 0, rejects: [], retrying: [] },
+    ]);
+    expect(c.syncState()).toEqual({ pending: 1, rejects: [], retrying: [] });
   });
 });

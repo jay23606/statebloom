@@ -1258,8 +1258,11 @@ keeps its height when empty. Going offline, a retry and writes that were not sen
 politely, as is the recovery from them; the routine saving and saved of each write is not.
 `syncStatusState({ online, intents, retrying?, rejects? })` derives the numbers from an intent log:
 `coordinator.snapshot().intents` with `listRetrying()` and `listRejects()`, or a local store's
-`log.intents`. `@statebloom/local-first` does not detect connectivity; `online` is the
-application's, for example `navigator.onLine` kept current by the `online` and `offline` events.
+`log.intents`. In place of `intents` it takes `pending`, the count of writes not confirmed yet, so a
+sync state (`{ pending, rejects, retrying }`, from the coordinator's `syncState()` or the worker
+store handle's `subscribeSyncState`) fits as `syncStatusState({ online, ...state })`.
+`@statebloom/local-first` does not detect connectivity; `online` is the application's, for example
+`navigator.onLine` kept current by the `online` and `offline` events.
 
 ```ts
 render(
@@ -1281,6 +1284,32 @@ render(
   host
 );
 ```
+
+On the worker tier (`createStore`), the page has the store handle and no coordinator. The handle
+delivers the sync state through `subscribeSyncState(listener)`, once the store core answers and
+after each change, so both render from the handle alone; the handle is also the `store` of
+`rejectNotice`:
+
+```ts
+const stop = store.subscribeSyncState<Task>((state) =>
+  render(
+    html`${syncStatus(syncStatusState({ online: navigator.onLine, ...state }))}
+    ${rejectNotice({
+      rejects: state.rejects,
+      store,
+      reapply: (r) => store.emit(editOf(r.entityId, r.change)),
+      describe: (r) => t('task.notSaved', { task: titleOf(r.entityId) }),
+      returnFocus: () => taskList,
+    })}`,
+    host
+  )
+);
+```
+
+Call `stop()` when the view goes away. In a follower tab the state comes from the leader tab's store
+core. The store core answers the subscription with `createSyncStateFeed` from
+`@statebloom/local-first/internal`; the `@statebloom/local-first` README, "Showing it to the user",
+has the wiring.
 
 `examples/react-kernel-demo` uses both over a `createLocalStore`.
 
