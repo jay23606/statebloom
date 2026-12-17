@@ -1,0 +1,174 @@
+---
+import tokens from '../../../packages/ui/tokens.json';
+import {
+  colourMatrix,
+  THEME_NAMES,
+  TONE_FAMILIES,
+  TONE_SLOTS,
+  toneMatrix,
+} from '../../../scripts/gen-ui-tokens.mjs';
+import DocsLayout from '../layouts/DocsLayout.astro';
+
+// Token swatches. Built from packages/ui/tokens.json every time the site builds, through the same
+// conversion scripts/gen-ui-tokens.mjs uses to write tokens.css, so a swatch is the colour the
+// shipped stylesheet paints and there is no copy of a value in this file. Nothing here states a
+// count or a value by hand. The swatch colours are `style` attributes, which the site's
+// Content-Security-Policy allows (`style-src-attr 'unsafe-inline'`, see public/_headers); the page's
+// own rules are in the scoped <style> block below, which Astro emits as a same-origin file.
+const colours = colourMatrix(tokens);
+const toneRows = toneMatrix(tokens);
+const toneGroups = new Set(TONE_FAMILIES.map(([, family]) => family));
+// `destructive-*` aliases `danger-*`, so it is the same swatches under a second name.
+toneGroups.add('destructive');
+const byName = new Map(colours.map((colour) => [colour.name, colour]));
+const otherGroups = [...new Set(colours.map((colour) => colour.group))].filter(
+  (group) => !toneGroups.has(group)
+);
+
+const THEME_NOTES: Record<string, string> = {
+  light: 'The default; also what print uses.',
+  dark: 'Chosen by data-theme="dark" or, with no data-theme, by prefers-color-scheme: dark.',
+  'high-contrast': 'Light, with wider lightness steps; chosen by prefers-contrast: more.',
+  'dark-high-contrast': 'Dark, with wider steps; dark plus prefers-contrast: more.',
+};
+
+const slotValue = (theme: string, family: string, slot: string) =>
+  byName.get(`${family}-${slot}`)!.values[theme];
+const ratio = (value: number) => `${value.toFixed(2)}:1`;
+---
+<DocsLayout
+  title="Token swatches"
+  description="Every colour token of @statebloom/ui in the light, dark, high-contrast and dark-high-contrast themes, generated from tokens.json."
+>
+  <h1>Token swatches</h1>
+
+  <p>
+    Every colour token of <code>@statebloom/ui</code> in each theme it ships with:
+    {THEME_NAMES.map((theme, index) => (
+      <>{index > 0 && (index === THEME_NAMES.length - 1 ? ' and ' : ', ')}<code>{theme}</code></>
+    ))}.
+    The page is built from <code>packages/ui/tokens.json</code>, the source of
+    <code>tokens.css</code>, so the colours and numbers here are the ones the stylesheet carries. The
+    token names, the naming rule and the contrast pairs are on the <a href="/tokens/">Tokens</a>
+    page. The Catppuccin flavours are a separate stylesheet (<code>themes/catppuccin.css</code>) and
+    are not shown.
+  </p>
+
+  <ul>
+    {THEME_NAMES.map((theme) => <li><code>{theme}</code>: {THEME_NOTES[theme]}</li>)}
+  </ul>
+
+  <h2>Tone matrix</h2>
+
+  <p>
+    A tone is one of <code>neutral</code>, <code>info</code>, <code>success</code>,
+    <code>warning</code> and <code>destructive</code>. Each one has six colours. A primary button
+    paints <code>-contrast</code> text on <code>-strong</code>, a badge paints
+    <code>-soft-text</code> on <code>-soft</code>, and the table lists the WCAG 2 contrast of both
+    pairs. <code>destructive</code> reads the <code>danger-*</code> tokens.
+  </p>
+
+  {THEME_NAMES.map((theme) => (
+    <section>
+      <h3>{theme}</h3>
+      <div class="swatch-scroll" role="region" aria-label={`Tone colours in the ${theme} theme`} tabindex="0">
+      <table class="swatch-table">
+        <caption>Tone colours in the {theme} theme</caption>
+        <thead>
+          <tr>
+            <th scope="col">Tone</th>
+            {TONE_SLOTS.map((slot) => <th scope="col"><code>-{slot}</code></th>)}
+            <th scope="col">Primary button</th>
+            <th scope="col">Badge</th>
+          </tr>
+        </thead>
+        <tbody>
+          {toneRows.filter((row) => row.theme === theme).map((row) => (
+            <tr>
+              <th scope="row"><code>{row.tone}</code></th>
+              {TONE_SLOTS.map((slot) => (
+                <td>
+                  <span class="swatch" style={`background:${slotValue(theme, row.family, slot)}`} aria-hidden="true"></span>
+                  <code>{slotValue(theme, row.family, slot)}</code>
+                </td>
+              ))}
+              <td>
+                <span class="sample" style={`background:${slotValue(theme, row.family, 'strong')};color:${slotValue(theme, row.family, 'contrast')}`}>Aa</span>
+                {ratio(row.primary)}
+              </td>
+              <td>
+                <span class="sample" style={`background:${slotValue(theme, row.family, 'soft')};color:${slotValue(theme, row.family, 'soft-text')}`}>Aa</span>
+                {ratio(row.badge)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </div>
+    </section>
+  ))}
+
+  <h2>Other colour tokens</h2>
+
+  <p>
+    The tokens that are not part of a tone: the surfaces, text, borders and the accent, one row per
+    token and one column per theme.
+  </p>
+
+  {otherGroups.map((group) => (
+    <section>
+      <h3>{group}</h3>
+      <div class="swatch-scroll" role="region" aria-label={`The ${group} tokens in each theme`} tabindex="0">
+      <table class="swatch-table">
+        <caption>The {group} tokens in each theme</caption>
+        <thead>
+          <tr>
+            <th scope="col">Token</th>
+            {THEME_NAMES.map((theme) => <th scope="col"><code>{theme}</code></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {colours.filter((colour) => colour.group === group).map((colour) => (
+            <tr>
+              <th scope="row"><code>--{colour.name}</code></th>
+              {THEME_NAMES.map((theme) => (
+                <td>
+                  <span class="swatch" style={`background:${colour.values[theme]}`} aria-hidden="true"></span>
+                  <code>{colour.values[theme]}</code>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </div>
+    </section>
+  ))}
+</DocsLayout>
+
+<style>
+  .swatch {
+    display: block;
+    inline-size: 2.25rem;
+    block-size: 1.25rem;
+    border: 1px solid currentColor;
+    margin-block-end: 0.25rem;
+  }
+  .sample {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid currentColor;
+    font-weight: 600;
+  }
+  .swatch-table td {
+    vertical-align: top;
+    font-size: 0.8125rem;
+  }
+  .swatch-table td code {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .swatch-scroll {
+    overflow-x: auto;
+  }
+</style>

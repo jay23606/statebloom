@@ -1,7 +1,6 @@
 // The "hello world" component authored with `defineView` — a trivial click counter: one file, one
 // `defineView` call, state and its handler colocated in the template. No custom-element class body, no
-// `mount*` controller, no configuration setter. It behaves exactly like StateBloom's own
-// demonstration component, `@statebloom/view`'s `hello-view.ts`.
+// `mount*` controller, no configuration setter.
 //
 // The `defineView` call sits at the top level of the module, so importing this file registers
 // `<sb-hello-counter>`, and `@statebloom/vite-hmr` makes the module its own HMR boundary: an edit

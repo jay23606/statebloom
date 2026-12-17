@@ -14,8 +14,8 @@
             "properties": [
               {
                 "name": "configuration",
-                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
-                "type": "AvatarConfiguration"
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
+                "type": "AvatarConfiguration | null"
               }
             ]
           }
@@ -27,7 +27,7 @@
             "properties": [
               {
                 "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
                 "type": "CheckboxConfiguration"
               }
             ]
@@ -36,12 +36,21 @@
         {
           "name": "sb-date-picker",
           "description": "Default tag registered by `defineDatePicker()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "name",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
           "js": {
             "properties": [
               {
                 "name": "configuration",
-                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
-                "type": "DatePickerConfiguration"
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
+                "type": "DatePickerConfiguration | null"
               }
             ]
           }
@@ -53,21 +62,8 @@
             "properties": [
               {
                 "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
                 "type": "DeclarativeFormConfiguration"
-              }
-            ]
-          }
-        },
-        {
-          "name": "sb-input",
-          "description": "Default tag registered by `defineInput()`. The tag is configurable — pass a different value to the factory to override it.",
-          "js": {
-            "properties": [
-              {
-                "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
-                "type": "InputConfiguration"
               }
             ]
           }
@@ -75,12 +71,43 @@
         {
           "name": "sb-input-otp",
           "description": "Default tag registered by `defineInputOtp()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "name",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
           "js": {
             "properties": [
               {
                 "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
                 "type": "InputOtpConfiguration"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sb-input",
+          "description": "Default tag registered by `defineInput()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "name",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
+          "js": {
+            "properties": [
+              {
+                "name": "configuration",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
+                "type": "InputConfiguration"
               }
             ]
           }
@@ -88,12 +115,21 @@
         {
           "name": "sb-slider",
           "description": "Default tag registered by `defineSlider()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "name",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
           "js": {
             "properties": [
               {
                 "name": "configuration",
-                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
-                "type": "SliderConfiguration"
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
+                "type": "SliderConfiguration | null"
               }
             ]
           }
@@ -105,7 +141,7 @@
             "properties": [
               {
                 "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
                 "type": "SwitchConfiguration"
               }
             ]
@@ -118,8 +154,8 @@
             "properties": [
               {
                 "name": "configuration",
-                "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`).",
-                "type": "TabsConfiguration"
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
+                "type": "TabsConfiguration | null"
               }
             ]
           }
@@ -127,11 +163,20 @@
         {
           "name": "sb-textarea",
           "description": "Default tag registered by `defineTextarea()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "name",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ],
           "js": {
             "properties": [
               {
                 "name": "configuration",
-                "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter.",
+                "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute.",
                 "type": "TextareaConfiguration"
               }
             ]

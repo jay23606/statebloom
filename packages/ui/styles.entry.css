@@ -84,8 +84,8 @@
  * (Tailwind stock: `calc(1.75 / 1.125)` = 1.556 and `calc(1.75 / 1.25)` = 1.40; the authored ratios
  * below are 1.422 and 1.36, tighter, following the "larger text, tighter leading" rule the rest of
  * the app ramp follows). Only the two tokens that differ are overridden, not the full app ramp
- * (`2xs`/`2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to converge with, and adding them
- * here would publish surface nothing needs; Tailwind v4 tree-shakes `@theme` to what the compiled
+ * (`2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to converge with, and adding them
+ * here would publish surface nothing needs; `2xs` is published by tokens.css, not here; Tailwind v4 tree-shakes `@theme` to what the compiled
  * utilities reference, so an unused entry costs nothing to declare but is still surface to document
  * and maintain). This is safe to publish because the theme block is emitted as
  * `@layer theme { :where(:root), :where(:host) }`, so an adopter's own value wins in every load

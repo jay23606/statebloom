@@ -18,7 +18,7 @@
 // and a bundler can legitimately drop a module imported only for effect, leaving the element
 // un-upgraded (see define-view.ts's "registration is explicit and caller-driven, never a module
 // side-effect" header). Callers invoke {@link defineDeclarativeForm} explicitly (as with
-// `hello-view.ts`'s `defineHelloCounter()`), typically once from a host-side registration module.
+// `defineInput()`), typically once from a host-side registration module.
 //
 // Container query, not viewport breakpoint. The action row (Cancel/Submit, `template()` below) is
 // stacked bottom-to-top when narrow and a right-aligned row when wide. A form embedded in a narrow
@@ -950,7 +950,7 @@ export const DECLARATIVE_FORM_DEFAULT_TAG = 'sb-declarative-form';
  * together with the nested `input`/`textarea` primitives it composes.
  *
  * Registration is caller-invoked rather than a module-load side effect, so the module stays
- * tree-shakeable; mirrors `hello-view.ts`'s `defineHelloCounter()`. Guarded and idempotent via
+ * tree-shakeable; mirrors `defineInput()`. Guarded and idempotent via
  * `defineFormElement`, so calling it more than once no-ops after the first.
  *
  * Registration-on-compose mirrors `dialog()`'s `defineOverlay(tag)`: a consumer that only ever

@@ -26,7 +26,7 @@ So `oxlint/preset.ts` does have a `tsc` build (`dist/oxlint/preset.js` +
 (e.g. `create-statebloom`'s template) get the compiled JS; relative-path consumers keep importing the
 `.ts` source directly, unaffected.
 
-The repo pins `ast-grep` as the root devDependency `@ast-grep/cli` (0.51.3 or later; it honours `// ast-grep-ignore`). The justfile puts `node_modules/.bin` first on `PATH`, so recipes and the scripts they run use that pinned binary, not a system one.
+The repo pins `ast-grep` as the root devDependency `@ast-grep/cli` (0.51.3 or later; it honours `// ast-grep-ignore`). `pnpm run` puts `node_modules/.bin` first on `PATH`, so the repo's scripts, and the justfile recipes that call them, use that pinned binary, not a system one.
 
 ## Rules
 
@@ -81,8 +81,8 @@ expressible as a single ast-grep rule (ast-grep matches within one syntax tree a
 `bin/find-duplicate-tags.jq` instead: a small, pattern-agnostic jq aggregator over the concatenated
 `ast-grep --json` match arrays.
 
-The `.tsx.yml` companion exists because ast-grep's TypeScript parser silently skips `.tsx` files —
-the same two-file-per-rule convention `scripts/projection-boundary/` uses in the main repo.
+The `.tsx.yml` companion exists because ast-grep's TypeScript parser silently skips `.tsx` files,
+so each rule that has to match `.tsx` ships as a `.tsx.yml` file next to its `.yml`.
 
 A wrapped-registration-helper shape (a project's own `defineFormElement(tag, ctor)` that itself calls
 `customElements.define(name, ctor)` with a non-literal name) is common but app-specific: this generic
@@ -274,11 +274,9 @@ To run one rule without a project config, pass its file:
 ast-grep scan -r node_modules/statebloom-lint-preset/rules/bare-signal-read.yml src
 ```
 
-Inside this monorepo the same rules are at `packages/statebloom-lint-preset/rules/`, which is how
-the host app's `scripts/check-*.sh` call the registration rules. The monorepo does not run the
-runtime-footgun rules: its own TypeScript-parser checks (`scripts/check-template-signal-read.ts`,
-which also resolves types, and `scripts/check-inert-key-attr.ts`) cover SB201 and SB202, and
-StateBloom's own packages build the overlays `hand-built-overlay` steers adopters toward.
+Inside this repository the rules are at `packages/statebloom-lint-preset/rules/`. Nothing at the
+repository root runs them on StateBloom's own sources; the package's `ast-grep test` suite
+(see "Testing this package") is what exercises them here.
 `custom-element-registration` is a non-failing marker (severity `info`); on its own it reports every
 literal-tag registration, and only the duplicate aggregator (`bin/find-duplicate-tags.jq`, see its
 section above) turns the matches into a finding.

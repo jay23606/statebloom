@@ -1,9 +1,10 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 35 generic styled primitives (the table under
+The **installable styled component layer**, providing 35 generic primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 35 generic, **domain-free** primitives that render with a real look.
+ships 35 generic, **domain-free** primitives. All but `tabs` render with a real look; `tabs` renders only
+the tab strip with no classes of its own, and `tabClass` is where you style it.
 
 **No application-domain coupling crosses this boundary**: no i18n, no copy policy, no
 signals/experiment/notice domain type. What ships is generic; what is
@@ -154,6 +155,51 @@ model (`guides/design_system_authoring.md`):
 
 - A consumer themes via those tokens **and** via the `class` passthrough, which **wins on
   conflict** (see "Class-merge" below). No new contract is invented here.
+
+### Styling hooks
+
+What a stylesheet can target on each custom element this package registers. The table is generated
+from the element sources (`node scripts/check-statebloom-generated.mjs --write`), and
+`custom-elements.json` carries the same `:state()` names (`cssStates`) and custom properties
+(`cssProperties`) for tools that read the manifest.
+
+<!-- generated:ui-styling-hooks -->
+
+| Tag                   | `:state()` | `data-*`                                                                                                                                                                                                                                                                                                                                                                                                                      | Custom properties read                | `size`         |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- |
+| `sb-avatar`           | none       | none                                                                                                                                                                                                                                                                                                                                                                                                                          | none                                  | `sm` `md` `lg` |
+| `sb-checkbox`         | none       | `data-invalid` `data-disabled` `data-state`                                                                                                                                                                                                                                                                                                                                                                                   | `--accent-strong` `--accent-contrast` | none           |
+| `sb-date-picker`      | none       | `data-dp-dialog` `data-dp-trigger` `data-dp-input` `data-invalid` `data-dp-day` `data-dp-input-start` `data-dp-input-end` `data-dp-hint` `data-dp-error` `data-dp-error-field` `data-dp-group` `data-state` `data-dp-prev-month` `data-dp-next-month` `data-date` `data-disabled` `data-in-range` `data-outside` `data-selected` `data-today` `data-dp-clear` `data-dp-range-announcement` `data-dp-presets` `data-dp-preset` | `--accent-strong` `--accent-contrast` | none           |
+| `sb-declarative-form` | none       | none                                                                                                                                                                                                                                                                                                                                                                                                                          | `--border` `--surface-muted`          | none           |
+| `sb-input`            | none       | `data-invalid`                                                                                                                                                                                                                                                                                                                                                                                                                | none                                  | `sm` `md` `lg` |
+| `sb-input-otp`        | none       | `data-invalid` `data-otp-active` `data-otp-index`                                                                                                                                                                                                                                                                                                                                                                             | none                                  | none           |
+| `sb-slider`           | none       | `data-slider-thumb` `data-slider-track` `data-slider-marks` `data-slider-mark` `data-value` `data-slider-mark-label` `data-disabled` `data-dragging` `data-name` `data-thumb-index`                                                                                                                                                                                                                                           | `--surface-muted` `--accent-strong`   | none           |
+| `sb-switch`           | none       | `data-invalid` `data-state` `data-disabled`                                                                                                                                                                                                                                                                                                                                                                                   | `--accent-strong`                     | none           |
+| `sb-tabs`             | none       | `data-tab-value` `data-disabled` `data-selected`                                                                                                                                                                                                                                                                                                                                                                              | none                                  | none           |
+| `sb-textarea`         | none       | `data-invalid`                                                                                                                                                                                                                                                                                                                                                                                                                | none                                  | `sm` `md` `lg` |
+
+<!-- /generated:ui-styling-hooks -->
+
+- `data-*` lists every `data-` attribute the element's module writes or selects on, on the host or on
+  a node it renders; the gallery's rendered markup shows which. `data-testid` is for tests and is not
+  a styling hook, so it is left out.
+- "Custom properties read" lists the `var(--…)` reads in the element's own module. Colours that
+  arrive through utility classes (`bg-accent-strong`) are tokens from `tokens.css` and are not listed
+  here.
+- `size` lists the values of the `size` option in the element's configuration.
+- The compound elements these primitives compose (`sb-radio`, `sb-toggle`, the accordion and select
+  parts, `sb-overlay`) belong to `@statebloom/view`. Their `:state()` names and events are in that
+  package's `custom-elements.json`.
+- There is no `::part()` and no `part` attribute: the elements render into the light DOM, so a
+  descendant selector reaches everything.
+- `configureTagPrefix()` renames the tags. A selector that names one (`sb-input[data-invalid]`) stops
+  matching under another prefix, so select on the attribute or state alone (`[data-invalid]`,
+  `:state(open)`) or use the Tailwind variant (`data-[invalid]:`).
+
+**Stability.** The default tags, the `:state()` names and the `data-*` names in the table are part of
+the package's public surface, in the same sense as a token name. A rename or removal is listed as
+breaking in the changeset and the changelog; before 1.0 it can ship in a minor release. A `data-`
+attribute that is not in the table is an internal detail.
 
 ### `variants.css` — required for `:state()` styling
 
@@ -472,7 +518,7 @@ stylesheet:
 `styles.entry.css`) and inlines `tokens.css` + `variants.css` + every utility class this
 package's factories and `@statebloom/view`'s styled form primitives can emit, so no separate
 `<link>`s are needed for those two. It is **reset-free**: it never imports Tailwind's
-`preflight.css`, so it only adds the classes it defines and never zeroes out the host page's
+preflight stylesheet, so it only adds the classes it defines and never zeroes out the host page's
 existing styling.
 
 **Coverage caveat:** the `@source` scan covers `packages/ui/src` and `packages/view/src`
@@ -599,7 +645,7 @@ twice: once pinned by `data-theme`, once inside its `prefers-*` media query for 
 theme pinned. A
 `@media print` block re-declares the light colours for every element. The generator writes all of
 these blocks from one entry per token in `tokens.json`. `@theme inline` then bridges each onto a
-first-class Tailwind utility, so `bg-success`, `text-app-fg`, `border-border-control` and
+first-class Tailwind utility, so `bg-success-strong`, `text-app-fg`, `border-border-control` and
 `data-[highlighted]:bg-accent-soft` compile. `inline` is what keeps the utility pointing at the live
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.
@@ -694,9 +740,9 @@ for (const mode of ['light', 'dark', 'high-contrast', 'dark-high-contrast']) {
 }
 ```
 
-It writes `tokens.light.json`, `tokens.dark.json`, `tokens.high-contrast.json` and
-`tokens.dark-high-contrast.json`, with the same token names in each. Aliases such as
-`{accent.strong}` stay aliases, so they resolve to the right mode's value inside each file. Then:
+It writes one `tokens.<mode>.json` file for each of the four modes, with the same token names in
+each. Aliases such as `{accent.strong}` stay aliases, so they resolve to the right mode's value
+inside each file. Then:
 
 - **Figma Variables:** create a collection with four modes (light, dark, high-contrast,
   dark-high-contrast) and import each file into its mode from the Variables view. Figma variables
@@ -706,7 +752,7 @@ It writes `tokens.light.json`, `tokens.dark.json`, `tokens.high-contrast.json` a
 - **Tokens Studio:** set the token format to W3C DTCG, load each file as a token set, and create
   one theme per file that enables its set.
 - **Style Dictionary** (version 4 or later reads DTCG): run one build per file, each with its own
-  output selector, for example `[data-theme='dark']` for `tokens.dark.json`.
+  output selector, for example `[data-theme='dark']` for the dark file.
 
 ### Vendor metadata
 

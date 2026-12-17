@@ -3,21 +3,19 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
 // Editor support. Hand-authored framing page, same shape as overrides.astro/theming.astro: short
 // prose plus pointers, no duplicated reference content. The two artifacts it describes are both
-// committed and maintained by hand (no generator in this repository writes them):
+// committed and generated from the element sources by scripts/gen-element-manifests.mjs, which
+// `pnpm run check:generated` runs and compares:
 //   - packages/{view,ui}/custom-elements.json
-//   - packages/{view,ui}/web-types.json  (describes the same elements and attributes)
-// `pnpm run pack:check` fails when either is missing or empty from the tarball, or when
+//   - packages/{view,ui}/web-types.json  (derived from the manifest, same elements and attributes)
+// `pnpm run pack:check` also fails when either is missing or empty from the tarball, or when
 // web-types.json does not match the package and its manifest (`verifyCemBundled`,
-// `verifyWebTypesBundled` in scripts/statebloom-pack-check.mjs). Nothing compares them with the
-// element definitions in source, so a change to an element's attributes or properties edits both
-// files in the same commit.
+// `verifyWebTypesBundled` in scripts/statebloom-pack-check.mjs).
 //
 // The prose below states no absolute counts, on purpose. Nothing generates this page and no gate
 // checks it, and hand-written prose about counts goes stale silently after the code moves. An
-// element count is the first thing
-// here that would go stale, so the page makes the claim that stays true ("every custom element the
-// package registers") and sends the reader to the artifact for the number. A snapshot, for
-// orientation only: 33 elements (23 runtime, 10 ui), 25 attributes, 41 properties, 0 events.
+// element count is the first thing here that would go stale, so the page makes the claim that stays
+// true ("every custom element the package registers") and sends the reader to the artifact for the
+// number.
 //
 // "Template diagnostics" describes the create-statebloom scaffold's lit-analyzer + ts-lit-plugin
 // setup (packages/create-statebloom/template: tsconfig.json's plugin entry, package.json's `lint`
@@ -55,17 +53,22 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     Every custom element the package registers, in both <code>@statebloom/view</code> and
     <code>@statebloom/ui</code>. For each one: its default tag, its observed attributes, its
     property-only configuration surface (the members you set as JS properties, never as attributes),
-    any declared events, its CSS <code>:state()</code> hooks, and its content-projection slots. It is
-    maintained by hand next to the source that does the registering. The pack check rejects a
-    missing or empty file, but nothing compares it with the elements, so a change to an element's
-    attributes edits the manifest in the same commit.
+    the custom events it dispatches, its CSS <code>:state()</code> hooks and the CSS custom
+    properties its module reads. A generator reads all of it from the element sources, so a change
+    to an element's attributes, properties, events or states changes the manifest in the same
+    commit, and <code>pnpm run check:generated</code> fails when it does not.
   </p>
 
   <p>
     Fidelity follows what the source actually declares. An element whose configuration is one typed
-    <code>configuration</code> property shows exactly that one property — which is most of them. Two
-    channels are currently empty for every element: none declares an event yet, and CSS custom
-    properties are deliberately left out pending the override-contract work.
+    <code>configuration</code> property shows exactly that one property, which is most of the
+    <code>@statebloom/ui</code> elements. Events are the <code>CustomEvent</code>s an element
+    dispatches (such as <code>change</code> on <code>sb-select</code> and
+    <code>overlay-close</code> on <code>sb-overlay</code>). The <code>@statebloom/ui</code>
+    elements dispatch none of their own. CSS custom properties are the <code>var(--…)</code> reads
+    in the element's module; colours that reach an element through utility classes are tokens from
+    <code>tokens.css</code> and are not listed. Slots and parts are empty: the elements render into
+    the light DOM and have no <code>part</code> attribute.
   </p>
 
   <h2>What it deliberately does not cover</h2>
@@ -137,10 +140,11 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>What the web-types file leaves out</h2>
 
   <p>
-    It is a narrower format than the manifest, so three things in the manifest are dropped on the way
+    It is a narrower format than the manifest, so four things in the manifest are dropped on the way
     across rather than translated approximately: <strong>slots</strong> (web-types has no element-level
-    slot channel an IDE reads), <strong>CSS <code>:state()</code> hooks</strong> (its CSS namespace
-    describes properties and selectors a library defines, which is not the same thing), and
+    slot channel an IDE reads), <strong>CSS <code>:state()</code> hooks</strong> and <strong>CSS
+    custom properties</strong> (its CSS namespace describes properties and selectors a library
+    defines, which is not the same thing), and
     <strong>documentation links</strong> (there is no per-element page to link to yet, and a dead
     link in a completion popup is worse than none). Read
     <code>custom-elements.json</code> when you want the complete picture.

@@ -20,9 +20,9 @@
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "AvatarConfiguration"
+                "text": "AvatarConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
@@ -63,13 +63,20 @@
               "type": {
                 "text": "CheckboxConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--accent-strong"
+            },
+            {
+              "name": "--accent-contrast"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -96,21 +103,35 @@
           "superclass": {
             "name": "HTMLElementBase"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [
             {
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "DatePickerConfiguration"
+                "text": "DatePickerConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--accent-strong"
+            },
+            {
+              "name": "--accent-contrast"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -145,13 +166,20 @@
               "type": {
                 "text": "DeclarativeFormConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--border"
+            },
+            {
+              "name": "--surface-muted"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -178,7 +206,14 @@
           "superclass": {
             "name": "FormAssociatedElement"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [
             {
               "kind": "field",
@@ -186,7 +221,7 @@
               "type": {
                 "text": "InputOtpConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
@@ -219,7 +254,14 @@
           "superclass": {
             "name": "FormAssociatedElement"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [
             {
               "kind": "field",
@@ -227,7 +269,7 @@
               "type": {
                 "text": "InputConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
@@ -260,21 +302,35 @@
           "superclass": {
             "name": "HTMLElementBase"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [
             {
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "SliderConfiguration"
+                "text": "SliderConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--surface-muted"
+            },
+            {
+              "name": "--accent-strong"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -309,13 +365,17 @@
               "type": {
                 "text": "SwitchConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--accent-strong"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -348,9 +408,9 @@
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "TabsConfiguration"
+                "text": "TabsConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
@@ -383,7 +443,14 @@
           "superclass": {
             "name": "FormAssociatedElement"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [
             {
               "kind": "field",
@@ -391,7 +458,7 @@
               "type": {
                 "text": "TextareaConfiguration"
               },
-              "description": "This element's entire configuration surface — a public property (`.configuration = {...}`), not an observed attribute. See `FormAssociatedElement`'s `configuration` setter."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],

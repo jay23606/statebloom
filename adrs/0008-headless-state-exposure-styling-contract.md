@@ -233,7 +233,7 @@ implicit:
    `:state(invalid)` as the seam would define a contract against an unbuilt dependency.
 2. **Baseline tier cost.** `:state()` is Baseline `newly` (ADR-0011, verified 2026-08-03). ADR-0011
    §2 requires a `@supports`/capability-check fallback plus a dated row in
-   `scripts/baseline-fallback-expiries.tsv` before adopting a `newly` feature as a _primary_
+   `scripts/statebloom-guards/baseline-fallback-expiries.tsv` before adopting a `newly` feature as a _primary_
    mechanism. A plain DOM attribute carries zero interop risk and needs neither.
 3. **Tooling.** Tailwind 4.2.1 ships no built-in variant for `:state()`; it needs a hand-registered
    `@custom-variant`. `data-[invalid]:` is Tailwind-native today.

@@ -154,8 +154,8 @@ build-time processing this file exists to demonstrate the absence of.
 against the real built `@statebloom/view` output — not a hand-copied fixture — via a local static
 server: `packages/view/dist/` is built and served locally, a Playwright-driven headless
 browser loads a copy of this file with its import map pointed at that local server, and asserts
-the counter both renders its initial count and increments on click (`just
-create-statebloom-nobuild-check`, `scripts/create-statebloom-nobuild-check.mjs`). What this verification
+the counter both renders its initial count and increments on click (`pnpm run check:create-statebloom-nobuild`, which runs
+`scripts/create-statebloom-nobuild-check.mjs`, in the StateBloom repository). What this verification
 does not and cannot cover: whether `https://esm.sh/@statebloom/view@0.1.0` itself resolves —
 that URL only exists once `@statebloom/view` is published to a public registry esm.sh can fetch
 from. Live CDN resolution of the shipped snippet is blocked on that publish step.

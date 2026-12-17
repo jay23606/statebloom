@@ -773,7 +773,7 @@ export const OVERLAY_DEFAULT_TAG = 'sb-overlay';
 /**
  * Register {@link OverlayElement} under `tag` (default {@link OVERLAY_DEFAULT_TAG}). Caller-invoked,
  * so importing the module has no `customElements.define` side-effect and stays tree-shake-safe (like
- * `hello-view.ts`'s `defineHelloCounter()`). Guarded + idempotent via `defineElement`.
+ * `defineTooltip()`). Guarded + idempotent via `defineElement`.
  */
 export function defineOverlay(tag: `${string}-${string}` = resolveTag('overlay')): void {
   defineElement(tag, OverlayElement);

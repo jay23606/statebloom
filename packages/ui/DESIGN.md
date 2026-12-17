@@ -676,9 +676,9 @@ The state surface differs from the radio card's. `ToggleElement` exposes `:state
 `<sb-toggle>` carries `role="button"`, the roving `tabindex` (owned by the Root when grouped) and its
 own click and keyboard handling, so like `<sb-radio>` a segment needs no nesting.
 
-The palette follows `tabs.ts`, not `radio-card.ts`: a segmented control and a tab strip are the same
-visual family (a muted track with a raised active pill), while a radio card is a full-bleed outlined
-card. The `--surface-muted` track with a `--surface` pill is covered by the axe run of the
+The palette is the one a tab strip usually has, not `radio-card.ts`'s: a segmented control is a muted
+track with a raised active pill, while a radio card is a full-bleed outlined card. `tabs.ts` supplies no
+palette, because it renders no classes of its own. The `--surface-muted` track with a `--surface` pill is covered by the axe run of the
 `segmented-control` gallery section in `pnpm check:gallery`, in all eight themes, while an
 accent-soft pill on the muted track is unverified. Contrast is checked by that rendered run, not by
 unit tests.

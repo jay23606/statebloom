@@ -95,6 +95,7 @@ jobs:
       - run: pnpm run check:baseline-expiries
       - run: pnpm run check:audit
       - run: pnpm run check:design-tokens
+      - run: pnpm run check:doc-examples
       - run: pnpm run check:element-registration
       - run: pnpm run check:layout-animations
       - run: pnpm run check:lit-analyzer
