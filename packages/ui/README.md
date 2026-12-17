@@ -49,7 +49,12 @@ document.body.append(tabs);
 ```
 
 **3. Template-function primitives** return a lit `TemplateResult` (or a class string) and need no
-registration: `render(button({ tone: 'primary' }, 'Save'), host)`.
+registration: `render(button({ variant: 'primary' }, 'Save'), host)`.
+
+**4. Load the merge entry** if you pass classes that conflict with a primitive's own through
+`class` (`button({ class: 'px-8' })`): `import '@statebloom/ui/merge';` once at boot. Without it
+both classes stay on the element and CSS source order picks the winner. "Class-merge (`cn`)" below
+says what it costs and when an override still loses.
 
 ### Components
 
@@ -98,6 +103,33 @@ Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/u
 
 `cn` (the class merge) and `composeDescribedBy` are exported from the root as well. The element
 primitives also have their `<NAME>_DEFAULT_TAG` constant (e.g. `TABS_DEFAULT_TAG`).
+
+### Size, variant, tone and the other axes
+
+Each option name means one thing in every primitive (`guides/design_system_authoring.md` §1):
+`variant` is visual weight, `size` is the `sm`/`md`/`lg` scale, `tone` is semantic intent. A
+choice of markup arrangement is `layout` and a choice of outline is `shape`. The default is in bold.
+
+| Primitive                                 | `variant`                                   | `size`                     | `tone`                                                     | Other                                  |
+| ----------------------------------------- | ------------------------------------------- | -------------------------- | ---------------------------------------------------------- | -------------------------------------- |
+| `button`, `buttonClass`                   | **`primary`**, `outline`, `ghost`, `subtle` | `sm`, **`md`**, `lg`       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
+| `badge`, `badgeClass`                     |                                             |                            | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
+| `card`, `cardClass`                       |                                             | `sm`, **`md`**, `lg`       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
+| `input`, `textarea`, `selectTriggerClass` |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `avatar`, `spinner`, `progress`           |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `dialog`, `drawer`                        |                                             | `sm`, **`md`**, `lg`, `xl` |                                                            |                                        |
+| `emptyState`                              |                                             | `sm`, **`lg`**             |                                                            |                                        |
+| `checkbox`, `checkboxGroup`               |                                             |                            |                                                            | `layout`: **`inline`**, `card`         |
+| `errorState`                              |                                             |                            |                                                            | `layout`: **`page`**, `banner`         |
+| `skeleton`                                |                                             |                            |                                                            | `shape`: **`text`**, `block`, `circle` |
+
+The form controls share their heights: `input` and `selectTriggerClass` are 32px at `sm`, 40px at
+`md` and 48px at `lg`, and `textarea` takes the same padding and type size per step.
+
+Every `button` variant and tone changes its background on hover. A pressed button moves down 1px and
+takes its hover background, which is the only colour change a touch screen shows; the 1px move is
+also visible in forced-colors mode. The gallery's Button section renders the whole variant and tone
+matrix.
 
 ## Styling contract (ADR-0008)
 
@@ -165,7 +197,8 @@ consumer's `px-6`) the last value is kept, so the consumer's override wins.
 `tailwind-merge` is ~8.7 KB gzip, so it is **not** imported by `cn` or any component: a page that
 renders one `badge()` does not ship it, and without the merge entry `cn` is a plain join (both conflicting
 classes stay and CSS source order picks the winner). A host that wants overrides to win imports the entry
-once at boot:
+once at boot (the island example's import map lists `tailwind-merge` because the package depends on
+it, but the page does not import the entry, so its `cn` is a plain join):
 
 ```ts
 import '@statebloom/ui/merge';
@@ -185,8 +218,25 @@ entries contains `tailwind-merge`.
 `text-2xs`, `duration-fast`/`-base`/`-slow`, `ease-standard`, `rounded-control`, `rounded-surface`,
 `ring-focus`, `outline-focus`, `stroke-icon`), so a consumer
 `shadow-none`, `text-xs`, `duration-200`, `rounded-none`, ring width or z-index class
-replaces the default instead of sitting beside it. Every factory with a `class` option, including
-`skeleton`, `spinner`, `emptyState` and `errorState`, merges through it.
+replaces the default instead of sitting beside it. Every factory and element that has classes of
+its own and a `class` option merges that option through `cn`, including `skeleton`, `spinner`,
+`emptyState`, `errorState`, the `date-picker` trigger and the `slider` track. `tabs` renders no
+classes of its own, so its `class`, `tabClass` and per-tab `class` are joined as given.
+
+**When a consumer class still loses.** The merge decides which classes reach the element; the
+cascade decides which of their rules apply. Even with the merge entry loaded:
+
+- **The class has to compile.** A Tailwind build that scans your sources generates every class you
+  pass. The island stylesheet, `styles.css`, is a closed set: it holds the classes the primitives
+  use and nothing else, so `class: 'px-10'` or `class: 'bg-accent-strong'` adds no rule there. On
+  the island, override with plain CSS instead ("Overriding the island with plain CSS" below).
+- **A state-keyed default beats a plain class while the state holds.** `tailwind-merge` replaces
+  `bg-surface` with your `bg-accent-soft`, but it keeps a default such as
+  `data-[state=checked]:bg-accent-soft` or `state-on:bg-surface`, because the variant makes it a
+  different group, and its selector (specificity 0-2-0) beats your plain class (0-1-0) whenever the
+  state is on. Pass the same variant to override it: `data-[state=checked]:bg-success-soft`.
+- **Unlayered CSS beats layered CSS.** A Tailwind build puts its utilities in `@layer utilities`, so
+  an unlayered rule anywhere on the page (a site stylesheet's `button { … }`) beats your class too.
 
 ## Theming: the token companion
 
@@ -438,11 +488,64 @@ An app running its own Tailwind build uses `@source` as documented above in "Qui
 of** also loading `styles.css`; `styles.css` is not additive for that case. Its two theme
 custom-property blocks publish as `@layer theme { :where(:root), :where(:host) { ... } }`, so an
 adopter's own theme value wins in every load order (see `styles.entry.css`'s header comment for the
-measured cascade matrix behind that selector). Its utility classes, however, stay unlayered (same
-file, same comment) so they win against a reset-free host page's incidental element-level CSS, which
-is the wrong behaviour for an app whose utilities already come from `@source` and are themselves
-layered. `@source` is the supported, sufficient path for that case; `styles.css` exists only for the
-no-Tailwind-pipeline case documented above.
+measured cascade matrix behind that selector). `@source` is the supported, sufficient path for that
+case; `styles.css` exists only for the no-Tailwind-pipeline case documented above.
+
+### Overriding the island with plain CSS
+
+`styles.css` declares its cascade layers first:
+
+```css
+@layer theme, statebloom.base, statebloom.components;
+```
+
+The theme tokens are in `theme`, the one `box-sizing: border-box` rule is in `statebloom.base`, and
+every utility class is in `statebloom.components`. A rule outside any layer beats every layered
+rule, whatever its specificity and whatever order the stylesheets load in. So your own plain CSS,
+written against the hooks below, overrides a primitive's look without `!important`, and a `<style>`
+or `<link>` before StateBloom's works as well as one after it. `examples/statebloom-island` colours
+`<sb-input>`'s label this way:
+
+```css
+sb-input label {
+  color: var(--accent-strong);
+}
+```
+
+The hooks are the parts of the rendered markup that are part of the API:
+
+- **Your own class.** Pass `class: 'brand-cta'` and write `.brand-cta { … }`. On the island the
+  class merge has nothing to do with it: your class adds a hook, and your rule supplies the look.
+- **Element names**: `sb-input`, `sb-textarea`, `sb-checkbox`, `sb-switch`, `sb-slider`,
+  `sb-date-picker`, `sb-tabs`, `sb-select` and the other default tags (or the tag you registered).
+- **State attributes** (ADR-0008): `data-state` (`checked`, `unchecked`, `indeterminate` on
+  `checkbox`; `on`/`off` on `switch`), `data-invalid`, `data-disabled`, `data-selected`,
+  `data-highlighted`, `data-dragging`, `data-orientation`.
+- **Part attributes**: `data-dp-trigger`, `data-dp-input`, `data-dp-dialog`, `data-dp-day` on
+  `date-picker`; `data-slider-track`, `data-slider-thumb` on `slider`; `data-menu-trigger`,
+  `data-menu-content`, `data-menu-item` on the menus; `data-popover-trigger`,
+  `data-popover-content`, `data-tooltip-content`.
+- **Custom states**, through `:state()`: `open`, `on`, `checked`, `selected`, `disabled` (see
+  "`variants.css`" above for which element sets which).
+
+`data-testid` is a test hook, not a styling one.
+
+Layering costs one thing: an unlayered element rule in your page (`button { padding: 0 }`, a
+site-wide `label { display: block }`) now beats the primitives' utilities too. If your page's CSS
+fights the components, declare the order before both stylesheets and move that CSS into a layer
+listed before StateBloom's:
+
+```html
+<style>
+  @layer site, theme, statebloom;
+  @import url('/site.css') layer(site);
+</style>
+<link rel="stylesheet" href="/statebloom/styles.css" />
+```
+
+A layer's position is fixed where its name first appears, so your statement wins over the one in
+`styles.css`. Rules you add later in a layer after `statebloom`, or outside any layer, still win
+over the primitives.
 
 **No Tailwind and do not want to add `styles.css`?** Import `tokens.css` alone for
 StateBloom's colour custom properties and author your own CSS against them — components render

@@ -1,12 +1,14 @@
 // Skeleton primitive. A stateless lit-html template function (D2, §3):
 // `skeleton(opts) => TemplateResult`. A decorative placeholder shape for content still loading; the
-// three `variant`s cover the shapes a loading list/card/avatar typically needs. No domain concepts,
-// no `data-*` state (ADR-0008: purely decorative).
+// three `shape`s cover the silhouettes a loading list/card/avatar typically needs. No domain
+// concepts, no `data-*` state (ADR-0008: purely decorative).
 import { html, nothing, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 
-/** Shape axis: the three placeholder silhouettes a loading list/card/avatar needs. */
-export type SkeletonVariant = 'text' | 'block' | 'circle';
+/** Shape axis: the three placeholder silhouettes a loading list/card/avatar needs. Named `shape`,
+ * not `variant`: `variant` is the naming spine's visual weight (`primary`/`outline`/`ghost`/`subtle`),
+ * and a skeleton has one weight and three outlines. */
+export type SkeletonShape = 'text' | 'block' | 'circle';
 
 /** Options for `skeleton()`. */
 export interface SkeletonOptions {
@@ -16,14 +18,18 @@ export interface SkeletonOptions {
    * width/height (e.g. `class: 'h-6 w-1/2'`).
    */
   readonly class?: string;
+  /** The silhouette; default `'text'`. */
+  readonly shape?: SkeletonShape;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
   readonly testId?: string;
-  readonly variant?: SkeletonVariant;
 }
 
-const skeletonBase = 'animate-pulse bg-surface-muted';
+// `motion-reduce:animate-none`, as on `progress()`'s indeterminate bar: the placeholder stays a
+// still muted shape when the user asks for reduced motion. Unlike a spinner, a still skeleton does
+// not read as "hung", because it is a stand-in for content, not a progress signal.
+const skeletonBase = 'animate-pulse motion-reduce:animate-none bg-surface-muted';
 
-const skeletonVariants: Record<SkeletonVariant, string> = {
+const skeletonShapes: Record<SkeletonShape, string> = {
   text: 'h-4 w-full rounded-control',
   block: 'h-24 w-full rounded-surface',
   circle: 'h-10 w-10 rounded-full',
@@ -31,8 +37,8 @@ const skeletonVariants: Record<SkeletonVariant, string> = {
 
 /** Compose the resolved class string for a skeleton (exported for callers and tests). */
 export function skeletonClass(options: SkeletonOptions = {}): string {
-  const { variant = 'text', class: extra } = options;
-  return cn(skeletonBase, skeletonVariants[variant], extra);
+  const { shape = 'text', class: extra } = options;
+  return cn(skeletonBase, skeletonShapes[shape], extra);
 }
 
 /**
@@ -42,8 +48,8 @@ export function skeletonClass(options: SkeletonOptions = {}): string {
  *
  * ```ts
  * skeleton();                        // one text line
- * skeleton({ variant: 'circle' });   // an avatar placeholder
- * skeleton({ variant: 'block', class: 'h-40' }); // a card placeholder
+ * skeleton({ shape: 'circle' });     // an avatar placeholder
+ * skeleton({ shape: 'block', class: 'h-40' }); // a card placeholder
  * ```
  */
 export function skeleton(options: SkeletonOptions = {}): TemplateResult {

@@ -215,6 +215,24 @@ describe('buttonClass — variant/size/tone mapping (bridged @theme utilities on
     expect(outline).not.toBe(subtle);
   });
 
+  it('gives every variant and tone a hover background that differs from its rest background', () => {
+    for (const tone of ['neutral', 'info', 'success', 'warning', 'destructive'] as const) {
+      for (const variant of ['primary', 'outline', 'ghost', 'subtle'] as const) {
+        const tokens = buttonClass({ tone, variant }).split(/\s+/);
+        const rest = tokens.find((t) => t.startsWith('bg-'));
+        const hover = tokens.find((t) => t.startsWith('hover:bg-'));
+        expect(hover, `${tone} ${variant}`).toBeDefined();
+        expect(hover?.slice('hover:'.length), `${tone} ${variant}`).not.toBe(rest);
+        // The pressed state: a background for touch screens (no hover there) and the shift.
+        expect(
+          tokens.some((t) => t.startsWith('active:bg-')),
+          `${tone} ${variant}`
+        ).toBe(true);
+        expect(tokens, `${tone} ${variant}`).toContain('active:translate-y-px');
+      }
+    }
+  });
+
   it('maps size to padding scale', () => {
     expect(buttonClass({ size: 'sm' })).toContain('px-3 py-1.5');
     expect(buttonClass({ size: 'lg' })).toContain('px-6 py-2.5');

@@ -1,6 +1,6 @@
 // ErrorState primitive: a stateless lit-html template function, `errorState(opts) =>
-// TemplateResult`, rendering a view's typed `error` slot. `variant: 'page'` replaces a view's body
-// with a centered block; `variant: 'banner'` is a compact strip above other content. Design
+// TemplateResult`, rendering a view's typed `error` slot. `layout: 'page'` replaces a view's body
+// with a centered block; `layout: 'banner'` is a compact strip above other content. Design
 // reasoning: packages/ui/DESIGN.md, "errorState.ts".
 //
 // Rules:
@@ -19,8 +19,9 @@ import { html, nothing, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 import { button } from './button.js';
 
-/** Layout of `errorState()`: an inline banner or a full page. */
-export type ErrorStateVariant = 'banner' | 'page';
+/** Layout of `errorState()`: an inline banner or a full page. A `layout` axis, not a `variant`:
+ * `variant` is the naming spine's visual weight (`primary`/`outline`/`ghost`/`subtle`). */
+export type ErrorStateLayout = 'banner' | 'page';
 
 /**
  * A typed recovery action. See packages/ui/DESIGN.md for why this is a structured object rather than an
@@ -56,6 +57,8 @@ export interface ErrorStateOptions {
    * conflicting utility beats the primitive's own (§9).
    */
   readonly class?: string;
+  /** `page` (centered, replaces the view body, default) or `banner` (compact strip above content). */
+  readonly layout?: ErrorStateLayout;
   readonly message: string | TemplateResult;
   /**
    * An optional secondary action, e.g. alternative navigation ("Go back"). Capped at exactly one by
@@ -66,8 +69,6 @@ export interface ErrorStateOptions {
   readonly secondaryAction?: ErrorStateAction;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
   readonly testId?: string;
-  /** `page` (centered, replaces the view body, default) or `banner` (compact strip above content). */
-  readonly variant?: ErrorStateVariant;
 }
 
 // `forced-colors:` additions: `banner`'s visual weight is `bg-danger-soft`/`text-danger-soft-text`,
@@ -77,7 +78,7 @@ export interface ErrorStateOptions {
 // `text-danger-soft-text` alone, the "color alone" case SC 1.4.1 flags. `border` + `underline` are
 // forced-colors-safe channels (border-style and text-decoration-line are not color-adjusted); `page`
 // gets `underline` since it already carries `font-medium` as its weight signal.
-const errorStateVariants: Record<ErrorStateVariant, string> = {
+const errorStateLayouts: Record<ErrorStateLayout, string> = {
   banner:
     'rounded-control bg-danger-soft p-3 text-sm text-danger-soft-text forced-colors:border forced-colors:border-dashed',
   page: 'p-8 text-center font-medium text-danger-soft-text forced-colors:underline',
@@ -85,8 +86,8 @@ const errorStateVariants: Record<ErrorStateVariant, string> = {
 
 /** Compose the resolved class string for an error state (exported for callers and tests). */
 export function errorStateClass(options: ErrorStateOptions): string {
-  const { variant = 'page', class: extra } = options;
-  return cn(errorStateVariants[variant], extra);
+  const { layout = 'page', class: extra } = options;
+  return cn(errorStateLayouts[layout], extra);
 }
 
 /** Render one `ErrorStateAction` as a `button()` of the given emphasis. */
@@ -113,7 +114,7 @@ function errorStateActionButton(
  *
  * ```ts
  * errorState({ message: i18n.t('members.error'), testId: 'member.error' });
- * errorState({ message: c.error, variant: 'banner', testId: 'app.error' });
+ * errorState({ message: c.error, layout: 'banner', testId: 'app.error' });
  * errorState({
  *   message: i18n.t('members.error'),
  *   action: { label: 'Retry', onActivate: retry, pending: isRetrying() },

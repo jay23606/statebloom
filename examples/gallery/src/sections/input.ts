@@ -148,6 +148,12 @@ function controlledField(): HTMLElement {
   return wrapper;
 }
 
+const SIZES: ReadonlyArray<[string, InputConfiguration]> = [
+  ['Small', { label: 'City', name: 'city', placeholder: 'London', size: 'sm' }],
+  ['Medium (default)', { label: 'Region', name: 'region', placeholder: 'Greater London' }],
+  ['Large', { label: 'Country', name: 'country', placeholder: 'United Kingdom', size: 'lg' }],
+];
+
 export const section: GallerySection = {
   id: 'input',
   title: 'Input',
@@ -167,6 +173,8 @@ export const section: GallerySection = {
       <div class="gallery-grid">${FIELDS.map(cell)}</div>
       <h3 class="gallery-label">Types, length, required</h3>
       <div class="gallery-grid">${TYPES.map(cell)}</div>
+      <h3 class="gallery-label">Sizes</h3>
+      <div class="gallery-grid">${SIZES.map(cell)}</div>
       <div class="gallery-grid">
         <div class="gallery-stack gallery-narrow">
           <h3 class="gallery-label">Password with a show/hide toggle</h3>

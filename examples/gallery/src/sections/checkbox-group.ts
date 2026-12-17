@@ -53,7 +53,7 @@ export const section: GallerySection = {
       label: 'Teams',
       onChange: () => undefined,
       selectAllLabel: 'All teams',
-      variant: 'card',
+      layout: 'card',
     });
     return html`<div class="gallery-stack">
       <div class="gallery-stack gallery-narrow">
@@ -80,7 +80,7 @@ export const section: GallerySection = {
         ${disabled.element}
       </div>
       <div class="gallery-stack gallery-narrow">
-        <h3 class="gallery-label">Card variant, custom summary label</h3>
+        <h3 class="gallery-label">Card layout, custom summary label</h3>
         ${card.element}
       </div>
     </div>`;

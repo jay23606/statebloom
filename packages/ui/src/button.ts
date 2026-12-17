@@ -112,7 +112,15 @@ export interface ButtonOptions {
 // size recipe, and an explicit `min-width` would replace the flex
 // `min-width: auto` content floor that keeps a squeezed button from cutting into its own label (see
 // target-size.ts's header for that distinction).
-const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-control font-medium transition-colors duration-fast ease-standard focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
+//
+// Pressed state: `active:translate-y-px` moves the whole button down one pixel while it is held,
+// in every variant and tone. A position change is the one pressed signal that survives
+// forced-colors mode (which replaces every background colour), and it needs no motion: the
+// `transition-colors` below does not cover `translate`, so the shift is instant and there is
+// nothing for `prefers-reduced-motion` to remove. `aria-disabled:active:translate-y-0` keeps a busy
+// (`loading`) or `aria-disabled` button still when Space presses it from the keyboard. Each tone
+// recipe below adds the colour half of the pressed state.
+const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-control font-medium transition-colors duration-fast ease-standard active:translate-y-px aria-disabled:active:translate-y-0 focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
 
 // The loading-state overlay's spinner: not `./spinner` (its `border-accent-strong` would be invisible
 // on a `primary` button's accent-colored fill) and not a new inline SVG element (banned by the
@@ -161,42 +169,64 @@ const buttonSizes: Record<ButtonSize, string> = {
 // "a flat, non-interactive one".
 // `primary` and `ghost` have no border of their own, so they say `border-0`: without a CSS reset
 // (the island stylesheet ships none) a `<button>` keeps the browser's 2px outset border.
+//
+// Hover and pressed. Every recipe's `hover:` background differs from its rest background. `subtle`
+// rests on a tint (`-soft`, or `surface-muted` for neutral) and hovers to the plain `surface`. A
+// deeper tint (`-soft-border`) would move the background towards `-soft-text` and lower the text
+// contrast, while `surface` sits on the far side of every `-soft` tint from its `-soft-text` in
+// every theme (lighter in the light themes, darker in the dark ones), so a tone's hover never
+// lowers its text contrast. The
+// `active:` background repeats the hover one: on a touch screen there is no hover, so the press is
+// the only moment the colour changes, and with the mouse the pressed state differs from the hover
+// by the `active:translate-y-px` shift on `buttonBase`.
 const buttonTones: Record<ButtonTone, Record<ButtonVariant, string>> = {
   neutral: {
-    primary: 'border-0 bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover',
-    outline: 'border border-border-strong bg-transparent text-app-fg hover:bg-surface-muted',
-    ghost: 'border-0 bg-transparent text-app-fg hover:bg-surface-muted',
-    subtle: 'border border-border-control bg-surface-muted text-app-fg hover:bg-surface',
+    primary:
+      'border-0 bg-neutral-strong text-neutral-contrast hover:bg-neutral-strong-hover active:bg-neutral-strong-hover',
+    outline:
+      'border border-border-strong bg-transparent text-app-fg hover:bg-surface-muted active:bg-surface-muted',
+    ghost: 'border-0 bg-transparent text-app-fg hover:bg-surface-muted active:bg-surface-muted',
+    subtle:
+      'border border-border-control bg-surface-muted text-app-fg hover:bg-surface active:bg-surface',
   },
   info: {
-    primary: 'border-0 bg-info-strong text-info-contrast hover:bg-info-strong-hover',
-    outline: 'border border-info-soft-border bg-transparent text-info-soft-text hover:bg-info-soft',
-    ghost: 'border-0 bg-transparent text-info-soft-text hover:bg-info-soft',
-    subtle: 'border border-border-control bg-info-soft text-info-soft-text hover:bg-info-soft',
+    primary:
+      'border-0 bg-info-strong text-info-contrast hover:bg-info-strong-hover active:bg-info-strong-hover',
+    outline:
+      'border border-info-soft-border bg-transparent text-info-soft-text hover:bg-info-soft active:bg-info-soft',
+    ghost: 'border-0 bg-transparent text-info-soft-text hover:bg-info-soft active:bg-info-soft',
+    subtle:
+      'border border-border-control bg-info-soft text-info-soft-text hover:bg-surface active:bg-surface',
   },
   success: {
-    primary: 'border-0 bg-success-strong text-success-contrast hover:bg-success-strong-hover',
+    primary:
+      'border-0 bg-success-strong text-success-contrast hover:bg-success-strong-hover active:bg-success-strong-hover',
     outline:
-      'border border-success-soft-border bg-transparent text-success-soft-text hover:bg-success-soft',
-    ghost: 'border-0 bg-transparent text-success-soft-text hover:bg-success-soft',
+      'border border-success-soft-border bg-transparent text-success-soft-text hover:bg-success-soft active:bg-success-soft',
+    ghost:
+      'border-0 bg-transparent text-success-soft-text hover:bg-success-soft active:bg-success-soft',
     subtle:
-      'border border-border-control bg-success-soft text-success-soft-text hover:bg-success-soft',
+      'border border-border-control bg-success-soft text-success-soft-text hover:bg-surface active:bg-surface',
   },
   warning: {
-    primary: 'border-0 bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover',
+    primary:
+      'border-0 bg-warning-strong text-warning-contrast hover:bg-warning-strong-hover active:bg-warning-strong-hover',
     outline:
-      'border border-warning-soft-border bg-transparent text-warning-soft-text hover:bg-warning-soft',
-    ghost: 'border-0 bg-transparent text-warning-soft-text hover:bg-warning-soft',
+      'border border-warning-soft-border bg-transparent text-warning-soft-text hover:bg-warning-soft active:bg-warning-soft',
+    ghost:
+      'border-0 bg-transparent text-warning-soft-text hover:bg-warning-soft active:bg-warning-soft',
     subtle:
-      'border border-border-control bg-warning-soft text-warning-soft-text hover:bg-warning-soft',
+      'border border-border-control bg-warning-soft text-warning-soft-text hover:bg-surface active:bg-surface',
   },
   destructive: {
-    primary: 'border-0 bg-destructive text-destructive-contrast hover:bg-destructive-hover',
+    primary:
+      'border-0 bg-destructive text-destructive-contrast hover:bg-destructive-hover active:bg-destructive-hover',
     outline:
-      'border border-destructive-soft-border bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
-    ghost: 'border-0 bg-transparent text-destructive-soft-text hover:bg-destructive-soft',
+      'border border-destructive-soft-border bg-transparent text-destructive-soft-text hover:bg-destructive-soft active:bg-destructive-soft',
+    ghost:
+      'border-0 bg-transparent text-destructive-soft-text hover:bg-destructive-soft active:bg-destructive-soft',
     subtle:
-      'border border-border-control bg-destructive-soft text-destructive-soft-text hover:bg-destructive-soft',
+      'border border-border-control bg-destructive-soft text-destructive-soft-text hover:bg-surface active:bg-surface',
   },
 };
 

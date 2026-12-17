@@ -490,7 +490,8 @@ const INITIAL_VALUE = 'Ada Lovelace';
 /**
  * The full conformance proof: the page loads with zero console errors, server-rendered initial
  * state hydrates, a real resolved computed style proves styles.css shipped usable CSS (not just
- * that the class names are present in markup), and clearing the field and leaving it flips both
+ * that the class names are present in markup), the page's own unlayered CSS beats a primitive
+ * utility although it loads first, and clearing the field and leaving it flips both
  * the visible border color and aria-invalid.
  */
 async function runBrowserCheck(baseUrl) {
@@ -547,6 +548,33 @@ async function runBrowserCheck(baseUrl) {
       throw new Error(
         `expected a real resolved background-color from bg-surface, got ${JSON.stringify(initialBackground)} — ` +
           `styles.css likely failed to load or resolve`
+      );
+    }
+
+    // 2b. The page's own plain-CSS override wins. index.html's `<style>` (before the stylesheet
+    //    link, unlayered) colours the label `var(--accent-strong)` against the label's own
+    //    `text-app-fg` utility. It wins only because styles.css puts its utilities in a cascade
+    //    layer; with unlayered utilities the utility's class selector would beat it. The expected
+    //    colour is read off a probe element, so it is compared as a computed colour, not as text.
+    const labelColours = await page.$eval('sb-input label', (label) => {
+      // oxlint-disable-next-line no-undef -- see comment above
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent-strong)';
+      label.append(probe);
+      const colours = {
+        // oxlint-disable-next-line no-undef -- see comment above
+        label: getComputedStyle(label).color,
+        // oxlint-disable-next-line no-undef -- see comment above
+        override: getComputedStyle(probe).color,
+      };
+      probe.remove();
+      return colours;
+    });
+    if (labelColours.label !== labelColours.override) {
+      throw new Error(
+        `expected the page's unlayered \`sb-input label\` rule to colour the label ` +
+          `${labelColours.override}, got ${labelColours.label}: styles.css's utilities are not ` +
+          `in a cascade layer, so the page's own CSS loses to them`
       );
     }
 
@@ -621,7 +649,8 @@ async function runBrowserCheck(baseUrl) {
 
     console.log(
       `[browser-check] hydration OK (initial value "${initialValue}"), real styling OK ` +
-        `(bg ${initialBackground}), validity toggle OK (${validBorderColor} -> ${invalidBorderColor}, aria-invalid=true)`
+        `(bg ${initialBackground}), plain-CSS override OK (label ${labelColours.label}), ` +
+        `validity toggle OK (${validBorderColor} -> ${invalidBorderColor}, aria-invalid=true)`
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

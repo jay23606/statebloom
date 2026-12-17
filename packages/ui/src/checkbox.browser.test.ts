@@ -41,7 +41,7 @@ const mountAll = () => {
       checked: false,
       label: id,
       name: id,
-      variant: id === 'card' ? 'card' : 'default',
+      layout: id === 'card' ? 'card' : 'inline',
       onChange: () => { changes[id] += 1; },
     };
   }

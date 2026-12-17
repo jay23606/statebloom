@@ -1,6 +1,6 @@
 // Checkbox Group: a labelled `<fieldset>` of `checkbox.ts` items with a "select all" summary
 // checkbox (the closest analog is Radix Themes' `Checkbox.Group`). It adds behaviour, not just a
-// visual variant. Design reasoning: packages/ui/DESIGN.md, "checkbox-group.ts".
+// visual layout. Design reasoning: packages/ui/DESIGN.md, "checkbox-group.ts".
 //
 // Pattern: WAI-ARIA APG "Checkbox" (https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/), mixed-state
 // example. Markup: `<fieldset><legend>{label}</legend>{summary checkbox}{item checkboxes}</fieldset>`.
@@ -27,7 +27,7 @@ import {
   defineCheckbox,
   type CheckboxConfiguration,
   type CheckboxElement,
-  type CheckboxVariant,
+  type CheckboxLayout,
 } from './checkbox.js';
 
 /** One item in a {@link checkboxGroup}. */
@@ -62,6 +62,9 @@ export interface CheckboxGroupOptions {
   /** The group's accessible name, rendered as the `<fieldset>`'s `<legend>`. Required, no default
    * (see file header: call-site-specific copy, the same stance `dialog.ts`'s `DialogAction.label` takes). */
   readonly label: string;
+  /** Threaded onto every rendered checkbox (summary + items); see `checkbox.ts`'s `CheckboxLayout`.
+   * Default `'inline'`. */
+  readonly layout?: CheckboxLayout;
   /** Form field name every item checkbox submits under: inside a `<form>`, each checked,
    * non-disabled item contributes `name=item.value`, like a native group of same-named checkboxes. The
    * summary checkbox never submits. Omit it and the group contributes nothing to a form. */
@@ -78,9 +81,6 @@ export interface CheckboxGroupOptions {
   /** `data-testid` on the `<fieldset>`; per-item ids come from {@link CheckboxGroupItem.testId}, and
    * the summary's is `${testId}.select-all` when both are supplied. */
   readonly testId?: string;
-  /** Threaded onto every rendered checkbox (summary + items); see `checkbox.ts`'s `CheckboxVariant`.
-   * Default `'default'`. */
-  readonly variant?: CheckboxVariant;
 }
 
 /** The handle a caller drives a {@link checkboxGroup} through, the same shape as `dialog.ts`'s
@@ -204,7 +204,7 @@ export function checkboxGroup(options: CheckboxGroupOptions): CheckboxGroupHandl
       ...(item.testId === undefined ? {} : { testId: item.testId }),
       ...(options.name === undefined ? {} : { name: options.name }),
       value: item.value,
-      ...(options.variant === undefined ? {} : { variant: options.variant }),
+      ...(options.layout === undefined ? {} : { layout: options.layout }),
     };
   }
 
@@ -220,7 +220,7 @@ export function checkboxGroup(options: CheckboxGroupOptions): CheckboxGroupHandl
         commit(current.map((i) => (i.disabled ? i : { ...i, checked: nextChecked })));
       },
       ...(options.testId === undefined ? {} : { testId: `${options.testId}.select-all` }),
-      ...(options.variant === undefined ? {} : { variant: options.variant }),
+      ...(options.layout === undefined ? {} : { layout: options.layout }),
     };
     summarySlot = renderCheckbox(summarySlot, summaryConfig);
 

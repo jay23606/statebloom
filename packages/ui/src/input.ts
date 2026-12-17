@@ -195,8 +195,8 @@ export interface InputConfiguration {
   /**
    * Escape-hatch extra classes on the `<input>`: **the override contract** (§2/§9). Merged last
    * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
-   * deterministically beats the primitive's own default (e.g. `class: 'h-20'` drops the `h-10`
-   * default).
+   * deterministically beats the primitive's own default (e.g. `class: 'h-20'` drops the `size`
+   * height).
    */
   readonly class?: string;
   /**
@@ -296,6 +296,8 @@ export interface InputConfiguration {
    */
   readonly prefixAddon?: InputAddon;
   readonly required?: boolean;
+  /** Control height, padding and type size; see {@link InputSize}. Defaults to `'md'`. */
+  readonly size?: InputSize;
   /**
    * A suffix addon composed immediately after the `<input>`; see
    * {@link InputConfiguration.prefixAddon} for the full contract; this is its trailing counterpart.
@@ -308,11 +310,16 @@ export interface InputConfiguration {
   readonly value?: string;
 }
 
+/** One size scale everywhere (§1): `sm` is 32px tall, `md` (the default) 40px, `lg` 48px, the
+ * same steps as `textarea`'s and `selectTriggerClass()`'s `size`, so a row of mixed controls lines
+ * up. */
+export type InputSize = 'sm' | 'md' | 'lg';
+
 interface InputDraft {
   value: string;
 }
 
-// SC 1.4.12 (Text Spacing, AA): a fixed `h-10` is correct here. The value text this class sizes lives
+// SC 1.4.12 (Text Spacing, AA): a fixed `h-*` is correct here. The value text this class sizes lives
 // inside a native `<input>`, which never wraps its own content (overflow scrolls horizontally inside
 // the control, the platform's standard single-line text-field behavior, not a WCAG clipping
 // failure), so unlike `date-picker.ts`'s trigger `<button>` (a text flow container that does wrap
@@ -320,7 +327,24 @@ interface InputDraft {
 // vertically clip. This was checked by hand under the four SC 1.4.12 overrides at 320/667/1024px;
 // no automated check in this repository applies them.
 const inputBase =
-  'flex h-10 w-full rounded-control border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex w-full rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+
+// size → height, inline padding and type size. Shared by the bare `<input>` and the `<input>`
+// inside an addon wrapper, so both paths grow by the same steps. `sm` keeps `text-sm` (as a `sm`
+// button does) and `lg` moves to `text-base` (as a `lg` button does).
+const inputSizes: Record<InputSize, string> = {
+  sm: 'h-8 px-3 py-1 text-sm',
+  md: 'h-10 px-3 py-2 text-sm',
+  lg: 'h-12 px-4 py-2.5 text-base',
+};
+
+// A `kind: 'text'` addon's floor and type size per control size: a floor, never a fixed height (see
+// `renderInputAddon`), at the height the `<input>` beside it has.
+const textAddonSizes: Record<InputSize, string> = {
+  sm: 'min-h-8 text-sm',
+  md: 'min-h-10 text-sm',
+  lg: 'min-h-12 text-base',
+};
 
 // The segmented-wrapper classes, used only on the addon path (see the safety property note above
 // `InputAddon`). Not derived from `inputBase` above: the wrapper owns the border/background/ring
@@ -359,7 +383,7 @@ const inputGroupWrapperBase = 'flex w-full items-center rounded-control border b
 // opacity. The addons render at `text-text-muted`, which clears AA on `bg-surface` on every theme,
 // so they stay legible while the input itself dims.
 const inputGroupControlBase =
-  'flex h-10 min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-w-0 flex-1 border-0 bg-transparent text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * Id used for a `kind: 'text'` addon's `aria-describedby` entry (see the ordering note above
@@ -375,7 +399,11 @@ function addonTextId(addon: InputAddon | undefined, id: string): string | undefi
  * meaningful) for `kind: 'text'` — see {@link addonTextId}. Module-level and pure (no `this`), so it
  * composes identically regardless of whether `prefixAddon` or `suffixAddon` calls it.
  */
-function renderInputAddon(addon: InputAddon, id: string | undefined): TemplateResult {
+function renderInputAddon(
+  addon: InputAddon,
+  id: string | undefined,
+  size: InputSize
+): TemplateResult {
   switch (addon.kind) {
     case 'icon':
       // Decorative: aria-hidden, no tabindex; see the InputAddon file header's kind-by-kind
@@ -385,10 +413,10 @@ function renderInputAddon(addon: InputAddon, id: string | undefined): TemplateRe
       >`;
     case 'text':
       // Meaningful: not aria-hidden, carries the id template() folds into aria-describedby.
-      // `min-h-10` is a floor, never a fixed `h-10`: a text addon is a flowed-text container and
+      // `min-h-*` is a floor, never a fixed `h-*`: a text addon is a flowed-text container and
       // does not get `inputBase`'s "native input never wraps" exemption (SC 1.4.12).
       return html`<span
-        class="flex min-h-10 items-center px-3 text-sm text-text-muted"
+        class=${`flex ${textAddonSizes[size]} items-center px-3 text-text-muted`}
         id=${ifDefined(id)}
         >${addon.content}</span
       >`;
@@ -571,6 +599,7 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
     this.toggleAttribute('data-invalid', invalid);
 
     const disabled = this.disabled || config.disabled === true;
+    const size = config.size ?? 'md';
     const hintId = `${this.#inputId}-hint`;
     const errorId = `${this.#inputId}-error`;
     const showHint = Boolean(config.hint);
@@ -600,6 +629,7 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
           autocomplete=${ifDefined(config.autocomplete)}
           class=${cn(
             inputBase,
+            inputSizes[size],
             // `forced-colors:border-dashed`: `border-destructive` vs. `border-border-control` is a
             // color-only distinction, and both resolve to the same forced-colors border color once the
             // author's palette is replaced. `border-style` is not color-adjusted, so a dashed border
@@ -676,14 +706,14 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
       >
         ${
           config.prefixAddon !== undefined
-            ? renderInputAddon(config.prefixAddon, prefixTextId)
+            ? renderInputAddon(config.prefixAddon, prefixTextId, size)
             : nothing
         }
         <input
           aria-describedby=${groupDescribedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete=${ifDefined(config.autocomplete)}
-          class=${cn(inputGroupControlBase, config.class)}
+          class=${cn(inputGroupControlBase, inputSizes[size], config.class)}
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           enterkeyhint=${ifDefined(config.enterKeyHint)}
@@ -699,7 +729,7 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
         />
         ${
           config.suffixAddon !== undefined
-            ? renderInputAddon(config.suffixAddon, suffixTextId)
+            ? renderInputAddon(config.suffixAddon, suffixTextId, size)
             : nothing
         }
       </div>

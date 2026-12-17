@@ -84,6 +84,16 @@ questions: _how heavy does this look_ (`variant`), _how big_ (`size`), _what doe
 (`tone`), and compose independently (a filled destructive button is `variant:'primary', tone:'destructive'`).
 Collapsing them into one enum is the exact combinatorial mess this system exists to prevent.
 
+**An axis that is not weight, size or intent gets its own name.** `variant` means only the four
+weights above and `size` only the `sm`/`md`/`lg` scale. A choice of markup arrangement is `layout`
+(`checkbox`'s `inline`/`card`, `errorState`'s `page`/`banner`), and a choice of outline is `shape`
+(`skeleton`'s `text`/`block`/`circle`). A primitive may use fewer steps of the size scale
+(`emptyState` has `sm` and `lg`) or extend it outward (`OverlaySize` adds `xl` for `dialog` and
+`drawer`, `icon()` adds `xs`), but a step keeps its name and its meaning: `md` is never renamed and
+`sm` is always the smaller one. The form controls share one `size` scale: `input` and
+`selectTriggerClass()` are 32px (`sm`), 40px (`md`) and 48px (`lg`) tall, and `textarea` takes the
+same padding and type size per step with a taller starting height.
+
 ---
 
 ## 2. The CSS substrate (what everything sits on)
@@ -99,9 +109,13 @@ the generic layer is portable and the styled layer is overridable without specif
 2. **OKLCH color tokens.** Tokens are authored in OKLCH (Tailwind v4's default color space) for perceptual
    uniformity and clean dark-mode / theme derivation.
 3. **Explicit cascade layers.** One ordered `@layer` declaration governs precedence so consumer overrides always
-   win without `!important`: `@layer tokens, base, primitives, app, overrides;` (in `index.css`). This is
-   the cascade half of the [override contract](#the-override-contract-the-escape-hatch); the class-string
-   half is `tailwind-merge` merging a primitive's `class` passthrough last.
+   win without `!important`. The host app declares `@layer tokens, base, primitives, app, overrides;` in its
+   own `index.css`; `@statebloom/ui` does not ship that list. What it ships is the no-build island
+   stylesheet's `@layer theme, statebloom.base, statebloom.components;`, with every utility in
+   `statebloom.components`, so an adopter's unlayered CSS beats it in any load order. An adopter running
+   their own Tailwind build gets Tailwind's `theme, base, components, utilities` and no StateBloom layer.
+   This is the cascade half of the [override contract](#the-override-contract-the-escape-hatch); the
+   class-string half is `tailwind-merge` merging a primitive's `class` passthrough last.
 4. **Container queries, not viewport media queries, for primitives.** A `card`/`combobox` responds to _its
    container_ (`@container`), so a primitive behaves correctly wherever it's placed: essential for a reusable
    StateBloom component. In `pagination.ts`, below a container-width threshold the numbered page range is
@@ -161,10 +175,21 @@ append:
   consumer utility **deterministically beats** the primitive's own default: `button({ class: 'px-8' })`
   drops the built-in `px-4`, rather than emitting both and leaving the winner to fragile generated-CSS
   source order. Non-conflicting extras are simply appended.
-- That class-string merge is the whole guarantee for an adopter: it needs no cascade layer and no
-  `!important`. The host app, the reference consumer, additionally declares `@layer tokens, base,
-  primitives, app, overrides` (`overrides` last, §2 tenet 3), so its overrides also win at the
-  cascade layer; a scaffolded project declares no layers of its own.
+- That class-string merge is the whole guarantee for an adopter running their own Tailwind build, and it
+  holds under three conditions. The merge entry is loaded (without it both classes stay and CSS source
+  order picks the winner). The consumer class compiles to a rule: a Tailwind build scanning the adopter's
+  sources generates it, but the island stylesheet (`styles.css`) is a closed set of the classes the
+  primitives use, so there a `class: 'px-10'` adds nothing. And the default it replaces is not keyed to a
+  state: `tailwind-merge` replaces `bg-surface` with a consumer `bg-accent-soft`, but a
+  `data-[state=checked]:bg-…` default (specificity 0-2-0) still beats a plain consumer class (0-1-0)
+  while the state holds, so override it with the same variant (`data-[state=checked]:bg-…`). The host
+  app, the reference consumer, additionally declares `@layer tokens, base, primitives, app, overrides`
+  (`overrides` last, §2 tenet 3); a scaffolded project declares no layers of its own.
+- The island stylesheet's override path is plain CSS. Its utilities sit in `@layer
+  statebloom.components`, so any unlayered adopter rule on a hook the primitive renders (its element
+  name, a `data-*` attribute, a `:state()`, or the adopter's own class passed through `class`) wins,
+  whatever its specificity and whatever the load order. `packages/ui/README.md`, "Overriding the island
+  with plain CSS", lists the hooks.
 - It is an _instance_ escape hatch. It is **out of scope** for the design-token guardrail
   (`pnpm run check:design-tokens`), which flags only shared `BTN_*/CARD_*/BADGE_*` token-constant
   hardcoding (the anti-pattern §3 replaces) and raw palette colours (`bg-red-500`: banned, even inside an
@@ -173,8 +198,10 @@ append:
 - Need more than an override? Fork the primitive: copy its small template function. That is the last
   resort, not the first.
 
-Enforced by the override-contract test in the StateBloom repository (conflict resolution + `@layer`
-order + guardrail scope) and each primitive's `*.a11y.test.ts`.
+Enforced by `packages/ui/src/override-contract.test.ts` (conflict resolution with the merge entry
+loaded, no `!important`), `packages/ui/src/override-cascade.browser.test.ts` (an unlayered adopter rule
+beats the island stylesheet in both load orders), `pnpm run check:design-tokens` (guardrail scope) and
+each primitive's `*.a11y.test.ts`. No test in this repository checks a consumer's own `@layer` order.
 
 This `class` passthrough bends one primitive at one call site. To recolor the whole theme instead
 (which tokens a `@statebloom/ui` adopter overrides, or how to add a registered theme inside this app),
@@ -1275,8 +1302,8 @@ and if so, does it need an action.
 **When to reach for `errorState()` versus the other three failure surfaces:**
 
 - **`errorState()`**: a **durable, inline** representation of a failure that blocks or degrades the
-  content it replaces: a view body that failed to load (`variant: 'page'`) or a strip above other,
-  still-usable content (`variant: 'banner'`, e.g. `LoginElement`'s failed-auth banner above its still-
+  content it replaces: a view body that failed to load (`layout: 'page'`) or a strip above other,
+  still-usable content (`layout: 'banner'`, e.g. `LoginElement`'s failed-auth banner above its still-
   interactive form). It is durable in the sense that it stays on screen for as long as the underlying
   condition is true; there is no auto-dismiss, and it is the right home for a **recovery action**:
   the failure and the fix live in the same place, so "retry" or "go back" reads as an obvious next
@@ -1298,9 +1325,9 @@ and if so, does it need an action.
   so an action button on it would either disappear before it's used or outlive the failure it acted
   on.
 - **A page-level failure with no durable region to inline into** (e.g. the whole route failed to
-  resolve, not just one view's data), still expressed as `errorState({ variant: 'page' })`, mounted
+  resolve, not just one view's data), still expressed as `errorState({ layout: 'page' })`, mounted
   in place of the route's content; there is no separate fourth primitive for this case; it is the same
-  primitive at the same `page` variant, just with nothing else on the page around it.
+  primitive at the same `page` layout, just with nothing else on the page around it.
 
 **The two typed actions, and why they are structured fields, not markup.** `action` is the sole
 primary (rendered `button({ variant: 'primary', tone: 'neutral' })`, e.g. Retry) and
