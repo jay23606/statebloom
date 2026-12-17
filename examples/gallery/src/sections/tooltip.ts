@@ -33,6 +33,13 @@ export const section: GallerySection = {
   module: '@statebloom/ui/tooltip',
   summary:
     'A class string for the headless sb-tooltip: a short description that appears while its trigger is hovered or has keyboard focus.',
+  keys: [
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Focus the trigger to show its tooltip; moving away hides it.',
+    },
+    { keys: 'Escape', action: 'Hide the tooltip and keep focus on the trigger.' },
+  ],
   render: () => {
     defineTooltip(); // registers <sb-tooltip>
     // Each trigger opens its tooltip on hover and on keyboard focus; Escape closes it.

@@ -22,6 +22,18 @@ export const section: GallerySection = {
   module: '@statebloom/view/overlays',
   summary:
     'A short notice raised with toast.success(), toast.error() or toast.critical() and shown by sb-toaster, which renders and styles each toast with its dismiss button.',
+  keys: [
+    {
+      keys: 'F6',
+      action: 'Move focus to the newest toast; press it again to return to where focus was.',
+    },
+    { keys: 'Escape (in the toast stack)', action: 'Return focus to where it was.' },
+    { keys: 'Tab / Shift+Tab', action: 'Move between the buttons of a toast.' },
+    {
+      keys: 'Enter or Space (on a button)',
+      action: 'Dismiss the toast or run its action; focus moves to the next toast, then back.',
+    },
+  ],
   render: () => {
     defineToaster(); // registers <sb-toaster>
     const last = signal('none');

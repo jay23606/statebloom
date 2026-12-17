@@ -340,5 +340,6 @@ those tags yourself.
 - `src/todo-store.ts` / `src/todo-store.test.ts` — the store and its test.
 - `src/rename-title.ts` / `src/rename-title.a11y.test.ts` — the keyboard-and-focus example and its
   accessibility test.
-- `src/app.ts` — mounts all three into `index.html`.
+- `src/app.ts` — mounts all three into `index.html` and adds the skip link that moves focus to
+  `<main id="main-content" tabindex="-1">`.
 - `no-build.html` — the no-build CDN snippet described above.

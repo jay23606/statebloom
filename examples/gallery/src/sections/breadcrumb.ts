@@ -25,6 +25,10 @@ export const section: GallerySection = {
   module: '@statebloom/ui/breadcrumb',
   summary:
     'A navigation trail where each ancestor is a link and the current page is plain text; a long trail wraps.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous link.' },
+    { keys: 'Enter', action: 'Follow the focused link.' },
+  ],
   render: () =>
     html`<div class="gallery-stack">
       <div class="gallery-stack">

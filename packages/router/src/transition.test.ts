@@ -44,7 +44,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-function controller(overrides?: { headingSelector?: string }) {
+function controller(overrides?: { headingSelector?: string; searchIsNavigation?: boolean }) {
   return createRouteTransition({
     getContainer: () => document.getElementById('main-content'),
     ...overrides,
@@ -308,13 +308,44 @@ describe('createRouteTransition — AC4 hash-only and same-URL navigations', () 
     expect(politeRegionText()).toBe('');
   });
 
-  it('treats a search-string-only change as a real navigation', () => {
+  it('treats a search-string-only change as no navigation: no focus move, announcement or title write', () => {
     const t = controller();
+    t.apply({ pathname: '/projects', search: '' }, { title: 'Projects' });
+    main.innerHTML = '<input id="filter" /><h1>Projects</h1>';
+    const filter = main.querySelector<HTMLInputElement>('#filter')!;
+    filter.focus();
+    flushAnnouncer();
+    const outcome = t.apply({ pathname: '/projects', search: '?q=a' }, { title: 'CHANGED' });
+    flushAnnouncer();
+    expect(outcome.skipped).toBe('search-only');
+    expect(outcome.focused).toBeNull();
+    expect(outcome.announced).toBeNull();
+    expect(outcome.titled).toBeNull();
+    expect(document.title).toBe('Projects');
+    expect(politeRegionText()).toBe('');
+    expect(document.activeElement).toBe(filter);
+  });
+
+  it('still treats a pathname change as a navigation when the search changes with it', () => {
+    const t = controller();
+    t.apply({ pathname: '/projects', search: '?q=a' });
+    main.innerHTML = '<h1>Tasks</h1>';
+    const outcome = t.apply({ pathname: '/tasks', search: '?q=b' }, { title: 'Tasks' });
+    expect(outcome.skipped).toBeNull();
+    expect(outcome.focused).toBe(main.querySelector('h1'));
+  });
+
+  it('searchIsNavigation: true makes a search-string-only change a real navigation', () => {
+    const t = controller({ searchIsNavigation: true });
     t.apply({ pathname: '/projects', search: '' });
-    main.innerHTML = '<p>list</p>';
+    main.innerHTML = '<h1>Open</h1>';
     const outcome = t.apply({ pathname: '/projects', search: '?status=open' }, { title: 'Open' });
     expect(outcome.skipped).toBeNull();
     expect(outcome.titled).toBe('Open');
+    expect(outcome.focused).toBe(main.querySelector('h1'));
+    expect(t.apply({ pathname: '/projects', search: '?status=open', hash: '#x' }).skipped).toBe(
+      'hash-only'
+    );
   });
 
   it('does not dedupe on Location.key, which is fresh even for an identical URL', () => {

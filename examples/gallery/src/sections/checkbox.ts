@@ -65,6 +65,11 @@ export const section: GallerySection = {
   module: '@statebloom/ui/checkbox',
   summary:
     'A form-associated checkbox with a required label, a mixed state and an optional card look.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous checkbox.' },
+    { keys: 'Space', action: 'Toggle the focused checkbox; a mixed one becomes checked.' },
+    { keys: 'Enter', action: 'Submit the form the checkbox belongs to, without toggling it.' },
+  ],
   render: () => {
     defineCheckbox(); // registers <sb-checkbox>
     const value = signal<Mark>('unchecked');

@@ -16,6 +16,22 @@ export const section: GallerySection = {
   module: '@statebloom/ui/menu',
   summary:
     'Class strings for the headless sb-context-menu: a target area that opens a menu of actions on right-click or from the keyboard.',
+  keys: [
+    { keys: 'Enter or Space', action: 'Open the menu from the focused target.' },
+    { keys: 'Shift+F10 or the Menu key', action: 'Open the menu from the keyboard.' },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move to the next or previous item, stopping at the ends.',
+    },
+    { keys: 'Home / End', action: 'Move to the first or last item.' },
+    {
+      keys: 'Enter or Space (on an item)',
+      action: 'Run the item and close the menu; a disabled item does nothing.',
+    },
+    { keys: 'Type', action: 'Move to the next item whose label starts with the letter.' },
+    { keys: 'Escape', action: 'Close the menu and return focus to the target.' },
+    { keys: 'Tab', action: 'Close the menu and move on from the target.' },
+  ],
   render: () => {
     defineContextMenu(); // registers <sb-context-menu>
     const last = signal('none');

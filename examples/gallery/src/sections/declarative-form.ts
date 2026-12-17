@@ -39,6 +39,13 @@ export const section: GallerySection = {
   module: '@statebloom/ui/forms',
   summary:
     'A form element built from a list of fields and a parse function: it validates on submit and hands the parsed value to onCommit.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous field.' },
+    {
+      keys: 'Enter (in a single-line field)',
+      action: 'Submit the form: it is validated, and a valid one is committed.',
+    },
+  ],
   render: () => {
     defineDeclarativeForm(); // registers <sb-declarative-form>, <sb-input> and <sb-textarea>
     const result = signal('Not submitted yet.');

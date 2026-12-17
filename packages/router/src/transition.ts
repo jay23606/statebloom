@@ -10,14 +10,16 @@
 //     focuses synchronously; the host calls it after the next view has mounted.
 //   - One spoken channel per navigation. `speak: 'auto'` announces only when the focus move does not
 //     already convey the announcement; focus and live region never both speak the same text.
-//   - What counts as a navigation. `apply()` dedupes on `pathname + search` only. A hash-only change
-//     and a repeated identical URL are no-ops. `Location.key` never participates: `navigator.ts`'s
-//     `nextKey()` mints a fresh key even for an identical URL.
+//   - What counts as a navigation. `apply()` dedupes on `pathname` by default: a hash-only change, a
+//     query-only change (filters and sorting bound to the URL) and a repeated identical URL are
+//     no-ops. `searchIsNavigation: true` adds `search` to the identity. `Location.key` never
+//     participates: `navigator.ts`'s `nextKey()` mints a fresh key even for an identical URL.
 //   - The first apply is not a navigation. It sets the dedupe baseline and writes only
 //     `document.title` (`outcome.skipped === 'initial'`).
 //   - SSR / no-document safety, as in `announcer.ts`: with no `document`, `apply()` still tracks its
 //     baseline and returns a no-op outcome rather than throwing.
 import { announce } from '@statebloom/view';
+import { focusTransiently } from './transientFocus.js';
 
 /**
  * The URL identity a transition dedupes on. Structurally a subset of {@link Location}, so a
@@ -74,6 +76,10 @@ export interface RouteTransitionOptions {
   getContainer: () => HTMLElement | null | undefined;
   /** Selector for the default focus target within the container. Default `'h1'`. */
   headingSelector?: string;
+  /** Treat a change of `search` on the same `pathname` as a navigation (focus, title and
+   * announcement). Default `false`: a query-only change is a state change on the current page, such
+   * as a filter bound to the URL, and must not take focus away from the control being used. */
+  searchIsNavigation?: boolean;
 }
 
 /** Exactly what one `apply()` did — the assertable surface for a host's own tests. */
@@ -83,7 +89,7 @@ export interface RouteTransitionOutcome {
   /** The element focused, or `null` if no focus move happened. */
   focused: HTMLElement | null;
   /** Why this call was a no-op, or `null` if it was treated as a real navigation. */
-  skipped: 'hash-only' | 'initial' | 'same-url' | null;
+  skipped: 'hash-only' | 'initial' | 'same-url' | 'search-only' | null;
   /** The value written to `document.title`, or `null` if the title was left alone. */
   titled: string | null;
 }
@@ -94,26 +100,6 @@ export interface RouteTransitionController {
   /** Drop the dedupe baseline, so the next `apply()` is an `'initial'` one again. For tests and for
    * a host that tears its router loop down and rebuilds it. */
   reset(): void;
-}
-
-/** Elements that are already keyboard-focusable, so injecting `tabindex="-1"` would remove them from
- * the tab order rather than add programmatic focusability. */
-const NATIVELY_FOCUSABLE = new Set([
-  'A',
-  'AREA',
-  'AUDIO',
-  'BUTTON',
-  'DETAILS',
-  'IFRAME',
-  'INPUT',
-  'SELECT',
-  'SUMMARY',
-  'TEXTAREA',
-  'VIDEO',
-]);
-
-function isAlreadyFocusable(el: HTMLElement): boolean {
-  return el.hasAttribute('tabindex') || NATIVELY_FOCUSABLE.has(el.tagName) || el.isContentEditable;
 }
 
 function normalize(text: string): string {
@@ -137,38 +123,18 @@ const NO_OP: RouteTransitionOutcome = {
  */
 export function createRouteTransition(options: RouteTransitionOptions): RouteTransitionController {
   const headingSelector = options.headingSelector ?? 'h1';
+  const searchIsNavigation = options.searchIsNavigation ?? false;
   let lastUrlKey: string | null = null;
+  let lastSearch = '';
   let lastHash = '';
   // The transient-`tabindex` undo for the element focused by the previous apply, kept so a target
   // that is focused-then-detached (a view unmounting) still gets its attribute cleaned up, and so a
   // rapid second navigation never leaves a stale injected attribute behind.
   let undoLastFocusTarget: (() => void) | null = null;
 
-  /**
-   * Focus `el` programmatically without putting it in the tab order, and without leaving a permanent
-   * attribute behind: `tabindex="-1"` is injected only when the element is not already focusable,
-   * and removed again as soon as it loses focus. (Leaving it would make a mouse click on the heading
-   * focus it and paint a focus ring the consumer never asked for.)
-   *
-   * `preventScroll` is deliberate: scroll position belongs to the navigators' scroll-restoration
-   * behavior. Letting `focus()` scroll the heading into view would override a traversal's
-   * restored position.
-   */
-  function focusTransiently(el: HTMLElement): void {
+  function focusTarget(el: HTMLElement): void {
     undoLastFocusTarget?.();
-    undoLastFocusTarget = null;
-
-    if (!isAlreadyFocusable(el)) {
-      el.setAttribute('tabindex', '-1');
-      const undo = (): void => {
-        el.removeAttribute('tabindex');
-        el.removeEventListener('blur', undo);
-        if (undoLastFocusTarget === undo) undoLastFocusTarget = null;
-      };
-      el.addEventListener('blur', undo);
-      undoLastFocusTarget = undo;
-    }
-    el.focus({ preventScroll: true });
+    undoLastFocusTarget = focusTransiently(el);
   }
 
   function resolveFocusTarget(target: RouteFocusTarget | undefined): HTMLElement | null {
@@ -210,17 +176,27 @@ export function createRouteTransition(options: RouteTransitionOptions): RouteTra
 
   return {
     apply(location, meta) {
-      const urlKey = `${location.pathname}${location.search ?? ''}`;
+      const search = location.search ?? '';
+      const urlKey = searchIsNavigation ? `${location.pathname}${search}` : location.pathname;
       const hash = location.hash ?? '';
       const previous = lastUrlKey;
+      const previousSearch = lastSearch;
       const previousHash = lastHash;
       lastUrlKey = urlKey;
+      lastSearch = search;
       lastHash = hash;
 
       if (previous === urlKey) {
-        // Not a navigation. Same pathname+search means either a hash-only in-page jump (the
-        // platform's job) or a re-evaluation of the URL the user is already on.
-        return { ...NO_OP, skipped: previousHash === hash ? 'same-url' : 'hash-only' };
+        // Not a navigation. The same identity means a query-only change (when search is not part of
+        // it), a hash-only in-page jump (the platform's job) or a re-evaluation of the URL the user
+        // is already on.
+        const skipped =
+          previousSearch !== search
+            ? 'search-only'
+            : previousHash === hash
+              ? 'same-url'
+              : 'hash-only';
+        return { ...NO_OP, skipped };
       }
 
       const initial = previous === null;
@@ -232,7 +208,7 @@ export function createRouteTransition(options: RouteTransitionOptions): RouteTra
       if (initial || !hasDocument) return { ...NO_OP, skipped: initial ? 'initial' : null, titled };
 
       const focused = resolveFocusTarget(meta?.focus);
-      if (focused) focusTransiently(focused);
+      if (focused) focusTarget(focused);
 
       const message = meta?.announcement ?? meta?.title ?? '';
       const speaking = shouldSpeak(meta?.speak ?? 'auto', message, focused);
@@ -244,6 +220,7 @@ export function createRouteTransition(options: RouteTransitionOptions): RouteTra
       undoLastFocusTarget?.();
       undoLastFocusTarget = null;
       lastUrlKey = null;
+      lastSearch = '';
       lastHash = '';
     },
   };

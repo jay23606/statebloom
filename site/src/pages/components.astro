@@ -12,7 +12,13 @@
 //
 // Theme matrix: the gallery document reads `?theme=<id>` (examples/gallery/public/theme.js); an
 // unknown id means `system`. The buttons below rewrite the iframe's `src` query string; no theme
-// logic lives in this page, all of it lives in the embedded document.
+// logic lives in this page, all of it lives in the embedded document. The direction switch works the
+// same way: the gallery reads `?dir=rtl` and sets `dir="rtl"` on its <html>, so the page and the
+// overlays it opens read right to left.
+//
+// Keyboard reference: the table of keys under each demo in the gallery is the `keys` array of that
+// section's file (examples/gallery/src/sections/<id>.ts). It is read from there at build time
+// (scripts/lib/gallery-keys.mjs) and rendered below, so the docs and the gallery share one source.
 const THEMES = [
   { id: 'system', label: 'System' },
   { id: 'light', label: 'Light' },
@@ -25,8 +31,18 @@ const THEMES = [
   { id: 'mocha', label: 'Mocha' },
 ];
 const DEFAULT_THEME = THEMES[0];
+const DIRECTIONS = [
+  { id: 'ltr', label: 'Left to right' },
+  { id: 'rtl', label: 'Right to left' },
+];
+const DEFAULT_DIRECTION = DIRECTIONS[0];
 
+import path from 'node:path';
 import DocsLayout from '../layouts/DocsLayout.astro';
+import { loadGalleryKeys } from '../../scripts/lib/gallery-keys.mjs';
+
+// `astro build` and `astro dev` run from the site root; the gallery is its sibling in the repository.
+const KEY_SECTIONS = loadGalleryKeys(path.resolve(process.cwd(), '..', 'examples', 'gallery'));
 ---
 <DocsLayout title="Component Gallery">
   <h1>Component Gallery</h1>
@@ -34,8 +50,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     The primitives of <code>@statebloom/ui</code>, rendered live in the component gallery below. It
     is built from <code>examples/gallery</code> in this repository, with one section per primitive,
     and offers eight themes. Pick a theme to reload the gallery in it; System follows your operating
-    system's light, dark and contrast settings. The package README's Components table lists every
-    primitive and its import path.
+    system's light, dark and contrast settings. Right to left shows the gallery with
+    <code>dir="rtl"</code> on its root, where the arrow keys of tabs, menubars, sliders and the like
+    are mirrored. The package README's Components table lists every primitive and its import path,
+    and the <a href="#keyboard">keyboard reference</a> below lists the keys each one takes.
   </p>
   <p>
     See <a href="/theming/">Theming & Tokens</a> and <a href="/overrides/">Overriding & Extending Styles</a>
@@ -90,8 +108,22 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
     ))}
   </div>
 
+  <div class="theme-switcher" data-testid="gallery.direction-switcher" role="group" aria-labelledby="gallery-direction-label">
+    <span id="gallery-direction-label" class="theme-label">Direction</span>
+    {DIRECTIONS.map((direction) => (
+      <button
+        type="button"
+        data-direction-button={direction.id}
+        aria-pressed={direction.id === DEFAULT_DIRECTION.id ? 'true' : 'false'}
+      >
+        {direction.label}
+      </button>
+    ))}
+  </div>
+
   <p class="theme-state" data-testid="gallery.theme-state" aria-live="polite">
-    Current theme: <span id="gallery-theme-name">{DEFAULT_THEME.label}</span>
+    Current theme: <span id="gallery-theme-name">{DEFAULT_THEME.label}</span>, direction:
+    <span id="gallery-direction-name">{DEFAULT_DIRECTION.label}</span>
   </p>
 
   <iframe
@@ -103,36 +135,101 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
 
   <script>
     const frame = document.getElementById('gallery-frame') as HTMLIFrameElement | null;
-    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme-button]');
-    const THEME_IDS = Array.from(buttons, (button) => button.dataset.themeButton);
+    const themeButtons = document.querySelectorAll<HTMLButtonElement>('[data-theme-button]');
+    const directionButtons = document.querySelectorAll<HTMLButtonElement>('[data-direction-button]');
+    const THEME_IDS = Array.from(themeButtons, (button) => button.dataset.themeButton);
+    const DIRECTION_IDS = Array.from(directionButtons, (button) => button.dataset.directionButton);
+    const state = { dir: 'ltr', theme: 'system' };
 
-    function setTheme(themeId: string) {
-      if (!frame || !THEME_IDS.includes(themeId)) {
+    // The frame's address is the whole state: `?theme=<id>` and, for right to left, `&dir=rtl`.
+    function applyState() {
+      if (!frame) {
         return;
       }
-      frame.src = `/gallery/?theme=${themeId}`;
-      for (const button of buttons) {
-        const isActive = button.dataset.themeButton === themeId;
-        button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      }
-      const named = document.querySelector<HTMLButtonElement>(`[data-theme-button="${themeId}"]`);
-      const label = document.getElementById('gallery-theme-name');
-      if (label && named) {
-        label.textContent = named.textContent;
+      frame.src = `/gallery/?theme=${state.theme}${state.dir === 'rtl' ? '&dir=rtl' : ''}`;
+      const groups: Array<[NodeListOf<HTMLButtonElement>, string, string, string]> = [
+        [themeButtons, 'themeButton', state.theme, 'gallery-theme-name'],
+        [directionButtons, 'directionButton', state.dir, 'gallery-direction-name'],
+      ];
+      for (const [buttons, key, current, labelId] of groups) {
+        for (const button of buttons) {
+          const isActive = button.dataset[key] === current;
+          button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+          const label = document.getElementById(labelId);
+          if (isActive && label) {
+            label.textContent = button.textContent;
+          }
+        }
       }
     }
 
-    for (const button of buttons) {
+    for (const button of themeButtons) {
       button.addEventListener('click', () => {
         const themeId = button.dataset.themeButton;
-        if (themeId) {
-          setTheme(themeId);
+        if (themeId && THEME_IDS.includes(themeId)) {
+          state.theme = themeId;
+          applyState();
+        }
+      });
+    }
+    for (const button of directionButtons) {
+      button.addEventListener('click', () => {
+        const directionId = button.dataset.directionButton;
+        if (directionId && DIRECTION_IDS.includes(directionId)) {
+          state.dir = directionId;
+          applyState();
         }
       });
     }
   </script>
 
+  <h2 id="keyboard">Keyboard reference</h2>
+  <p>
+    The keys each primitive takes, read from its key handling. The same table sits under every demo
+    in the gallery. Where a key is mirrored in a right-to-left layout, the row says so.
+  </p>
+  {KEY_SECTIONS.map((section) => (
+    <section class="keys-section" aria-labelledby={`keys-${section.id}`}>
+      <h3 id={`keys-${section.id}`}>{section.title}</h3>
+      <p><code>{section.module}</code> · <a href={`/gallery/#${section.id}`}>See the demo</a></p>
+      <table>
+        <thead>
+          <tr><th scope="col">Keys</th><th scope="col">Action</th></tr>
+        </thead>
+        <tbody>
+          {section.keys.map((entry) => (
+            <tr><th scope="row"><kbd>{entry.keys}</kbd></th><td>{entry.action}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  ))}
+
   <style>
+    .keys-section table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    .keys-section th,
+    .keys-section td {
+      padding: 0.4rem 0.75rem;
+      border-bottom: 1px solid var(--docs-border, #d0d7de);
+      text-align: start;
+      vertical-align: top;
+    }
+    .keys-section tbody th {
+      width: 40%;
+      font-weight: 400;
+    }
+    .keys-section kbd {
+      padding: 0.05rem 0.35rem;
+      border: 1px solid var(--docs-border, #d0d7de);
+      border-radius: 4px;
+      font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+      font-size: 0.85em;
+      overflow-wrap: anywhere;
+    }
     .theme-switcher {
       display: flex;
       flex-wrap: wrap;

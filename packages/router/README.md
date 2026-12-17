@@ -121,10 +121,15 @@ and `'never'` are the explicit overrides. The announcement goes through `announc
 `@statebloom/view`, the one shared polite live region, never a router-local one — so it inherits
 that primitive's cross-source de-duplication.
 
-**What counts as a navigation.** `apply()` dedupes on `pathname + search` only, so a hash-only
-change (an in-page jump the platform already handles) and a repeated identical URL (a router loop
-re-evaluating on some non-navigation trigger) are both complete no-ops — no focus move, no
-announcement, no title write. `outcome.skipped` reports which. Note it cannot dedupe on
+**What counts as a navigation.** `apply()` dedupes on `pathname` by default, so a hash-only
+change (an in-page jump the platform already handles), a query-only change (a filter or sort order
+bound to the URL with `bindUrlCodec`) and a repeated identical URL (a router loop re-evaluating on
+some non-navigation trigger) are all complete no-ops — no focus move, no announcement, no title
+write. A query-only change that took focus to the heading would pull it out of the filter field the
+user is typing in. `outcome.skipped` reports which (`'search-only'`, `'hash-only'`, `'same-url'`).
+Pass `searchIsNavigation: true` to `createRouteTransition` when a search change shows a different
+view on the same path (a `?tab=` that swaps the page); `apply()` then dedupes on `pathname + search`.
+Either way a change of path is a navigation. `apply()` cannot dedupe on
 `Location.key`: `nextKey()` mints a fresh key for every emitted location, including an identical URL.
 The first `apply()` is not a navigation either — a page load should not steal focus or announce —
 so it establishes the baseline and writes only `document.title`.
@@ -186,7 +191,11 @@ replace: the element the fragment indicates is scrolled into view, found as the 
 (an element id, then an `<a name>`, each as written and then percent-decoded). The empty fragment
 and `#top` go to the document start; a fragment with no element is a no-op on the same document (as
 it is natively) and starts at the top on another path. The lookup runs in a microtask after
-subscribers are notified, so it resolves against the destination view the host just mounted. There
+subscribers are notified, so it resolves against the destination view the host just mounted. As the
+platform does, the navigator also moves the sequential-focus starting point to the target, so the next
+Tab continues from the section and not from the link that was activated: the target gets focus with
+`preventScroll` (no second scroll), and `tabindex="-1"` is injected only when it is not already
+focusable and removed again on blur. There
 is no retry or polling: a view that mounts later than that owns its own scroll. Pinned by
 `navigator.scroll.test.ts` and, against real Chromium geometry, `navigator.browser.test.ts`.
 

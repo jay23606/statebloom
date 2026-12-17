@@ -16,10 +16,37 @@ export const section: GallerySection = {
   group: 'Overlays',
   module: '@statebloom/ui/menu',
   summary:
-    'Class strings for the headless sb-menu: a button that opens a list of actions, with groups, separators and disabled items.',
+    'Class strings for the headless sb-menu: a button that opens a list of actions, with groups, separators, disabled items and checkable items.',
+  keys: [
+    {
+      keys: 'Enter, Space or Arrow Down (on the button)',
+      action: 'Open the menu on the first item.',
+    },
+    { keys: 'Arrow Up (on the button)', action: 'Open the menu on the last item.' },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move to the next or previous item, stopping at the ends.',
+    },
+    { keys: 'Home / End', action: 'Move to the first or last item.' },
+    {
+      keys: 'Enter or Space (on an item)',
+      action: 'Run the item and close the menu; a disabled item does nothing.',
+    },
+    {
+      keys: 'Enter or Space (on a checkable item)',
+      action: 'Run the item and keep the menu open.',
+    },
+    {
+      keys: 'Type',
+      action: 'Move to the next item whose label starts with the letter; type it again to cycle.',
+    },
+    { keys: 'Escape', action: 'Close the menu and return focus to the button.' },
+    { keys: 'Tab', action: 'Close the menu and move on from the button.' },
+  ],
   render: () => {
     defineMenu(); // registers <sb-menu>
     const last = signal('none');
+    const sort = signal('Name');
     const item = (label: string): TemplateResult =>
       html`<button
         type="button"
@@ -28,6 +55,29 @@ export const section: GallerySection = {
         @click=${() => last.set(label)}
       >
         ${label}
+      </button>`;
+
+    // A checkable item keeps its role and `aria-checked`, and stays open when activated. The menu keeps
+    // neither `aria-checked` nor a check mark current: the click handler moves `aria-checked` to the
+    // chosen item, and `.gallery-menu-check` (gallery.css) draws the mark from it.
+    const sortOptions = ['Name', 'Date modified', 'Size'];
+    const sortItem = (label: string): TemplateResult =>
+      html`<button
+        type="button"
+        data-menu-item
+        role="menuitemradio"
+        aria-checked=${label === sortOptions[0] ? 'true' : 'false'}
+        class=${menuItemClass()}
+        @click=${(event: Event) => {
+          const chosen = event.currentTarget as HTMLElement;
+          for (const radio of chosen.parentElement?.querySelectorAll('[role="menuitemradio"]') ??
+            []) {
+            radio.setAttribute('aria-checked', String(radio === chosen));
+          }
+          sort.set(label);
+        }}
+      >
+        <span class="gallery-menu-check" aria-hidden="true"></span>${label}
       </button>`;
 
     // <sb-menu> has one level: it supports groups, separators and disabled items, not submenus
@@ -55,16 +105,22 @@ export const section: GallerySection = {
             </button>
           </div>
         </sb-menu>
+        ${readout('Last action', () => last())}
+      </div>
+      <h3 class="gallery-label">Checkable items: a radio group that stays open</h3>
+      <div class="gallery-row">
         <sb-menu placement="bottom-end">
           <button type="button" data-menu-trigger data-gallery-open class=${menuTriggerClass()}>
             Sort by
           </button>
           <div data-menu-content class=${menuContentClass()}>
-            ${item('Name')} ${item('Date modified')} ${item('Size')}
+            <div role="group" aria-label="Sort by">
+              ${sortOptions.map((label) => sortItem(label))}
+            </div>
           </div>
         </sb-menu>
+        ${readout('Sorted by', () => sort())}
       </div>
-      ${readout('Last action', () => last())}
     </div>`;
   },
 };

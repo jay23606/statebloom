@@ -18,6 +18,14 @@ export const section: GallerySection = {
   module: '@statebloom/ui/drawer',
   summary:
     'A modal panel that slides in from the start edge, the end edge or the bottom. Start and end follow the writing direction.',
+  keys: [
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Move within the drawer and wrap at its ends; the page behind it is out of reach.',
+    },
+    { keys: 'Enter or Space', action: 'Activate the focused button.' },
+    { keys: 'Escape', action: 'Close the drawer and return focus to the button that opened it.' },
+  ],
   render: () => {
     defineInput(); // registers <sb-input>
     const applied = signal('No filter applied.');

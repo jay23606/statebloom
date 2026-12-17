@@ -63,6 +63,15 @@ export const section: GallerySection = {
   module: '@statebloom/ui/accordion',
   summary:
     'Class strings for the headless sb-accordion: a bordered list of sections, each opened and closed by a full-width heading row.',
+  keys: [
+    { keys: 'Enter or Space', action: 'Open or close the focused section.' },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move focus to the next or previous heading, wrapping at the ends.',
+    },
+    { keys: 'Home / End', action: 'Move focus to the first or last heading.' },
+    { keys: 'Tab / Shift+Tab', action: 'Move between headings; each one is a tab stop.' },
+  ],
   render: () => {
     // Registers <sb-accordion>, <sb-accordion-item>, <sb-accordion-trigger>, <sb-accordion-panel>.
     defineAccordion();

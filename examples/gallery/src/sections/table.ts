@@ -1,0 +1,90 @@
+import { createTable, type SortDirection } from '@statebloom/view/table';
+import { html, signal } from '@statebloom/view/view';
+import { mountInto } from '../mount.js';
+import { readout } from '../readout.js';
+import type { GallerySection } from '../section.js';
+import { makeTasks, type Task } from '../tasks.js';
+
+/** `rows` in the order `direction` asks for on `key`; `'none'` is the order the rows came in. */
+function sorted(rows: readonly Task[], key: keyof Task, direction: SortDirection | 'none'): Task[] {
+  if (direction === 'none') return [...rows];
+  const sign = direction === 'ascending' ? 1 : -1;
+  return rows.toSorted((a, b) => sign * a[key].localeCompare(b[key], 'en', { numeric: true }));
+}
+
+export const section: GallerySection = {
+  id: 'table',
+  title: 'Table',
+  group: 'Data display',
+  module: '@statebloom/view/table',
+  summary:
+    'The virtual list with a caption and a sortable header: the header button cycles unsorted, ascending and descending, and the caller sorts the rows.',
+  keys: [
+    { keys: 'Tab', action: 'Move from the grid to the sortable header button, and on.' },
+    {
+      keys: 'Enter or Space (on a header button)',
+      action: 'Sort by that column: ascending, then descending, then unsorted.',
+    },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move the cursor one row and select it; a multi-selection collapses.',
+    },
+    { keys: 'Page Down / Page Up', action: 'Move the cursor one page and select that row.' },
+    { keys: 'Home / End', action: 'Move the cursor to the first or last row and select it.' },
+    {
+      keys: 'Shift + any of the keys above',
+      action: 'Extend the selection from the anchor to where the cursor moves.',
+    },
+    {
+      keys: 'Ctrl/Cmd+Arrow Down / Arrow Up',
+      action: 'Move the cursor and leave the selection as it is.',
+    },
+    { keys: 'Space', action: 'Add the cursor row to the selection, or remove it.' },
+    { keys: 'Shift+Space', action: 'Select the rows from the anchor to the cursor.' },
+    { keys: 'Ctrl/Cmd+A', action: 'Select every row.' },
+    { keys: 'Escape', action: 'Clear the selection.' },
+    { keys: 'Enter (on a row)', action: 'Open the row.' },
+  ],
+  render: () => {
+    const original = makeTasks(500);
+    const opened = signal('none');
+    const selected = signal('nothing');
+    const order = signal('unsorted');
+    const grid = mountInto('gallery-vlist', (container) => {
+      const table = createTable<Task>({
+        caption: 'Tasks',
+        columns: [
+          { key: 'title', header: 'Task', cell: (row) => row.title, sortable: true },
+          { key: 'owner', header: 'Owner', cell: (row) => row.owner },
+          { key: 'status', header: 'Status', cell: (row) => row.status },
+        ],
+        container,
+        gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)',
+        onActivate: (_rank, row) => opened.set(row?.title ?? 'none'),
+        onSelectionChange: (ranks, _rows, _ids, all) =>
+          selected.set(all === undefined ? `${ranks.length} rows` : 'every row'),
+        onSort: (key, direction) => {
+          order.set(direction === 'none' ? 'unsorted' : `${key} ${direction}`);
+          const rows = sorted(original, key as keyof Task, direction);
+          table.apply({ result: { count: rows.length, rows, start: 0 }, type: 'reset' });
+        },
+        // Six whole rows under the header (gallery.css gives the container 36px + 6 x 36px) and no
+        // overscan: a row cut off by the container's edge would still be laid out over the
+        // content below it.
+        overscan: 0,
+        rowHeight: 36,
+        rowId: (row) => row.id,
+        viewportHeight: 216,
+      });
+      table.apply({ result: { count: original.length, rows: original, start: 0 }, type: 'reset' });
+    });
+    return html`<div class="gallery-stack">
+      <h3 class="gallery-label">Sort by Task, select rows, open one with Enter</h3>
+      ${grid}
+      <div class="gallery-row">
+        ${readout('Order', () => order())} ${readout('Selected', () => selected())}
+        ${readout('Opened', () => opened())}
+      </div>
+    </div>`;
+  },
+};

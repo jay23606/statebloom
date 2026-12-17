@@ -9,7 +9,10 @@ looks here as it looks in a consumer's page. The docs site embeds the built page
 The page reads `?theme=<id>` and sets `data-theme` on `<html>` before the first paint
 (`public/theme.js`). The ids are `system`, `light`, `dark`, `high-contrast`,
 `dark-high-contrast`, `latte`, `frappe`, `macchiato` and `mocha`; a missing or unknown id means
-`system`, which follows the operating system.
+`system`, which follows the operating system. `?dir=rtl` sets `dir="rtl"` on `<html>` beside the theme
+(`?theme=dark&dir=rtl`), so the page and the overlays it opens read right to left and the mirrored
+arrow keys can be tried; any other value leaves the page left to right. The docs page has a switch
+for it next to the theme switcher.
 
 It is a private workspace package; nothing here is published.
 
@@ -36,7 +39,11 @@ The build uses relative asset URLs, so `dist/` works from any directory of a sta
 | `public/theme.js`   | Applies `?theme=` before the first paint. A classic script, so it runs before the body renders. |
 | `src/main.ts`       | Loads the stylesheets, then renders the table of contents and one `<section>` per section file. |
 | `src/catalog.ts`    | Finds the section files (`import.meta.glob`) and orders them: by group, then by title.          |
-| `src/section.ts`    | The `GallerySection` and `GalleryGroup` types.                                                  |
+| `src/section.ts`    | The `GallerySection`, `GalleryKey` and `GalleryGroup` types.                                    |
+| `src/frame.ts`      | The `<section>` around a demo: heading, summary, the demo host and the keyboard table.          |
+| `src/keys-table.ts` | The keyboard table rendered under a demo from `GallerySection.keys`.                            |
+| `src/mount.ts`      | `mountInto`: a container for a widget that must be created once it is in the document.          |
+| `src/tasks.ts`      | The generated task rows of the virtual list and table demos.                                    |
 | `src/icons.ts`      | The icon catalog the sections draw from (see "Icons").                                          |
 | `src/gallery.css`   | Page layout and the layout helper classes for demos. Plain CSS, coloured from the tokens.       |
 | `src/sections/*.ts` | One file per primitive.                                                                         |
@@ -62,8 +69,14 @@ export type GalleryGroup =
   | 'Feedback'
   | 'Layout';
 
+export interface GalleryKey {
+  readonly action: string; // what the key does, as a sentence ending in a full stop
+  readonly keys: string; // the key or chord as on a keycap: 'Arrow Down', 'Shift+Tab', 'Enter or Space'
+}
+
 export interface GallerySection {
   readonly id: string; // kebab-case, unique, equal to the file name and the module name
+  readonly keys?: readonly GalleryKey[]; // the keyboard table under the demo
   readonly title: string; // the section heading: 'Radio card'
   readonly group: GalleryGroup;
   readonly module: string; // the import specifier: '@statebloom/ui/radio-card'
@@ -85,7 +98,33 @@ export interface GallerySection {
   `TemplateResult`. It may create signals (`signal` from `@statebloom/view/view`) and close over them
   for interactive state; the template re-renders through bindings as usual.
 
+- `keys` is the keyboard table of the primitive: see "Keys" below.
+
 The class `gallery-error` is reserved for the shell's section-failure state. A demo must not use it.
+
+### Keys
+
+Every section whose primitive can take focus declares `keys`, one row per key or chord. The shell
+renders them as a table named "Keyboard" under the demo, and the docs page (`/components/`) renders
+the same rows in its keyboard reference, so there is one list to keep right.
+
+```ts
+keys: [
+  { keys: 'Arrow Right / Arrow Left', action: 'Select the next or previous tab. Swapped in right-to-left.' },
+  { keys: 'Home / End', action: 'Select the first or last tab.' },
+],
+```
+
+- Read the keys from the primitive's key handling (its `onKeydown`, or the `Keyboard` block in the
+  header of its source), not from memory. Do not list a key the code does not handle.
+- Write `id`, `title`, `group`, `module` and each row with plain string literals: no template
+  strings with substitutions, no constants, no spreads. The docs build reads the array from the
+  source text without running the section (`site/scripts/lib/gallery-keys.mjs`) and fails on
+  anything else.
+- Name the focused element in the key when a key means different things in different places: `Enter
+  (on a menubar item)`. Say which keys are mirrored in a right-to-left layout.
+- A section with nothing to focus (badge, card, spinner) leaves `keys` out. `sections.test.ts` lists
+  those sections by id; a new section that has none of its own keys has to be added there.
 
 ### A template-function primitive
 
@@ -208,13 +247,15 @@ rule and silently does nothing. Do not add `style` attributes either: the page w
   string to your own markup: `<label class=${radioCardClass()}>`.
 - To arrange a demo, use the layout helpers in `src/gallery.css`:
 
-| Class            | Use                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------ |
-| `gallery-stack`  | A column with a 1rem gap: the groups of a demo, or a `gallery-label` above its row.        |
-| `gallery-row`    | A wrapping row of controls with a 0.75rem gap, centred vertically.                         |
-| `gallery-grid`   | Equal cells at least 16rem wide, as many per line as fit; one per line on a narrow screen. |
-| `gallery-narrow` | Caps a full-width control (a text field, a card, a list) at 24rem.                         |
-| `gallery-label`  | The small muted heading above a group of examples; put it on an `<h3>`.                    |
+| Class                | Use                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `gallery-stack`      | A column with a 1rem gap: the groups of a demo, or a `gallery-label` above its row.                                      |
+| `gallery-row`        | A wrapping row of controls with a 0.75rem gap, centred vertically.                                                       |
+| `gallery-grid`       | Equal cells at least 16rem wide, as many per line as fit; one per line on a narrow screen.                               |
+| `gallery-narrow`     | Caps a full-width control (a text field, a card, a list) at 24rem.                                                       |
+| `gallery-label`      | The small muted heading above a group of examples; put it on an `<h3>`.                                                  |
+| `gallery-vlist`      | The container of a virtual list or table: six rows high, with focus and row-state styles.                                |
+| `gallery-menu-check` | An empty `<span aria-hidden="true">` at the start of a checkable menu item; it draws the check mark from `aria-checked`. |
 
 They combine: `<div class="gallery-stack gallery-narrow">`. If a demo needs a layout these do not
 cover, add a `gallery-*` class to `src/gallery.css` and to this table; colour it only from the
@@ -239,6 +280,18 @@ To add a glyph, draw it on a 24 by 24 grid with `currentColor` strokes and add i
 `{ directional: true, fragment }` so it mirrors under right-to-left. Do not call `registerIcons`
 in a section: an unregistered name renders an empty icon and a diagnostic.
 
+### A widget that needs the document: `mountInto`
+
+`createVirtualList` and `createTable` decorate a container that is already in the document: they
+read its size and put a live region next to it. `render()` returns before the shell commits the
+template, so create the widget in the callback of `mountInto(className, create)` from `src/mount.ts`
+(it runs in a microtask, once the container is attached) and put the returned element in the
+template. `src/sections/virtual-list.ts` is the example. Give the grid the class `gallery-vlist`: it
+sets the size and the focus, cursor and selection styles. It sizes the grid to the header and six
+rows of 36px, so create it with `rowHeight: 36`, `viewportHeight: 216` and `overscan: 0`; a row cut
+by the container's edge would still be laid out over the text below it, and the browser check's
+text-spacing pass reports that as an overlap.
+
 ### Checking one section
 
 1. `pnpm --filter gallery run test`: checks that every section file exports a `section` whose `id`
@@ -249,7 +302,8 @@ in a section: an unregistered name renders an empty icon and a diagnostic.
 3. `pnpm --filter gallery run dev`, then open `http://localhost:5173/#<id>` (the port Vite prints),
    with `?theme=dark` and `?theme=mocha` before the `#` to see other themes. A section that throws
    shows "This section failed to render" in place of its demo and logs the error in the console.
-   Check that the console is empty, Tab through the demo and see a focus ring on each control, and
+   Add `&dir=rtl` to see it right to left. Check that the console is empty, Tab through the demo and
+   see a focus ring on each control, try each row of the keyboard table, and
    open each `data-gallery-open` trigger the way its value says and close the overlay with Escape
    or its `data-gallery-close` button.
 

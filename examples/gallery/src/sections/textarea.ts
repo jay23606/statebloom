@@ -56,6 +56,10 @@ export const section: GallerySection = {
   module: '@statebloom/ui/textarea',
   summary:
     'A labelled multi-line text field, form-associated, with hint text and an error message wired to the control.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous field.' },
+    { keys: 'Enter', action: 'Start a new line.' },
+  ],
   render: () => {
     defineTextarea(); // registers <sb-textarea>
     const text = signal('Draft reply');

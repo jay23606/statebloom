@@ -11,6 +11,26 @@ export const section: GallerySection = {
   module: '@statebloom/ui/segmented-control',
   summary:
     'Class strings that style the headless toggle group as one strip of segments; the module adds no behavior.',
+  keys: [
+    {
+      keys: 'Arrow Right / Arrow Left',
+      action: 'Move focus to the next or previous segment, wrapping. Swapped in right-to-left.',
+    },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move focus to the next or previous segment, wrapping.',
+    },
+    { keys: 'Home / End', action: 'Move focus to the first or last segment.' },
+    {
+      keys: 'Enter or Space',
+      action: 'Press the focused segment; in a single-choice strip this selects it.',
+    },
+    {
+      keys: 'Tab / Shift+Tab',
+      action:
+        'Move into the strip on the pressed segment, and out of it; the strip is one tab stop.',
+    },
+  ],
   render: () => {
     defineToggleGroup(); // registers <sb-toggle-group> and <sb-toggle>
     const range = signal('week');

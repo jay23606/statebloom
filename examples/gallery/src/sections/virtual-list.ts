@@ -1,0 +1,93 @@
+import { createVirtualList } from '@statebloom/view/virtual-list';
+import { html, signal } from '@statebloom/view/view';
+import { mountInto } from '../mount.js';
+import { readout } from '../readout.js';
+import type { GallerySection } from '../section.js';
+import { makeTasks, TASK_STATUSES, type Task } from '../tasks.js';
+
+export const section: GallerySection = {
+  id: 'virtual-list',
+  title: 'Virtual list',
+  group: 'Data display',
+  module: '@statebloom/view/virtual-list',
+  summary:
+    'A scrolling grid of 2,000 rows that renders only the rows in view. It is one tab stop: arrows move the cursor, Space and Shift select, and an enumerated cell edits in place.',
+  keys: [
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move the cursor one row and select it; a multi-selection collapses.',
+    },
+    { keys: 'Page Down / Page Up', action: 'Move the cursor one page and select that row.' },
+    { keys: 'Home / End', action: 'Move the cursor to the first or last row and select it.' },
+    {
+      keys: 'Shift + any of the keys above',
+      action: 'Extend the selection from the anchor to where the cursor moves.',
+    },
+    {
+      keys: 'Ctrl/Cmd+Arrow Down / Arrow Up',
+      action: 'Move the cursor and leave the selection as it is.',
+    },
+    { keys: 'Space', action: 'Add the cursor row to the selection, or remove it.' },
+    { keys: 'Shift+Space', action: 'Select the rows from the anchor to the cursor.' },
+    { keys: 'Ctrl/Cmd+A', action: 'Select every row.' },
+    { keys: 'Escape', action: 'Clear the selection.' },
+    {
+      keys: 'Arrow Right / Arrow Left',
+      action:
+        'Move the active cell among the editable columns; Arrow Left from the first one returns to the row. Swapped in right-to-left.',
+    },
+    { keys: 'F2', action: 'Edit the active cell, or the first editable cell of the row.' },
+    { keys: 'Enter', action: 'Edit the active cell; on the row itself, open the row.' },
+    {
+      keys: 'Enter or Escape (in the editor)',
+      action: 'Commit the chosen value, or cancel; focus returns to the grid.',
+    },
+  ],
+  render: () => {
+    const rows = makeTasks(2000);
+    const opened = signal('none');
+    const selected = signal('nothing');
+    const edited = signal('none');
+    const grid = mountInto('gallery-vlist', (container) => {
+      container.setAttribute('aria-label', 'Tasks');
+      const list = createVirtualList<Task>({
+        columns: [
+          { key: 'title', header: 'Task', cell: (row) => row.title },
+          { key: 'owner', header: 'Owner', cell: (row) => row.owner },
+          {
+            key: 'status',
+            header: 'Status',
+            cell: (row) => row.status,
+            edit: { options: TASK_STATUSES, value: (row) => row.status },
+          },
+        ],
+        container,
+        onActivate: (_rank, row) => opened.set(row?.title ?? 'none'),
+        onEditCommit: ({ columnKey, rank, row, value }) => {
+          const next = { ...row, [columnKey]: value } as Task;
+          rows[rank] = next;
+          edited.set(`${next.title} is now ${value}`);
+          list.apply({ changes: [{ pos: rank, row: next }], count: rows.length, type: 'patch' });
+        },
+        onSelectionChange: (ranks, _rows, _ids, all) =>
+          selected.set(all === undefined ? `${ranks.length} rows` : 'every row'),
+        // Six whole rows under the header (gallery.css gives the container 36px + 6 x 36px) and no
+        // overscan: a row cut off by the container's edge would still be laid out over the
+        // content below it.
+        overscan: 0,
+        rowHeight: 36,
+        rowId: (row) => row.id,
+        viewportHeight: 216,
+      });
+      list.apply({ result: { count: rows.length, rows, start: 0 }, type: 'reset' });
+    });
+    return html`<div class="gallery-stack">
+      <h3 class="gallery-label">Click a row or Tab into the grid, then use the keys below</h3>
+      ${grid}
+      <div class="gallery-row">
+        ${readout('Selected', () => selected())} ${readout('Opened', () => opened())}
+        ${readout('Last edit', () => edited())}
+      </div>
+    </div>`;
+  },
+};
