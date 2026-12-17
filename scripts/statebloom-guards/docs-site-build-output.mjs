@@ -22,6 +22,10 @@
 // can be scrolled from the keyboard (SC 2.1.1). The docs site's build sets it
 // (site/scripts/lib/focusable-pre.mjs); this guard fails a page the build did not reach.
 //
+// No generated API page (dist/api/**/*.md) may be longer than `MAX_API_PAGE_WORDS` words. The
+// generator, site/scripts/gen-api-reference.mjs, fails first on the source it writes; this checks
+// the built mirrors, so a page that grew past the limit by another route still fails.
+//
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
 // Exit: 0 every expected file is present and non-empty and the headers cover the pages; 1 a file is
@@ -51,9 +55,18 @@ const MIRROR_SLUGS = [
   'tutorial',
   'tokens',
   'override-contract',
+  // One page or index per package and per subpath entry point; the pages an index splits into
+  // depend on the exports, so they are not listed (the word-count check covers them).
+  'api/view',
   'api/local-first',
   'api/boundaries',
-  'api/view',
+  'api/core',
+  'api/observe',
+  'api/router',
+  'api/ui',
+  'api/testing',
+  'api/devtools',
+  'api/vite-hmr',
   'api/view/anchor',
   'api/view/announcer',
   'api/view/context',
@@ -64,7 +77,11 @@ const MIRROR_SLUGS = [
   'api/view/table',
   'api/view/view',
   'api/view/virtual-list',
+  'api/ui/forms',
 ];
+
+/** The longest an API page may be, in words (runs of non-whitespace characters). */
+const MAX_API_PAGE_WORDS = 5000;
 
 /** The dist-relative files a build of `root` must produce, with their labels. */
 export function expectedFiles(root) {
@@ -173,6 +190,28 @@ function focusProblems(html) {
       ];
 }
 
+function markdownFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return markdownFiles(path);
+    return entry.name.endsWith('.md') ? [path] : [];
+  });
+}
+
+/** The Markdown mirrors under `dist/api/` longer than `MAX_API_PAGE_WORDS`, as messages. */
+function apiPageLengthProblems(dist) {
+  const api = join(dist, 'api');
+  if (!existsSync(api)) return [];
+  return markdownFiles(api).flatMap((file) => {
+    const words = readFileSync(file, 'utf8').match(/\S+/g)?.length ?? 0;
+    return words > MAX_API_PAGE_WORDS
+      ? [
+          `${file.slice(dist.length + 1)}: ${words} words; an API page is at most ${MAX_API_PAGE_WORDS} (site/scripts/gen-api-reference.mjs splits an entry point by export kind).`,
+        ]
+      : [];
+  });
+}
+
 /** The problems of every built page under `dist` (focus and bypass block), as messages. */
 function pageProblems(dist) {
   return htmlFiles(dist).flatMap((file) => {
@@ -262,16 +301,16 @@ function main(argv) {
       console.log(`OK ${label}`);
     }
   }
-  const problems = [...headerProblems(dist), ...pageProblems(dist)];
+  const problems = [...headerProblems(dist), ...pageProblems(dist), ...apiPageLengthProblems(dist)];
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content or skip-link problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link or API page length problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, and every page has its skip link and main target.'
+    'OK docs-site-build-output: the agent-readiness surface and the gallery are in site/dist/, the security headers cover every page, every page has its skip link and main target, and no API page is over the word limit.'
   );
   return 0;
 }

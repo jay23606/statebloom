@@ -13,7 +13,7 @@ pnpm --filter gallery... run build   # at the repository root: the component gal
 cd site
 npm install
 npm run sync:gallery       # copy examples/gallery/dist/ to public/gallery/ (fails if the gallery is not built)
-npm run gen:api            # src/pages/api/<pkg>.md and src/pages/tutorial.md from the package READMEs
+npm run gen:api            # src/pages/api/** (the API reference) and src/pages/tutorial.md; see CONTRIBUTING.md, "The API reference"
 npm run gen:designer-docs  # src/pages/tokens.md and src/pages/override-contract.md
 npx astro build            # -> dist/
 npm run gen:md-mirrors     # -> dist/<slug>.md siblings (needs dist/ to exist)

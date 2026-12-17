@@ -3,6 +3,12 @@ import { shouldInterceptNavigateEvent } from './intercept.js';
 import { PLACEHOLDER_ORIGIN, resolveSameOrigin } from './sameOrigin.js';
 import { focusTransiently } from './transientFocus.js';
 
+/**
+ * The surface the router reads and writes: the current location, `navigate`, `go`, `createHref`,
+ * `subscribe` and `dispose`. {@link createMemoryNavigator}, {@link createHistoryNavigator} and
+ * {@link createNavigationApiNavigator} each implement it, so a host picks the one that fits its
+ * environment and the rest of its router code does not change.
+ */
 export interface RouterNavigator {
   /**
    * The href for `to`. Throws a `TypeError`, as {@link RouterNavigator.navigate} does, when `to`
@@ -217,6 +223,13 @@ function readWindowLocation(state: unknown): Location {
   };
 }
 
+/**
+ * Create a {@link RouterNavigator} over the History API: `pushState` and `replaceState` for
+ * navigation and `popstate` for traversals. After a push or replace it scrolls to the document
+ * start, or to the fragment's target element once subscribers have mounted the new view; a
+ * traversal keeps the browser's own scroll restoration. `navigate()` and `createHref()` throw a
+ * `TypeError` for a target on another origin. `dispose()` removes its `popstate` listener.
+ */
 export function createHistoryNavigator(): RouterNavigator {
   const { subscribe, emit } = createEmitter();
   let current = readWindowLocation(window.history.state ?? null);
@@ -288,6 +301,13 @@ export interface NavigationApiNavigatorOptions {
   readonly isDocumentNavigation?: (url: URL) => boolean;
 }
 
+/**
+ * Create a {@link RouterNavigator} over the Navigation API (`window.navigation` by default). It
+ * intercepts same-origin navigations, so they stay in the document, and leaves scroll position and
+ * traversal restoration to the browser. A reload, and a destination for which
+ * `options.isDocumentNavigation` returns `true`, load as a document. `dispose()` removes its
+ * `currententrychange` and `navigate` listeners.
+ */
 export function createNavigationApiNavigator(
   nav: Navigation = window.navigation,
   options: NavigationApiNavigatorOptions = {}

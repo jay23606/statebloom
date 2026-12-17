@@ -1497,8 +1497,7 @@ subject to change without a deprecation window until the package is published un
 `@statebloom/*`. Token _names_ are the stable contract; token _values_ are illustrative and may
 change in any `0.x` release. How a release records and ships a breaking change is decided in
 [ADR-0040, the StateBloom changelog and breaking-change policy](../../adrs/0040-statebloom-changelog-and-pre-1-0-breaking-changes.md).
-The site's generated api-reference covers published packages only, so
-`@statebloom/ui` is not in it until it is published.
+The site's [API reference](https://docs.statebloom.dev/api/ui/) lists the exports of this package.
 
 ## Dependencies
 

@@ -2,6 +2,9 @@
 // module-level set so `cleanup()` can remove exactly the fixtures created since the last cleanup —
 // mirroring Testing Library's auto-cleanup, but for arbitrary custom elements rather than a
 // framework-rendered tree.
+/**
+ * What {@link mount} and {@link mountElement} return: the mounted element and a way to remove it.
+ */
 export interface MountHandle<E extends HTMLElement = HTMLElement> {
   /** The mounted element, typed from the tag (through `HTMLElementTagNameMap`) or the class. */
   readonly el: E;
@@ -9,6 +12,7 @@ export interface MountHandle<E extends HTMLElement = HTMLElement> {
   unmount(): void;
 }
 
+/** Options of {@link mount}. */
 export interface MountOptions {
   /** Where to append (default: a fresh container under document.body). */
   readonly parent?: ParentNode;
