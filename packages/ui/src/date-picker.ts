@@ -565,7 +565,7 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
 // usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
-  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-base md:text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
 // different jobs: the `<input>` carries the value and grows, the trigger is a square icon-only
 // control beside it.
@@ -582,7 +582,7 @@ const triggerBase =
 // content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
 // scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
-  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
+  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-base md:text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is

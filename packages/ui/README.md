@@ -942,6 +942,12 @@ control is a `<button role="checkbox">` or `role="switch"`, which has no native 
 reports `valueMissing` through `ElementInternals` while the control is off (`aria-required` is set on
 the control): `form.checkValidity()` is false, and a native submit is blocked and focuses it.
 
+**Text-entry controls are 16px below the `md` breakpoint.** iOS Safari zooms the page when a focused
+text field computes under 16px, so `input`, `input-otp`, `textarea`, the `date-picker` trigger and
+entry fields, `combobox`, and `formClasses.input`/`select`/`textarea` use `text-base md:text-sm`:
+16px on narrow viewports and 14px from `md` up. A `class` override that sets its own text size
+replaces the narrow-viewport size, so keep it at 16px or larger on touch devices.
+
 **There is no `autofocus` property; `focus()` works instead.** The host is a light-DOM element with
 no `tabindex`, so a bare `autofocus` attribute on it could never focus the inner control anyway (the
 platform's autofocus algorithm needs the attribute-carrying element to be focusable, and there is no

@@ -306,7 +306,7 @@ class CommandView {
           aria-expanded="true"
           aria-label=${config.label}
           autocomplete="off"
-          class="w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-[color:var(--focus-ring)]"
+          class="w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-base md:text-sm text-[color:var(--app-fg)] focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-[color:var(--focus-ring)]"
           data-testid=${config.testId ?? nothing}
           placeholder=${ifDefined(config.placeholder)}
           role="combobox"
