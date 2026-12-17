@@ -27,31 +27,33 @@ theme for standalone adopters, with a different ownership shape worth knowing be
 
 | File                      | Role                                                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/ui/tokens.json` | **Hand-edited.** A [DTCG 2025.10](https://www.designtokens.org/TR/2025.10/format/) artifact — tool-neutral, portable, and exported in the package tarball. |
-| `packages/ui/tokens.css`  | **Hand-edited** companion with the same tokens as CSS. Exported by the package. No generator writes it and no check compares it with `tokens.json`.        |
+| `packages/ui/tokens.json` | **Hand-edited source.** A [DTCG 2025.10](https://www.designtokens.org/TR/2025.10/format/) artifact: tool-neutral, portable, exported in the tarball.       |
+| `packages/ui/tokens.css`  | **Generated** from `tokens.json` by `scripts/gen-ui-tokens.mjs`. Exported. `node scripts/check-statebloom-generated.mjs` fails when it is stale.           |
 
-A token change edits `tokens.json` and `tokens.css` in the same commit. The naming and emission rules
-below describe how `tokens.css` is laid out, and they are kept by hand.
+A token change edits `tokens.json` and then runs `node scripts/gen-ui-tokens.mjs`. The naming and
+emission rules below are what that script does.
 
 **Naming.** A token's CSS name is its path segments joined by `-`: `accent.soft-border` →
 `--accent-soft-border`. Two documented modifiers, both recorded as `$extensions` in the artifact: a
 group with `prefix: false` contributes no segment (used by `structural`, whose members are
 `--app-bg`, `--surface`, … with no shared prefix), and a token named `DEFAULT` elides its own
-segment (`destructive.DEFAULT` → `--color-destructive`). `tokens.css` is written by hand, so its
-names are chosen to follow these rules; nothing derives them.
+segment (`destructive.DEFAULT` → `--color-destructive`). Two tokens that would get the same name
+fail the generator.
 
-**Emission.** `tokens.css` has three blocks, written by hand to match `tokens.json`: `:root` (every
-token with `rootVar !== false`, as a fully resolved literal), `@theme inline` (colours with
-`bridge !== false`), and a plain `@theme` (shadows — theme-independent literals, so not routed
-through a runtime swap).
+**Emission.** `tokens.css` has these blocks: the light block (every token with `rootVar !== false`
+and no `theme: true`, as a fully resolved literal); the dark and high-contrast colour values, each
+pinned by `data-theme` and again inside its `prefers-*` media query; `@theme inline` (colours with
+`bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, shadows and layer
+tiers, theme-independent literals, so not routed through a runtime swap); and `@media print`, which
+re-declares the light colours.
 
 **One rule that looks like a tidy-up but is not.** Aliases resolve to **literals** in `:root`, not
 `var()`. `--focus-ring` aliases `{accent.strong}` and the two values are byte-identical, so
 emitting `--focus-ring: var(--accent-strong)` looks equivalent — it is not. It would mean an
 adopter overriding `--accent-strong` silently starts moving the focus ring too. The bridge is the
 opposite case: `--color-destructive: var(--danger-strong)` is correct, because `destructive` is
-`rootVar: false` and has no custom property of its own to point at. The rule when editing
-`tokens.css` is "point at whichever `:root` variable actually exists".
+`rootVar: false` and has no custom property of its own to point at. The generator's rule is "point
+at whichever `:root` variable actually exists".
 
 Adopter-facing documentation: `packages/ui/README.md` § Design tokens.
 For the recipe an adopter follows to override these tokens (which of the 84

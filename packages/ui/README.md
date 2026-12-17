@@ -246,7 +246,7 @@ document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'syste
 ```
 
 The values live in `tokens.json` as `$extensions["app.statebloom.themes"]` on each colour token
-(`dark`, `high-contrast`); `tokens.css` carries the same values, edited by hand with them.
+(`dark`, `high-contrast`); `tokens.css` is generated from it (see "Design tokens" below).
 
 ### Catppuccin themes
 
@@ -359,15 +359,19 @@ production page installs `@statebloom/ui` and bundles or self-hosts `styles.css`
 
 ## Design tokens: source, structure, and generation
 
-### `tokens.json` and `tokens.css` are edited together
+### `tokens.json` is the source; `tokens.css` is generated from it
 
-The portable source of truth is **`@statebloom/ui/tokens.json`**, a [DTCG
+The source of truth is **`@statebloom/ui/tokens.json`**, a [DTCG
 2025.10](https://www.designtokens.org/TR/2025.10/format/) token artifact (colours follow the
 companion [Colour Module](https://www.designtokens.org/tr/drafts/color/), which supports OKLCH
 natively). `tokens.css` carries the same tokens as CSS custom properties.
 
-Both files are maintained by hand. No generator writes `tokens.css` and no check compares the two,
-so a token change edits `tokens.json` and `tokens.css` in the same commit.
+`scripts/gen-ui-tokens.mjs` writes `tokens.css` from `tokens.json`; nobody edits `tokens.css` by
+hand. To change a token, edit `tokens.json` and run `node scripts/gen-ui-tokens.mjs` (or
+`node scripts/check-statebloom-generated.mjs --write`, which runs it with the other generators).
+`node scripts/check-statebloom-generated.mjs`, which CI runs, regenerates the file and fails when
+the committed copy differs. The script has no dependencies and reads only the DTCG types
+`tokens.json` uses; anything else fails the run.
 
 Why a portable artifact at all: CSS cannot be read by design tools, documentation generators,
 native targets, or non-Tailwind consumers without bespoke parsing. It also cannot express that
@@ -380,8 +384,10 @@ Raw semantic custom properties live in the light-theme block (`:where(:root, [da
 [data-theme='system'])`), so arbitrary utilities like `bg-[color:var(--surface-muted)]` and
 `rounded-[var(--radius-md)]` resolve. The dark and high-contrast blocks re-declare the colour
 properties only, each twice: once pinned by `data-theme`, once inside its `prefers-*` media query
-for an element with no theme pinned. `@theme inline` then bridges each onto a first-class Tailwind
-utility, so `bg-success`, `text-app-fg`, `border-border-control` and
+for an element with no theme pinned. A `@media print` block re-declares the light colours for every
+element. The generator writes all of these blocks from one entry per token in `tokens.json`.
+`@theme inline` then bridges each onto a first-class Tailwind utility, so `bg-success`,
+`text-app-fg`, `border-border-control` and
 `data-[highlighted]:bg-accent-soft` compile. `inline` is what keeps the utility pointing at the live
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.
@@ -395,26 +401,61 @@ theme columns: those are theme-independent literals.
 They are **optional consumers** of `tokens.json`, not dependencies. StateBloom requires neither, ships
 neither, and Figma is **not** a source of truth. The artifact is plain DTCG, so any conforming tool
 (Style Dictionary, Terrazzo, Cobalt, a design tool's importer, or something you write) can read it
-without StateBloom's involvement. The generator here is ~200 lines with no dependencies so that
-adopting one of those tools stays a choice rather than a prerequisite.
+without StateBloom's involvement. The package's own generator has no dependencies, so adopting one
+of those tools stays a choice rather than a prerequisite.
+
+### Exporting the themes as modes (Figma Variables, Tokens Studio, Style Dictionary)
+
+A DTCG tool reads `$value`, which is the light theme. The dark and high-contrast values sit in
+`$extensions["app.statebloom.themes"]` (see "Vendor metadata" below), which those tools keep but do
+not read. To get one mode per theme, split the file into one DTCG file per theme first:
+
+```js
+// split-modes.mjs: node split-modes.mjs node_modules/@statebloom/ui/tokens.json
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const source = readFileSync(process.argv[2], 'utf8');
+for (const mode of ['light', 'dark', 'high-contrast']) {
+  const tokens = JSON.parse(source, (key, node) => {
+    const value = node?.$extensions?.['app.statebloom.themes']?.[mode];
+    return value === undefined ? node : { ...node, $value: value };
+  });
+  writeFileSync(`tokens.${mode}.json`, `${JSON.stringify(tokens, null, 2)}\n`);
+}
+```
+
+It writes `tokens.light.json`, `tokens.dark.json` and `tokens.high-contrast.json`, with the same
+token names in each. Aliases such as `{accent.strong}` stay aliases, so they resolve to the right
+mode's value inside each file. Then:
+
+- **Figma Variables:** create a collection with three modes (light, dark, high-contrast) and import
+  each file into its mode from the Variables view. Figma variables hold colours and numbers only, so
+  import the colour groups (`structural`, `accent`, `success`, `warning`, `danger`, `info`,
+  `neutral`) and leave out shadows, motion and typography.
+- **Tokens Studio:** set the token format to W3C DTCG, load each file as a token set, and create
+  one theme per file that enables its set.
+- **Style Dictionary** (version 4 or later reads DTCG): run one build per file, each with its own
+  output selector, for example `[data-theme='dark']` for `tokens.dark.json`.
 
 ### Vendor metadata
 
 Tokens carry `$extensions` under two `app.statebloom.*` keys.
 
-`app.statebloom.tailwind` describes how a token maps to CSS. It appears **only on exceptions** to the
+`app.statebloom.tailwind` describes how a group maps to CSS. It appears **only on exceptions** to the
 default convention:
 
-| Field            | Meaning                               | Used by                                              |
-| ---------------- | ------------------------------------- | ---------------------------------------------------- |
-| `prefix: false`  | the group contributes no name segment | `structural` (`--app-bg`, not `--structural-app-bg`) |
-| `bridge: false`  | emit no `@theme inline` utility       | `radius` (consumed via `rounded-[var(--radius-md)]`) |
-| `rootVar: false` | emit no `:root` custom property       | `destructive` (a bridge-only alias of `danger`)      |
+| Field            | Meaning                                                 | Used by                                              |
+| ---------------- | ------------------------------------------------------- | ---------------------------------------------------- |
+| `prefix: false`  | the group contributes no name segment                   | `structural` (`--app-bg`, not `--structural-app-bg`) |
+| `bridge: false`  | emit no `@theme inline` utility                         | `radius` (consumed via `rounded-[var(--radius-md)]`) |
+| `rootVar: false` | emit no `:root` custom property                         | `destructive` (a bridge-only alias of `danger`)      |
+| `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `shadow`, `layer`            |
 
 `app.statebloom.themes` carries the colour token's `dark` and `high-contrast` values (`$value` is
 `light`). Every literal colour token must carry both (the generator fails otherwise), so a dark
 theme can never silently show a light colour. Aliases (`focus-ring`, `destructive`) carry none and
-follow their target into every theme.
+follow their target into every theme. Only colours vary per theme; the generator rejects the
+extension on any other type.
 
 Other tools can ignore both safely: the DTCG spec requires implementations to _preserve_
 extensions they do not understand. A tool that ignores `app.statebloom.themes` sees the light theme.

@@ -20,9 +20,10 @@ permissions:
 
 jobs:
   generated:
-    # Regenerates API.md (five packages), the API pages, help-exports.json and the counts stamped into
-    # llms.txt and the view README, and fails when a committed file differs from its regenerated
-    # content. Remedy: `node scripts/check-statebloom-generated.mjs --write`, then commit.
+    # Regenerates packages/ui/tokens.css from tokens.json, API.md (five packages), the API pages,
+    # help-exports.json and the counts stamped into llms.txt and the view README, and fails when a
+    # committed file differs from its regenerated content. Remedy:
+    # `node scripts/check-statebloom-generated.mjs --write`, then commit.
     name: Generated files match their sources
     runs-on: ubuntu-latest
     timeout-minutes: 15

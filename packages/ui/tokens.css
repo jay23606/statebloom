@@ -1,9 +1,8 @@
 /*
- * @statebloom/ui — design tokens.
+ * @statebloom/ui — design tokens. GENERATED FILE — DO NOT EDIT.
  *
- * Companion of packages/ui/tokens.json (DTCG 2025.10), which describes the same tokens in a
- * tool-neutral format. Both files are edited by hand: no generator writes this one and no check
- * compares the two, so a token change edits both in the same commit.
+ * Source:     packages/ui/tokens.json (DTCG 2025.10)
+ * Regenerate: node scripts/gen-ui-tokens.mjs
  * Rationale, scope and usage: packages/ui/README.md § Design tokens
  *
  * Themes: set data-theme="light" | "dark" | "high-contrast" | "system" on <html>
@@ -355,7 +354,6 @@
   --shadow-raised: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08);
   --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --shadow-toast: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-  /* Layer tiers, ascending: local lift, page-level popups, transient notifications. */
   --z-index-raised: 10;
   --z-index-overlay: 50;
   --z-index-toast: 100;
