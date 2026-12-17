@@ -40,7 +40,7 @@ const FOOTER =
 // An indented call lives inside a factory function (`export function defineX() { return defineView(…) }`):
 // re-evaluating the module only redefines the factory, never calls it, so a self-accepting boundary
 // there would silently keep the old template. Such modules get no footer; the update propagates to the
-// importer that calls the factory, which must accept it (see create-statebloom's `app.ts`).
+// importer that calls the factory, which must accept it. The scaffold avoids factories for that reason.
 const TOP_LEVEL_DEFINE_VIEW =
   /^(?:export\s+default\s+|(?:export\s+)?(?:const|let|var)\s+[\w$]+(?:\s*:[^=\n]+)?\s*=\s*)?defineView\s*(?:<[\s\S]*?>\s*)?\(/m;
 

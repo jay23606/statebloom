@@ -16,7 +16,7 @@ import { defineView, html, signal } from '@statebloom/view';
 /** Default tag the demo counter registers under (StateBloom's default `sb-*` prefix, ADR-0006 G4). */
 export const HELLO_COUNTER_TAG = 'sb-hello-counter';
 
-/** Register the demonstration counter and return its generated class. Idempotent via `defineView`. */
+/** Register the demonstration counter and return its generated class. Call it once per tag: `defineView` builds a new class on every call, so a second call for the same tag is a registration collision (SB102). */
 export function defineHelloCounter(tag: string = HELLO_COUNTER_TAG): CustomElementConstructor {
   return defineView({
     tag,

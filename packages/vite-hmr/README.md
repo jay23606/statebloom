@@ -63,8 +63,9 @@ if (import.meta.hot) {
 }
 ```
 
-The scaffold's `src/app.ts` does exactly this. Without an accepting importer, editing a factory module
-falls back to a full page reload.
+The scaffold avoids this: every component is a top-level `const X = defineView({ tag: … })`, so
+each module accepts its own updates. Prefer that shape; a factory needs the importer wiring above,
+and without an accepting importer, editing a factory module falls back to a full page reload.
 
 ## Protocol compatibility
 
