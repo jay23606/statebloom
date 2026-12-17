@@ -60,7 +60,7 @@ describe('selectContentClass', () => {
     const cls = selectContentClass();
     expect(cls).toContain('shadow-overlay');
     expect(cls).toContain('bg-surface');
-    expect(cls).toContain('rounded-[var(--radius-md)]');
+    expect(cls).toContain('rounded-control');
     expect(cls).not.toMatch(/(^|\s)(block|flex|grid|inline-block)(\s|$)/);
   });
 

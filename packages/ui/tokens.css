@@ -72,9 +72,11 @@
   --neutral-strong: oklch(0.4489 0.008 264);
   --neutral-strong-hover: oklch(0.399 0.008 264);
   --neutral-contrast: oklch(0.985 0.002 264);
-  /* Radii (referenced via `rounded-[var(--radius-md)]` arbitrary utilities, so no Tailwind bridge is emitted). */
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  /* Radii, named --sb-radius-* so they never redeclare Tailwind's own --radius-* keys. */
+  --sb-radius-sm: 6px;
+  --sb-radius-md: 10px;
+  --sb-radius-lg: 16px;
+  --sb-radius-xl: 24px;
 }
 
 :where([data-theme='dark']) {
@@ -338,6 +340,8 @@
   --color-neutral-strong: var(--neutral-strong);
   --color-neutral-strong-hover: var(--neutral-strong-hover);
   --color-neutral-contrast: var(--neutral-contrast);
+  --radius-control: var(--sb-radius-md);
+  --radius-surface: var(--sb-radius-lg);
   --color-destructive: var(--danger-strong);
   --color-destructive-hover: var(--danger-strong-hover);
   --color-destructive-contrast: var(--danger-contrast);

@@ -14,7 +14,9 @@
 //     media query for an element with no theme pinned: the colour tokens only, with the value from
 //     the token's `$extensions["app.statebloom.themes"][theme]`;
 //   - `@theme inline`, the Tailwind bridge: `--color-<name>: var(--<name>)` for every colour token
-//     with `bridge !== false` (a `rootVar: false` alias points at its target's custom property);
+//     with `bridge !== false` (a `rootVar: false` alias points at its target's custom property),
+//     and `--<name>: var(--<target>)` for a bridged `rootVar: false` alias of another type, whose
+//     name is already a Tailwind key (`radius.control` → `--radius-control: var(--sb-radius-md)`);
 //   - `@theme`: the tokens with `theme: true`, as literals (Tailwind theme keys such as
 //     `--text-2xs`, `--shadow-raised`, `--z-index-toast`);
 //   - `@media print`: the light colour values for every element, whatever the theme.
@@ -230,18 +232,22 @@ export function renderTokensCss(tokens) {
     ...themed.map((entry) => `--${entry.name}: ${value(entry, name)};`),
   ];
 
-  const bridge = entries
-    .filter(({ type, flags }) => type === 'color' && flags.bridge && !flags.theme)
-    .map((entry) => {
-      let source = entry;
-      while (!source.flags.rootVar) {
-        source = aliasTarget(source, byPath);
-        if (source === undefined) {
-          throw new Error(`${entry.path}: rootVar: false needs an alias to a token that has one`);
-        }
+  // A colour gets Tailwind's `--color-*` key. Any other bridged token is a `rootVar: false` alias
+  // whose own name is already the Tailwind key (`radius.control` → `--radius-control`).
+  const bridge = [];
+  for (const entry of entries) {
+    const { type, flags } = entry;
+    if (!flags.bridge || flags.theme || (type !== 'color' && flags.rootVar)) continue;
+    let source = entry;
+    while (!source.flags.rootVar) {
+      source = aliasTarget(source, byPath);
+      if (source === undefined) {
+        throw new Error(`${entry.path}: rootVar: false needs an alias to a token that has one`);
       }
-      return `--color-${entry.name}: var(--${source.name});`;
-    });
+    }
+    const key = type === 'color' ? `color-${entry.name}` : entry.name;
+    bridge.push(`--${key}: var(--${source.name});`);
+  }
 
   const theme = entries
     .filter(({ flags }) => flags.theme)

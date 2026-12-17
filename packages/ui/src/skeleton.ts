@@ -24,8 +24,8 @@ export interface SkeletonOptions {
 const skeletonBase = 'animate-pulse bg-surface-muted';
 
 const skeletonVariants: Record<SkeletonVariant, string> = {
-  text: 'h-4 w-full rounded-[var(--radius-md)]',
-  block: 'h-24 w-full rounded-[var(--radius-lg)]',
+  text: 'h-4 w-full rounded-control',
+  block: 'h-24 w-full rounded-surface',
   circle: 'h-10 w-10 rounded-full',
 };
 

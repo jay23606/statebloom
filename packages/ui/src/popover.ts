@@ -10,8 +10,8 @@
 //     not custom elements, so there is no `:state()`): `aria-expanded` on the trigger. The panel needs
 //     no state selector, because the element hides it while closed (`hidden` and the Popover API).
 //   - Look: the trigger is `button.ts`'s small outline button, the panel copies the package's other
-//     popups (`menu.ts`, `select.ts`, `date-picker.ts`'s calendar): surface, border, `--radius-md`,
-//     `shadow-overlay`, plus body padding.
+//     popups (`menu.ts`, `select.ts`, `date-picker.ts`'s calendar): surface, border,
+//     `rounded-control`, `shadow-overlay`, plus body padding.
 //   - Open trigger: the muted surface (`aria-expanded`), and under forced colors, where that
 //     background is replaced, an inset `Highlight` outline (a non-colour change), as in
 //     `menu.ts`'s menubar item.
@@ -76,7 +76,7 @@ export function popoverTriggerClass(options: PopoverTriggerClassOptions = {}): s
  */
 export function popoverContentClass(options: PopoverContentClassOptions = {}): string {
   return cn(
-    'm-0 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-md)] border border-border bg-surface p-4 text-start text-sm font-normal text-app-fg shadow-overlay',
+    'm-0 w-72 max-w-[calc(100vw-2rem)] rounded-control border border-border bg-surface p-4 text-start text-sm font-normal text-app-fg shadow-overlay',
     options.class
   );
 }

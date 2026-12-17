@@ -125,7 +125,7 @@ let commandSeq = 0;
 
 // The bordered box around the results grid, and around the empty message that replaces it.
 const resultsBoxClass =
-  'max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-muted)]';
+  'max-h-64 overflow-y-auto rounded-control border border-[color:var(--border)] bg-[color:var(--surface-muted)]';
 
 /**
  * The headless command view: owns query + active-row state and renders the combobox/grid markup
@@ -237,7 +237,7 @@ class CommandView {
           aria-expanded="true"
           aria-label=${config.label}
           autocomplete="off"
-          class="w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]"
+          class="w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]"
           data-testid=${config.testId ?? nothing}
           placeholder=${ifDefined(config.placeholder)}
           role="combobox"

@@ -81,7 +81,7 @@ export interface AccordionPanelClassOptions {
  */
 export function accordionClass(options: AccordionClassOptions = {}): string {
   return cn(
-    'block w-full min-w-0 divide-y divide-border overflow-hidden rounded-[var(--radius-lg)] border border-border bg-surface text-app-fg',
+    'block w-full min-w-0 divide-y divide-border overflow-hidden rounded-surface border border-border bg-surface text-app-fg',
     options.class
   );
 }

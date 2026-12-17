@@ -25,10 +25,10 @@ are declared **once** in `@theme`, and only theme-varying tokens live in `ThemeV
 The two homes above are **the host app's** tokens. `@statebloom/ui` ships its own minimal starting-point
 theme for standalone adopters, with a different ownership shape worth knowing before you edit it:
 
-| File                      | Role                                                                                                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/ui/tokens.json` | **Hand-edited source.** A [DTCG 2025.10](https://www.designtokens.org/TR/2025.10/format/) artifact: tool-neutral, portable, exported in the tarball.       |
-| `packages/ui/tokens.css`  | **Generated** from `tokens.json` by `scripts/gen-ui-tokens.mjs`. Exported. `node scripts/check-statebloom-generated.mjs` fails when it is stale.           |
+| File                      | Role                                                                                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/ui/tokens.json` | **Hand-edited source.** A [DTCG 2025.10](https://www.designtokens.org/TR/2025.10/format/) artifact: tool-neutral, portable, exported in the tarball. |
+| `packages/ui/tokens.css`  | **Generated** from `tokens.json` by `scripts/gen-ui-tokens.mjs`. Exported. `node scripts/check-statebloom-generated.mjs` fails when it is stale.     |
 
 A token change edits `tokens.json` and then runs `node scripts/gen-ui-tokens.mjs`. The naming and
 emission rules below are what that script does.
@@ -116,8 +116,13 @@ For the recipe an adopter follows to override these tokens (which of the 84
 
 Every color key is bridged **verbatim**, with no key renamed, so the arbitrary-value form
 `bg-[color:var(--accent-strong)]` and the bridged utility `bg-accent-strong` both resolve to the same property.
-Radius tokens (`--radius-md/-lg`) are intentionally **not** bridged: that would clobber Tailwind's built-in
-`rounded-md`.
+`@statebloom/ui`'s radius steps are `--sb-radius-sm/-md/-lg/-xl` (6, 10, 16 and 24px). They are **not** named
+`--radius-md`/`--radius-lg`: those are Tailwind's own keys, and redeclaring them would resize every `rounded-md`
+and `rounded-lg` in the adopter's app (`packages/ui/styles.test.ts` fails if the shipped stylesheet does). The
+bridge adds two new Tailwind radius keys instead, `--radius-control: var(--sb-radius-md)` and
+`--radius-surface: var(--sb-radius-lg)`, which give `rounded-control` (buttons, fields, menus, popups) and
+`rounded-surface` (cards, dialogs, drawers, panels). The components use only those two spellings, plus
+`rounded-[calc(var(--sb-radius-md)-4px)]` for an item nested inside a `p-1` control.
 
 ## Color tokens — OKLCH
 

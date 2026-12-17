@@ -40,7 +40,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Two token homes, by whether they vary per theme</h2>
 
   <p>
-    Color and radius tokens are <strong>runtime-swapped</strong>: each theme in
+    Color tokens are <strong>runtime-swapped</strong>: each theme in
     <code>@statebloom/ui/tokens.css</code> is a block of plain CSS custom properties under a
     zero-specificity <code>:where([data-theme='&lt;id&gt;'])</code> selector; switching themes only
     changes the <code>data-theme</code> attribute on <code>&lt;html&gt;</code> (or on any element,

@@ -399,7 +399,7 @@ export class ToasterElement extends HTMLElementBase {
   private toastTemplate(toast: ToastMessage) {
     return html`
       <div
-        class="pointer-events-auto flex items-start justify-between gap-3 rounded-[var(--radius-md)] border ${
+        class="pointer-events-auto flex items-start justify-between gap-3 rounded-control border ${
           TYPE_CLASS[toast.type]
         } px-4 py-3 text-sm shadow-toast"
         data-testid="toast"

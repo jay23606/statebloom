@@ -5,9 +5,9 @@
 // `select.ts` does not change. Design reasoning: packages/ui/DESIGN.md, "select.ts".
 //
 // Rules:
-//   - Look: the trigger follows `input.ts`'s field (border-control border, `--radius-md`, surface,
-//     `text-sm`, the focus ring), the content follows the other popups (`date-picker.ts`'s panel,
-//     the combobox listbox): surface, border, `--radius-md`, `shadow-overlay`.
+//   - Look: the trigger follows `input.ts`'s field (border-control border, `rounded-control`,
+//     surface, `text-sm`, the focus ring), the content follows the other popups (`date-picker.ts`'s
+//     panel, the combobox listbox): surface, border, `rounded-control`, `shadow-overlay`.
 //   - State selectors: `state-open:` (trigger, content), `state-selected:` and `state-disabled:`
 //     (item), declared in packages/ui/variants.css; without that import these strings compile to
 //     nothing. The highlighted item is the root's roving highlight, which the item mirrors as the
@@ -97,7 +97,7 @@ export function selectClass(options: SelectClassOptions = {}): string {
  */
 export function selectTriggerClass(options: SelectTriggerClassOptions = {}): string {
   return cn(
-    "flex min-h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-control bg-surface px-3 py-2 text-start text-sm text-app-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-2 state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] in-[[disabled]]:cursor-not-allowed in-[[disabled]]:text-text-muted forced-colors:in-[[disabled]]:border-dashed forced-colors:in-[[disabled]]:[color:GrayText]",
+    "flex min-h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-control border border-border-control bg-surface px-3 py-2 text-start text-sm text-app-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-2 state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] in-[[disabled]]:cursor-not-allowed in-[[disabled]]:text-text-muted forced-colors:in-[[disabled]]:border-dashed forced-colors:in-[[disabled]]:[color:GrayText]",
     options.class
   );
 }
@@ -109,7 +109,7 @@ export function selectTriggerClass(options: SelectTriggerClassOptions = {}): str
  */
 export function selectContentClass(options: SelectContentClassOptions = {}): string {
   return cn(
-    'z-overlay max-h-60 min-w-48 overflow-auto rounded-[var(--radius-md)] border border-border bg-surface py-1 text-sm text-app-fg shadow-overlay',
+    'z-overlay max-h-60 min-w-48 overflow-auto rounded-control border border-border bg-surface py-1 text-sm text-app-fg shadow-overlay',
     options.class
   );
 }

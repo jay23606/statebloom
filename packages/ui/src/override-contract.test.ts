@@ -73,6 +73,16 @@ describe('override contract — a consumer utility deterministically beats a pri
     expect(has(btn, 'ease-standard')).toBe(false);
   });
 
+  it('button and card: a consumer radius replaces the default radius', () => {
+    const btn = buttonClass({ class: 'rounded-none' });
+    expect(has(btn, 'rounded-none')).toBe(true);
+    expect(has(btn, 'rounded-control')).toBe(false);
+    expect(has(buttonClass({}), 'rounded-control')).toBe(true);
+    const card = cardClass({ class: 'rounded-sm' });
+    expect(has(card, 'rounded-sm')).toBe(true);
+    expect(has(card, 'rounded-surface')).toBe(false);
+  });
+
   it('badge: consumer radius wins the base default', () => {
     const cls = badgeClass({ class: 'rounded-none' });
     expect(cls).toContain('rounded-none');

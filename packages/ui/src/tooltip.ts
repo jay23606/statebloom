@@ -47,7 +47,7 @@ export interface TooltipContentClassOptions {
  */
 export function tooltipContentClass(options: TooltipContentClassOptions = {}): string {
   return cn(
-    'm-0 max-w-xs rounded-[calc(var(--radius-md)-4px)] border border-transparent bg-app-fg px-2 py-1 text-start text-xs font-medium text-app-bg',
+    'm-0 max-w-xs rounded-[calc(var(--sb-radius-md)-4px)] border border-transparent bg-app-fg px-2 py-1 text-start text-xs font-medium text-app-bg',
     options.class
   );
 }

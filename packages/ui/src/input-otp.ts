@@ -143,7 +143,7 @@ function otpBoxClass(options: {
 }): string {
   const { active, disabled, filled, invalid } = options;
   return cn(
-    'flex min-h-12 min-w-10 items-center justify-center rounded-[var(--radius-md)] border text-lg font-semibold tabular-nums',
+    'flex min-h-12 min-w-10 items-center justify-center rounded-control border text-lg font-semibold tabular-nums',
     disabled
       ? 'border-border-control bg-surface text-text-muted'
       : filled

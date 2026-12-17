@@ -84,7 +84,7 @@ export interface ResizableStepClassOptions {
  */
 export function resizableClass(options: ResizableClassOptions = {}): string {
   return cn(
-    'w-full min-w-0 min-h-40 rounded-[var(--radius-lg)] border border-border bg-surface text-app-fg data-[orientation=horizontal]:h-64',
+    'w-full min-w-0 min-h-40 rounded-surface border border-border bg-surface text-app-fg data-[orientation=horizontal]:h-64',
     options.class
   );
 }
@@ -131,7 +131,7 @@ export function resizableGutterClass(options: ResizableGutterClassOptions = {}):
  */
 export function resizableHandleClass(options: ResizableHandleClassOptions = {}): string {
   return cn(
-    `relative shrink-0 ${TARGET_SIZE_MIN_CLASS} touch-none rounded-[var(--radius-md)] transition-colors duration-fast ease-standard hover:bg-accent-soft focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[dragging]:bg-accent-soft before:pointer-events-none before:absolute before:border-border-strong before:content-[''] data-[dragging]:before:border-[color:var(--accent-strong)] forced-colors:data-[dragging]:before:[border-color:Highlight] aria-[orientation=vertical]:w-6 aria-[orientation=vertical]:self-stretch aria-[orientation=vertical]:before:inset-x-0 aria-[orientation=vertical]:before:inset-y-1 aria-[orientation=vertical]:before:mx-auto aria-[orientation=vertical]:before:w-0 aria-[orientation=vertical]:before:border-s-2 aria-[orientation=vertical]:data-[dragging]:before:border-s-4 aria-[orientation=horizontal]:h-6 aria-[orientation=horizontal]:self-stretch aria-[orientation=horizontal]:before:inset-x-1 aria-[orientation=horizontal]:before:inset-y-0 aria-[orientation=horizontal]:before:my-auto aria-[orientation=horizontal]:before:h-0 aria-[orientation=horizontal]:before:border-t-2 aria-[orientation=horizontal]:data-[dragging]:before:border-t-4`,
+    `relative shrink-0 ${TARGET_SIZE_MIN_CLASS} touch-none rounded-control transition-colors duration-fast ease-standard hover:bg-accent-soft focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[dragging]:bg-accent-soft before:pointer-events-none before:absolute before:border-border-strong before:content-[''] data-[dragging]:before:border-[color:var(--accent-strong)] forced-colors:data-[dragging]:before:[border-color:Highlight] aria-[orientation=vertical]:w-6 aria-[orientation=vertical]:self-stretch aria-[orientation=vertical]:before:inset-x-0 aria-[orientation=vertical]:before:inset-y-1 aria-[orientation=vertical]:before:mx-auto aria-[orientation=vertical]:before:w-0 aria-[orientation=vertical]:before:border-s-2 aria-[orientation=vertical]:data-[dragging]:before:border-s-4 aria-[orientation=horizontal]:h-6 aria-[orientation=horizontal]:self-stretch aria-[orientation=horizontal]:before:inset-x-1 aria-[orientation=horizontal]:before:inset-y-0 aria-[orientation=horizontal]:before:my-auto aria-[orientation=horizontal]:before:h-0 aria-[orientation=horizontal]:before:border-t-2 aria-[orientation=horizontal]:data-[dragging]:before:border-t-4`,
     options.class
   );
 }
@@ -143,7 +143,7 @@ export function resizableHandleClass(options: ResizableHandleClassOptions = {}):
  */
 export function resizableStepClass(options: ResizableStepClassOptions = {}): string {
   return cn(
-    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring`,
+    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring`,
     options.class
   );
 }

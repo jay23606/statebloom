@@ -381,13 +381,12 @@ token to one list and forgetting the other would silently produce a utility that
 ### Structure
 
 Raw semantic custom properties live in the light-theme block (`:where(:root, [data-theme='light'],
-[data-theme='system'])`), so arbitrary utilities like `bg-[color:var(--surface-muted)]` and
-`rounded-[var(--radius-md)]` resolve. The dark and high-contrast blocks re-declare the colour
-properties only, each twice: once pinned by `data-theme`, once inside its `prefers-*` media query
-for an element with no theme pinned. A `@media print` block re-declares the light colours for every
-element. The generator writes all of these blocks from one entry per token in `tokens.json`.
-`@theme inline` then bridges each onto a first-class Tailwind utility, so `bg-success`,
-`text-app-fg`, `border-border-control` and
+[data-theme='system'])`), so arbitrary utilities like `bg-[color:var(--surface-muted)]` resolve.
+The dark and high-contrast blocks re-declare the colour properties only, each twice: once pinned by
+`data-theme`, once inside its `prefers-*` media query for an element with no theme pinned. A
+`@media print` block re-declares the light colours for every element. The generator writes all of
+these blocks from one entry per token in `tokens.json`. `@theme inline` then bridges each onto a
+first-class Tailwind utility, so `bg-success`, `text-app-fg`, `border-border-control` and
 `data-[highlighted]:bg-accent-soft` compile. `inline` is what keeps the utility pointing at the live
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.
@@ -395,6 +394,16 @@ Token name == utility name is the ADR-0008 convention.
 Elevation (`--shadow-raised`, `--shadow-overlay`, `--shadow-toast`), the layer tiers
 (`--z-index-raised` 10, `--z-index-overlay` 50, `--z-index-toast` 100) and the radii sit outside the
 theme columns: those are theme-independent literals.
+
+**Radii.** The steps are `--sb-radius-sm` (6px), `--sb-radius-md` (10px), `--sb-radius-lg` (16px)
+and `--sb-radius-xl` (24px). The `sb-` prefix keeps them out of Tailwind's own `--radius-*` keys, so
+loading `tokens.css` or `styles.css` leaves Tailwind's md and lg radius utilities at Tailwind's
+values. The components use two bridged utilities: `rounded-control` (`--sb-radius-md`: buttons,
+fields, menus and popups) and `rounded-surface` (`--sb-radius-lg`: cards, dialogs, drawers and
+panels), with the side variants (`rounded-e-surface`, `rounded-t-surface`) where a drawer needs
+them. Re-point `--sb-radius-md` or `--sb-radius-lg` on `:root` to change every component that uses
+them. `sm` and `xl` are not used by the components; reach them with an arbitrary radius utility
+whose value is `var(--sb-radius-sm)` or `var(--sb-radius-xl)`.
 
 ### Figma and Style Dictionary are optional
 
@@ -447,9 +456,13 @@ default convention:
 | Field            | Meaning                                                 | Used by                                              |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------------------- |
 | `prefix: false`  | the group contributes no name segment                   | `structural` (`--app-bg`, not `--structural-app-bg`) |
-| `bridge: false`  | emit no `@theme inline` utility                         | `radius` (consumed via `rounded-[var(--radius-md)]`) |
-| `rootVar: false` | emit no `:root` custom property                         | `destructive` (a bridge-only alias of `danger`)      |
+| `bridge: false`  | emit no `@theme inline` utility                         | `sb-radius` (bridged through `radius` instead)       |
+| `rootVar: false` | emit no `:root` custom property                         | `destructive`, `radius` (bridge-only aliases)        |
 | `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `shadow`, `layer`            |
+
+A bridged colour gets Tailwind's `--color-*` key (`--color-accent-soft: var(--accent-soft)`). Any
+other bridged token is a `rootVar: false` alias whose own name is the Tailwind key, pointing at its
+target's custom property (`radius.control` gives `--radius-control: var(--sb-radius-md)`).
 
 `app.statebloom.themes` carries the colour token's `dark` and `high-contrast` values (`$value` is
 `light`). Every literal colour token must carry both (the generator fails otherwise), so a dark

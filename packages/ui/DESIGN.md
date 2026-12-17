@@ -562,7 +562,7 @@ panel. Under forced colors that background is replaced, so an open trigger also 
 `Highlight` outline, as `menu.ts`'s menubar item does.
 
 The panel copies the package's other popups (`menu.ts`, `select.ts`, `date-picker.ts`'s calendar):
-surface, border, `--radius-md` and `shadow-overlay`, with `p-4` because a popover holds prose and
+surface, border, `rounded-control` and `shadow-overlay`, with `p-4` because a popover holds prose and
 controls rather than a list of rows. `w-72` (the calendar's width) gives text a predictable measure;
 `max-w-[calc(100vw-2rem)]` keeps it inside a 320 CSS px viewport. It has no `display` utility,
 because the element hides it with `hidden` and the Popover API and a display utility would override
@@ -686,11 +686,11 @@ primitive and no change to it. The overlay elements that render their own markup
 `sb-command`) already carry utility classes and get no module here.
 
 The trigger is the field the user reads and tabs to, so it copies `<sb-input>`'s field: the
-`border-control` border, `--radius-md`, the surface, `text-sm` and the `focus-ring` ring. It uses
+`border-control` border, `rounded-control`, the surface, `text-sm` and the `focus-ring` ring. It uses
 `min-h-10` where the input has `h-10`: a multiple select writes every selected label into the
 trigger, and a fixed height would clip a wrapped list. The content is a popup and copies the
 package's other popups (`date-picker.ts`'s panel, the combobox listbox): surface, border,
-`--radius-md` and `shadow-overlay`. It has no `display` utility because the Root hides it with the
+`rounded-control` and `shadow-overlay`. It has no `display` utility because the Root hides it with the
 `hidden` attribute, which a display utility would override.
 
 The states come from three channels, chosen by what the element exposes. The trigger and the content

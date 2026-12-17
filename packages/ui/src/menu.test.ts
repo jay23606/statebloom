@@ -97,7 +97,7 @@ describe('popup, separator and label', () => {
     const cls = menuContentClass();
     expect(cls).toContain('shadow-overlay');
     expect(cls).toContain('bg-surface');
-    expect(cls).toContain('rounded-[var(--radius-md)]');
+    expect(cls).toContain('rounded-control');
     expect(cls).not.toMatch(/(^|\s)(block|flex|grid|inline-flex|inline-block)(\s|$)/);
   });
 
