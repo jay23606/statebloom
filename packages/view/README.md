@@ -844,6 +844,7 @@ finger started on. A non-primary touch is not a tap and cancels a pending one.
 | Arrow Left/Right              | Move the active cell among the editable columns (lists with an editor). |
 | F2                            | Edit the active cell, or the row's first editable column.               |
 | Enter                         | Edit the active cell; on the row itself, fire `onActivate`.             |
+| Arrow Up on the first row     | `createTable` only: move to the header row (see below).                 |
 
 To select rows that are not next to each other, select one, move with Ctrl/Cmd + Arrow, and press
 Space on each further row. While nothing is selected the cursor row counts as selected, so the first
@@ -865,6 +866,16 @@ focus back on the row. While a cell is active, `aria-activedescendant` names tha
 an id and the `data-active-cell` attribute for styling, and Up/Down keep the same column. In a list
 with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
 on the handle opens a given column's editor.
+
+A `createTable` with sortable columns is still one Tab stop. Its sortable headers are not focusable
+elements: Arrow Up from the first row moves to the header row, and `aria-activedescendant` names
+the focused header cell, which carries `data-active-cell`. Arrow Left/Right move to the previous or
+next sortable header, and Home/End to the first or last. Enter or Space sorts the focused header
+(`aria-sort` and `onSort` update, and the header stays focused), and Arrow Down returns to the
+cursor row without changing the selection. Arrow Up in the header row, and the other keys the grid
+maps (Page Up/Down, F2, Ctrl/Cmd + A), do nothing there. A click on a header also sorts it. Focus
+leaving the grid, or a press on a row, puts focus back on the rows. A list with no sortable column
+is unchanged.
 
 The grid leaves other keys alone. A key from a focused element inside a row (a field, button or
 link in a cell, or a control with a `role` or `tabindex` such as `sb-toggle`) belongs to that
@@ -949,7 +960,7 @@ integrate a virtualizer. StateBloom's table primitives sit above the row model.
 | Grouping, aggregation, faceting, column/cell models, derived rows          | TanStack's `TableController` (`@tanstack/lit-table`)    |
 | Server-side row model: pagination cursors, fetch/refetch, async            | TanStack's row model, or your own data layer            |
 | The **final ordered row array** handed to the view                         | TanStack's row model                                    |
-| Sortable `role="columnheader"` + `aria-sort` + Enter/Space affordance      | StateBloom `createTable` (`src/table.ts`)               |
+| Sortable `role="columnheader"` + `aria-sort`, reached by the grid's keys   | StateBloom `createTable` (`src/table.ts`)               |
 | `data-filtered` header reflection, `caption` → grid accessible name        | StateBloom `createTable`                                |
 | Virtualized `role="grid"`, roving keyboard nav, row selection, live region | StateBloom `createVirtualList` (via `TableHandle.list`) |
 | Column alignment across header and body (`--vlist-cols`)                   | StateBloom `createTable`'s `gridTemplateColumns`        |

@@ -10,8 +10,12 @@
 // What Table adds over virtual-list:
 //  1. Sortable column headers: the `aria-sort` affordance virtual-list lacks. Table augments the
 //     header row virtual-list already renders: each sortable `role="columnheader"` gains an
-//     `aria-sort` attribute and an operable `role="button"` affordance that cycles
-//     none→ascending→descending→none on click and Enter/Space, firing `onSort(columnKey, direction)`.
+//     `aria-sort` attribute and cycles none→ascending→descending→none on click and on Enter/Space,
+//     firing `onSort(columnKey, direction)`. The header row joins the grid's keyboard model instead
+//     of adding Tab stops: the grid stays one Tab stop, focus stays on the container, ArrowUp from
+//     the first row moves to the header row, Left/Right/Home/End move between sortable headers
+//     (`aria-activedescendant` names the header cell, which carries `data-active-cell`), and
+//     ArrowDown returns to the rows (the APG grid and sortable-table patterns).
 //     Headless: Table never re-sorts the data; it emits the hook, and the consumer re-sorts and
 //     feeds the new row order back through `apply()`. Single-sort: sorting one column resets every
 //     other.
@@ -76,7 +80,10 @@ export interface TableColumn<Row> extends Column<Row> {
   filterOptions?: ReadonlyArray<{ label: string; value: string }>;
   /** Participates in `globalFilter`; enables `data-filtered` reflection while a search is active. */
   searchable?: boolean;
-  /** When true this column's header gets an `aria-sort` affordance operable by click + Enter/Space. */
+  /**
+   * When true this column's header gets `aria-sort` and is operable by click, and by Enter/Space
+   * once the header row has the grid's focus (ArrowUp from the first row, then Left/Right).
+   */
   sortable?: boolean;
   /**
    * Comparable/filterable scalar for this column. Not `Column.cell`, which returns `unknown` (it may
@@ -173,6 +180,27 @@ export interface TableHandle<Row> {
   readonly sort: TableSortState | null;
 }
 
+/** Per-process sequence for header cell DOM ids, so two tables on one page never share one. */
+let tableSeq = 0;
+
+/** Keys the grid maps without a Ctrl/Cmd chord; while the header row has focus it takes them. */
+const HEADER_NAV_KEYS: ReadonlySet<string> = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  'Enter',
+  ' ',
+  'F2',
+]);
+
+/** Keys the grid maps under Ctrl/Cmd (without Shift); the header row takes them too. */
+const HEADER_CHORD_KEYS: ReadonlySet<string> = new Set(['a', 'A', 'ArrowUp', 'ArrowDown', ' ']);
+
 /** Advance a single-sort state for the activated column: none→ascending→descending→none. */
 function nextSortDirection(
   current: TableSortState | null,
@@ -229,6 +257,13 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
     key: string;
   }
   const sortableCells: SortableCell[] = [];
+  const headerIdPrefix = `sb-table-${(tableSeq += 1)}-header-`;
+  // Which sortable header has the grid's focus (an index into `sortableCells`), or null while the
+  // rows have it. Focus itself stays on the container; this is the header row's share of the
+  // roving state that `aria-activedescendant` names.
+  let headerFocus: number | null = null;
+  // The header the next ArrowUp from the first row lands on: the one last focused, else the first.
+  let lastHeader = 0;
   const disposers: Array<() => void> = [];
 
   // ── Query state ────────────────────────────────────────────────────────────
@@ -276,12 +311,118 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
     }
   };
 
+  // Mark the focused header (`data-active-cell`, as an active body cell is) and point
+  // `aria-activedescendant` at it. Called again after anything that may have rewritten the
+  // attribute while the header row has focus: the list names its cursor row whenever a delta
+  // moves it.
+  const showHeaderFocus = (): void => {
+    sortableCells.forEach(({ cell }, i) =>
+      cell.toggleAttribute('data-active-cell', i === headerFocus)
+    );
+    const focused = headerFocus === null ? undefined : sortableCells[headerFocus];
+    if (focused) container.setAttribute('aria-activedescendant', focused.cell.id);
+  };
+
+  // The header row gives focus up. The attribute is removed only while it still names the header:
+  // a gesture that moved the cursor in the list has already pointed it at a row.
+  const leaveHeader = (): void => {
+    const left = headerFocus === null ? undefined : sortableCells[headerFocus];
+    if (!left) return;
+    headerFocus = null;
+    showHeaderFocus();
+    if (container.getAttribute('aria-activedescendant') === left.cell.id) {
+      container.removeAttribute('aria-activedescendant');
+    }
+  };
+
+  // ArrowDown: focus returns to the cursor row, or to its active cell when one is active. The
+  // selection is left alone. A cursor row outside the rendered slice is brought back by the list.
+  const returnToRows = (): void => {
+    leaveHeader();
+    const rowHost = container.querySelector<HTMLElement>(`[data-rowindex="${list.selectedRank}"]`);
+    if (rowHost) {
+      const id = rowHost.querySelector<HTMLElement>('[data-active-cell]')?.id || rowHost.id;
+      container.setAttribute('aria-activedescendant', id);
+    } else {
+      list.moveSelection(0);
+    }
+  };
+
   const cycle = (columnKey: string): void => {
     const dir = nextSortDirection(currentSort, columnKey);
     currentSort = dir === 'none' ? null : { columnKey, direction: dir };
     applySortAttrs();
     options.onSort?.(columnKey, dir);
+    if (headerFocus !== null) showHeaderFocus();
   };
+
+  // The grid's keys while the header row has focus. A capture listener on the container: it runs
+  // before the list's own keydown handler on the same element, so a key taken here never moves
+  // the cursor row, edits, or selects.
+  const onKeydown = (e: KeyboardEvent): void => {
+    if (sortableCells.length === 0 || e.target !== container || e.defaultPrevented || e.altKey) {
+      return;
+    }
+    const chord = e.ctrlKey || e.metaKey;
+    if (headerFocus === null) {
+      // ArrowUp from the first row enters the header row. An open cell editor owns its keys.
+      if (e.key !== 'ArrowUp' || chord || e.shiftKey) return;
+      if (list.selectedRank !== 0 || list.editing !== null) return;
+      e.preventDefault();
+      headerFocus = Math.min(lastHeader, sortableCells.length - 1);
+      showHeaderFocus();
+      return;
+    }
+    const taken = chord ? !e.shiftKey && HEADER_CHORD_KEYS.has(e.key) : HEADER_NAV_KEYS.has(e.key);
+    if (!taken) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (chord || e.shiftKey) return;
+    const last = sortableCells.length - 1;
+    switch (e.key) {
+      case 'ArrowLeft':
+        headerFocus = Math.max(headerFocus - 1, 0);
+        break;
+      case 'ArrowRight':
+        headerFocus = Math.min(headerFocus + 1, last);
+        break;
+      case 'Home':
+        headerFocus = 0;
+        break;
+      case 'End':
+        headerFocus = last;
+        break;
+      case 'ArrowDown':
+        lastHeader = headerFocus;
+        returnToRows();
+        return;
+      case 'Enter':
+      case ' ': {
+        const focused = sortableCells[headerFocus];
+        if (focused) cycle(focused.key);
+        return;
+      }
+      default:
+        return;
+    }
+    lastHeader = headerFocus;
+    showHeaderFocus();
+  };
+  // Focus entering or leaving the grid, and a press on a row, all hand focus back to the rows.
+  const onFocusChange = (): void => leaveHeader();
+  const onPointerDown = (e: PointerEvent): void => {
+    if ((e.target as Element | null)?.closest?.('[data-rowindex]')) leaveHeader();
+  };
+  container.addEventListener('keydown', onKeydown, true);
+  container.addEventListener('focus', onFocusChange);
+  container.addEventListener('blur', onFocusChange);
+  container.addEventListener('pointerdown', onPointerDown);
+  disposers.push(() => {
+    container.removeEventListener('keydown', onKeydown, true);
+    container.removeEventListener('focus', onFocusChange);
+    container.removeEventListener('blur', onFocusChange);
+    container.removeEventListener('pointerdown', onPointerDown);
+  });
 
   // virtual-list renders its header row synchronously in its factory (a single `render()` call it
   // never re-runs), so the header cells already exist and augmenting them here is stable; this
@@ -308,28 +449,23 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
       // sortable stops here deliberately: it has nothing to activate, so giving it a focusable
       // `role="button"` or an `aria-sort="none"` would be an a11y defect, not harmless extra markup.
       if (!col.sortable) continue;
-      // A `role="button"` span (not a native <button>) owns both gestures with no double-fire: a
-      // native button would synthesize a click from Enter/Space in browsers, double-cycling against
-      // an explicit keydown handler. The span carries the header label as its accessible name.
-      const button = document.createElement('span');
-      button.setAttribute('role', 'button');
-      button.tabIndex = 0;
-      button.className = 'table-sort';
-      button.textContent = cell.textContent ?? '';
-      const onClick = (): void => cycle(col.key);
-      const onKeydown = (e: KeyboardEvent): void => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
+      // The header cell itself is the control: it keeps its content and `role="columnheader"`, is
+      // never a Tab stop (the grid is one), and is reached with the grid's keys (see `onKeydown`).
+      // A click sorts too and, when the grid has focus, makes this header the focused one.
+      const index = sortableCells.length;
+      cell.id = `${headerIdPrefix}${i + 1}`;
+      cell.dataset.sortable = '';
+      const onClick = (): void => {
+        if (container.matches(':focus')) {
+          headerFocus = index;
+          lastHeader = index;
+          showHeaderFocus();
+        }
         cycle(col.key);
       };
-      button.addEventListener('click', onClick);
-      button.addEventListener('keydown', onKeydown);
-      cell.replaceChildren(button);
+      cell.addEventListener('click', onClick);
       sortableCells.push({ cell, key: col.key });
-      disposers.push(() => {
-        button.removeEventListener('click', onClick);
-        button.removeEventListener('keydown', onKeydown);
-      });
+      disposers.push(() => cell.removeEventListener('click', onClick));
     }
     applySortAttrs(); // reflect any controlled initial sort
     applyFilterAttrs(); // …and any controlled initial filters/globalFilter
@@ -338,6 +474,7 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
   return {
     apply(delta) {
       list.apply(delta);
+      if (headerFocus !== null) showHeaderFocus();
     },
     destroy() {
       for (const dispose of disposers) dispose();
