@@ -18,7 +18,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <p>
     Every StateBloom primitive draws its color, spacing, typography, and elevation from one shared
     token grammar — never a hand-picked hex value or a magic-number pixel count. Because the
-    runtime is <strong>light DOM</strong> (no Shadow DOM walls, ADR-0006), a consumer's own CSS or
+    runtime is <strong><a href="/glossary/#light-dom">light DOM</a></strong> (no Shadow DOM walls), a consumer's own CSS or
     Tailwind config reaches every primitive directly, and switching a theme is nothing more than
     rewriting a handful of CSS custom properties on <code>&lt;html&gt;</code> — no re-render, no
     JS-side re-computation of styles.

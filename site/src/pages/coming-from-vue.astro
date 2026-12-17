@@ -28,14 +28,14 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>const n = ref(0)</code> / <code>n.value</code></td>
           <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
-          <td>Vue's <code>ref</code> is a boxed <code>.value</code> property; a StateBloom signal is
+          <td>Vue's <code>ref</code> is a boxed <code>.value</code> property; a StateBloom <a href="/glossary/#signal">signal</a> is
             callable: <code>n()</code> reads, <code>n.set(v)</code> writes.</td>
         </tr>
         <tr>
           <td><code>reactive({'{'} a, b {'}'})</code></td>
           <td><a href="/concepts/#signals">Signal</a> bag: <code>fromObject({'{'} a, b {'}'})</code></td>
           <td>Vue's <code>reactive</code> is a deep Proxy: nested mutation is tracked. StateBloom's
-            <code>fromObject</code> is shallow, one signal per top-level key; a nested object is
+            <a href="/glossary/#from-object"><code>fromObject</code></a> is shallow, one signal per top-level key; a nested object is
             replaced wholesale, never deep-tracked.</td>
         </tr>
         <tr>
@@ -59,7 +59,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>defineProps</code></td>
           <td><a href="/concepts/#inputs">props / properties</a></td>
-          <td>Vue's single <code>props</code> object splits into two channels: coercible primitives
+          <td>Vue's single <a href="/glossary/#props-and-properties"><code>props</code></a> object splits into two channels: coercible primitives
             (<code>props</code>) vs. rich values (<code>properties</code>).</td>
         </tr>
         <tr>
@@ -111,7 +111,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td>Vue Devtools</td>
           <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
-          <td>Plus a differentiator Vue Devtools doesn't have: intent-log time-travel.</td>
+          <td>Plus a differentiator Vue Devtools doesn't have: <a href="/glossary/#intent">intent</a>-log time-travel.</td>
         </tr>
       </tbody>
     </table>
@@ -123,10 +123,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <li>
       <strong>DOM ownership.</strong> Which side owns writing to a given DOM region once a StateBloom
       element is mounted (self-rendered output, captured content, hand-authored enhancement targets,
-      or an opt-in shadow tree) is the same normative contract for every host,
-      whatever the framework. See
-      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017: Progressive custom-element ownership contract</a>
-      rather than this page restating it per-framework.
+      or an opt-in shadow tree) is the same for every host, whatever the framework: the element owns what its template rendered, and the host owns the element's tag, its inputs and where it sits.
+      <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a> teaches the four cases, so this page does not restate them per framework.
     </li>
     <li>
       <strong>Deep reactivity.</strong> Vue's <code>reactive()</code> Proxy tracks nested mutation
@@ -149,7 +147,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; mount one inside
     an existing Vue app the same way you'd mount any web component (no wrapper library required for
     the common case), or go the other direction and keep Vue for a content-first shell while a
-    StateBloom island owns one interactive region. Neither app "takes over" the other; the boundary is
+    StateBloom <a href="/glossary/#island">island</a> owns one interactive region. Neither app "takes over" the other; the boundary is
     the DOM element itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and
     each concept's honest non-equivalence note for where this reorientation costs something.
   </p>
@@ -160,12 +158,12 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     This is a suite, not a claim. One shared conformance specification runs eighteen cases against
     eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
     StateBloom element: a host rerender that must not reset the element's own state, a keyed
-    replacement that is replacement rather than state loss, one-time content projection with node
+    replacement that is replacement rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a> with node
     identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
     state → element input) asserted to converge inside an explicit bound, including the degenerate
     case where the host writes back the value it was just handed. Sixteen of the eighteen run on every
-    push; all eighteen run in chromium, webkit and firefox on demand. The rules they test are
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+    push; all eighteen run in chromium, webkit and firefox on demand. The rule they test is the same for every host: at any moment one party, the element or the host, writes a given DOM region, so a host rerender must not patch nodes the element rendered
+    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
   </p>
 
   <div class="tablewrap">

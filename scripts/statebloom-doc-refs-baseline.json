@@ -40,11 +40,9 @@
       "name:themes.css",
       "path:scripts/gen-theme-css.ts"
     ],
-    "guides/one_spectrum_tutorial.md": ["name:reactive_controller_authoring_poc.md"],
     "guides/statebloom_runtime_authoring_contract.md": ["name:mountWorkspaceDashboard.ts"],
     "packages/router/README.md": ["name:unsavedWritesGuard.ts"],
     "packages/view/DESIGN.md": ["name:CommandPaletteElement.a11y.test.ts"],
-    "site/src/pages/coming-from-react.astro": ["name:oss-frontend-strategy.md"],
     "site/src/pages/overrides.astro": ["name:index.css"]
   }
 }

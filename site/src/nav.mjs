@@ -31,6 +31,7 @@ export const NAV = [
       { href: '/', title: 'What is StateBloom' },
       { href: '/getting-started/', title: 'Getting Started' },
       { href: '/tutorial/', title: 'Tutorial' },
+      { href: '/how-do-i/', title: 'How do I…?' },
     ],
   },
   {
@@ -75,6 +76,7 @@ export const NAV = [
     pages: [
       { href: '/api-reference/', title: 'API Reference' },
       { href: '/diagnostics/', title: 'Diagnostics' },
+      { href: '/glossary/', title: 'Glossary' },
       { href: '/security/', title: 'Security model' },
       { href: '/local-first-sync/', title: 'Sync Policy' },
       { href: '/editor-support/', title: 'Editor Support' },

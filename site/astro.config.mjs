@@ -4,6 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import { fileURLToPath } from 'node:url';
 import { checkNavCoversPages } from './scripts/lib/docs-nav.mjs';
 import { makeCodeBlocksFocusable } from './scripts/lib/focusable-pre.mjs';
+import { assertEntryLinks } from './scripts/lib/link-check.mjs';
 import { NAV } from './src/nav.mjs';
 import { SITE_URL } from './scripts/lib/site-url.mjs';
 
@@ -55,11 +56,22 @@ const navCoversPages = {
   },
 };
 
+// `entryLinksExist` fails the build, naming the entry, when a glossary entry or a "How do I…?" row
+// links a page, an anchor or a repository file that does not exist (scripts/lib/link-check.mjs reads
+// src/pages/ and the repository, not `dist/`; `pnpm run test:guards` runs the same check). It runs
+// at the start of `astro build`; the development server does not run it.
+const entryLinksExist = {
+  name: 'statebloom-entry-links-exist',
+  hooks: {
+    'astro:build:start': () => assertEntryLinks(),
+  },
+};
+
 export default defineConfig({
   output: 'static',
   compressHTML: true,
   build: { inlineStylesheets: 'never' },
   vite: { build: { assetsInlineLimit: 0 } },
   site: SITE_URL,
-  integrations: [sitemap(), focusablePre, navCoversPages],
+  integrations: [sitemap(), focusablePre, navCoversPages, entryLinksExist],
 });

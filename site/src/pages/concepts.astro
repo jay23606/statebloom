@@ -29,9 +29,9 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     StateBloom is a different runtime, not a dialect of any framework you already know. Its APIs
-    borrow familiar words on purpose (signal, effect, computed, controller) because the underlying
+    borrow familiar words on purpose (<a href="/glossary/#signal">signal</a>, <a href="/glossary/#effect">effect</a>, <a href="/glossary/#computed">computed</a>, <a href="/glossary/#controller">controller</a>) because the underlying
     ideas — fine-grained reactivity, composable lifecycle-scoped behavior, real DOM events — are not
-    novel. What's different is the surface: no virtual DOM, no diffing pass, no JSX, a light-DOM-only
+    novel. What's different is the surface: no virtual DOM, no diffing pass, no JSX, a <a href="/glossary/#light-dom">light-DOM</a>-only
     component model, and a deliberately small set of primitives you compose rather than a large
     built-in ecosystem. Adopting StateBloom is a reorientation toward web-platform primitives, not a
     port of syntax you already know — every section below says plainly where that reorientation
@@ -191,7 +191,7 @@ const view = () => html\`
 
   <p>
     A component built with <code>defineView</code> declares external input across two separate,
-    orthogonal channels rather than one combined props bag — because the platform draws a real line
+    orthogonal channels rather than one combined <a href="/glossary/#props-and-properties">props</a> bag — because the platform draws a real line
     a single object hides: an HTML <em>attribute</em> is a string the DOM can reflect and markup can
     set; a rich value (object, array, callback, renderable content) can only travel as a JS property.
   </p>
@@ -253,7 +253,7 @@ defineView({
     plain, non-signal value, not reactive to a later <code>appendChild</code>/<code>innerHTML</code>
     write. Content that must change after connect belongs in a <code>properties</code> entry typed
     <code>Renderable</code> instead. The full composition-mechanism map (content vs. properties vs.
-    the ADR-0010 compound-parts convention) and the "coming from Lit — where's my
+    the compound-parts convention) and the "coming from Lit — where's my
     <code>&lt;slot&gt;</code>?" answer live on <a href="/content-projection/">Content &amp; Slots</a>
     — the authoritative page for this concept.
   </p>
@@ -378,7 +378,7 @@ const matches = matchRoutes(routes, location.pathname);`}</code></pre>
     <strong>Honest non-equivalence:</strong> there is no built-in data-loader/route-action
     integration (React Router's loaders, SvelteKit's <code>load</code>) — a route boundary matches a
     URL to a mount function and its declared dependencies; fetching data inside that mount is the
-    same <a href="#async">async resource</a> or kernel-projection story as anywhere else in the app.
+    same <a href="#async">async resource</a> or <a href="/glossary/#kernel">kernel</a>-projection story as anywhere else in the app.
     The package is pre-publish (<code>private: true</code>) — see its
     <a href="https://github.com/statebloom/statebloom/tree/main/packages/router#readme">README</a>
     for the current maturity/consumer story.
@@ -587,7 +587,7 @@ it('increments on click', async () => {
 
   <p>
     <code>@statebloom/devtools</code> is the dev-only, opt-in debugging surface: one call,
-    <code>installStatebloomDevtools(...)</code>, enables an inspector (intents, traces, subscriptions —
+    <code>installStatebloomDevtools(...)</code>, enables an inspector (<a href="/glossary/#intent">intents</a>, traces, subscriptions —
     <kbd>⌥⇧I</kbd>), a render-profiler HUD (<kbd>⌥⇧P</kbd>: input-to-paint latency and
     signal propagation cost per turn, then renders per host), a signal graph (<kbd>⌥⇧G</kbd>: what a
     selected signal reads, what reads it and its last change), and — the piece with no equivalent in a

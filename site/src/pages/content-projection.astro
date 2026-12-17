@@ -26,14 +26,14 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     adopter coming from a live <code>&lt;slot&gt;</code>.
   </p>
 
-  <h2>Coming from Lit / web components: where's my <code>&lt;slot&gt;</code>?</h2>
+  <h2 id="light-dom">Coming from Lit / web components: where's my <code>&lt;slot&gt;</code>?</h2>
 
   <p>
     Short answer: there isn't one, on purpose. A native <code>&lt;slot&gt;</code> only has
-    projection behavior <strong>inside a shadow tree</strong> — in light DOM it's inert, plain
+    projection behavior <strong>inside a shadow tree</strong> — in <a href="/glossary/#light-dom">light DOM</a> it's inert, plain
     markup with no special meaning. <code>defineView</code> components are light DOM with
-    <strong>no shadow root at all</strong> (the same headless-light-DOM verdict
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">ADR-0010</a>
+    <strong>no shadow root at all</strong> (the same headless-light-DOM choice the
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">compound-parts decision record</a>
     made for compound primitives: "Named slots additionally imply shadow DOM, which the headless
     light-DOM verdict deliberately avoids"). So reintroducing <code>&lt;slot&gt;</code> would mean
     reintroducing shadow DOM — off the table.
@@ -64,7 +64,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     surprise adopters hit: "I passed new children and nothing updated."
     <br /><br />
     <strong>If your content needs to change after connect, don't use
-    <code>inputs.content</code> for it.</strong> Use a <code>properties</code> entry typed
+    <code>inputs.content</code> for it.</strong> Use a <a href="/glossary/#props-and-properties"><code>properties</code></a> entry typed
     <code>Renderable</code> instead — it's handed from JS, reactive, and interpolated into the
     template exactly like <code>inputs.content</code> is:
   </aside>
@@ -143,13 +143,13 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
             Multiple coordinated regions on one primitive (a trigger, a panel, an item list — parts
             that share state and know about each other)
           </td>
-          <td>the ADR-0010 compound-parts convention</td>
+          <td>the compound-parts convention</td>
           <td>
             Not a single <code>defineView</code> leaf at all: a <strong>family of custom
             elements</strong> — a Root owning state over the
             <a href="/context/">context protocol</a> plus coordinated child part-elements
             (<code>&lt;sb-select&gt;</code>, <code>&lt;sb-select-trigger&gt;</code>, …).
-            See <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">ADR-0010</a>
+            See <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">the compound-parts decision record</a>
             and the <a href="/components/">Component Gallery</a>.
           </td>
         </tr>
@@ -169,7 +169,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     Rule of thumb: reach for <code>inputs.content</code> when the consumer is authoring markup
     declaratively and a one-time capture is fine; reach for a <code>Renderable</code>
     <code>properties</code> entry the moment that content needs to change after connect; reach for
-    the ADR-0010 compound-parts convention the moment you're building more than one coordinated
+    the compound-parts convention the moment you're building more than one coordinated
     element, not accepting opaque content into one.
   </p>
 
@@ -179,11 +179,9 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     Everything above is one instance of a broader question: for a given DOM region, which side —
     StateBloom or your own code — owns writing to it? StateBloom supports four answers, ratified as
     the normative
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">
-      ADR-0017: Progressive custom-element ownership contract
-    </a>
-    . This section is the teaching layer over that contract — pick the profile that matches what
-    you're building, then read the ADR for the full lifecycle-by-lifecycle guarantees.
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ownership decision record</a>.
+    This section teaches each profile with one example: pick the one that matches what you're
+    building, then read the record for the full lifecycle-by-lifecycle guarantees.
   </p>
 
   <h3 id="profile-1">
@@ -212,10 +210,9 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
   <h3 id="profile-3">3. Behavior enhancement / controller</h3>
   <p>
     A hand-authored DOM structure you construct and own; StateBloom only attaches behavior to it
-    through the <code>ReactiveController</code>/<code>MountHost</code> protocol
-    (<a href="https://github.com/statebloom/statebloom/blob/main/adrs/0006-reactive-controller-protocol-scoped-registry.md">ADR-0006</a>).
+    through the <code>ReactiveController</code>/<a href="/glossary/#mount-host"><code>MountHost</code></a> protocol.
     <code>MountHost</code> never creates or removes DOM — it only fans lifecycle hooks out to
-    controllers you attach. Reach for this when you need roving-tabindex, dismiss-on-outside,
+    <a href="/glossary/#controller">controllers</a> you attach. Reach for this when you need roving-tabindex, dismiss-on-outside,
     anchoring, or animation behavior over markup you already control.
   </p>
   <pre><code>{`const listbox = document.querySelector('#my-listbox');
@@ -249,9 +246,7 @@ customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`}</code></p
     Full lifecycle-by-lifecycle detail for all four profiles — including exactly what happens on
     disconnect, reconnect, and HMR, the one-writer rule that governs every profile, and which claims
     are proven only in a real browser (not this doc site's examples) — lives in
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">
-      ADR-0017
-    </a>.
+    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the ownership decision record</a>.
   </p>
 
   <h2>Where to next</h2>
@@ -268,11 +263,11 @@ customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`}</code></p
     </li>
     <li>
       <a href="/components/">Component Gallery</a> — the shipped compound primitives (Select,
-      Dialog, and friends) that use the ADR-0010 convention live.
+      Dialog, and friends) that use the compound-parts convention live.
     </li>
     <li>
-      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017</a>
-      — the full, normative ownership contract behind the
+      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">The ownership decision record</a>
+      — the full, normative contract behind the
       <a href="#ownership-profiles">four profiles</a> above.
     </li>
   </ul>

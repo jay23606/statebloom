@@ -33,7 +33,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     StateBloom is closest to three projects. It renders with <code>lit-html</code>, Lit's template
-    engine. Its reactivity uses the same push-pull, glitch-free signal algorithm as Solid. Its signal
+    engine. Its reactivity uses the same push-pull, glitch-free <a href="/glossary/#signal">signal</a> algorithm as Solid. Its signal
     API sits between Preact Signals and the TC39 Signals proposal. This page says what it borrows from
     each, what it does differently, and when one of the others is the better choice. For a
     concept-by-concept translation, see <a href="/concepts/">StateBloom Concepts</a> and
@@ -80,11 +80,11 @@ import DocsLayout from '../layouts/DocsLayout.astro';
           <td>Synchronously, inside <code>set()</code>, by default</td>
           <td>Batched, on a later microtask</td>
           <td>Batched, on a microtask, or at <code>flush()</code></td>
-          <td>Effects run synchronously after the write or batch</td>
+          <td><a href="/glossary/#effect">Effects</a> run synchronously after the write or batch</td>
         </tr>
         <tr>
           <td>Default DOM</td>
-          <td>Light DOM</td>
+          <td><a href="/glossary/#light-dom">Light DOM</a></td>
           <td>Shadow DOM</td>
           <td>Light DOM</td>
           <td>The host's</td>
@@ -129,7 +129,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       <code>repeat</code>; <code>ref</code> and <code>live</code> are Lit's directives re-exported.
     </li>
     <li>
-      <strong>Controllers are Lit's protocol.</strong> A reactive controller has
+      <strong><a href="/glossary/#controller">Controllers</a> are Lit's protocol.</strong> A reactive controller has
       <code>hostConnected</code>, <code>hostDisconnected</code>, <code>hostUpdate</code> and
       <code>hostUpdated</code>, called in Lit's order. A controller written for one host shape fits
       the other.
@@ -141,7 +141,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     </li>
     <li>
       <strong>The signal graph works like Solid's and Preact's.</strong> A write marks dependents
-      instead of recomputing them, a computed recomputes only when read, and a diamond settles with
+      instead of recomputing them, a <a href="/glossary/#computed">computed</a> recomputes only when read, and a diamond settles with
       one recompute per node. A computed nothing observes is unlinked from its sources, as in Preact
       Signals and the TC39 proposal.
     </li>
@@ -298,8 +298,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <p>
     The local store runs on PGlite, a WebAssembly build of Postgres, which your app installs as a
     peer dependency and opens in a worker. StateBloom supplies the write path around it: optimistic
-    overlays, the intent queue, conflict handling and the sync seam. You supply the schema, the
-    projections, the server that accepts writes and the transport that delivers changes back. The
+    overlays, the <a href="/glossary/#intent">intent</a> queue, conflict handling and the sync seam. You supply the schema, the
+    <a href="/glossary/#projection">projections</a>, the server that accepts writes and the transport that delivers changes back. The
     server and its database are yours; StateBloom has no server side.
   </p>
 
