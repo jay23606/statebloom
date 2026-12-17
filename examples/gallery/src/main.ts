@@ -19,6 +19,13 @@ registerGalleryIcons();
 
 const sections = orderSections(Object.values(sectionModules).map((module) => module.section));
 
+// `?section=<id>` renders that one section; public/theme.js has marked <html> so the page chrome is
+// hidden (gallery.css). An id no section has shows the whole gallery.
+const requested = new URLSearchParams(location.search).get('section');
+const only = sections.find((section) => section.id === requested);
+if (only === undefined) delete document.documentElement.dataset.view;
+const shown = only === undefined ? sections : [only];
+
 function tableOfContents(): unknown {
   return GALLERY_GROUPS.map((group) => {
     const members = sections.filter((section) => section.group === group);
@@ -57,6 +64,6 @@ const main = document.getElementById('gallery-main');
 if (!toc || !main) throw new Error('gallery: index.html lacks #gallery-toc or #gallery-main.');
 
 render(tableOfContents(), toc);
-render(sections.map(sectionFrame), main);
+render(shown.map(sectionFrame), main);
 const hosts = main.querySelectorAll<HTMLElement>(`.${DEMO_CLASS}`);
-sections.forEach((section, index) => renderDemo(section, hosts.item(index)));
+shown.forEach((section, index) => renderDemo(section, hosts.item(index)));

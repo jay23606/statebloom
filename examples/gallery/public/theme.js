@@ -7,6 +7,10 @@
 // `?dir=rtl` sets `dir="rtl"` on <html>, so the page and every overlay it opens (they hang off
 // <body>) read right to left, which is how the mirrored arrow keys are tried. Any other value, or
 // none, leaves the direction alone.
+//
+// `?section=<id>` shows one section's demo without the page chrome (the docs site embeds each
+// component's demo that way): this script sets `data-view="section"` on <html> so the chrome is
+// hidden from the first paint, and src/main.ts removes it again when no section has that id.
 {
   const THEME_IDS = [
     'system',
@@ -23,4 +27,5 @@
   const requested = params.get('theme');
   document.documentElement.dataset.theme = THEME_IDS.includes(requested) ? requested : 'system';
   if (params.get('dir') === 'rtl') document.documentElement.dir = 'rtl';
+  if (params.get('section')) document.documentElement.dataset.view = 'section';
 }

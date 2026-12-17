@@ -82,8 +82,11 @@ export function listFiles(dir, prefix = '') {
 
 /**
  * Throws when `src/pages/` (`pagesDir`) and `nav` disagree. The generated pages (tutorial, tokens,
- * override-contract) exist only after `npm run gen:api` and `npm run gen:designer-docs`, which
- * `pnpm build:site` runs first.
+ * override-contract, components/<id>) exist only after `npm run gen:api`, `npm run
+ * gen:designer-docs` and `npm run gen:components`, which `pnpm build:site` runs first. The component
+ * pages are checked like any other: their sidebar entries come from the same gallery sections the
+ * generator writes pages for (scripts/lib/component-pages.mjs), so a page left over from a removed
+ * section, or an entry for a page that was not generated, fails here.
  */
 export function checkNavCoversPages(nav, pagesDir) {
   const problems = navProblems(nav, listFiles(pagesDir));

@@ -3,17 +3,25 @@
 // To add a page, add one line to the group it belongs in: `{ href: '/slug/', title: 'Title' }`. The
 // sidebar, the previous/next links at the foot of every page and the build check
 // (scripts/lib/docs-nav.mjs, run by `astro build` from astro.config.mjs) all read this list, so
-// nothing else changes. Put a page under another page, as the token reference sits under Theming &
+// nothing else changes. The Components groups are the exception: they are generated from the
+// gallery's sections (scripts/lib/component-pages.mjs), one page per section, so a new section needs
+// no line here. Put a page under another page, as the token reference sits under Theming &
 // Tokens, by adding it to that page's `children`. `href` is the route with both slashes, and the
 // page's source is `src/pages/<slug>.astro` (or `.md`).
 //
 // The build fails when a page under src/pages/ is not listed here, and when an entry here has no
 // page. src/pages/api/** (generated, one page per package and per @statebloom/view subpath) is the
 // exception: those pages are not listed one by one; the sidebar marks "API Reference" as the
-// current section for every route under `SECTIONS` below.
+// current section for every route under `SECTIONS` below. The component pages
+// (src/pages/components/<id>.md, from `npm run gen:components`) are listed, through the generated
+// entries, so the build fails when one is missing or left over.
+
+import { componentNavGroups, loadComponentSections } from '../scripts/lib/component-pages.mjs';
 
 /** @typedef {{ href: string, title: string, children?: NavPage[] }} NavPage */
 /** @typedef {{ group: string, pages: NavPage[] }} NavGroup */
+
+const { groups: componentGroups, sections: componentSections } = loadComponentSections();
 
 /** @type {NavGroup[]} */
 export const NAV = [
@@ -61,10 +69,7 @@ export const NAV = [
       { href: '/comparison/', title: 'Compared with Lit, Solid, Preact' },
     ],
   },
-  {
-    group: 'Components',
-    pages: [{ href: '/components/', title: 'Component Gallery' }],
-  },
+  ...componentNavGroups(componentSections, componentGroups),
   {
     group: 'Reference',
     pages: [

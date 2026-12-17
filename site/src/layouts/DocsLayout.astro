@@ -9,8 +9,8 @@
 // changes. A page that belongs under another (the token reference under Theming & Tokens) goes in
 // that entry's `children`.
 //
-// Generated pages. `npm run gen:api` and `npm run gen:designer-docs` write gitignored Markdown
-// pages into src/pages/ that render through MarkdownDocsLayout: tutorial.md (route /tutorial/, so
+// Generated pages. `npm run gen:api`, `npm run gen:designer-docs` and `npm run gen:components` write
+// gitignored Markdown pages into src/pages/ that render through MarkdownDocsLayout: tutorial.md (route /tutorial/, so
 // there is no src/pages/tutorial.astro; two pages cannot route to one path), tokens.md and
 // override-contract.md, each listed in src/nav.mjs like any page, and the API reference under
 // src/pages/api/** (scripts/gen-api-reference.mjs): per entry point of each package an index, or
@@ -18,13 +18,19 @@
 // kind, per-source-file pages (`/api/<pkg>/<kind>/<file>/`). That is hundreds of pages, so they are
 // not listed one by one: for a route under `SECTIONS` in src/nav.mjs the sidebar marks "API
 // Reference" as the current section (`aria-current="true"`; only an exact match gets
-// `aria-current="page"`). A generated page's `source` frontmatter names the README, guide or source
+// `aria-current="page"`). The component pages are listed: src/pages/components/<id>.md, one per
+// gallery section (scripts/gen-component-pages.mjs), with a demo iframe onto `/gallery/?section=<id>`,
+// the import line, the keyboard table and the attribute, property, event and slot tables from the
+// packages' custom-elements.json; their sidebar entries come from the same gallery sections
+// (scripts/lib/component-pages.mjs, used by src/nav.mjs), so a new section needs no edit here or in
+// src/nav.mjs. A generated page's `source` frontmatter names the README, guide or source
 // file it is built from, and its "Edit this page" link goes there: a package's index and kind
 // pages to its README, a per-file page to that file, a single-page or subpath entry point to its
 // entry source file.
 //
 // Other pages worth knowing:
-//   - /components/ (src/pages/components.astro) embeds the component gallery (examples/gallery),
+//   - /components/ (src/pages/components.astro) is the index of the component pages and embeds the
+//     whole component gallery (examples/gallery),
 //     which scripts/sync-gallery.mjs copies to public/gallery/. It is not at /gallery/ because that
 //     exact path is claimed by the copied gallery itself (Astro's public/ takes precedence over a
 //     same-path page route and silently skips the page build).
@@ -35,7 +41,6 @@
 //     translation links back to; the translation pages stay concise and map onto it.
 //   - /editor-support/ frames the two generated, committed metadata artifacts packages/{view,ui}
 //     ship (custom-elements.json and web-types.json); its counts are hand-checked against them.
-//   - There is no "Component Reference" page in this repository: its generator needs the host app.
 //
 // On this page. The layout renders the page's slot to a string, gives each `h2`/`h3` an `id` when
 // it has none and lists them (scripts/lib/page-contents.mjs) when the page has three or more `h2`.
@@ -406,6 +411,30 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
       :global(pre:focus-visible) {
         outline: 2px solid var(--docs-accent);
         outline-offset: 2px;
+      }
+      /* The reference tables of the generated pages and the demo frame of a component page; both are
+         in the page slot, hence global. */
+      :global(main table) {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      :global(main th),
+      :global(main td) {
+        padding: 0.4rem 0.75rem;
+        border-bottom: 1px solid var(--docs-border);
+        text-align: start;
+        vertical-align: top;
+        overflow-wrap: break-word;
+      }
+      :global(main td:first-child code),
+      :global(main th:first-child code) {
+        white-space: nowrap;
+      }
+      :global(iframe.component-demo) {
+        display: block;
+        border: 1px solid var(--docs-border);
+        border-radius: 8px;
       }
     </style>
   </body>

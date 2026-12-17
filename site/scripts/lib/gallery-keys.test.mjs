@@ -31,6 +31,7 @@ describe('parseSection', () => {
         { action: 'First tab.', keys: 'Home' },
       ],
       module: '@statebloom/ui/tabs',
+      summary: 'A tab strip.',
       title: 'Tabs',
     });
   });
@@ -42,7 +43,7 @@ describe('parseSection', () => {
 
   it('skips a render function with nested templates, braces and quotes in strings', () => {
     const tricky = `export const section = {
-      id: "x", title: 'It\\'s', group: 'Forms', module: '@statebloom/ui/x',
+      id: "x", title: 'It\\'s', group: 'Forms', module: '@statebloom/ui/x', summary: 'S.',
       render: () => html\`<p>\${items.map((i) => html\`<b>\${'}'}</b>\`)} }</p>\`,
       keys: [{ keys: 'A', action: 'B.' }],
     };`;

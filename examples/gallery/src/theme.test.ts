@@ -55,3 +55,15 @@ describe('theme.js, right-to-left switch', () => {
     }
   );
 });
+
+describe('theme.js, single-section view', () => {
+  it('marks <html> for ?section=<id>, beside the theme', () => {
+    const { dataset } = run('?theme=dark&section=tabs');
+    expect(dataset.view).toBe('section');
+    expect(dataset.theme).toBe('dark');
+  });
+
+  it.each(['', '?section=', '?theme=dark'])('leaves the full page for %j', (search) => {
+    expect(run(search).dataset.view).toBeUndefined();
+  });
+});
