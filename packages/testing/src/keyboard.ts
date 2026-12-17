@@ -283,9 +283,13 @@ function inspectFocus(options: InspectOptions): Inspection {
   };
 }
 
+// Two animation frames pass before the inspection: an engine may reveal or restyle the newly focused
+// element at its next rendering update rather than during the key press (WebKit scrolls a focused
+// text field into view a frame later), and what counts is what the user sees once it settles.
 async function inspect(page: KeyboardPage, options: InspectOptions): Promise<Inspection> {
   return (await page.evaluate(
-    `(${inspectFocus.toString()})(${JSON.stringify(options)})`
+    `new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)))` +
+      `.then(() => (${inspectFocus.toString()})(${JSON.stringify(options)}))`
   )) as Inspection;
 }
 
@@ -341,6 +345,10 @@ export async function tabWalk(
     }
     if (now.stop === null) {
       if (raw.length === 0) continue;
+      // With focus on `<body>`, Firefox starts the next Tab from the document selection, and a text
+      // field that had focus leaves its caret there, so the press would return to that field
+      // instead of the top. Clearing the selection makes every engine start from the top.
+      await page.evaluate('getSelection()?.removeAllRanges()');
       await page.keyboard.press(key);
       now = await inspect(page, settings);
       if (now.stop === null || now.repeatOf === 0) {
