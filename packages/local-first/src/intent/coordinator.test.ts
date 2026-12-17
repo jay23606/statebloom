@@ -6,7 +6,7 @@ import { scaledTimeout } from '../test/timeout-scale.js';
 import { flushAsync } from '../multitab/testing.js';
 import { asEntityId, asIntentId, asWorkspaceId, type IntentId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
-import { createLog, type IntentLog, type ServerResult } from './machine.js';
+import { cancel, createIntent, createLog, type IntentLog, type ServerResult } from './machine.js';
 import type { IntentPersistence } from './store.js';
 import {
   createWritePathCoordinator,
@@ -1442,6 +1442,150 @@ describe('coordinator.gc', () => {
 
     expect(c.snapshot().intents).toHaveLength(1); // confirmed-above-base survives
     expect(c.project(A)).toMatchObject({ value: { status: 'blocked' }, optimistic: true });
+  });
+});
+
+// The coordinator collects garbage by itself: at the end of every flush and sync batch (and, through
+// `bootCoordinator`, at boot), so a log of superseded writes does not grow for an application that
+// never calls `gc()`.
+describe('automatic garbage collection', () => {
+  const write = (id: string, entityId: string, status: string, ts: number) => ({
+    id: asIntentId(id),
+    entityId: asEntityId(entityId),
+    change: { status },
+    expectedRevision: 1,
+    auditLabel: 'task.status.update',
+    ts,
+  });
+  const ids = (c: WritePathCoordinator<Task>) =>
+    c.snapshot().intents.map((it) => `${it.id}:${it.status}`);
+
+  it('a flush reclaims the write a later write superseded, in memory and durably', async () => {
+    const { ops, persistence } = fakePersistence();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      initial: base(),
+    });
+    await c.emit(write('i1', 'A', 'blocked', 1));
+    await c.emit(write('i2', 'A', 'in_progress', 2));
+    expect(ids(c)).toEqual(['i1:superseded', 'i2:queued']);
+
+    await c.flush();
+
+    expect(ids(c)).toEqual(['i2:confirmed']);
+    expect(ops.at(-1)).toBe('remove:i1');
+  });
+
+  it('a sync batch reclaims superseded and abandoned writes in its durable delete', async () => {
+    const { ops, persistence } = fakePersistence();
+    const abandoned = cancel(
+      createIntent(base(), write('gone', 'A', 'cancelled', 1)),
+      asIntentId('gone')
+    );
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: portReturning({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      initial: abandoned,
+    });
+    await c.emit(write('i1', 'A', 'blocked', 2));
+    await c.emit(write('i2', 'A', 'in_progress', 3));
+
+    await c.applySyncBatch([{ entityId: asEntityId('B'), value: { status: 'open' }, revision: 1 }]);
+
+    expect(ids(c)).toEqual(['i2:queued']);
+    expect(ops.at(-1)).toBe('remove:gone,i1');
+  });
+
+  it('never reclaims a queued write, one in flight, one sent and unanswered, or a listed conflict or reject', async () => {
+    const { ops, persistence } = fakePersistence();
+    const inFlight = deferred<ServerResult<Task>>();
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence,
+      submit: {
+        submit: async (intent) => {
+          if (intent.entityId === 'refused') return { type: 'reject' };
+          if (intent.entityId === 'stale') {
+            return { type: 'conflict', currentRevision: 5, currentValue: { status: 'theirs' } };
+          }
+          if (intent.entityId === 'offline') throw new Error('connection lost');
+          return inFlight.promise;
+        },
+      },
+      initial: base(),
+    });
+    await c.emit(write('refused1', 'refused', 'x', 1));
+    await c.emit(write('stale1', 'stale', 'x', 2));
+    await c.emit(write('offline1', 'offline', 'x', 3));
+    await c.emit(write('a1', 'A', 'blocked', 4));
+    const parked = c.flush();
+    await vi.waitFor(() => expect(statusOf(c, asIntentId('a1'))).toBe('pending'));
+    // Held behind the write in flight; it writes the same key, but that write was sent.
+    await c.emit(write('a2', 'A', 'in_progress', 5));
+
+    await c.flush();
+    await c.applySyncBatch([{ entityId: asEntityId('B'), value: { status: 'open' }, revision: 1 }]);
+    await c.gc();
+
+    expect(ids(c)).toEqual([
+      'refused1:rejected',
+      'stale1:rejected',
+      'offline1:queued',
+      'a1:pending',
+      'a2:queued',
+    ]);
+    expect(c.listRejects().map((r) => r.intentId)).toEqual(['refused1']);
+    expect(c.listConflicts().map((r) => r.intentId)).toEqual(['stale1']);
+    expect(ops.filter((op) => op.startsWith('remove:') && op !== 'remove:')).toEqual([]);
+
+    inFlight.resolve({ type: 'ack', serverRevision: 2, rebaseSiblings: true });
+    await parked;
+    // Confirmed above base: it still overlays, so it stays until sync brings revision 2.
+    expect(statusOf(c, asIntentId('a1'))).toBe('confirmed');
+  });
+
+  it('keeps a superseded write while the emit that replaced it is persisting, so a failed emit queues it again', async () => {
+    const { ops, persistence } = fakePersistence();
+    const insertParked = deferred<void>();
+    const failing: IntentPersistence<Task> = {
+      ...persistence,
+      async insert(intent) {
+        if (intent.id === asIntentId('i2')) {
+          await insertParked.promise;
+          throw new Error('disk full');
+        }
+        await persistence.insert(intent);
+      },
+    };
+    const sent: string[] = [];
+    const c = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      persistence: failing,
+      submit: {
+        submit: async (intent) => {
+          sent.push(intent.id);
+          return { type: 'ack', serverRevision: 2, rebaseSiblings: true };
+        },
+      },
+      initial: base(),
+    });
+    await c.emit(write('i1', 'A', 'blocked', 1));
+    const replacing = c.emit(write('i2', 'A', 'in_progress', 2));
+    expect(statusOf(c, asIntentId('i1'))).toBe('superseded');
+
+    await c.gc();
+    await c.applySyncBatch([{ entityId: asEntityId('B'), value: { status: 'open' }, revision: 1 }]);
+    expect(statusOf(c, asIntentId('i1'))).toBe('superseded');
+    expect(ops).not.toContain('remove:i1');
+
+    insertParked.resolve();
+    await expect(replacing).rejects.toThrow('disk full');
+    expect(ids(c)).toEqual(['i1:queued']);
+    await c.flush();
+    expect(sent).toEqual(['i1']);
   });
 });
 

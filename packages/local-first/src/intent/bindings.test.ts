@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { asEntityId, asIntentId, asWorkspaceId } from '@statebloom/core';
+import type { Intent } from '@statebloom/boundaries';
 import { createQueryBuilder } from '../client-db.js';
 import { openEngine, type PgliteEngine } from '../engine.js';
 import {
@@ -32,7 +33,7 @@ import {
 import { createLog, type ServerResult, type SyncBaseEntry } from './machine.js';
 import { readQuarantinedIntents } from './quarantine.js';
 import type { IntentPersistence } from './store.js';
-import { createPgliteIntentPersistence, loadConflicts, loadRejects } from './store.js';
+import { createPgliteIntentPersistence, loadConflicts, loadIntents, loadRejects } from './store.js';
 
 interface Task {
   status: string;
@@ -643,6 +644,81 @@ async function rebootAfterOfflineCreateAndEdit(
     session2,
   };
 }
+
+describe('bootCoordinator reclaims the log', () => {
+  const row = (
+    id: string,
+    entityId: string,
+    status: Intent<Partial<Task>>['status'],
+    ts: number,
+    serverRevision?: number
+  ): Intent<Partial<Task>> => ({
+    id: asIntentId(id),
+    entityId: asEntityId(entityId),
+    change: { title: id.slice(0, 8) },
+    expectedRevision: 1,
+    auditLabel: 'task.title.update',
+    status,
+    ts,
+    ...(serverRevision === undefined ? {} : { serverRevision }),
+  });
+  const SUPERSEDED = '10000000-1111-4111-8111-111111111111';
+  const ABANDONED = '20000000-1111-4111-8111-111111111111';
+  const CONFIRMED_SYNCED = '30000000-1111-4111-8111-111111111111';
+  const CONFIRMED_AHEAD = '40000000-1111-4111-8111-111111111111';
+  const QUEUED = '50000000-1111-4111-8111-111111111111';
+  const PENDING = '60000000-1111-4111-8111-111111111111';
+  const REJECTED = '70000000-1111-4111-8111-111111111111';
+
+  async function engineWithEveryStatus(): Promise<PgliteEngine> {
+    const engine = await intentsEngine();
+    const persistence = createPgliteIntentPersistence<Task>(engine, WS);
+    await persistence.insert(row(SUPERSEDED, TASK, 'superseded', 1));
+    await persistence.insert(row(ABANDONED, TASK, 'abandoned', 2));
+    await persistence.insert(row(CONFIRMED_SYNCED, OTHER, 'confirmed', 3, 2));
+    await persistence.insert(row(CONFIRMED_AHEAD, TASK, 'confirmed', 4, 2));
+    await persistence.insert(row(QUEUED, TASK, 'queued', 5));
+    await persistence.insert(row(PENDING, COMMENT, 'pending', 6));
+    await persistence.insert(row(REJECTED, COMMENT, 'rejected', 7));
+    return engine;
+  }
+
+  it('deletes superseded and abandoned rows and collects a confirmed write its base caught up with', async () => {
+    const engine = await engineWithEveryStatus();
+    const submit = vi.fn(async () => ({ type: 'reject' }) as const);
+
+    const coordinator = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      base: {
+        [TASK]: { value: { status: 'open', title: 'server' }, revision: 1 },
+        [OTHER]: { value: { status: 'open', title: 'server' }, revision: 2 },
+      },
+      submit: { submit },
+      workspaceId: WS,
+    });
+
+    const kept = [CONFIRMED_AHEAD, QUEUED, PENDING, REJECTED];
+    expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual(kept);
+    expect(coordinator.listRejects().map((r) => r.intentId)).toEqual([REJECTED]);
+    const stored = await engine.query<{ id: string }>('SELECT id FROM intents ORDER BY ts');
+    expect(stored.rows.map((r) => r.id)).toEqual(kept);
+    expect(submit).not.toHaveBeenCalled();
+    await engine.close();
+  });
+
+  it('loadIntents does not read superseded or abandoned rows', async () => {
+    const engine = await engineWithEveryStatus();
+    expect((await loadIntents<Task>(engine, WS)).map((it) => it.id)).toEqual([
+      CONFIRMED_SYNCED,
+      CONFIRMED_AHEAD,
+      QUEUED,
+      PENDING,
+      REJECTED,
+    ]);
+    await engine.close();
+  });
+});
 
 describe('bootCoordinator after a crash mid-submit', () => {
   it('replays a write the worker died holding in flight, and keeps its optimistic overlay', async () => {

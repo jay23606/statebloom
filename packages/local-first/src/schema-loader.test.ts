@@ -74,6 +74,31 @@ describe('discardStaleSchema keeps the unsent intent log', () => {
     await engine.close();
   });
 
+  it('does not preserve superseded or abandoned rows: they are dropped with the table', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await loadSchema(engine, { sql: SCHEMA_SQL, version: 1 });
+    const persistence = createPgliteIntentPersistence(engine, WS);
+    const note = asEntityId('5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c');
+    const write = (id: string, status: Intent<unknown>['status'], ts: number) => ({
+      id: asIntentId(id),
+      entityId: note,
+      change: { title: status },
+      expectedRevision: 3,
+      auditLabel: 'note.title.update',
+      status,
+      ts,
+    });
+    await persistence.insert(write('d1e2f3a4-0000-4000-8000-000000000001', 'superseded', 1));
+    await persistence.insert(write('d1e2f3a4-0000-4000-8000-000000000002', 'abandoned', 2));
+    await persistence.insert(write(INTENT_ID, 'queued', 3));
+
+    const check = await discardStaleSchema(engine, { sql: SCHEMA_SQL, version: 2 });
+
+    expect(check).toMatchObject({ discarded: true, intentCount: 1, quarantined: 0 });
+    expect(check.preservedIntents.map((it) => it.id)).toEqual([INTENT_ID]);
+    await engine.close();
+  });
+
   it('leaves a fresh DB and a same-version DB untouched', async () => {
     const engine = await openEngine({ dataDir: 'memory://' });
     expect(await discardStaleSchema(engine, { sql: SCHEMA_SQL, version: 1 })).toEqual({

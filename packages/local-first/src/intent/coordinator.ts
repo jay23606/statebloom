@@ -90,7 +90,8 @@ export interface WritePathCoordinator<V extends object> {
    */
   acknowledgeReject(intentId: IntentId): Promise<void>;
   /**
-   * Sync-back: adopt the authoritative row and GC any confirmed intent (handoff). A row whose
+   * Sync-back: adopt the authoritative row and GC any confirmed intent (handoff), then collect the
+   * log's other garbage as {@link gc} does. A row whose
    * `revision` is lower than the one already held for the entity is ignored, so delivery
    * need not be ordered per entity; a row at the same revision replaces the held one.
    */
@@ -102,7 +103,8 @@ export interface WritePathCoordinator<V extends object> {
    * looping `applySync` when reconciling more than one authoritative row from the same sync batch.
    * An entry older than the row held for its entity, in base or earlier in the batch, is ignored.
    * A delete entry drops the entity's base row, and when the batch ends with the entity deleted,
-   * its confirmed intents are collected, in memory and durably (see `syncBaseBatch`).
+   * its confirmed intents are collected, in memory and durably (see `syncBaseBatch`). The intents
+   * {@link gc} collects go in the same durable delete.
    */
   applySyncBatch(entries: ReadonlyArray<SyncBaseEntry<V>>): Promise<void>;
   /**
@@ -139,9 +141,9 @@ export interface WritePathCoordinator<V extends object> {
    *
    * - `'teardown'` (release: a workspace switch, an app dispose): every row is kept as it is, so the
    *   next boot of this workspace rehydrates the log and sends the unsent writes. That includes the
-   *   rows that are not unsent writes: a confirmed write still overlays until sync brings its
-   *   revision, a rejected one is a notice the user has not cleared, and superseded and abandoned rows
-   *   are collected by that boot's `gc`. Every write the submit port was handed (on the wire, or
+   * rows that are not unsent writes: a confirmed write still overlays until sync brings its
+   * revision, a rejected one is a notice the user has not cleared, and superseded and abandoned rows
+   * are deleted by that boot. Every write the submit port was handed (on the wire, or
    *   queued again after a transport failure or a `retry` verdict) keeps its `pending` row, and that
    *   boot sends it again by its intent id, which the server answers as the same write.
    * - `'revoked'` (discard: access was withdrawn): every row of the workspace is deleted, unsent
@@ -174,13 +176,21 @@ export interface WritePathCoordinator<V extends object> {
    * the flush goes on with the other entities' writes; that entity's later writes stay held. After a
    * `retry` verdict the intent waits out the verdict's delay, then the coordinator flushes it again;
    * a flush that runs before then does not send it. At the retry cap it is surfaced on `listRejects`.
+   *
+   * A flush that runs to its end then collects garbage as {@link gc} does.
    */
   flush(): Promise<void>;
   /**
    * Garbage-collect terminal/superseded intents that no longer overlay a projection: `superseded`,
    * `abandoned`, and `confirmed` at-or-below their entity's base revision. Prunes the in-memory log
-   * and persists the removal. Idempotent and a no-op when nothing is collectable, so it is safe to
-   * call on a bounded cadence rather than after every mutation.
+   * and deletes their `intents` rows. A write superseded by an emit that is still persisting stays
+   * until that emit has stored its replacement, since a failed emit queues it again. Never collects
+   * a `queued` or `pending` intent (a write the server has not answered, sent or not) or a
+   * `rejected` one (a conflict or reject still listed). Idempotent, and issues no delete when
+   * nothing is collectable.
+   *
+   * The coordinator runs this itself at the end of every `flush` and `applySyncBatch`, and
+   * `bootCoordinator` once at boot, so an application does not need to call it.
    */
   gc(): Promise<void>;
   /** True iff at least one conflict is currently surfaced. */
@@ -392,6 +402,9 @@ export function createWritePathCoordinator<V extends object>(
   // Intents whose emit has not finished persisting them. `flush` leaves them queued: if the
   // insert fails, `emit` rolls the intent back and rejects, so it must not be on the wire by then.
   const unpersisted = new Set<IntentId>();
+  // Each intent an emit that is still persisting has superseded, with the id of that emit's intent.
+  // A failed emit queues these writes again (`rollbackEmit`), so `gc` keeps them until it is stored.
+  const supersededByUnpersisted = new Map<IntentId, IntentId>();
   // Queued writes a flush skipped because an earlier write to their entity was still unsettled.
   // Whichever flush settles that write sends them, so a write held by an overlapping
   // flush is not stranded until some later `flush()` call.
@@ -415,7 +428,38 @@ export function createWritePathCoordinator<V extends object>(
     sampleQueued();
     const survivingIds = new Set(log.intents.map((it) => it.id));
     const collected = before.filter((it) => !survivingIds.has(it.id)).map((it) => it.id);
-    await persistence.remove(collected);
+    forgetIntents(collected);
+    await persistence.remove([...collected, ...dropGarbage()]);
+  }
+
+  // Drops the in-memory bookkeeping of intents that left the log. None of them has retry
+  // bookkeeping: a settle drops it, and a superseded intent never had any (see `emit`).
+  function forgetIntents(ids: ReadonlyArray<IntentId>): void {
+    for (const id of ids) {
+      intentTraces.delete(id);
+      heldWrites.delete(id);
+    }
+  }
+
+  // Removes what `collectGarbage` selects from the in-memory log, except a write superseded by an
+  // emit still persisting, and returns the ids for the caller to delete durably.
+  function dropGarbage(): ReadonlyArray<IntentId> {
+    const ids = collectGarbage(log).filter((id) => !supersededByUnpersisted.has(id));
+    if (ids.length === 0) return ids;
+    const idSet = new Set(ids);
+    forgetIntents(ids);
+    log = {
+      base: log.base,
+      intents: log.intents.filter((it) => !idSet.has(it.id)),
+      conflicts: log.conflicts,
+      rejects: log.rejects,
+    };
+    return ids;
+  }
+
+  async function gc(): Promise<void> {
+    const ids = dropGarbage();
+    if (ids.length > 0) await persistence.remove(ids);
   }
 
   // Drops every synced base row; intents are untouched. `createSyncBackSink` reaches it through
@@ -649,6 +693,7 @@ export function createWritePathCoordinator<V extends object>(
       }
     }
     if (answered) for (const it of thrown) countFailedAttempt(it, undefined);
+    await gc();
   }
 
   const coordinator: WritePathCoordinator<V> = {
@@ -761,7 +806,10 @@ export function createWritePathCoordinator<V extends object>(
       // A superseded intent never reaches `flush`'s settle path, so its trace goes here. It has no
       // retry bookkeeping to drop: only a write the port was handed counts failed attempts, and
       // such a write stays marked sent while queued, so `supersededBy` never selects it.
-      for (const it of superseded) intentTraces.delete(it.id);
+      for (const it of superseded) {
+        intentTraces.delete(it.id);
+        supersededByUnpersisted.set(it.id, created.id);
+      }
       unpersisted.add(created.id);
       // The span opens when the write's turn on the persist chain comes, so its `queuedMs` is the
       // wait behind the emits ahead of it.
@@ -789,6 +837,11 @@ export function createWritePathCoordinator<V extends object>(
             throw error;
           } finally {
             unpersisted.delete(created.id);
+            for (const it of superseded) {
+              if (supersededByUnpersisted.get(it.id) === created.id) {
+                supersededByUnpersisted.delete(it.id);
+              }
+            }
           }
         })
       );
@@ -856,24 +909,7 @@ export function createWritePathCoordinator<V extends object>(
       await onPersistChain(() => persistence.removeByWorkspace(evicted));
     },
 
-    async gc() {
-      const ids = collectGarbage(log);
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      // Retry bookkeeping is never left on a collectable intent: a settle drops it, and a
-      // superseded intent never had any (see `emit`).
-      for (const id of ids) {
-        intentTraces.delete(id);
-        heldWrites.delete(id);
-      }
-      log = {
-        base: log.base,
-        intents: log.intents.filter((it) => !idSet.has(it.id)),
-        conflicts: log.conflicts,
-        rejects: log.rejects,
-      };
-      await persistence.remove(ids);
-    },
+    gc,
   };
   syncedRowRemovers.set(coordinator, removeBaseRows);
   sampleQueued();
@@ -893,7 +929,7 @@ export function removeSyncedRows(coordinator: object): void {
 /**
  * Undo an emit whose durable half failed: drop the intent it appended and return the
  * writes it superseded to `queued`. Only an intent still `superseded` is restored; one that was
- * garbage-collected or evicted while the emit was persisting stays gone.
+ * evicted while the emit was persisting stays gone (`gc` keeps them while the emit persists).
  */
 function rollbackEmit<V extends object>(
   log: IntentLog<V>,

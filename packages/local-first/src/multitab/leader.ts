@@ -29,6 +29,12 @@
 // ack, a follower's emit is not acknowledged as `emitted`, and the next request runs. `dispose` and
 // `wipe` always reach the core; a rejected `wipe` is followed by a `dispose`, so the engine is
 // closed either way.
+//
+// A window request is latest-wins: a `setWindow` for a subscription whose previous `setWindow` is
+// still queued and not started replaces that one, in its place in the queue, so a fast scroll does
+// not leave a backlog of windowed queries nobody will see. Every other request keeps its place, in
+// the order it arrived; a `subscribe` or `unsubscribe` of the subscription ends the replacement, so
+// a window never moves across them.
 import type { BootTiming } from '../boot.js';
 import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
@@ -164,15 +170,33 @@ export function createLeader(deps: LeaderDeps): Leader {
       return false;
     }
   };
+  // Each subscription's queued `setWindow` that has not started, by prefixed subscription id. A
+  // later `setWindow` for it overwrites `req` instead of queueing a step of its own.
+  const queuedWindows = new Map<string, { req: StoreRequest }>();
   const enqueue = (from: string, req: StoreRequest): void => {
+    const slot = { req };
+    if (req.kind === 'setWindow') {
+      const waiting = queuedWindows.get(req.subscriptionId);
+      if (waiting !== undefined) {
+        waiting.req = req;
+        return;
+      }
+      queuedWindows.set(req.subscriptionId, slot);
+    } else if ('subscriptionId' in req) {
+      queuedWindows.delete(req.subscriptionId);
+    }
     q = q.then(async () => {
+      const started = slot.req;
+      if (started.kind === 'setWindow' && queuedWindows.get(started.subscriptionId) === slot) {
+        queuedWindows.delete(started.subscriptionId);
+      }
       if (ended) return;
-      const handled = await run(from, req);
+      const handled = await run(from, started);
       // A follower holds its emit until a core has handled it, to replay it to the next leader if
       // this one goes away first; this tells it to let go. An emit the core rejected is not acked:
       // the follower drops it on the rejection event instead.
-      if (handled && req.kind === 'emit' && from !== ownId) {
-        channel?.postMessage({ type: 'emitted', clientId: from, intentId: req.spec.id });
+      if (handled && started.kind === 'emit' && from !== ownId) {
+        channel?.postMessage({ type: 'emitted', clientId: from, intentId: started.spec.id });
       }
     });
   };
