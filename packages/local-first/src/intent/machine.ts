@@ -477,14 +477,23 @@ export function syncBase<V extends object>(
 }
 
 /** One authoritative row synced from a batch, as {@link syncBaseBatch} consumes it. */
-export interface SyncBaseEntry<V> {
+export interface SyncBaseRow<V> {
   readonly entityId: EntityId;
   readonly revision: number;
   readonly value: V;
 }
 
+/** The hard delete of an entity's row from the synced table, as {@link syncBaseBatch} consumes it. */
+export interface SyncBaseDelete {
+  readonly deleted: true;
+  readonly entityId: EntityId;
+}
+
+/** One change of a sync batch: a synced row, or the hard delete of one. */
+export type SyncBaseEntry<V> = SyncBaseRow<V> | SyncBaseDelete;
+
 /**
- * Sync a whole batch of authoritative base rows in one pass, then garbage-collect every confirmed
+ * Sync a whole batch of authoritative changes in one pass, then garbage-collect every confirmed
  * intent whose change is now reflected in base (the same handoff rule as {@link syncBase}, applied
  * per entry). The base map is copied once per batch, and that single draft copy is mutated for
  * every entry before the result is frozen back into the immutable log; N sequential `syncBase`
@@ -496,6 +505,13 @@ export interface SyncBaseEntry<V> {
  * stream event, an at-least-once replay, one batch carrying an entity newest-first), and adopting
  * it would regress base below the confirmed intents the GC below lets go. A row at the same
  * revision is a re-delivery and replaces the held one.
+ *
+ * Entries apply in order. A delete drops the entity's base row, so a row after it in the batch is
+ * adopted whatever its revision (the row was re-created). An entity whose last entry in the batch
+ * is a delete is gone from the server's feed: its `confirmed` intents are garbage-collected too,
+ * since the row that would let them go will not arrive, and a confirmed create would otherwise
+ * keep overlaying a row the server does not have. Its `queued` and `pending` intents stay: they
+ * are writes the server has not answered yet, and its answer decides them.
  */
 export function syncBaseBatch<V extends object>(
   log: IntentLog<V>,
@@ -517,8 +533,18 @@ export function syncBaseInto<V extends object>(
   entries: ReadonlyArray<SyncBaseEntry<V>>
 ): IntentLog<V> {
   const synced = new Set<EntityId>();
-  for (const { entityId, value, revision } of entries) {
+  const gone = new Set<EntityId>();
+  for (const entry of entries) {
+    const { entityId } = entry;
+    if ('deleted' in entry) {
+      base.delete(entityId);
+      synced.delete(entityId);
+      gone.add(entityId);
+      continue;
+    }
+    const { value, revision } = entry;
     assertStoredRevision(entityId, revision);
+    gone.delete(entityId);
     synced.add(entityId);
     const held = base.get(entityId);
     if (held !== undefined && revision < held.revision) continue;
@@ -527,6 +553,7 @@ export function syncBaseInto<V extends object>(
   // Every entity in the batch now holds its highest revision in `base`, so base and the GC gate
   // agree on one revision per entity.
   const intents = log.intents.filter((it) => {
+    if (gone.has(it.entityId)) return it.status !== 'confirmed';
     const revision = synced.has(it.entityId) ? base.get(it.entityId)?.revision : undefined;
     if (revision === undefined) return true;
     return !(

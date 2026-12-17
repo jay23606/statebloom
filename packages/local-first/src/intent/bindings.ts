@@ -23,7 +23,14 @@ import type { EntityId, WorkspaceId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
 import type { PgliteEngine } from '../engine.js';
 import type { RowChange, SyncSink } from '../sync/sync-source.js';
-import { createLog, requeue, type BaseRow, type IntentLog, type ServerResult } from './machine.js';
+import {
+  createLog,
+  requeue,
+  type BaseRow,
+  type IntentLog,
+  type ServerResult,
+  type SyncBaseEntry,
+} from './machine.js';
 import {
   createWritePathCoordinator,
   removeSyncedRows,
@@ -283,15 +290,18 @@ function syncableRow(
  * `applySyncBatch`: reconcile the overlay base to every upsert's synced value/revision in one call
  * and GC any confirmed intent whose serverRevision has now landed (the sync handoff, invariant
  * I5). The batch is then forwarded unchanged to the underlying sink, so the base store table
- * reconciles as it would without the wrapper. A hard delete of an overlaid row drops the
- * coordinator's base row for it,
- * so that map does not keep every row ever synced; an upsert earlier in the batch than the entity's
- * delete is not adopted, one after it is. Other tables pass straight through. The overlaid table
- * is the caller's to name (`overlayTable`).
+ * reconciles as it would without the wrapper. A hard delete of an overlaid row is handed on in
+ * batch order too: it drops the coordinator's base row for it, so that map does not keep every row
+ * ever synced, and an entity the batch leaves deleted loses its confirmed intents, durably (a
+ * confirmed create whose row the feed never delivers would otherwise overlay a row the server does
+ * not have); an upsert earlier in the batch than the entity's delete is not adopted, one after it
+ * is. A `reset` drops every base row and collects no intent: the snapshot after it may continue in
+ * later batches, so an entity missing from this one may still arrive. Other tables pass straight
+ * through. The overlaid table is the caller's to name (`overlayTable`).
  *
- * Every upsert in the batch is collected and `applySyncBatch` is called once, so the whole batch
- * reconciles against a single copy of the base map. Applying row by row would copy the full base
- * map per row: O(current base size) per row, O(n²) to ingest a table of n rows.
+ * Every upsert and delete in the batch is collected and `applySyncBatch` is called once, so the
+ * whole batch reconciles against a single copy of the base map. Applying row by row would copy the
+ * full base map per row: O(current base size) per row, O(n²) to ingest a table of n rows.
  */
 export function createSyncBackSink<V extends object>(
   base: SyncSink,
@@ -310,32 +320,29 @@ export function createSyncBackSink<V extends object>(
       // the handoff, preserving I1/I5 (no flicker).
       await base.applyChanges(table, changes);
       if (table === overlayTable) {
-        // Batch index of each entity's last delete: the entity ends the batch deleted
-        // unless an upsert follows it, as when a row is re-created.
-        const lastDelete = new Map<string, number>();
         // A `reset` empties the store table, so rows before the last one are gone and the
         // coordinator base drops them too; only what follows it is adopted.
         const lastReset = changes.findLastIndex((change) => change.op === 'reset');
         if (lastReset >= 0) removeSyncedRows(coordinator, 'all');
-        changes.forEach((change, index) => {
-          if (index < lastReset) return;
-          const id = change.op === 'delete' ? change.key[idColumn] : undefined;
-          if (typeof id === 'string') lastDelete.set(id, index);
-        });
-        if (lastDelete.size > 0) {
-          removeSyncedRows(coordinator, [...lastDelete.keys()] as EntityId[]);
-        }
         let unusable = 0;
-        const entries = changes.flatMap((change, index) => {
+        const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
           if (index < lastReset) return [];
+          if (change.op === 'delete') {
+            const id = change.key[idColumn];
+            return typeof id === 'string' ? [{ entityId: id as EntityId, deleted: true }] : [];
+          }
           const synced = syncableRow(change, idColumn, revisionColumn);
           if (synced === undefined) {
             if (change.op === 'upsert') unusable += 1;
             return [];
           }
-          const id = synced.row[idColumn] as EntityId;
-          if ((lastDelete.get(id) ?? -1) > index) return [];
-          return [{ entityId: id, value: synced.row as unknown as V, revision: synced.revision }];
+          return [
+            {
+              entityId: synced.row[idColumn] as EntityId,
+              value: synced.row as unknown as V,
+              revision: synced.revision,
+            },
+          ];
         });
         if (unusable > 0) {
           console.warn(

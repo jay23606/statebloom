@@ -80,6 +80,8 @@ export interface WritePathCoordinator<V extends object> {
    * `syncBaseBatch`'s doc comment in machine.ts for why that matters at volume). Prefer this over
    * looping `applySync` when reconciling more than one authoritative row from the same sync batch.
    * An entry older than the row held for its entity, in base or earlier in the batch, is ignored.
+   * A delete entry drops the entity's base row, and when the batch ends with the entity deleted,
+   * its confirmed intents are collected, in memory and durably (see `syncBaseBatch`).
    */
   applySyncBatch(entries: ReadonlyArray<SyncBaseEntry<V>>): Promise<void>;
   /**
@@ -321,10 +323,10 @@ export function createWritePathCoordinator<V extends object>(
     await persistence.remove(collected);
   }
 
-  // A hard delete of synced rows: their base rows go, so the map does not keep every row
-  // the session ever synced. Reached from `createSyncBackSink` through `removeSyncedRows`.
-  // `'all'` is a snapshot `reset`: every synced row is dropped, and the batch re-adds the rows the
-  // new snapshot delivers. Intents are untouched either way.
+  // Drops synced base rows; intents are untouched either way. `createSyncBackSink` reaches it
+  // through `removeSyncedRows` for a snapshot `reset` (`'all'`): every synced row is dropped, and
+  // the batch re-adds the rows the new snapshot delivers. A hard delete reaches `applySyncBatch`
+  // instead, which also collects the entity's confirmed intents.
   function removeBaseRows(entityIds: ReadonlyArray<EntityId> | 'all'): void {
     if (entityIds === 'all') {
       if (log.base.size === 0) return;
@@ -690,9 +692,9 @@ export function createWritePathCoordinator<V extends object>(
 }
 
 /**
- * Drop the base rows of entities whose synced row was hard-deleted, so the coordinator's
- * base map does not keep every row the session ever synced. Kernel-internal (not exported from the
- * package): `createSyncBackSink` forwards an overlay table's deletes here. A no-op for an object
+ * Drop synced base rows from the coordinator's base map without touching intents. Kernel-internal
+ * (not exported from the package): `createSyncBackSink` forwards an overlay table's `reset` here
+ * as `'all'`; its hard deletes go to `applySyncBatch`. A no-op for an object
  * `createWritePathCoordinator` did not build, such as a test double of `applySyncBatch`.
  */
 export function removeSyncedRows(

@@ -7,7 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asEntityId, asIntentId } from '@statebloom/core';
-import { StoreOwnerError } from '@statebloom/local-first';
+import { createSyncBackSink, StoreOwnerError } from '@statebloom/local-first';
 import { openEngine, type PgliteEngine } from '@statebloom/local-first/internal';
 import { bootFailureNotice, createBookmarkIntent, renameBookmarkIntent } from './bookmark-app';
 import { createReferenceConsumer, type ReferenceConsumer } from './bookmark-host';
@@ -313,6 +313,51 @@ describe('reference consumer: a write whose response was lost', () => {
     ]);
     expect(app.coordinator.hasConflict()).toBe(false);
     expect(server.head(B1)).toMatchObject({ rev: 3, record: { title: 'Second' } });
+  });
+});
+
+describe('reference consumer: an acknowledged create the feed deletes before delivering it', () => {
+  let engine: PgliteEngine | undefined;
+  afterEach(async () => {
+    await engine?.close();
+    engine = undefined;
+  });
+
+  it('stops showing the row, in the overlay, in the log and after a reload', async () => {
+    engine = await openEngine({ dataDir: 'memory://' });
+    const store: PgliteEngine = { ...engine, close: async () => {} };
+    const server = createFakeBookmarkServer();
+    const boot = () =>
+      createReferenceConsumer({ engine: store, send: server.send, userId: USER, workspaceId: WS });
+    const app = await boot();
+    await app.coordinator.emit(
+      createBookmarkIntent({
+        id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
+        bookmarkId: asEntityId(B1),
+        workspaceId: WS,
+        folderId: FOLDER,
+        title: 'Moved away',
+        url: 'https://example.test/moved',
+        sortOrder: 0,
+        ts: 1,
+      })
+    );
+    await app.coordinator.flush();
+    expect(app.coordinator.snapshot().intents.map((it) => it.status)).toEqual(['confirmed']);
+    const query = { workspaceId: WS, folderId: FOLDER };
+    expect((await app.queryBookmarks(query)).rows).toMatchObject([{ id: B1, optimistic: true }]);
+
+    // The feed's hard delete of the row, through the public sync-back sink.
+    const feed = createSyncBackSink({ applyChanges: async () => {} }, app.coordinator, {
+      overlayTable: 'bookmarks',
+    });
+    await feed.applyChanges('bookmarks', [{ op: 'delete', key: { id: B1 } }]);
+
+    expect((await app.queryBookmarks(query)).rows).toEqual([]);
+    expect(app.coordinator.snapshot().intents).toEqual([]);
+    const reloaded = await boot();
+    expect(reloaded.coordinator.snapshot().intents).toEqual([]);
+    expect((await reloaded.queryBookmarks(query)).rows).toEqual([]);
   });
 });
 

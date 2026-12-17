@@ -1224,6 +1224,69 @@ describe('syncBaseBatch and rows that arrive out of revision order', () => {
   });
 });
 
+// A hard delete in the feed means the row is gone: the base row goes, and so does every confirmed
+// intent of the entity, whose handoff row will never arrive. Writes the server has not answered stay.
+describe('syncBaseBatch and a hard delete', () => {
+  /** A confirmed create of A (no base yet), a confirmed edit of B, and a queued edit of B. */
+  const log = (): IntentLog<Task> => {
+    let next = createLog<Task>({ B: { value: { status: 'todo' }, revision: 1 } });
+    const write = (id: string, entityId: typeof A, expectedRevision: number, ts: number) => {
+      next = createIntent(next, {
+        id: asIntentId(id),
+        entityId,
+        change: { status: id },
+        expectedRevision,
+        auditLabel: 'task.status.update',
+        ts,
+      });
+    };
+    write('createA', A, 0, 1);
+    write('editB', B, 1, 2);
+    next = submit(submit(next, asIntentId('createA')), asIntentId('editB'));
+    next = applyServerResult(next, asIntentId('createA'), {
+      type: 'ack',
+      serverRevision: 1,
+      rebaseSiblings: true,
+    });
+    next = applyServerResult(next, asIntentId('editB'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
+    write('queuedB', B, 2, 3);
+    return next;
+  };
+  const ids = (l: IntentLog<Task>) => l.intents.map((it) => it.id);
+
+  it('collects the confirmed intents of a deleted entity, with or without a base row', () => {
+    const synced = syncBaseBatch(log(), [
+      { entityId: A, deleted: true },
+      { entityId: B, deleted: true },
+    ]);
+    expect(ids(synced)).toEqual(['queuedB']);
+    expect(synced.base.has(B)).toBe(false);
+    expect(project(synced, A)).toBeUndefined();
+  });
+
+  it('a row after the delete re-creates the entity and the usual handoff applies', () => {
+    const synced = syncBaseBatch(log(), [
+      { entityId: A, deleted: true },
+      { entityId: A, value: { status: 'createA' }, revision: 1 },
+      { entityId: B, value: { status: 'editB' }, revision: 2 },
+      { entityId: B, deleted: true },
+    ]);
+    expect(ids(synced)).toEqual(['queuedB']);
+    expect(synced.base.get(A)?.revision).toBe(1);
+
+    const recreated = syncBaseBatch(log(), [
+      { entityId: A, deleted: true },
+      { entityId: A, value: { status: 'recreated' }, revision: 1 },
+    ]);
+    expect(recreated.base.get(A)?.revision).toBe(1);
+    expect(ids(recreated)).toEqual(['editB', 'queuedB']);
+  });
+});
+
 // A write to an entity whose insert (`expectedRevision` 0, no base) the server has not acknowledged
 // has no row to land on. It must neither replace the insert (a queued create + update would become
 // a lone PATCH of a missing task) nor be sent before it, and if the insert is refused it must be

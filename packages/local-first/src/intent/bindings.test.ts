@@ -22,7 +22,7 @@ import {
   type MutationResponse,
   type MutationSender,
 } from './bindings.js';
-import { createLog } from './machine.js';
+import { createLog, type ServerResult, type SyncBaseEntry } from './machine.js';
 import type { IntentPersistence } from './store.js';
 import { createPgliteIntentPersistence, loadConflicts, loadRejects } from './store.js';
 
@@ -37,19 +37,24 @@ const OTHER = '55555555-5555-1555-8555-555555555555';
 
 // Mirrors the host app's fakeCoordinator() helper; kept local since
 // test helpers do not cross package boundaries. The coordinator is called once per batch
-// (applySyncBatch); the fake flattens each batch's entries into `calls` so the assertions below
-// can read them per row.
+// (applySyncBatch); the fake flattens each batch's rows into `calls` and its deletes into
+// `deleted` so the assertions below can read them per entry.
 function fakeCoordinator(): {
   calls: Array<{ entityId: string; revision: number; value: unknown }>;
   coordinator: Pick<WritePathCoordinator<Task>, 'applySyncBatch'>;
+  deleted: string[];
 } {
   const calls: Array<{ entityId: string; revision: number; value: unknown }> = [];
+  const deleted: string[] = [];
   return {
     calls,
+    deleted,
     coordinator: {
-      applySyncBatch: vi.fn(async (entries) => {
-        for (const { entityId, value, revision } of entries) {
-          calls.push({ entityId, value, revision });
+      applySyncBatch: vi.fn(async (entries: ReadonlyArray<SyncBaseEntry<Task>>) => {
+        for (const entry of entries) {
+          if ('deleted' in entry) deleted.push(entry.entityId);
+          else
+            calls.push({ entityId: entry.entityId, value: entry.value, revision: entry.revision });
         }
       }),
     },
@@ -373,7 +378,7 @@ describe('createSyncBackSinks', () => {
     expect(baseOrder).toBeLessThan(tasksOrder);
   });
 
-  it('ignores deletes for every entry, mirroring the single-entity behavior', async () => {
+  it("hands each table's deletes to its own entry only, as rows are", async () => {
     const tasks = fakeCoordinator();
     const comments = fakeCoordinator();
     const base: SyncSink = { applyChanges: vi.fn(async () => {}) };
@@ -388,6 +393,8 @@ describe('createSyncBackSinks', () => {
 
     expect(tasks.calls).toEqual([]);
     expect(comments.calls).toEqual([]);
+    expect(tasks.deleted).toEqual([TASK]);
+    expect(comments.deleted).toEqual([COMMENT]);
     expect(base.applyChanges).toHaveBeenCalledTimes(2);
   });
 
@@ -917,6 +924,9 @@ describe('createSyncBackSink reset handling against a real coordinator', () => {
     expect(baseIds(coordinator)).toEqual(['A']);
   });
 
+  // A reset is followed by a snapshot, and nothing in the feed marks where that snapshot ends: it
+  // may continue in later batches. An entity this batch does not carry may still arrive, so a
+  // reset alone collects no intent; a hard delete does (see the suite below).
   it('a confirmed intent for a dropped entity survives the reset', async () => {
     const { coordinator, sink } = setup();
     await sink.applyChanges('tasks', [{ op: 'upsert', row: row('A', 1) }]);
@@ -933,6 +943,88 @@ describe('createSyncBackSink reset handling against a real coordinator', () => {
     await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row('B', 1) }]);
     expect(baseIds(coordinator)).toEqual(['B']);
     expect(coordinator.snapshot().intents.map((i) => i.status)).toEqual(['confirmed']);
+  });
+});
+
+// The server acknowledged a create, then the row left the feed (deleted, or moved out of scope)
+// before it was delivered. Nothing would bring the row that lets the confirmed intent go, so the
+// delete does.
+describe('createSyncBackSink and a hard delete of an entity with confirmed intents', () => {
+  const NEW = asEntityId(TASK);
+  const create = (id: typeof CREATE_ID) => ({
+    id,
+    entityId: NEW,
+    change: { status: 'open', title: 'new' },
+    expectedRevision: 0,
+    auditLabel: 'task.create',
+    ts: 1,
+  });
+  const noopBase: SyncSink = { applyChanges: async () => {} };
+  const durableIds = async (engine: PgliteEngine) =>
+    (await engine.query<{ id: string }>('SELECT id FROM intents ORDER BY id')).rows.map(
+      (r) => r.id
+    );
+
+  async function setup(submit: IntentSubmitPort<Task>) {
+    const engine = await intentsEngine();
+    const coordinator = createWritePathCoordinator<Task>({
+      workspaceId: WS,
+      persistence: createPgliteIntentPersistence<Task>(engine, WS),
+      submit,
+    });
+    const sink = createSyncBackSink<Task>(noopBase, coordinator, { overlayTable: 'tasks' });
+    return { coordinator, engine, sink };
+  }
+
+  it('collects a confirmed create whose row never synced, in memory and durably', async () => {
+    const { coordinator, engine, sink } = await setup({
+      submit: async () => ({ type: 'ack', serverRevision: 1, rebaseSiblings: true }),
+    });
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+    expect(coordinator.project(NEW)?.value.title).toBe('new');
+
+    await sink.applyChanges('tasks', [{ op: 'delete', key: { id: TASK } }]);
+
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(coordinator.project(NEW)).toBeUndefined();
+    expect(await durableIds(engine)).toEqual([]);
+  });
+
+  it('keeps a confirmed create when the batch re-creates the row after the delete', async () => {
+    const { coordinator, engine, sink } = await setup({
+      submit: async () => ({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+    });
+    await coordinator.emit(create(CREATE_ID));
+    await coordinator.flush();
+
+    await sink.applyChanges('tasks', [
+      { op: 'delete', key: { id: TASK } },
+      { op: 'upsert', row: { id: TASK, revision: 1, status: 'open', title: 'older' } },
+    ]);
+
+    expect(coordinator.snapshot().intents.map((it) => it.status)).toEqual(['confirmed']);
+    expect(await durableIds(engine)).toEqual([CREATE_ID]);
+  });
+
+  it('leaves a create the server has not answered: queued, or pending on the wire', async () => {
+    const held = Promise.withResolvers<ServerResult<Task>>();
+    const { coordinator, engine, sink } = await setup({ submit: () => held.promise });
+    const statuses = () => coordinator.snapshot().intents.map((it) => it.status);
+    const deleteRow = () => sink.applyChanges('tasks', [{ op: 'delete', key: { id: TASK } }]);
+    await coordinator.emit(create(CREATE_ID));
+    await deleteRow();
+    expect(statuses()).toEqual(['queued']);
+
+    const flushing = coordinator.flush();
+    await vi.waitFor(() => expect(statuses()).toEqual(['pending']));
+    await deleteRow();
+    expect(statuses()).toEqual(['pending']);
+
+    held.resolve({ type: 'reject' });
+    await flushing;
+    expect(coordinator.listRejects().map((r) => r.intentId)).toEqual([CREATE_ID]);
+    expect(await durableIds(engine)).toEqual([CREATE_ID]);
   });
 });
 

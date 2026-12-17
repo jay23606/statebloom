@@ -253,6 +253,13 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   a write produced, also when it answers a replayed `intent_id`.
 - Synced rows are authoritative: an upsert from the sync feed replaces the base row, and an intent
   stops overlaying once the base reaches its revision (`intent/machine.test.ts`, "I1/I5").
+- A hard `delete` of a row in the sync feed, through `createSyncBackSink`, also removes the
+  entity's `confirmed` intents from the log and from `intents`, so an acknowledged create whose
+  row was deleted or left the synced scope before it was delivered stops showing. Writes the
+  server has not answered (`queued`, `pending`) stay and are decided by its answer
+  (`intent/bindings.test.ts`, "collects a confirmed create whose row never synced, in memory and
+  durably"; `examples/reference-consumer`, "stops showing the row, in the overlay, in the log and
+  after a reload").
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
   `idColumn` and `revisionColumn` (defaults `'id'` and `'revision'`). Pass the same names as the
   table's `EntityOverlayDescriptor`, one pair per `SyncBackSinkEntry`; an upsert without a string
@@ -346,6 +353,11 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `intent_id`.
 - No server is provided, so there is no reference implementation of the revision check in this
   package.
+- A `reset` collects no intent. The feed does not mark where the snapshot after a reset ends, so a
+  row missing from the batch that carries the reset may still arrive in a later one. A confirmed
+  create whose row a snapshot omits, with no `delete` for it, keeps showing until its workspace is
+  evicted or the store wiped; so does one whose `delete` arrived while the create was still in
+  flight.
 
 ## What this package does _not_ do
 
