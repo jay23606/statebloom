@@ -22,10 +22,22 @@
 // answered by that leader instead. A follower boot of another user with `takeOver` is answered with
 // a wipe instead of a refusal: the leader wipes the store, every other tab closes, and the lock
 // passes on, so the taking-over tab boots the emptied store when it leads.
+//
+// A rejected request: the core's `handle` may reject. The leader hands every request to the core
+// in one queue, and a rejection never stops it: the tab that sent the request gets an `error` of
+// fixed text naming the request's kind (`rejectionEvent`), a sync with a `syncId` gets a failed
+// ack, a follower's emit is not acknowledged as `emitted`, and the next request runs. `dispose` and
+// `wipe` always reach the core; a rejected `wipe` is followed by a `dispose`, so the engine is
+// closed either way.
 import type { BootTiming } from '../boot.js';
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
-import { OWNER_ERROR_EVENT, STORE_OWNER_FAILURE, WIPED_ERROR_EVENT } from '../store-owner.js';
+import {
+  OWNER_ERROR_EVENT,
+  STORE_OWNER_FAILURE,
+  WIPE_FAILURE,
+  WIPED_ERROR_EVENT,
+} from '../store-owner.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 import { prefixSub, splitSub } from './protocol.js';
 
@@ -39,6 +51,35 @@ const BOOT_THREW_EVENT: StoreEvent = {
   message: '[store] the store core failed to boot',
 };
 
+/**
+ * `context.failure` of an `error` event: the store core rejected a request the tab sent, and did
+ * not finish handling it. `context.request` is the request's kind, and for an `emit`,
+ * `context.intentId` is the intent's id: that write was not accepted, and no tab replays it.
+ */
+export const REQUEST_FAILURE = 'request';
+
+// The `error` the tab that sent `req` receives when the core rejects it. The text is fixed: the
+// thrown error's message may quote user data, so it never leaves this worker.
+function rejectionEvent(req: StoreRequest): StoreEvent {
+  if (req.kind === 'boot') return BOOT_THREW_EVENT;
+  if (req.kind === 'wipe') {
+    return {
+      kind: 'error',
+      message: '[store] the store core failed to wipe the store',
+      context: { failure: WIPE_FAILURE, request: req.kind },
+    };
+  }
+  return {
+    kind: 'error',
+    message: '[store] the store core failed to handle a request',
+    context:
+      req.kind === 'emit'
+        ? { failure: REQUEST_FAILURE, request: req.kind, intentId: req.spec.id }
+        : { failure: REQUEST_FAILURE, request: req.kind },
+  };
+}
+const SYNC_REJECTED = 'the store core failed to apply this batch';
+
 type BootRequest = Extract<StoreRequest, { kind: 'boot' }>;
 
 export interface LeaderDeps {
@@ -51,8 +92,8 @@ export interface LeaderDeps {
   locks?: LockManagerLike | undefined;
   /**
    * Called once the leader has stopped serving: its own boot was refused because the store belongs
-   * to another user, or a `wipe` was handled. Every request after that is dropped; the runtime
-   * gives up the election lock.
+   * to another user, or a `wipe` was handled (whether the core handled or rejected it). Every
+   * request after that is dropped; the runtime gives up the election lock.
    */
   onEnd?: () => void;
 }
@@ -89,7 +130,7 @@ export function createLeader(deps: LeaderDeps): Leader {
     else channel?.postMessage({ type: 'event', clientId: target, event });
   };
 
-  const core = createCore((event) => {
+  const deliver = (event: StoreEvent): void => {
     if (event.kind === 'delta') {
       const split = splitSub(event.subscriptionId);
       if (split) sendToClient(split.clientId, { ...event, subscriptionId: split.localId });
@@ -106,27 +147,37 @@ export function createLeader(deps: LeaderDeps): Leader {
       if (event.kind === 'ready') settleOwnBoot('ready', undefined);
       else if (event.kind === 'error') settleOwnBoot('failed', event);
     }
-  });
+  };
+  const core = createCore(deliver);
 
+  // Every step on `q` resolves, so one request's rejection never keeps a later one from the core.
   let q: Promise<void> = Promise.resolve();
+  // Hands `req` from tab `from` to the core and resolves whether the core handled it. A rejection
+  // is reported to that tab, as an event the core could have emitted: so a rejected own boot
+  // answers the waiting followers too, as a boot `error` does.
+  const run = async (from: string, req: StoreRequest): Promise<boolean> => {
+    activeClientId = from;
+    try {
+      await core.handle(req);
+      return true;
+    } catch (error) {
+      // The thrown error stays in this worker's console; the tab gets fixed text.
+      console.error(`[multitab] the store core rejected a ${req.kind} request:`, error);
+      deliver(rejectionEvent(req));
+      if (req.kind === 'sync' && req.syncId !== undefined) {
+        deliver({ kind: 'synced', syncId: req.syncId, error: SYNC_REJECTED });
+      }
+      return false;
+    }
+  };
   const enqueue = (from: string, req: StoreRequest): void => {
     q = q.then(async () => {
       if (ended) return;
-      activeClientId = from;
-      try {
-        await core.handle(req);
-      } catch (error) {
-        // A core that throws on boot instead of reporting an `error` would leave this tab and every
-        // waiting follower without an answer to their boot. The queue still stops as before.
-        if (req.kind === 'boot' && ownBoot === 'pending') {
-          emitToTab(BOOT_THREW_EVENT);
-          settleOwnBoot('failed', BOOT_THREW_EVENT);
-        }
-        throw error;
-      }
+      const handled = await run(from, req);
       // A follower holds its emit until a core has handled it, to replay it to the next leader if
-      // this one goes away first; this tells it to let go.
-      if (req.kind === 'emit' && from !== ownId) {
+      // this one goes away first; this tells it to let go. An emit the core rejected is not acked:
+      // the follower drops it on the rejection event instead.
+      if (handled && req.kind === 'emit' && from !== ownId) {
         channel?.postMessage({ type: 'emitted', clientId: from, intentId: req.spec.id });
       }
     });
@@ -205,9 +256,8 @@ export function createLeader(deps: LeaderDeps): Leader {
       // waiting followers send their boot again to the next leader.
       ownBoot = 'failed';
       end();
-      q = q.then(() => {
-        activeClientId = ownId;
-        return core.handle({ kind: 'dispose' });
+      q = q.then(async () => {
+        await run(ownId, { kind: 'dispose' });
       });
       return;
     }
@@ -219,21 +269,19 @@ export function createLeader(deps: LeaderDeps): Leader {
   }
 
   // A wipe is never skipped, whoever is attached: it runs after every request queued before it,
-  // then every other tab is told the store is gone and the leader stops serving.
+  // then every other tab is told the store is gone and the leader stops serving. A wipe the core
+  // rejected may have left the engine open, so the core then disposes of it, which also answers the
+  // tab that asked with `closed`.
   function wipe(from: string, req: StoreRequest): void {
     closing = true;
     q = q.then(async () => {
-      activeClientId = from;
-      try {
-        await core.handle(req);
-      } finally {
-        channel?.postMessage({ type: 'wiped', clientId: from });
-        if (from !== ownId) {
-          emitToTab(WIPED_ERROR_EVENT);
-          emitToTab({ kind: 'closed' });
-        }
-        end();
+      if (!(await run(from, req))) await run(from, { kind: 'dispose' });
+      channel?.postMessage({ type: 'wiped', clientId: from });
+      if (from !== ownId) {
+        emitToTab(WIPED_ERROR_EVENT);
+        emitToTab({ kind: 'closed' });
       }
+      end();
     });
   }
 
@@ -316,8 +364,7 @@ export function createLeader(deps: LeaderDeps): Leader {
       clearInterval(probeTimer);
       probeTimer = undefined;
       await q;
-      activeClientId = ownId;
-      await core.handle({ kind: 'dispose' });
+      await run(ownId, { kind: 'dispose' });
     },
   };
 }

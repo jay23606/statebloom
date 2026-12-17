@@ -2,7 +2,7 @@
 // forwarded to the old leader and not yet seen acked can no longer be acked by anyone, so the
 // promoted tab must fail it rather than leave the tab's applyChanges waiting forever.
 import { asWorkspaceId } from '@statebloom/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
 import type { LockManagerLike } from './protocol.js';
 import { createMultiTabRuntime } from './runtime.js';
@@ -86,11 +86,13 @@ describe('createMultiTabRuntime promotion while the old leader went silent', () 
     };
   }
 
+  /** Records every request; rejects each of kind `rejects`, as a core whose write fails does. */
   const recordingCore =
-    (handled: StoreRequest[]) =>
+    (handled: StoreRequest[], rejects?: StoreRequest['kind']) =>
     (emit: (event: StoreEvent) => void): StoreCore => ({
       async handle(req) {
         handled.push(req);
+        if (req.kind === rejects) throw new Error('QuotaExceededError: IndexedDB write failed');
         if (req.kind === 'boot')
           emit({ kind: 'ready', timing: { phases: {}, totalMs: 0 }, warm: false });
       },
@@ -104,30 +106,33 @@ describe('createMultiTabRuntime promotion while the old leader went silent', () 
     workspaceId: asWorkspaceId('7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b'),
   };
 
-  /** Tab A leads, tab B follows; `kill` silences A's channel and hands the lock to B. */
-  async function twoTabs() {
+  /** Tab A leads, tab B follows; `kill` silences A's channel and hands the lock to B. A's core
+   *  rejects every request of kind `rejectsInA`. */
+  async function twoTabs(rejectsInA?: StoreRequest['kind']) {
     const bus = createChannelBus();
     const locks = manualLocks();
     const handledA: StoreRequest[] = [];
     const handledB: StoreRequest[] = [];
+    const eventsB: StoreEvent[] = [];
     const channelA = bus.open();
     createMultiTabRuntime({
       channel: channelA,
       dataDir: 'idb://notes',
       locks,
       emitToTab: () => {},
-      createCore: recordingCore(handledA),
+      createCore: recordingCore(handledA, rejectsInA),
     }).handleTabRequest(BOOT);
     const tabB = createMultiTabRuntime({
       channel: bus.open(),
       dataDir: 'idb://notes',
       locks,
-      emitToTab: () => {},
+      emitToTab: (e) => eventsB.push(e),
       createCore: recordingCore(handledB),
     });
     tabB.handleTabRequest(BOOT);
     await waitFor(() => false, 5);
     return {
+      eventsB,
       handledA,
       handledB,
       tabB,
@@ -161,6 +166,40 @@ describe('createMultiTabRuntime promotion while the old leader went silent', () 
     expect(tabs.handledB.map((r) => r.kind)).toContain('boot');
     expect(tabs.handledA.filter((r) => r.kind === 'emit')).toHaveLength(0);
     expect(tabs.handledB.filter((r) => r.kind === 'emit')).toEqual([emit]);
+  });
+
+  it("a follower emit the leader's core rejected is reported to its tab and not replayed to the next leader", async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const emit = (id: string): StoreRequest => ({
+      kind: 'emit',
+      spec: {
+        id,
+        entityId: '5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c',
+        change: { title: 'typed in tab B' },
+        expectedRevision: 3,
+        auditLabel: 'note.title.update',
+        ts: 1,
+      },
+    });
+    const tabs = await twoTabs('emit');
+    tabs.tabB.handleTabRequest(emit('rejected-1'));
+    await waitFor(() => tabs.eventsB.some((e) => e.kind === 'error'));
+    tabs.kill();
+    tabs.tabB.handleTabRequest(emit('unsent-2')); // relayed to the dead leader
+    tabs.promote();
+    await waitFor(() => tabs.handledB.some((r) => r.kind === 'emit'));
+    await waitFor(() => false, 5);
+
+    expect(tabs.handledA.filter((r) => r.kind === 'emit')).toEqual([emit('rejected-1')]);
+    expect(tabs.eventsB.filter((e) => e.kind === 'error')).toEqual([
+      {
+        kind: 'error',
+        message: '[store] the store core failed to handle a request',
+        context: { failure: 'request', request: 'emit', intentId: 'rejected-1' },
+      },
+    ]);
+    expect(tabs.handledB.filter((r) => r.kind === 'emit')).toEqual([emit('unsent-2')]);
+    errors.mockRestore();
   });
 
   it('replays a subscription with the params it was made with, then its window', async () => {

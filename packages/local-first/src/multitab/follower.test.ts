@@ -164,4 +164,33 @@ describe('createFollower emits across a leader change', () => {
     expect(forwarded).toEqual(['i1', 'i2', 'i2']);
     expect(follower.unackedEmits()).toEqual([EMIT('i2')]);
   });
+
+  it('drops an emit the leader reports rejected, tells its tab and never re-sends it', () => {
+    const posted: ChannelMessage[] = [];
+    const channel: ChannelLike = {
+      close() {},
+      onmessage: null,
+      postMessage: (m) => posted.push(m),
+    };
+    const tab: StoreEvent[] = [];
+    const follower = createFollower({ channel, clientId: 'tab-b', emitToTab: (e) => tab.push(e) });
+    follower.onChannelMessage({ epoch: 1, type: 'leader-announce' });
+
+    follower.handleTabRequest(EMIT('i1'));
+    follower.handleTabRequest(EMIT('i2'));
+    const rejected: StoreEvent = {
+      kind: 'error',
+      message: '[store] the store core failed to handle a request',
+      context: { failure: 'request', request: 'emit', intentId: 'i1' },
+    };
+    follower.onChannelMessage({ clientId: 'tab-b', event: rejected, type: 'event' });
+    follower.onChannelMessage({ epoch: 2, type: 'leader-announce' });
+
+    expect(tab).toEqual([rejected]);
+    const forwarded = posted.flatMap((m) =>
+      m.type === 'req' && m.req.kind === 'emit' ? [m.req.spec.id] : []
+    );
+    expect(forwarded).toEqual(['i1', 'i2', 'i2']);
+    expect(follower.unackedEmits()).toEqual([EMIT('i2')]);
+  });
 });

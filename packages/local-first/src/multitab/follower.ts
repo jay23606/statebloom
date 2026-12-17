@@ -5,6 +5,12 @@
 // already be applied. Given a lock manager, it holds its liveness lock for its lifetime and names it
 // in `hello` (the rule is in `protocol.ts`).
 //
+// An emit the leader's core rejected is dropped from what is held for replay, and its rejection
+// event goes on to the tab: as in a single tab, where the coordinator rolls back an emit whose
+// persistence failed, that write was not accepted. Replaying it to a next leader would apply a
+// write the tab was told failed, or fail again on every leader. The tab learns which write it was
+// from the event's `context.intentId`, and emitting it again is the application's choice.
+//
 // Boot: the tab's `boot` is sent to each leader this follower sees, which answers it with `ready`
 // or, when the tab's user is not the store's, the owner error; the tab's boot settles on the first
 // answer. A refused tab stops (`onEnd`). So does every tab once a leader reports a wipe, after
@@ -12,6 +18,7 @@
 // exception is a tab whose `takeOver` boot caused the wipe: it waits for the next leader.
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT } from '../store-owner.js';
+import { REQUEST_FAILURE } from './leader.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 
 const LEADER_REPLACED = 'the store leader changed before this sync was acknowledged';
@@ -215,6 +222,10 @@ export function createFollower(deps: FollowerDeps): Follower {
       } else if (msg.type === 'event' && msg.clientId === ownId) {
         const { event } = msg;
         if (event.kind === 'synced') inFlightSyncs.delete(event.syncId);
+        if (event.kind === 'error' && event.context?.['failure'] === REQUEST_FAILURE) {
+          const intentId = event.context['intentId'];
+          if (typeof intentId === 'string') unackedEmits.delete(intentId);
+        }
         if (event.kind === 'ready') {
           // A later leader answers the boot again; the tab booted once.
           if (!bootPending) return;

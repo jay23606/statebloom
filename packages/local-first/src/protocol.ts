@@ -175,7 +175,8 @@ export const storeEventSchema = z.discriminatedUnion('kind', [
   // itself, and consumers that ignore it are unaffected. `context.failure` is `'store-owner'` for a
   // boot or `setAuth` refused because the store belongs to another user (a core reports a
   // `StoreOwnerError` that way), `'store-wiped'` when another tab wiped the store and `'wipe'` for a
-  // failed wipe (`store-owner.ts`).
+  // failed wipe (`store-owner.ts`), and `'request'` when the store core rejected a request, whose
+  // kind is `context.request` (`StoreCore.handle`).
   traced({
     context: record<Record<string, unknown>>().exactOptional(),
     kind: z.literal('error'),
@@ -208,11 +209,24 @@ export type StoreEvent = z.infer<typeof storeEventSchema>;
 
 /**
  * The generic contract of a store core: the message-handling engine a worker (or the multi-tab
- * leader) drives. The consuming app builds one — wiring its concrete projections, adapters, and
- * schema — via its own `createStoreCore`; the kernel's multi-tab runtime multiplexes it across tabs
+ * leader) drives. The consuming app builds one, wiring its concrete projections, adapters, and
+ * schema, via its own `createStoreCore`; the kernel's multi-tab runtime multiplexes it across tabs
  * without knowing any of that. Entity-agnostic: it speaks only the wire protocol.
  */
 export interface StoreCore {
   dispose(): Promise<void>;
+  /**
+   * Handle one request. The multi-tab leader calls it for one request at a time, in arrival order.
+   *
+   * It may reject, for example when the coordinator's `emit` rejects because the write could not be
+   * persisted. The leader then goes on with the next request, and tells the tab that sent this one
+   * with an `error` event of fixed text, never the rejection's own message: `context.failure` is
+   * `'request'` and `context.request` the request's kind, with `context.intentId` for an `emit`.
+   * A rejected `boot` is answered with `'[store] the store core failed to boot'` instead, which
+   * also answers the tabs waiting on that boot, and a rejected `wipe` with an `error` whose
+   * `context.failure` is `'wipe'`, followed by a `dispose`. A `sync` with a `syncId` gets a `synced`
+   * ack with `error` set, and a follower tab's `emit` is not acknowledged as handled, so that tab
+   * does not replay it to a later leader.
+   */
   handle(req: StoreRequest): Promise<void>;
 }

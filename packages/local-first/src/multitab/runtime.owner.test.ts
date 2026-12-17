@@ -159,17 +159,23 @@ describe('createLeader when its own boot fails for another reason', () => {
   });
 
   it('answers its own tab and the waiting followers when the core throws on boot', async () => {
-    const { eventsFor, lead, ownTab } = failingLeader(async (req) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handled: string[] = [];
+    const { eventsFor, lead, onEnd, ownTab } = failingLeader(async (req) => {
+      handled.push(req.kind);
       if (req.kind === 'boot') throw new Error('schema error');
     });
     lead.onChannelMessage({ clientId: 'tab-b', req: bootAs('user-a'), type: 'req' });
     lead.handleTabRequest(bootAs('user-a'));
-    // The queue still stops at the throw, as it does for any request; `dispose` surfaces it.
-    await expect(lead.dispose()).rejects.toThrow('schema error');
+    // The queue goes on after the throw, so `dispose` still reaches the core.
+    await lead.dispose();
 
     const failure = { kind: 'error', message: '[store] the store core failed to boot' };
     expect(ownTab).toEqual([failure]);
     expect(eventsFor('tab-b')).toEqual([failure]);
+    expect(handled).toEqual(['boot', 'dispose']);
+    expect(onEnd).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });
 

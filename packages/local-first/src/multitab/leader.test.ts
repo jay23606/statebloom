@@ -3,7 +3,8 @@
 // StoreCore contract does not promise an ack inside the request's own turn (a core may ack a group
 // of batches once they commit), so in-flight routing would hand a follower's ack to another tab and
 // leave the follower's applyChanges waiting.
-import { describe, expect, it } from 'vitest';
+import { asWorkspaceId } from '@statebloom/core';
+import { describe, expect, it, vi } from 'vitest';
 import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
 import { createLeader } from './leader.js';
 import type { ChannelLike, ChannelMessage } from './protocol.js';
@@ -99,5 +100,162 @@ describe('createLeader emit acknowledgement', () => {
     expect(posted.filter((m) => m.type === 'emitted')).toEqual([
       { clientId: 'tab-b', intentId: 'from-b', type: 'emitted' },
     ]);
+  });
+});
+
+// A core's `handle` may reject (an emit whose write cannot be persisted, for one). The leader runs
+// every tab's requests through one queue, so a rejection must not keep a later request, or the
+// final `dispose`, from the core.
+describe('createLeader with a core that rejects a request', () => {
+  const WS = asWorkspaceId('22222222-2222-4222-8222-222222222222');
+  const emitOf = (id: string): StoreRequest => ({
+    kind: 'emit',
+    spec: {
+      id,
+      entityId: 'note-1',
+      change: { title: 'quota exceeded' },
+      expectedRevision: 1,
+      auditLabel: 'note.title.update',
+      ts: 1,
+    },
+  });
+  const EMIT = emitOf('i1');
+  const FLUSH: StoreRequest = { kind: 'flush' };
+
+  /** A leader whose core rejects the first request it is given and handles every later one. */
+  function leaderRejectingFirst() {
+    const handled: StoreRequest[] = [];
+    const createCore = (emit: (event: StoreEvent) => void): StoreCore => ({
+      handle: async (req) => {
+        handled.push(req);
+        if (handled.length === 1) throw new Error('QuotaExceededError: "secret title"');
+        if (req.kind === 'dispose') emit({ kind: 'closed' });
+      },
+      dispose: async () => {},
+    });
+    const posted: ChannelMessage[] = [];
+    const ownTab: StoreEvent[] = [];
+    const leader = createLeader({
+      channel: { close() {}, onmessage: null, postMessage: (m) => posted.push(m) },
+      clientId: 'tab-a',
+      createCore,
+      emitToTab: (e) => ownTab.push(e),
+    });
+    const eventsFor = (clientId: string): StoreEvent[] =>
+      clientId === 'tab-a'
+        ? ownTab
+        : posted.flatMap((m) => (m.type === 'event' && m.clientId === clientId ? [m.event] : []));
+    const send = (from: string, req: StoreRequest): void => {
+      if (from === 'tab-a') leader.handleTabRequest(req);
+      else leader.onChannelMessage({ clientId: from, req, type: 'req' });
+    };
+    return { eventsFor, handled, leader, posted, send };
+  }
+
+  const rejected: [string, StoreRequest][] = [
+    ['emit', EMIT],
+    ['flush', FLUSH],
+    ['sync', { changes: [], kind: 'sync', syncId: 'sync-1', table: 'notes' }],
+    ['subscribe', { kind: 'subscribe', params: {}, projection: 'notes', subscriptionId: 'sub-1' }],
+    ['evict', { kind: 'evict', reason: 'revoked', scope: { workspaceId: WS } }],
+  ];
+  const cases = rejected.flatMap(([kind, req]) =>
+    ['tab-a', 'tab-b'].map((from) => ({ from, kind, req }))
+  );
+
+  it.each(cases)(
+    'a rejected $kind from $from is reported to that tab, and the next requests and dispose still run',
+    async ({ from, kind, req }) => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { eventsFor, handled, leader, posted, send } = leaderRejectingFirst();
+      const other = from === 'tab-a' ? 'tab-b' : 'tab-a';
+
+      send(from, req);
+      send(from, FLUSH);
+      send(other, FLUSH);
+      await waitFor(() => handled.length === 3);
+      await leader.dispose();
+
+      expect(handled.map((r) => r.kind)).toEqual([kind, 'flush', 'flush', 'dispose']);
+      const failure =
+        kind === 'emit'
+          ? { failure: 'request', request: 'emit', intentId: 'i1' }
+          : { failure: 'request', request: kind };
+      const told: StoreEvent[] = [
+        {
+          kind: 'error',
+          message: '[store] the store core failed to handle a request',
+          context: failure,
+        },
+      ];
+      if (kind === 'sync')
+        told.push({ kind: 'synced', syncId: 'sync-1', error: expect.any(String) });
+      expect(eventsFor(from)).toEqual(from === 'tab-a' ? [...told, { kind: 'closed' }] : told);
+      expect(eventsFor(other)).toEqual(other === 'tab-a' ? [{ kind: 'closed' }] : []);
+      // The thrown text stays out of every event and message.
+      expect(JSON.stringify(posted)).not.toContain('secret title');
+      expect(posted.filter((m) => m.type === 'emitted')).toEqual([]);
+      errors.mockRestore();
+    }
+  );
+
+  it('acks a follower emit the core handled after an earlier one it rejected', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handled, posted, send } = leaderRejectingFirst();
+
+    send('tab-b', EMIT);
+    send('tab-b', emitOf('i2'));
+    await waitFor(() => handled.length === 2);
+    await waitFor(() => false, 3);
+
+    expect(posted.filter((m) => m.type === 'emitted')).toEqual([
+      { clientId: 'tab-b', intentId: 'i2', type: 'emitted' },
+    ]);
+    errors.mockRestore();
+  });
+
+  it('a rejected wipe from a follower still closes every tab, disposes the core and ends', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onEnd = vi.fn();
+    const handled: StoreRequest[] = [];
+    const posted: ChannelMessage[] = [];
+    const ownTab: StoreEvent[] = [];
+    const leader = createLeader({
+      channel: { close() {}, onmessage: null, postMessage: (m) => posted.push(m) },
+      clientId: 'tab-a',
+      createCore: (emit) => ({
+        handle: async (req) => {
+          handled.push(req);
+          if (req.kind === 'wipe') throw new Error('disk I/O error');
+          if (req.kind === 'dispose') emit({ kind: 'closed' });
+        },
+        dispose: async () => {},
+      }),
+      emitToTab: (e) => ownTab.push(e),
+      onEnd,
+    });
+
+    leader.onChannelMessage({ clientId: 'tab-b', req: { kind: 'wipe' }, type: 'req' });
+    await waitFor(() => onEnd.mock.calls.length === 1);
+
+    expect(handled.map((r) => r.kind)).toEqual(['wipe', 'dispose']);
+    expect(posted.filter((m) => m.type !== 'leader-announce')).toEqual([
+      {
+        clientId: 'tab-b',
+        event: {
+          kind: 'error',
+          message: '[store] the store core failed to wipe the store',
+          context: { failure: 'wipe', request: 'wipe' },
+        },
+        type: 'event',
+      },
+      { clientId: 'tab-b', event: { kind: 'closed' }, type: 'event' },
+      { clientId: 'tab-b', type: 'wiped' },
+    ]);
+    expect(ownTab).toEqual([
+      expect.objectContaining({ context: { failure: 'store-wiped' } }),
+      { kind: 'closed' },
+    ]);
+    errors.mockRestore();
   });
 });
