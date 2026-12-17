@@ -56,13 +56,6 @@
   },
   {
     "check": "keyboard",
-    "section": "popover",
-    "target": "tab-out: ",
-    "issue": 113,
-    "reason": "A popover stays open when Tab moves focus out of it. Remove this entry when #113 lands."
-  },
-  {
-    "check": "keyboard",
     "section": "toast",
     "target": "return: ",
     "issue": 114,

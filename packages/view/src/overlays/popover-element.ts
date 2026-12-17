@@ -43,8 +43,8 @@ const PLACEMENT_BY_ALIGN: Record<'center' | 'end' | 'start', Placement> = {
  * Headless non-modal popover. A behavioral custom element wrapping light-DOM children: a
  * `[data-popover-trigger]` and a `[data-popover-content]`. Uses the platform `popover` attribute for
  * top-layer stacking where available, with a deterministic attribute fallback (jsdom). Self-manages
- * open state, click-outside + Escape light-dismiss, position relative to the trigger, and
- * `aria-expanded`/`aria-controls`.
+ * open state, click-outside, focus-leaves and Escape light-dismiss, position relative to the
+ * trigger, and `aria-expanded`/`aria-controls`.
  *
  * Consumers render the children declaratively; this element wires the behavior on connect.
  *
@@ -110,11 +110,13 @@ export class PopoverElement extends HTMLElementBase {
     } else {
       this.trigger.addEventListener('click', this.toggle);
     }
+    this.addEventListener('focusout', this.onFocusout);
   }
 
   public disconnectedCallback(): void {
     this.trigger?.removeEventListener('click', this.toggle);
     this.content?.removeEventListener('toggle', this.onContentToggle);
+    this.removeEventListener('focusout', this.onFocusout);
     document.removeEventListener('keydown', this.onKeydown);
     this.disposeOutside?.();
     this.disposeOutside = null;
@@ -191,25 +193,39 @@ export class PopoverElement extends HTMLElementBase {
     }
   }
 
+  // Focus moving from the trigger or the content to anything outside both closes the panel, so a
+  // keyboard user who tabs past it does not leave it open over the controls they move to (the same
+  // rule as `select.ts`). A `focusout` with no `relatedTarget` (a click on the content's own text,
+  // which focuses nothing, or the window losing focus) keeps it open: the outside-press listener
+  // covers a press elsewhere on the page. Focus is not moved: it is already where the user sent it.
+  private readonly onFocusout = (event: FocusEvent): void => {
+    const { content, trigger } = this;
+    const next = event.relatedTarget as Node | null;
+    if (!this.open || !content || !trigger || next === null) return;
+    if (content.contains(next) || trigger.contains(next)) return;
+    this.setOpen(false);
+  };
+
   // APG: Escape closes the topmost layer only. The listener is on `document`, so it also sees
   // Escapes meant for other layers: skip any already `defaultPrevented` by an inner layer, and act
-  // only while focus is on the trigger or inside the content, so a modal dialog on top, or an
-  // unrelated field (clearing a search box), keeps its Escape. Claiming the key with
-  // `preventDefault()` keeps outer layers from double-handling it. Focus returns to the trigger only
-  // when it was inside the content; otherwise it is already on the trigger.
+  // only while focus is on the trigger, inside the content, or on nothing (`<body>`: a click on the
+  // content's text, or a browser that does not focus a clicked button), so a modal dialog on top,
+  // or an unrelated field (clearing a search box), keeps its Escape. Claiming the key with
+  // `preventDefault()` keeps outer layers from double-handling it. Focus returns to the trigger
+  // unless it is already there.
   private readonly onKeydown = (event: KeyboardEvent): void => {
     const { content, trigger } = this;
     if (event.key !== 'Escape' || event.defaultPrevented || !content || !trigger) {
       return;
     }
     const active = document.activeElement;
-    const inContent = active !== null && content.contains(active);
-    if (!inContent && active !== trigger) {
+    const unfocused = active === null || active === document.body;
+    if (!unfocused && active !== trigger && !content.contains(active)) {
       return;
     }
     event.preventDefault();
     this.setOpen(false);
-    if (inContent) {
+    if (active !== trigger) {
       trigger.focus();
     }
   };
