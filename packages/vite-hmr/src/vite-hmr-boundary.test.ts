@@ -109,6 +109,29 @@ describe('statebloomDefineViewHmr() against the scaffold, real Vite HMR', () => 
     expect(sent).not.toContain('full-reload');
   });
 
+  it('every scaffold component module is its own HMR boundary, so a new one needs no accept list', async () => {
+    const app = makeApp();
+    const server = await createServer({
+      root: app,
+      configFile: false,
+      logLevel: 'silent',
+      server: { middlewareMode: true, hmr: false },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [statebloomDefineViewHmr()],
+    });
+    try {
+      const accepting: Record<string, boolean | undefined> = {};
+      for (const file of ['hello-counter', 'rename-title']) {
+        await server.transformRequest(`/src/${file}.ts`);
+        const mod = await server.environments.client.moduleGraph.getModuleByUrl(`/src/${file}.ts`);
+        accepting[file] = mod?.isSelfAccepting;
+      }
+      expect(accepting).toEqual({ 'hello-counter': true, 'rename-title': true });
+    } finally {
+      await server.close();
+    }
+  });
+
   it('a top-level defineView module is itself an HMR boundary', async () => {
     const app = makeApp();
     const server = await createServer({

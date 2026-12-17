@@ -21,6 +21,13 @@
 # `document.createElement(...)` plus `append(...)`/`appendChild(...)` with no `effect(...)` of its own. A
 # function that also runs an `effect(...)` is wiring a lifecycle by hand and is still reported.
 #
+# The rule is gated on the file: it runs only in a file that imports `MountHost` or
+# `ReactiveController` from `@statebloom/view`. Those files have opted into the ADR-0006 protocol. A
+# file without either import (an app that follows the lean `/view` entry, which does not export
+# `MountHost`, and authors with `defineView`) can export `mount*` helpers freely, so SB106 would only
+# tell it to build something its entry point does not offer. `program` plus a direct-child `has` on
+# the import statement expresses that; ast-grep has no file-level constraint of its own.
+#
 # A consuming app may layer its own additional "already composes MountHost" primitives on top (e.g.
 # The host app's `mountRoutedListController`/`mountRoutedGridController`, which internally own a
 # `MountHost` but don't reference the identifier by name at every call site) — that allowlist is
@@ -30,7 +37,7 @@ id: mount-host-compose
 language: TypeScript
 severity: error
 message: >-
-  [SB106] Exported `mount*` function neither composes a MountHost nor places an element that owns
+  [SB106] Exported `mount*` function in a file that imports `MountHost` or `ReactiveController` neither composes a MountHost nor places an element that owns
   one. Create the element your class defines and append it (`document.createElement(tag)`,
   `container.append(el)`, return a disposer that removes it), or build a real `new MountHost(render)`
   whose render callback does the painting and call `host.connect()` / `host.disconnect()`. An empty
@@ -43,6 +50,23 @@ rule:
     regex: ^mount[A-Z]
   inside:
     kind: export_statement
+  all:
+    - inside:
+        kind: program
+        stopBy: end
+        has:
+          kind: import_statement
+          all:
+            - has:
+                field: source
+                stopBy: end
+                regex: ^['"]@statebloom/view(/[^'"]*)?['"]$
+            - has:
+                kind: import_specifier
+                stopBy: end
+                has:
+                  field: name
+                  regex: ^(MountHost|ReactiveController)$
   not:
     any:
       - has:

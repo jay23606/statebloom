@@ -14,85 +14,86 @@
 //   - Announcing the result. The saved title appears on screen, but a screen reader is not reading
 //     that part of the page, so `announce()` (the shared live region from @statebloom/view)
 //     reports it. Never add a component-local aria-live element for a message like this.
+//
+// The `defineView` call is at the top level, so importing this module registers the element and
+// `@statebloom/vite-hmr` lets the module accept its own hot updates (see hello-counter.ts).
 import { announce, createRef, defineView, html, ref, signal } from '@statebloom/view';
 
-/** Default tag the rename example registers under. */
+/** Tag the rename example registers under. */
 export const RENAME_TITLE_TAG = 'sb-rename-title';
 
-/** Register the rename example under `tag` and return its generated class. Call it once per tag. */
-export function defineRenameTitle(tag: string = RENAME_TITLE_TAG): CustomElementConstructor {
-  return defineView({
-    tag,
-    state: (_inputs, host) => {
-      const title = signal('Write the docs');
-      const editing = signal(false);
-      const field = createRef<HTMLInputElement>();
-      const renameButton = createRef<HTMLButtonElement>();
+/** The rename example's generated class. Importing this module registers it once. */
+export const RenameTitle = defineView({
+  tag: RENAME_TITLE_TAG,
+  state: (_inputs, host) => {
+    const title = signal('Write the docs');
+    const editing = signal(false);
+    const field = createRef<HTMLInputElement>();
+    const renameButton = createRef<HTMLButtonElement>();
 
-      // Switch templates, then wait for the new one to be in the DOM before moving focus into it.
-      // `requestUpdate()` + `updateComplete` waits for that commit whatever render scheduler the
-      // element uses.
-      async function setEditing(next: boolean): Promise<void> {
-        editing.set(next);
-        host.requestUpdate();
-        await host.updateComplete;
-      }
+    // Switch templates, then wait for the new one to be in the DOM before moving focus into it.
+    // `requestUpdate()` + `updateComplete` waits for that commit whatever render scheduler the
+    // element uses.
+    async function setEditing(next: boolean): Promise<void> {
+      editing.set(next);
+      host.requestUpdate();
+      await host.updateComplete;
+    }
 
-      async function startEditing(): Promise<void> {
-        await setEditing(true);
-        field.value?.focus();
-        field.value?.select();
-      }
+    async function startEditing(): Promise<void> {
+      await setEditing(true);
+      field.value?.focus();
+      field.value?.select();
+    }
 
-      async function finishEditing(message?: string): Promise<void> {
-        await setEditing(false);
-        renameButton.value?.focus();
-        if (message !== undefined) announce(message);
-      }
+    async function finishEditing(message?: string): Promise<void> {
+      await setEditing(false);
+      renameButton.value?.focus();
+      if (message !== undefined) announce(message);
+    }
 
-      function onSubmit(event: SubmitEvent): void {
-        event.preventDefault();
-        const next = field.value?.value.trim() ?? '';
-        // `required` stops an empty submit in the browser; this also rejects whitespace only.
-        if (next === '') return;
-        title.set(next);
-        void finishEditing(`Renamed to ${next}`);
-      }
+    function onSubmit(event: SubmitEvent): void {
+      event.preventDefault();
+      const next = field.value?.value.trim() ?? '';
+      // `required` stops an empty submit in the browser; this also rejects whitespace only.
+      if (next === '') return;
+      title.set(next);
+      void finishEditing(`Renamed to ${next}`);
+    }
 
-      function onKeydown(event: KeyboardEvent): void {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        void finishEditing();
-      }
+    function onKeydown(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      void finishEditing();
+    }
 
-      return {
-        title,
-        editing,
-        field,
-        renameButton,
-        onRename: () => void startEditing(),
-        onCancel: () => void finishEditing(),
-        onSubmit,
-        onKeydown,
-      };
-    },
-    template: ({ title, editing, field, renameButton, onRename, onCancel, onSubmit, onKeydown }) =>
-      editing()
-        ? html`
-            <form @submit=${onSubmit} @keydown=${onKeydown}>
-              <label>Title <input ${ref(field)} name="title" required .value=${title()} /></label>
-              <button type="submit">Save</button>
-              <button type="button" @click=${onCancel}>Cancel</button>
-            </form>
-          `
-        : html`
-            <p>
-              <span>${title()}</span>
-              <button type="button" ${ref(renameButton)} @click=${onRename}>Rename</button>
-            </p>
-          `,
-  });
-}
+    return {
+      title,
+      editing,
+      field,
+      renameButton,
+      onRename: () => void startEditing(),
+      onCancel: () => void finishEditing(),
+      onSubmit,
+      onKeydown,
+    };
+  },
+  template: ({ title, editing, field, renameButton, onRename, onCancel, onSubmit, onKeydown }) =>
+    editing()
+      ? html`
+          <form @submit=${onSubmit} @keydown=${onKeydown}>
+            <label>Title <input ${ref(field)} name="title" required .value=${title()} /></label>
+            <button type="submit">Save</button>
+            <button type="button" @click=${onCancel}>Cancel</button>
+          </form>
+        `
+      : html`
+          <p>
+            <span>${title()}</span>
+            <button type="button" ${ref(renameButton)} @click=${onRename}>Rename</button>
+          </p>
+        `,
+});
 
 // `<sb-rename-title>` for TypeScript and the template diagnostics; see hello-counter.ts.
 declare global {

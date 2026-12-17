@@ -10,7 +10,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^22.11 || ^24 || >=26"
+    "node": "^22.18 || ^24 || >=26"
   },
   "description": "oxlint config + ast-grep rule pack for StateBloom's view-layer authoring patterns (MountHost composition, custom-element registration safety, no-`any`) and its runtime-only footguns (bare signal reads, inert `key=`, signal polling, hand-built overlays, `any` on store data), each footgun rule tagged with its SB diagnostic code.",
   "exports": {

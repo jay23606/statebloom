@@ -90,13 +90,16 @@ and redistribute the code, including in commercial and proprietary products; nam
 
 ```
 pnpm install
-pnpm test
-pnpm lint
-pnpm fmt:check
+pnpm check
 ```
 
-`pnpm test` builds every package and example, then runs their tests. Please make sure all four pass.
-See [README.md](README.md) for the prerequisites (Playwright Chromium, the `ast-grep` CLI).
+`pnpm check` runs every CI gate that needs no browser or docs-site build: formatting (`fmt:check`),
+lint, the prose, generated-files and guard checks, the guards' own tests, `pnpm test` (which builds
+every package and example, then runs their tests) and the pack check. Please make sure it passes.
+CI also builds the docs site and runs the browser conformance checks (see the `check:*` and
+`smoke:create-statebloom` scripts in `package.json`); run those when you change what they cover.
+See [README.md](README.md) for the prerequisites (Playwright Chromium, Firefox and WebKit, and the
+`ast-grep` CLI).
 
 A change to a published package also carries a changeset: run `pnpm changeset`, pick the packages
 and bump level, write the changelog entry, and commit the file it creates with the change.

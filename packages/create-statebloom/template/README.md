@@ -13,7 +13,7 @@ npm run dev
 
 This README writes `npm`; with pnpm, Yarn or Bun use that tool's own commands (`pnpm install`,
 `pnpm dev`, and so on). The scaffold printed the right ones for the tool you created it with. The
-project needs Node.js `^22.11 || ^24 || >=26` and a browser at the StateBloom support floor (Baseline
+project needs Node.js `^22.18 || ^24 || >=26` and a browser at the StateBloom support floor (Baseline
 widely available; see `@statebloom/view`'s README).
 
 Use Yarn with `nodeLinker: node-modules`, not Yarn's Plug'n'Play default: the lint step's `sgconfig.yml` and the editor's TypeScript setup read `node_modules` directly.
@@ -60,26 +60,29 @@ channel — collapsing what would otherwise be a three-piece split (element clas
 configuration setter) into one:
 
 ```ts
-export function defineHelloCounter(tag: string = HELLO_COUNTER_TAG): CustomElementConstructor {
-  return defineView({
-    tag,
-    state: () => ({ count: signal(0) }),
-    template: ({ count }) => html`
-      <button type="button" @click=${() => count.set(count() + 1)}>count is ${count()}</button>
-    `,
-  });
-}
+export const HelloCounter = defineView({
+  tag: HELLO_COUNTER_TAG,
+  state: () => ({ count: signal(0) }),
+  template: ({ count }) => html`
+    <button type="button" @click=${() => count.set(count() + 1)}>count is ${count()}</button>
+  `,
+});
 ```
 
-Registration is explicit and caller-driven — calling `defineHelloCounter()` registers the
-`<sb-hello-counter>` element as a side effect. Call it once per tag: a second call for the same tag
-builds a different class and is a registration collision (SB102). `src/app.ts` calls it once at
-startup, then `<sb-hello-counter></sb-hello-counter>` in `index.html` works like any
-other HTML element. See `src/hello-counter.ts` for the full file and `src/hello-counter.test.ts`
-for the behavior it's tested against.
+Keep each `defineView` call at the top level of its module, as `const X = defineView({ tag: … })`.
+Importing the module registers the `<sb-hello-counter>` element, once: a second `defineView` call
+for the same tag builds a different class and is a registration collision (SB102). `src/app.ts`
+imports `./hello-counter`, then `<sb-hello-counter></sb-hello-counter>` in `index.html` works like
+any other HTML element. A top-level call also keeps the class's type: `HelloCounter` is the real
+generated class, so `ElementOf<typeof HelloCounter>` carries the props and events you declare (see
+"Declaring your elements" below), which a function typed as returning `CustomElementConstructor`
+would lose. And it is what lets `@statebloom/vite-hmr` hot-reload the module on its own (see "Hot
+reloading" below). See `src/hello-counter.ts` for the full file and `src/hello-counter.test.ts` for
+the behavior it's tested against.
 
-> **Forgot to register a component?** Because registration is explicit, a missing `defineX()` call
-> (or a typo'd tag) doesn't error — the `<sb-…>` element just renders as an empty box. To make
+> **Forgot to register a component?** A component registers only when a module that calls
+> `defineView` is imported, so a missing import (or a typo'd tag) doesn't error — the `<sb-…>`
+> element just renders as an empty box. To make
 > that mistake discoverable, `src/app.ts` installs a **dev-only** check that prints one console
 > warning per unregistered `sb-*` element it finds in the DOM: _"&lt;sb-todo-view&gt; is in
 > the DOM but no custom element is registered for it — did you forget to call its defineX()/pass a
@@ -133,7 +136,7 @@ elements need none of that to work — `no-build.html`, next to this README, is 
 hand-authored HTML file with no TypeScript and no build step: an [import
 map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap)
 pointing `@statebloom/view` at `https://esm.sh/@statebloom/view@0.1.0`, and an inline `<script
-type="module">` registering the same `defineHelloCounter`-equivalent click counter as
+type="module">` registering the same same click counter as
 `src/hello-counter.ts` above, verbatim in behavior.
 
 To try it, serve the file with any plain static file server — for example:
@@ -169,10 +172,12 @@ path for adding it to an existing, non-scaffolded Vite app). Edit a component an
 updates **in place** — the counter keeps its count, no full page reload, no lost app state. This is
 dev-only: `npm run build` (production) includes none of the HMR machinery.
 
-How it reaches the page: a module that calls `defineView(` at top level accepts its own updates. The
-scaffold's components are factories (`defineHelloCounter()`), so their updates are accepted by
-`src/app.ts`, which re-calls the factory; if you add a factory-style component, add it to that
-`import.meta.hot.accept([...])` list, or edits to it fall back to a full reload. This exact scaffold
+How it reaches the page: a module that calls `defineView(` at top level accepts its own updates.
+Every component in the scaffold is a top-level `const X = defineView({ tag: … })`, so each module
+accepts itself and a new component needs no registration or accept-list edit beyond being imported.
+A `defineView` call inside a function (a factory such as `defineX(tag)`) gets no accept: its
+updates then need an importer that accepts them and re-calls the factory, or they fall back to a
+full reload. This exact scaffold
 is checked in a browser by StateBloom's release smoke test (`scripts/create-statebloom-smoke.mjs` in
 the StateBloom repository): with the dev server running in headless Chromium, the counter is clicked
 to 2, `src/hello-counter.ts`'s template text is edited on disk, and the test requires a Vite `update`
@@ -244,6 +249,8 @@ provides the binary). They catch mistakes that otherwise show only in the browse
 - a `setInterval` that polls a signal instead of an `effect()` (SB204, warning),
 - a hand-built dialog, menu, popover or tooltip instead of the library one (SB403, warning),
 - `as any` on data read from a store (SB501, error),
+- an exported `mount*` function that composes no `MountHost`, in a file that imports `MountHost` or
+  `ReactiveController` from `@statebloom/view` (SB106, error); other files are not checked,
 - a bare `customElements.define('x-tag', …)` instead of `defineElement` (error).
 
 Each message names the fix and links its section of the StateBloom diagnostics page. An error fails
@@ -280,7 +287,7 @@ log a warning instead and keep the page running.
 
 A `defineView` element has no class the tools can see, so each one needs one declaration on
 `HTMLElementTagNameMap` — otherwise a template that uses it reports an unknown tag.
-`src/hello-counter.ts` and `src/app.ts` each carry one for their element. Put the declaration in the
+`src/hello-counter.ts`, `src/rename-title.ts` and `src/app.ts` each carry one for their element. Put the declaration in the
 module that calls `defineView`: a template using the tag then has to import that module, which is
 what lets `no-missing-import` catch a template whose element is never registered on its code path.
 
@@ -318,8 +325,8 @@ A parent template binding `.value=${…}` is then type-checked against `string`,
 definition, so there is no second copy of them to keep in step; only the `@fires` tags are written by
 hand, so update them when you change the element's events.
 
-Two caveats. The declaration records one tag: if you register an element under a different tag
-(`defineColorField('acme-color-field')`), declare that tag. Elements from `@statebloom/view` and
+Two caveats. The declaration records one tag: if you change the `tag` in the `defineView` call,
+change the key here to match. Elements from `@statebloom/view` and
 `@statebloom/ui` already declare their default `sb-*` tags (`sb-input`, `sb-select`, …), so they need
 nothing from you; if you register them under another prefix (`configureTagPrefix`) or tag, declare
 those tags yourself.

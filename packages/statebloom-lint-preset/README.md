@@ -41,7 +41,11 @@ own subscribe/render/teardown lifecycle; it must compose `MountHost` (directly, 
 correctness guarantees the protocol exists to provide, instead of a bespoke copy of the pattern that
 can silently regress (the exact class of bug — an async-rebuild race — ADR-0006 cites as motivation).
 
-The rule matches the violation directly: an exported `mount*` function whose entire body never
+The rule checks only a file that imports `MountHost` or `ReactiveController` from `@statebloom/view`
+(or one of its subpaths). Such a file has opted into the protocol. A file without either import, for
+example an app that follows the lean `@statebloom/view/view` entry and builds components with
+`defineView`, can export `mount*` helpers without a report. In a checked file the rule matches the
+violation directly: an exported `mount*` function whose entire body never
 references the `MountHost` identifier. A function that only creates a custom element with
 `document.createElement(...)`, configures it and appends it (`append`/`appendChild`, with no
 `effect(...)` of its own) is exempt: the element's class owns its `MountHost`. The rule's code is
@@ -54,8 +58,9 @@ main repo for a worked example of layering that local allowance on top of this r
 
 **Tested via `ast-grep test`** (`rule-tests/mount-host-compose-test.yml` +
 `rule-tests/__snapshots__/`): a direct-`MountHost` composition and a non-`mount*` export are the
-`valid` (non-firing) fixtures; the hand-wired `push()`/manual-teardown pattern is the
-`invalid` (firing) fixture.
+`valid` (non-firing) fixtures, as is a `mount*` export in a file with no `MountHost` or
+`ReactiveController` import; the hand-wired `push()`/manual-teardown pattern in a file with that
+import is the `invalid` (firing) fixture.
 
 ### `custom-element-registration` (ast-grep, `rules/custom-element-registration.yml` +
 

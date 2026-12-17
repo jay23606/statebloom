@@ -26,7 +26,7 @@
         "strict": true,
         "rules": {
           // A tag nothing declares on HTMLElementTagNameMap — a typo, or an element you never
-          // registered. Declare your own elements next to their defineX() (see hello-counter.ts).
+          // registered. Declare your own elements next to their `defineView` call (see hello-counter.ts).
           "no-unknown-tag-name": "error",
           // A template using a tag whose declaring module it does not import — the element may
           // never be registered on that code path.

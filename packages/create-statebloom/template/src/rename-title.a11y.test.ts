@@ -14,22 +14,20 @@
 import { within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { freshTag, mount, registerAutoCleanup } from '@statebloom/testing';
+import { mount, registerAutoCleanup } from '@statebloom/testing';
 import { teardownAnnouncer } from '@statebloom/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defineRenameTitle } from './rename-title.js';
+// Importing the module registers `<sb-rename-title>`: its `defineView` call runs at top level.
+import { RENAME_TITLE_TAG } from './rename-title.js';
 
 registerAutoCleanup();
 afterEach(() => {
   teardownAnnouncer();
 });
 
-// A tag can be registered only once per document, so each test registers the component under a
-// fresh one (`freshTag()` from @statebloom/testing).
+// The module registers the element once per document, so each test only mounts a fresh instance.
 function setup() {
-  const tag = freshTag();
-  defineRenameTitle(tag);
-  const { el } = mount(tag);
+  const { el } = mount(RENAME_TITLE_TAG);
   return { el, view: within(el), user: userEvent.setup() };
 }
 

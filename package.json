@@ -11,6 +11,7 @@
     "lint": "oxlint . --disable-nested-config",
     "lint:fix": "oxlint . --fix --disable-nested-config",
     "fmt:check": "oxfmt --check .",
+    "check": "pnpm run fmt:check && pnpm run lint && pnpm run check:prose && pnpm run check:generated && pnpm run check:baseline-expiries && pnpm run check:audit && pnpm run check:design-tokens && pnpm run check:element-registration && pnpm run check:layout-animations && pnpm run check:lit-analyzer && pnpm run check:aria-invalid-styling && pnpm run check:inline-style-attributes && pnpm run check:parse-once && pnpm run check:ui-styles-drift && pnpm run test:guards && pnpm test && pnpm run pack:check",
     "fmt:fix": "oxfmt --write .",
     "gen:docs": "node scripts/check-statebloom-generated.mjs --write",
     "check:generated": "node scripts/check-statebloom-generated.mjs",
@@ -43,7 +44,7 @@
   },
   "packageManager": "pnpm@11.13.1",
   "engines": {
-    "node": "^22.11 || ^24 || >=26",
+    "node": "^22.18 || ^24 || >=26",
     "pnpm": ">=11.0.0"
   },
   "devDependencies": {

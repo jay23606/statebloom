@@ -89,7 +89,7 @@ never reaches Motion. The root barrel keeps these re-exports.
 
 ## Supported environments
 
-Every published StateBloom package declares `"engines": { "node": "^22.11 || ^24 || >=26" }`:
+Every published StateBloom package declares `"engines": { "node": "^22.18 || ^24 || >=26" }`:
 the Node.js versions for building, testing and server-side imports (see "Importing without a DOM"
 above). The packages use ES2024 built-ins such as `Promise.withResolvers` without a polyfill.
 
@@ -413,8 +413,8 @@ two overlapping callers must share one result (and one underlying registration),
 silently abort the first.
 
 `loader` is author-supplied and does both the dynamic import and the explicit registration, following
-the "explicit register over module side effect" convention of the scaffold's own `hello-counter.ts`
-demo component:
+the "explicit register over module side effect" convention of the devtools demo's `hello-counter.ts`
+component:
 
 ```ts
 import { createLazyComponent, defineView, html } from '@statebloom/view';
@@ -455,7 +455,7 @@ element.addEventListener('pointerenter', () => lazyWidget.preload(), { once: tru
   rejection; the shared `error` signal and any later `load()` caller still see the failure.
 - **Composes with `createAsyncResource`, explicit registration, and HMR.** It is built on the same
   `createAbortHandle` primitive `createAsyncResource` uses, alongside it rather than through it (see
-  [DESIGN.md](./DESIGN.md)); it composes with `hello-counter.ts`'s explicit-registration convention by
+  [DESIGN.md](./DESIGN.md)); it composes with the devtools demo's `hello-counter.ts` explicit-registration convention by
   construction (that is what `loader` calls); and it composes with `defineView`'s state-preserving HMR:
   a hot-swapped implementation stays behind the same stable class `createLazyComponent` already
   cached, so the cache never needs to know a hot swap happened. See `lazy-component.test.ts`'s

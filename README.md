@@ -83,20 +83,35 @@ scripts/           pack, scaffold and browser conformance checks
 
 ## Develop
 
-Requires Node `^22.11 || ^24 || >=26` and pnpm 11 (`corepack enable` picks up the pinned version).
+Requires Node `^22.18 || ^24 || >=26` and pnpm 11 (`corepack enable` picks up the pinned version).
 The `statebloom-lint-preset` tests need the [`ast-grep`](https://ast-grep.github.io) CLI on `PATH`,
-and the browser tests need a Playwright Chromium.
+and the browser tests need Playwright's Chromium, Firefox and WebKit (some launch all three).
 
 ```bash
 pnpm install
-pnpm exec playwright install chromium
+pnpm exec playwright install chromium firefox webkit
 pnpm build          # every package and example, in dependency order
 pnpm test           # build, then each package's and example's tests
 pnpm lint
 pnpm fmt:check
+pnpm check          # every CI gate except the browser-conformance and docs-site jobs
 ```
 
-One package: `pnpm --filter @statebloom/view test`.
+`pnpm check` runs, in order: `fmt:check`, `lint`, the prose, generated-files and guard checks,
+`test:guards`, `pnpm test` and `pack:check`. The guards job runs `check:audit` against the registry,
+so it needs network access.
+
+One package with the workspace packages it depends on:
+
+```bash
+pnpm --filter '@statebloom/view...' build
+pnpm --filter '@statebloom/view...' test
+```
+
+The `...` suffix selects the package and everything it depends on. A package's tests resolve those
+dependencies through their built `dist/` output, so skipping the build step runs them against
+whatever build is on disk, which may be stale. `pnpm --filter @statebloom/view test` alone runs only
+that package's tests, against the dependencies' current `dist/`.
 
 Generated files (`API.md` in five packages, the API pages, `help-exports.json`, and the counts stamped
 into `site/public/llms.txt` and the view README): `pnpm gen:docs` regenerates them and

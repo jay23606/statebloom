@@ -6,13 +6,13 @@
 // test shows the supported way to test a component.
 import { describe, expect, it } from 'vitest';
 import { mount, registerAutoCleanup } from '@statebloom/testing';
-import { defineHelloCounter, HELLO_COUNTER_TAG } from './hello-counter.js';
+// Importing the module registers `<sb-hello-counter>`: its `defineView` call runs at top level.
+import { HELLO_COUNTER_TAG } from './hello-counter.js';
 
 registerAutoCleanup();
 
 describe('hello-counter (defineView demonstration)', () => {
   it('renders its initial count and increments on click — entirely from one defineView call', () => {
-    defineHelloCounter();
     const { el } = mount(HELLO_COUNTER_TAG);
 
     const button = el.querySelector('button')!;
