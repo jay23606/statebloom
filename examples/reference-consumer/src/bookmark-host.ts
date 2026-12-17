@@ -13,6 +13,7 @@
 
 import { asWorkspaceId } from '@statebloom/core';
 import {
+  createBaseTableSink,
   createEngineSource,
   createSyncBackSink,
   optimisticEntity,
@@ -22,7 +23,7 @@ import {
   type ProjectionDefinition,
   type ProjectionResult,
   type OverlayIntentsTable,
-  type SyncSink,
+  type RowChange,
   type WritePathCoordinator,
 } from '@statebloom/local-first';
 import {
@@ -127,6 +128,8 @@ export interface ReferenceConsumer {
   close(): Promise<void>;
   /** The optimistic write-path machine (create/edit/conflict). */
   readonly coordinator: WritePathCoordinator<BookmarkValue>;
+  /** Simulate the sync layer delivering one batch of `bookmarks` changes (upsert, delete, reset). */
+  deliverBookmarkChanges(changes: ReadonlyArray<RowChange>): Promise<void>;
   /** Simulate the sync layer delivering authoritative bookmark rows (base upsert + confirm→sync handoff). */
   deliverBookmarks(rows: ReadonlyArray<Record<string, unknown>>): Promise<void>;
   /** Run the overlay projection for a folder window. */
@@ -159,8 +162,9 @@ export interface ReferenceConsumerOptions {
 
 /**
  * Boot a full reference consumer: an engine booted with the consumer's own schema for the signed-in
- * user, the public-API write path, the overlay projection source, and an sync-back sink that
- * writes authoritative rows into `bookmarks` and drives the confirm→sync handoff (`createSyncBackSink`).
+ * user, the public-API write path, the overlay projection source, and a sync-back sink that writes
+ * authoritative rows into `bookmarks` (`createBaseTableSink`) and drives the confirm→sync handoff
+ * (`createSyncBackSink`).
  * A store that belongs to another user rejects with `StoreOwnerError`, which the app turns into
  * `bootFailureNotice`.
  */
@@ -185,37 +189,16 @@ export async function createReferenceConsumer(
 
   const source = createEngineSource<BookmarksParams, BookmarkRow>(engine, bookmarksProjection);
 
-  // The base SyncSink: write each authoritative bookmark row into PGlite. `createSyncBackSink` wraps
-  // it so the same batch also reconciles the overlay base + GCs the confirmed intent (invariant I5).
-  const baseSink: SyncSink = {
-    async applyChanges(table, changes) {
-      if (table !== 'bookmarks') return;
-      for (const change of changes) {
-        if (change.op !== 'upsert') continue;
-        const row = change.row;
-        await engine.query(
-          `INSERT INTO bookmarks (id, workspace_id, folder_id, title, url, sort_order, revision)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (id) DO UPDATE SET
-             workspace_id = EXCLUDED.workspace_id,
-             folder_id = EXCLUDED.folder_id,
-             title = EXCLUDED.title,
-             url = EXCLUDED.url,
-             sort_order = EXCLUDED.sort_order,
-             revision = EXCLUDED.revision`,
-          [
-            row['id'],
-            row['workspace_id'],
-            row['folder_id'],
-            row['title'],
-            row['url'],
-            row['sort_order'] ?? 0,
-            row['revision'],
-          ]
-        );
-      }
+  // The base SyncSink writes each batch into `bookmarks` in one transaction: an upsert older than
+  // the stored revision is ignored, and deletes and resets are applied. `createSyncBackSink` wraps
+  // it so the same batch then reconciles the coordinator's base and GCs the confirmed intent
+  // (invariant I5).
+  const baseSink = createBaseTableSink(engine, [
+    {
+      table: 'bookmarks',
+      columns: ['workspace_id', 'folder_id', 'title', 'url', 'sort_order', 'deleted_at'],
     },
-  };
+  ]);
   const syncSink = createSyncBackSink<BookmarkValue>(baseSink, coordinator, {
     overlayTable: 'bookmarks',
   });
@@ -229,6 +212,9 @@ export async function createReferenceConsumer(
         workspaceId: params.workspaceId,
         folderId: params.folderId,
       });
+    },
+    deliverBookmarkChanges(changes) {
+      return syncSink.applyChanges('bookmarks', changes);
     },
     deliverBookmarks(rows) {
       return syncSink.applyChanges(

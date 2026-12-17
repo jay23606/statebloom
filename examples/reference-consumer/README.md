@@ -22,7 +22,11 @@ If the same generic engine drives this correctly, the seam is app-agnostic by co
 
 `EntityOverlayDescriptor` → `optimisticEntity` overlay → `ProjectionDefinition` (registry) →
 `EntityMutationAdapter` → `createHttpIntentSubmitPort` → `bootCoordinator` (`WritePathCoordinator`)
-→ `createSyncBackSink`.
+→ `createSyncBackSink` over `createBaseTableSink`.
+
+The sync feed's rows reach the `bookmarks` table through `createBaseTableSink`: an upsert older
+than the stored revision is ignored, and a delete or reset removes rows. `createSyncBackSink` then
+hands the same batch to the coordinator, so the table and the coordinator's base agree.
 
 The store is booted for the signed-in user (`userId`). A store of another user refuses the boot
 with `StoreOwnerError`, which the app turns into a notice (`bootFailureNotice`), and the facade's

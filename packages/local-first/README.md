@@ -194,6 +194,19 @@ kernel is shown end to end, as a worked and executable example, in
 pnpm --filter reference-consumer test
 ```
 
+Copy its boot, `bootBookmarkWritePath` in `bookmark-app.ts`: `bootCoordinator` with the app's
+`schema`, the signed-in `userId` and its submit port. It loads the intent log from the store,
+queues a write that was in flight when the app stopped again (in memory; its row stays `pending`),
+and starts sending the queued writes, so a write made offline or in flight is sent once after a
+reload ("reference consumer: unsent writes survive a reload"). A coordinator built with
+`createWritePathCoordinator` over an empty log still shows those writes, because the SQL overlay
+reads the `intents` table, but never sends them.
+
+Its `bookmark-host.ts` writes the sync feed into the `bookmarks` table with `createBaseTableSink`
+wrapped in `createSyncBackSink`, so a row delivered late does not regress the table and a server
+delete or `reset` removes rows from both the table and the coordinator ("reference consumer: the
+synced table follows the feed").
+
 ## Sync and conflict policy
 
 This section states what the package does and does not do when a write meets a server. Each claim
@@ -251,8 +264,16 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   any conflict (`intent/bindings.test.ts`, "without a proven ack, is sent at its own revision and
   surfaces a resolvable conflict, once"). Supply `readAck` when the server can report the revision
   a write produced, also when it answers a replayed `intent_id`.
-- Synced rows are authoritative: an upsert from the sync feed replaces the base row, and an intent
-  stops overlaying once the base reaches its revision (`intent/machine.test.ts`, "I1/I5").
+- A synced row never replaces a newer one. The coordinator's base ignores an upsert whose revision
+  is lower than the one it holds and replaces the row at an equal or higher revision
+  (`intent/machine.ts`, `syncBaseBatch`); an intent stops overlaying once the base reaches its
+  revision (`intent/machine.test.ts`, "I1/I5"). The table the SQL overlay reads is written by the
+  `SyncSink` the application passes to `createSyncBackSink`, so the same rule holds there only if
+  that sink applies it. `createBaseTableSink` (`sync/base-table-sink.ts`) does: it writes an upsert
+  only when its revision is not lower than the stored row's, applies `delete` and `reset`, writes
+  each batch in one transaction, and refuses a batch with an upsert whose revision is not a number
+  of 1 or more (`sync/base-table-sink.test.ts`). Its table needs a primary key or unique constraint
+  on the id column.
 - A hard `delete` of a row in the sync feed, through `createSyncBackSink`, also removes the
   entity's `confirmed` intents from the log and from `intents`, so an acknowledged create whose
   row was deleted or left the synced scope before it was delivered stops showing. Writes the
@@ -260,6 +281,14 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   (`intent/bindings.test.ts`, "collects a confirmed create whose row never synced, in memory and
   durably"; `examples/reference-consumer`, "stops showing the row, in the overlay, in the log and
   after a reload").
+- `createSyncBackSink` writes a batch through its base sink first and hands it to the coordinator
+  once that has resolved. A base sink that throws leaves the coordinator untouched; with
+  `createBaseTableSink` the table is then unchanged too ("a batch the table refuses reaches neither
+  base"). Over `createBaseTableSink` the coordinator step can then fail only in removing the
+  intents it collected from `intents`: the coordinator's base already holds the batch, so it agrees
+  with the table, and `applyChanges` rejects. Those rows stay in `intents` until the next boot
+  loads them and a later batch for their entity collects them; until then a confirmed create among
+  them still shows in the SQL overlay. Delivering a batch again does not change the table.
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
   `idColumn` and `revisionColumn` (defaults `'id'` and `'revision'`). Pass the same names as the
   table's `EntityOverlayDescriptor`, one pair per `SyncBackSinkEntry`; an upsert without a string

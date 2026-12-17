@@ -16,20 +16,47 @@ import { createFakeBookmarkServer, type FakeBookmarkServer } from './fake-server
 const WS = '11111111-1111-1111-1111-111111111111';
 const FOLDER = '22222222-2222-2222-2222-222222222222';
 const B1 = '33333333-3333-3333-3333-333333333333';
+const B2 = '44444444-4444-4444-4444-444444444444';
+const B3 = '55555555-5555-5555-5555-555555555555';
 const USER = 'user-1';
 
 let consumer: ReferenceConsumer | undefined;
+let engine: PgliteEngine | undefined;
 
 afterEach(async () => {
   await consumer?.close();
   consumer = undefined;
+  await engine?.close();
+  engine = undefined;
 });
+
+/**
+ * One data directory that each boot opens again, as a reload does: an in-memory engine whose
+ * `close` is left to the test, so a later boot sees what an earlier one left.
+ */
+async function dataDir(): Promise<PgliteEngine> {
+  engine = await openEngine({ dataDir: 'memory://' });
+  return { ...engine, close: async () => {} };
+}
 
 async function boot(): Promise<{ app: ReferenceConsumer; server: FakeBookmarkServer }> {
   const server = createFakeBookmarkServer();
   const app = await createReferenceConsumer({ userId: USER, workspaceId: WS, send: server.send });
   consumer = app;
   return { app, server };
+}
+
+/** An authoritative `bookmarks` row as the sync feed delivers it. */
+function bookmarkRow(id: string, revision: number, title: string): Record<string, unknown> {
+  return {
+    id,
+    workspace_id: WS,
+    folder_id: FOLDER,
+    title,
+    url: 'https://example.test/docs',
+    sort_order: 0,
+    revision,
+  };
 }
 
 /** Create + flush + deliver an authoritative bookmark, leaving it synced at revision 1, no overlay. */
@@ -361,6 +388,119 @@ describe('reference consumer: an acknowledged create the feed deletes before del
   });
 });
 
+describe('reference consumer: the synced table follows the feed', () => {
+  it('a row delivered late at an older revision does not regress the table', async () => {
+    const { app, server } = await boot();
+    await seedSyncedBookmark(app, server);
+    await app.deliverBookmarks([bookmarkRow(B1, 2, 'Kernel guide')]);
+
+    // A replay of revision 1, as a feed that resumes from an older cursor delivers it.
+    await app.deliverBookmarks([bookmarkRow(B1, 1, 'Kernel docs')]);
+
+    const rows = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(rows.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Kernel guide', optimistic: false }),
+    ]);
+    expect(app.coordinator.snapshot().base.get(asEntityId(B1))?.revision).toBe(2);
+  });
+
+  it('a server delete removes the row, and a reset leaves only the rows of the new snapshot', async () => {
+    const { app, server } = await boot();
+    await seedSyncedBookmark(app, server);
+    await app.deliverBookmarks([bookmarkRow(B2, 1, 'Second')]);
+
+    await app.deliverBookmarkChanges([{ op: 'delete', key: { id: B1 } }]);
+    const afterDelete = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(afterDelete.rows.map((row) => row.id)).toEqual([B2]);
+    expect(app.coordinator.project(asEntityId(B1))).toBeUndefined();
+
+    await app.deliverBookmarkChanges([
+      { op: 'reset' },
+      { op: 'upsert', row: bookmarkRow(B3, 1, 'Third') },
+    ]);
+    const afterReset = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(afterReset.rows.map((row) => row.id)).toEqual([B3]);
+    expect([...app.coordinator.snapshot().base.keys()]).toEqual([B3]);
+  });
+});
+
+describe('reference consumer: unsent writes survive a reload', () => {
+  const createIntent = createBookmarkIntent({
+    id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
+    bookmarkId: asEntityId(B1),
+    workspaceId: WS,
+    folderId: FOLDER,
+    title: 'Made offline',
+    url: 'https://example.test/docs',
+    sortOrder: 0,
+    ts: 1,
+  });
+
+  /**
+   * Boot the app again on `store` with a reachable server, flush, and check that the write made
+   * before the reload is sent exactly once and that its overlay clears once its row syncs.
+   */
+  async function reloadAndSend(store: PgliteEngine): Promise<void> {
+    const server = createFakeBookmarkServer();
+    const app = await createReferenceConsumer({
+      engine: store,
+      send: server.send,
+      userId: USER,
+      workspaceId: WS,
+    });
+    const shown = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(shown.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Made offline', optimistic: true }),
+    ]);
+
+    await app.coordinator.flush();
+    await vi.waitFor(() =>
+      expect(app.coordinator.snapshot().intents.map((it) => it.status)).toEqual(['confirmed'])
+    );
+    expect(server.received()).toEqual([createIntent.id]);
+
+    await app.deliverBookmarks([bookmarkRow(B1, 1, 'Made offline')]);
+    const synced = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(synced.rows).toEqual([
+      expect.objectContaining({ id: B1, title: 'Made offline', optimistic: false }),
+    ]);
+    expect(app.coordinator.snapshot().intents).toEqual([]);
+  }
+
+  it('a write made offline is sent once after the app is rebuilt on the same store', async () => {
+    const store = await dataDir();
+    const offline = await createReferenceConsumer({
+      engine: store,
+      send: async () => {
+        throw new Error('offline');
+      },
+      userId: USER,
+      workspaceId: WS,
+    });
+    await offline.coordinator.emit(createIntent);
+
+    await reloadAndSend(store);
+  });
+
+  it('a write in flight when the app died is sent again once after the reload', async () => {
+    const store = await dataDir();
+    const dying = await createReferenceConsumer({
+      engine: store,
+      send: () => new Promise(() => {}),
+      userId: USER,
+      workspaceId: WS,
+    });
+    await dying.coordinator.emit(createIntent);
+    void dying.coordinator.flush();
+    await vi.waitFor(async () => {
+      const persisted = await store.query<{ status: string }>('SELECT status FROM intents');
+      expect(persisted.rows).toEqual([{ status: 'pending' }]);
+    });
+
+    await reloadAndSend(store);
+  });
+});
+
 describe('reference consumer: one store per user', () => {
   const createIntent = createBookmarkIntent({
     id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
@@ -372,21 +512,6 @@ describe('reference consumer: one store per user', () => {
     sortOrder: 0,
     ts: 1,
   });
-
-  let engine: PgliteEngine | undefined;
-  afterEach(async () => {
-    await engine?.close();
-    engine = undefined;
-  });
-
-  /**
-   * One data directory that each boot opens again, as a reload does: an in-memory engine whose
-   * `close` is left to the test, so a later boot sees what an earlier one left.
-   */
-  async function dataDir(): Promise<PgliteEngine> {
-    engine = await openEngine({ dataDir: 'memory://' });
-    return { ...engine, close: async () => {} };
-  }
 
   it("refuses another user on the same store with a notice, and keeps the first user's unsent write", async () => {
     const store = await dataDir();
