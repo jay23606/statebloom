@@ -45,21 +45,20 @@ export interface VListScaffold {
 }
 
 /**
- * ARIA grid semantics. Multi-selection is real (ctrl/cmd-click, shift-range, Ctrl+A), so
- * `aria-multiselectable` is advertised. `aria-colcount`/`aria-colindex` give each gridcell real
- * column identity. A `role="columnheader"` header row is built below: it lives outside `layer` (the
- * recycled data-row pool) as its own sticky, normal-flow sibling, so `layer`'s per-row
- * `translateY(pos * rowHeight)` formula is untouched; only `layer`'s own `top` gets a one-time
- * `headerHeight` offset to make room.
+ * ARIA grid semantics. Multi-selection is real (Ctrl/Cmd+click, Ctrl/Cmd+Arrow then Space,
+ * Shift-range, Ctrl+A), so `aria-multiselectable` is advertised. `aria-colcount`/`aria-colindex`
+ * give each gridcell real column identity. A `role="columnheader"` header row is built below: it
+ * lives outside `layer` (the recycled data-row pool) as its own sticky, normal-flow sibling, so
+ * `layer`'s per-row `translateY(pos * rowHeight)` formula is untouched; only `layer`'s own `top`
+ * gets a one-time `headerHeight` offset to make room.
  *
- * This widget deliberately does not implement Left/Right cell-level navigation. Its
- * selection/editing model is row-granular: the roving cursor and multi-select set are row ranks,
- * `aria-activedescendant` names a row (never a cell), and `beginEdit()` opens "the row's first
- * editable column", not "the focused cell" (there is no per-cell focus concept). Real 2D navigation
- * would mean re-deriving that whole model, not adding ARIA attributes. `role="grid"` with row-level
- * `aria-selected`/roving focus plus `aria-colindex` on cells is a recognized reduced pattern for
- * row-selecting grids and is the intended, permanent shape here; Left/Right is a documented no-op
- * rather than a partial or incorrect 2D implementation.
+ * Focus stays on the container and `aria-activedescendant` names what has focus inside it. The
+ * selection model is row-granular (the cursor and the selection are row ranks or ids), so focus
+ * is on a row by default. Cells only matter for editing: Left/Right move an active cell among the
+ * focused row's editable columns, and `aria-activedescendant` then names that cell (it gets an id
+ * only while active). Left from the first editable column puts focus back on the row, as the APG
+ * treegrid does for row focus. F2 or Enter edits the active cell. A list with no editable column
+ * keeps row focus only, and Left/Right keep their default action there.
  */
 export function mountVirtualListScaffold<Row>(
   container: HTMLElement,

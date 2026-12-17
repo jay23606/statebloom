@@ -19,6 +19,12 @@ export interface EditingCell {
 }
 
 export interface VListState<Row> {
+  /**
+   * The key of the cursor row's active cell, or null while the row itself has focus. Only an
+   * editable column can be active: Left/Right move it among the editable columns, Left from the
+   * first returns to the row, and F2/Enter edit it. A list with no editable column keeps it null.
+   */
+  readonly activeColumn: Signal<string | null>;
   /** Range pivot for shift-extend / selectRange. */
   anchor: number;
   readonly columns: ReadonlyArray<Column<Row>>;
@@ -117,8 +123,23 @@ export function emitWindow<Row>(s: VListState<Row>): void {
   s.options.onWindowChange(range.start, range.end);
 }
 
+/** The DOM id of the cell at 0-based `colIndex` of the row at `rank`; only an active cell has one. */
+export function cellDomId<Row>(s: VListState<Row>, rank: number, colIndex: number): string {
+  return `${s.rowDomId(rank)}-cell-${colIndex + 1}`;
+}
+
+/**
+ * What `aria-activedescendant` names while the cursor is at `rank`: the active cell when there is
+ * one (see {@link VListState.activeColumn}), else the row.
+ */
+export function activeDescendantId<Row>(s: VListState<Row>, rank: number): string {
+  const key = s.activeColumn.peek();
+  const colIndex = key === null ? -1 : s.columns.findIndex((c) => c.key === key);
+  return colIndex < 0 ? s.rowDomId(rank) : cellDomId(s, rank, colIndex);
+}
+
 export function announce<Row>(s: VListState<Row>, rank: number): void {
-  s.container.setAttribute('aria-activedescendant', s.rowDomId(rank));
+  s.container.setAttribute('aria-activedescendant', activeDescendantId(s, rank));
   s.live.textContent = (s.options.announce ?? defaultAnnounce)(rank, s.count);
 }
 

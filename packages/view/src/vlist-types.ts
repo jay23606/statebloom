@@ -4,7 +4,8 @@ import type { ProjectionDelta } from '@statebloom/boundaries';
 
 /**
  * Inline editor for an enumerated cell (e.g. status/commitment). When a column carries one,
- * its cell becomes keyboard-editable: F2 swaps the read view for a `<select>` seeded from `value`.
+ * its cell becomes keyboard-editable: Left/Right make it the focused row's active cell, and F2 (or
+ * Enter on the active cell) swaps the read view for a `<select>` seeded from `value`.
  * Committing fires `VirtualListOptions.onEditCommit`; the host maps that to a write-path intent.
  */
 export interface CellEditor<Row> {
@@ -18,7 +19,10 @@ export interface CellEditor<Row> {
 export interface Column<Row> {
   /** Cell content for a row (string | number | lit-html result). */
   cell: (row: Row) => unknown;
-  /** Optional inline editor; when present the cell advertises `aria-readonly="false"` and edits on F2. */
+  /**
+   * Optional inline editor; when present the cell advertises `aria-readonly="false"`, Left/Right
+   * can make it the active cell, and F2 or Enter on it opens the editor.
+   */
   edit?: CellEditor<Row>;
   /**
    * Optional visible column label. Rendered as this column's `role="columnheader"` cell text;
@@ -52,9 +56,10 @@ export interface VirtualListOptions<Row> {
   /** Scroll viewport; the list builds its spacer/layer inside it. */
   container: HTMLElement;
   /**
-   * Fired when a row is activated (Enter, or a pointer tap); the host opens its detail. A mouse
-   * press activates on `pointerdown`. A touch or pen tap activates on `pointerup`, and only when
-   * the contact moved at most 10 CSS px and the list did not scroll: a pan never activates.
+   * Fired when a row is activated (Enter while the row itself, not one of its editable cells, has
+   * focus, or a pointer tap); the host opens its detail. A mouse press activates on `pointerdown`.
+   * A touch or pen tap activates on `pointerup`, and only when the contact moved at most 10 CSS px
+   * and the list did not scroll: a pan never activates.
    */
   onActivate?: (rank: number, row: Row | null) => void;
   /**
@@ -165,8 +170,12 @@ export interface VirtualListOptions<Row> {
  * editing programmatically, and `destroy()` to unmount and restore the caller's container. */
 export interface VirtualList<Row> {
   apply(delta: ProjectionDelta<Row>): void;
-  /** Begin editing the focused row's first editable column (no-op if none). */
-  beginEdit(): void;
+  /**
+   * Begin editing a cell of the focused row: the editable column `columnKey`, else the active cell
+   * (the one Left/Right moved to), else the row's first editable column. A no-op when that column
+   * is not editable or the row is not rendered.
+   */
+  beginEdit(columnKey?: string): void;
   /** Cancel the active inline edit without committing; returns focus to the grid. */
   cancelEdit(): void;
   /** Clear the multi-selection set (roving cursor is unaffected). */

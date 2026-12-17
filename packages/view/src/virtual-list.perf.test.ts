@@ -262,3 +262,88 @@ describe('VirtualList — select-all costs the window, not the result', () => {
     expect(currentList.selectedRanks).toHaveLength(N + 1); // built on demand
   });
 });
+
+describe('VirtualList — a field-edit patch costs its changes, not the window', () => {
+  // A whole-result in-memory window: the host hands over every row, and the list renders only the
+  // viewport's slice of it. A patch that changes a field and keeps every row's id at its rank needs
+  // no identity bookkeeping; one that moves ids does, and that work reads the whole window.
+  const W = 5000;
+  const mkRows = (n: number): Row[] =>
+    Array.from({ length: n }, (_, i) => ({ id: `t${i}`, title: `Task ${i}` }));
+
+  function mount(onSelectionChange?: (ranks: number[], rows: Array<Row | null>) => void) {
+    let rowIdCalls = 0;
+    container = document.createElement('div');
+    document.body.append(container);
+    const list = createVirtualList<Row>({
+      container,
+      rowHeight: ROW_H,
+      columns: [{ key: 'title', cell: (r) => r.title }],
+      viewportHeight: 200,
+      rowId: (r) => {
+        rowIdCalls++;
+        return r.id;
+      },
+      ...(onSelectionChange === undefined ? {} : { onSelectionChange }),
+    });
+    currentList = list;
+    return {
+      list,
+      calls: () => rowIdCalls,
+      resetCalls: () => {
+        rowIdCalls = 0;
+      },
+    };
+  }
+
+  it('reads row ids only at the changed ranks for a value-only patch, and the whole window when ids move', () => {
+    const { list, calls, resetCalls } = mount();
+    list.apply({ type: 'reset', result: { rows: mkRows(W), start: 0, count: W } });
+    list.toggleSelection(2);
+    list.toggleSelection(4); // a selection to carry, and the cursor on row 4
+    resetCalls();
+
+    list.apply({
+      type: 'patch',
+      changes: [{ pos: 3, row: { id: 't3', title: 'Renamed' } }],
+      count: W,
+    });
+    // The id check reads two ids per change; rendering the changed row reads one more for its
+    // `aria-selected`. Nothing scales with the 5,000-row window.
+    expect(calls()).toBeLessThanOrEqual(4); //
+    expect(container.querySelector('[data-rowindex="3"]')?.textContent).toContain('Renamed');
+    expect(list.selectedRank).toBe(4);
+    expect(list.selectedRanks).toEqual([2, 4]);
+
+    resetCalls();
+    list.apply({
+      type: 'patch',
+      changes: [
+        { pos: 2, row: { id: 't4', title: 'Task 4' } },
+        { pos: 4, row: { id: 't2', title: 'Task 2' } },
+      ],
+      count: W,
+    });
+    expect(calls()).toBeGreaterThan(W); // the swap still runs the identity work
+    expect(list.selectedRank).toBe(2); // the cursor followed t4 to rank 2
+  });
+
+  it('still drops a selected row a field-edit patch shows has left the result', () => {
+    const changes: number[][] = [];
+    const { list } = mount((ranks) => changes.push(ranks));
+    list.apply({ type: 'reset', result: { rows: mkRows(10), start: 0, count: 10 } });
+    list.toggleSelection(8);
+    // The window shrinks to the first five rows of a result of ten: t8 is out of view, still selected.
+    list.apply({ type: 'window', start: 0, rows: mkRows(5) });
+    expect(list.selectedRanks).toEqual([8]);
+    // A field edit that also shrinks the result to five rows: the window now holds the whole
+    // result, so t8 is gone.
+    list.apply({
+      type: 'patch',
+      changes: [{ pos: 1, row: { id: 't1', title: 'Edit' } }],
+      count: 5,
+    });
+    expect(list.selectedRanks).toEqual([]);
+    expect(changes.at(-1)).toEqual([]);
+  });
+});

@@ -14,6 +14,7 @@ import { computeRenderRange } from './vlist-layout.js';
 import { styleProperties } from './template-directives.js';
 import { CELL_STYLE, layoutGridRow } from './vlist-scaffold.js';
 import {
+  cellDomId,
   emitWindow,
   isRendered,
   rowAt,
@@ -55,7 +56,11 @@ function editorTemplate<Row>(
   };
   const onBlur = (e: FocusEvent): void => {
     if (!isActiveEdit()) return;
-    commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value);
+    // Focus leaving for another element (Tab, or a click on another control) commits and lets it
+    // go there; only a blur to nowhere, or to the grid itself, hands focus back to the grid.
+    const to = e.relatedTarget;
+    const refocus = to === null || to === s.container;
+    commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value, refocus);
   };
   const onEditorKeydown = (e: KeyboardEvent): void => {
     // The editor owns its keys; stop them reaching the grid (no roving/selection while editing).
@@ -74,7 +79,13 @@ function editorTemplate<Row>(
     ${styleProperties(CELL_STYLE)}
     aria-readonly="false"
     aria-colindex=${colIndex + 1}
-    ><select class="cell-editor" .value=${current} @blur=${onBlur} @keydown=${onEditorKeydown}>
+    ><select
+      class="cell-editor"
+      aria-label=${c.header ?? c.key}
+      .value=${current}
+      @blur=${onBlur}
+      @keydown=${onEditorKeydown}
+    >
       ${editor.options.map(
         (o) => html`<option value=${o.value} ?selected=${o.value === current}>${o.label}</option>`
       )}
@@ -97,6 +108,31 @@ function rowTemplate<Row>(s: VListState<Row>, row: Row, rank: number, editingKey
       >${c.cell(row)}</span
     >`;
   })}`;
+}
+
+/**
+ * Give the cell at `colIndex` the active cell's id and `data-active-cell`, and take both off every
+ * other cell of `host` (all of them when `colIndex` is -1). The cells are the host's element
+ * children, in column order. The template binds neither attribute, so writing them here never
+ * fights lit-html, and a hidden host sheds them as it sheds its row id.
+ */
+function markActiveCell<Row>(
+  s: VListState<Row>,
+  host: HTMLElement,
+  rank: number,
+  colIndex: number
+): void {
+  const cells = host.children;
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i] as HTMLElement;
+    if (i === colIndex) {
+      cell.id = cellDomId(s, rank, i);
+      cell.toggleAttribute('data-active-cell', true);
+    } else if (cell.hasAttribute('data-active-cell')) {
+      cell.removeAttribute('id');
+      cell.removeAttribute('data-active-cell');
+    }
+  }
 }
 
 function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
@@ -129,7 +165,14 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
     const edit = s.editing();
     return edit !== null && edit.rank === entry.pos() ? edit.columnKey : null;
   });
-  s.disposers.push(isCursor.dispose, isSelected.dispose, editingKey.dispose);
+  // The column index of this row's active cell: -1 unless the row has the cursor and a cell of it
+  // is active (see `VListState.activeColumn`).
+  const activeCell = computed(() => {
+    if (!isCursor()) return -1;
+    const key = s.activeColumn();
+    return key === null ? -1 : s.columns.findIndex((c) => c.key === key);
+  });
+  s.disposers.push(isCursor.dispose, isSelected.dispose, editingKey.dispose, activeCell.dispose);
   // Keys this pooled host currently carries via rowAttrs, so they can be cleared when the host
   // is reused for a different row or hidden.
   let appliedRowAttrKeys: string[] = [];
@@ -152,6 +195,7 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
         // land on the stale hidden host instead of the visible one.
         host.removeAttribute('id');
         delete host.dataset.rowindex;
+        markActiveCell(s, host, pos, -1);
         return;
       }
       host.style.display = 'grid'; // the layout `layoutGridRow` gave it
@@ -198,6 +242,7 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
       host.toggleAttribute('data-cursor', cursor);
       const editing = editingKey();
       render(rowTemplate(s, row, pos, editing), host);
+      markActiveCell(s, host, pos, activeCell());
       // When this row just entered edit mode, move focus to its <select> editor (keyboard
       // activation). Guarded so subsequent re-renders during an edit don't steal focus back.
       if (editing !== null) {

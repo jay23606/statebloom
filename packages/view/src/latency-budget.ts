@@ -5,6 +5,11 @@
 // in development and CI; a lenient-mode overrun reports the fact (for telemetry or a calm UI notice)
 // and lets the operation's result through unharmed.
 //
+// The mode governs the gates an application calls. The library's own gates (the grid's
+// `grid-keypress-to-paint`, which also times the adopter's `onActivate`) pass `mode: 'lenient'` and
+// report an overrun as a development diagnostic instead: a library gate must not throw out of an
+// event listener around code the application wrote.
+//
 // This module is pure and has no import-time side effects (see `sideEffects` in package.json).
 import { LATENCY_BUDGET_EXCEEDED } from './diagnostic-registry.js';
 import { isProductionEnvironment, processEnv } from './environment.js';
@@ -42,6 +47,8 @@ export class LatencyBudgetError extends Error {
     super(
       `[${LATENCY_BUDGET_EXCEEDED.code}] latency budget exceeded: "${report.name}" took ${report.durationMs}ms, ` +
         `budget ${report.budgetMs}ms (over by ${over}ms). ` +
+        `Strict mode throws; setBudgetMode('lenient') at bootstrap, or { mode: 'lenient' } on this ` +
+        `gate, reports the overrun to onReport instead. ` +
         `See: ${LATENCY_BUDGET_EXCEEDED.url}.`
     );
     this.name = 'LatencyBudgetError';
@@ -111,7 +118,10 @@ function detectDefaultMode(): BudgetMode {
 
 let moduleMode: BudgetMode = detectDefaultMode();
 
-/** Set the process-wide default over-budget posture. Apps call this once at bootstrap. */
+/**
+ * Set the process-wide default over-budget posture. Apps call this once at bootstrap. It governs
+ * the gates the application measures itself; the library's own gates are always lenient.
+ */
 export function setBudgetMode(mode: BudgetMode): void {
   moduleMode = mode;
 }

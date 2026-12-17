@@ -19,7 +19,7 @@ import { prefersReducedMotion } from './environment.js';
 import { signal } from './signals.js';
 import { applyDeltaToWindow } from './window-state.js';
 import { beginEdit, cancelEdit, remapEditingByIdentity } from './vlist-editing.js';
-import { createPointerInput, handleKeydown } from './vlist-input.js';
+import { createPointerInput, handleFocus, handleKeydown } from './vlist-input.js';
 import { EMPTY_SELECTION } from './vlist-identity.js';
 import {
   finishReorderAnimations,
@@ -69,6 +69,31 @@ function isReorderPatch<Row>(
   const sortedNext = nextIds.filter((id): id is string => id !== null).sort();
   if (sortedPrev.length !== sortedNext.length) return false;
   return sortedPrev.every((id, i) => id === sortedNext[i]);
+}
+
+/**
+ * True when a patch put a different row identity at any rank it changed (a re-rank, an insert, a
+ * delete or a tombstone), false for a pure field edit. Only `changes` is read, so this costs O(k) for
+ * k changes, not O(window). `next` is the window after the patch, which never moves its start, so
+ * a later change to the same rank is already folded in.
+ */
+function patchMovesRows<Row>(
+  prev: ReadonlyArray<Row | null>,
+  next: ReadonlyArray<Row | null>,
+  start: number,
+  changes: ReadonlyArray<{ readonly pos: number }>,
+  rowId: (row: Row) => string
+): boolean {
+  for (const { pos } of changes) {
+    const i = pos - start;
+    if (i < 0 || i >= next.length) continue; // dropped by `applyDeltaToWindow`
+    const before = prev[i] ?? null;
+    const after = next[i] ?? null;
+    if ((before === null ? null : rowId(before)) !== (after === null ? null : rowId(after))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -136,6 +161,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     rows: [],
     count: 0,
     selected: signal(0),
+    activeColumn: signal<string | null>(null),
     cursorSelects: signal(true),
     selection: signal(EMPTY_SELECTION),
     anchor: 0,
@@ -149,9 +175,11 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
 
   const onScroll = (): void => followViewport(s);
   const onKeydown = (e: KeyboardEvent): void => handleKeydown(s, e);
+  const onFocus = (e: FocusEvent): void => handleFocus(s, e);
   const pointer = createPointerInput(s, container);
   container.addEventListener('scroll', onScroll, { passive: true });
   container.addEventListener('keydown', onKeydown);
+  container.addEventListener('focus', onFocus);
   container.addEventListener('pointerdown', pointer.handlePointerDown);
   // A measured viewport follows the container's height: a grown or shrunk container re-slices the
   // rows and re-requests its window, as a scroll does. Only a height change does so: the callback
@@ -177,7 +205,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     moveSelection(delta) {
       selectIndex(s, s.selected.peek() + delta);
     },
-    beginEdit: () => beginEdit(s),
+    beginEdit: (columnKey) => beginEdit(s, columnKey),
     cancelEdit: () => cancelEdit(s),
     clearSelection: () => clearSelection(s),
     extendSelection: (delta) => extendSelection(s, delta),
@@ -199,6 +227,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
       for (const dispose of s.disposers) dispose();
       container.removeEventListener('scroll', onScroll);
       container.removeEventListener('keydown', onKeydown);
+      container.removeEventListener('focus', onFocus);
       container.removeEventListener('pointerdown', pointer.handlePointerDown);
       pointer.cancel();
       resizeObserver?.disconnect();
@@ -223,22 +252,34 @@ function applyDelta<Row>(s: VListState<Row>, delta: ProjectionDelta<Row>): void 
   s.rows = next.rows as (Row | null)[];
   s.count = next.count;
   const rowId = s.options.rowId;
-  const reranked =
+  // A patch that keeps every changed rank's row identity (a field edit) leaves every id at its rank:
+  // nothing was re-ranked, and the cursor, anchor and editor stay where they are. Checking that
+  // costs O(changes); the work it skips builds maps over the whole window.
+  const movesRows =
     prevRows !== null &&
     rowId !== undefined &&
-    delta.type === 'patch' &&
-    isReorderPatch(prevRows, s.rows, rowId);
+    (delta.type !== 'patch' ||
+      patchMovesRows(prevRows, s.rows, s.windowStart, delta.changes, rowId));
+  const reranked = movesRows && delta.type === 'patch' && isReorderPatch(prevRows, s.rows, rowId);
   // A slide is keyed to its host's layout slot: a newer re-rank replaces it, and once the window
   // moves that slot shows another rank. Any other delta leaves running slides alone.
   if (reranked || s.windowStart !== prevStart) finishReorderAnimations(s);
   // Re-key cursor/anchor/editor and carry the selection before rendering, so the row effects paint
   // the remapped `aria-selected`/cursor state, then fire the `onSelectionChange` seam once if the
-  // selection or what it reports changed.
-  if (prevRows && (delta.type === 'patch' || delta.type === 'reset')) {
+  // selection or what it reports changed. The selection also depends on the result size (a window
+  // that now holds the whole result drops the selected ids it lacks), so a field edit skips it only
+  // when the count is unchanged too.
+  if (prevRows && movesRows && (delta.type === 'patch' || delta.type === 'reset')) {
     remapCursorByIdentity(s, prevRows, prevStart);
     remapEditingByIdentity(s, prevRows, prevStart);
   }
-  if (prevRows && trackSelectionByIdentity(s, prevRows, prevStart, prevCount)) emitSelection(s);
+  if (
+    prevRows &&
+    (movesRows || s.count !== prevCount) &&
+    trackSelectionByIdentity(s, prevRows, prevStart, prevCount)
+  ) {
+    emitSelection(s);
+  }
   // Also closes the editor if its row is no longer rendered (see vlist-rows.ts `renderRows`).
   renderWindow(s);
   // The re-rank is already committed; the slide only animates it, so input is never held back.

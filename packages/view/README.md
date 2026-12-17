@@ -571,6 +571,12 @@ build loud rather than shipping a silent regression); production defaults to `le
 reports and the interaction still completes). CI enforces these three interactions; see
 `packages/view/src/latency-budget.test.ts`'s "wired budget contracts" suite.
 
+The mode applies to the gates your application calls with `measureBudget`, `measureBudgetAsync` and
+`assertWithinBudget`. The library's own gate, `grid-keypress-to-paint` around each
+`createVirtualList` and `createTable` key press, never throws in any mode, because its time includes
+your `onActivate`, `onSelect` and `onSelectionChange` callbacks. A development build reports its
+first overrun on each list as an `SB601` `console.warn`; a production build reports nothing.
+
 `observeInputLatency(options?)` from the same subpath measures what an fps counter hides: the time from
 an input event's timestamp to just after the next paint (default events `keydown` and `pointerdown`).
 Its `stats()` return the last sample, the count, the average and maximum, and how many went over
@@ -775,6 +781,44 @@ A mouse press, or a pointer event with no `pointerType`, selects a `createVirtua
 so on `pointerup` instead, and only when the contact moved at most 10 CSS px, the list did not
 scroll and no `pointercancel` arrived, so scrolling the list by touch never opens the row the
 finger started on. A non-primary touch is not a tap and cancels a pending one.
+
+## Grid keyboard
+
+`createVirtualList` and `createTable` keep focus on the grid container and name the focused row with
+`aria-activedescendant`.
+
+| Key                           | Action                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| Arrow Up/Down, Page Up/Down   | Move the cursor and select that row; a multi-selection collapses.       |
+| Home, End                     | Move the cursor to the first or last row, the same way.                 |
+| Shift + any of the keys above | Extend the selection from the anchor to where the cursor moves.         |
+| Ctrl/Cmd + Arrow Up/Down      | Move the cursor and leave the selection as it is.                       |
+| Space, Ctrl/Cmd + Space       | Toggle the cursor row in or out of the selection.                       |
+| Shift + Space                 | Select the rows from the anchor to the cursor.                          |
+| Ctrl/Cmd + A, Escape          | Select every row; clear the selection.                                  |
+| Arrow Left/Right              | Move the active cell among the editable columns (lists with an editor). |
+| F2                            | Edit the active cell, or the row's first editable column.               |
+| Enter                         | Edit the active cell; on the row itself, fire `onActivate`.             |
+
+To select rows that are not next to each other, select one, move with Ctrl/Cmd + Arrow, and press
+Space on each further row. While nothing is selected the cursor row counts as selected, so the first
+Ctrl/Cmd + Arrow writes that row into the selection rather than dropping it.
+
+Columns with an `edit` config have an active cell. Arrow Right from the row moves it to the first
+editable column and on to the next; Arrow Left moves back, and from the first editable column puts
+focus back on the row. While a cell is active, `aria-activedescendant` names that cell, which carries
+an id and the `data-active-cell` attribute for styling, and Up/Down keep the same column. In a list
+with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
+on the handle opens a given column's editor.
+
+The grid leaves other keys alone. A key from a focused element inside a row (a field, button or
+link in a cell, or a control with a `role` or `tabindex` such as `sb-toggle`) belongs to that
+element, as does a key an earlier handler already called `preventDefault()` on. Alt chords and every
+Ctrl/Cmd chord other than the ones in the table (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
+Left/Right, any chord with Shift) go to the browser and the system. Focus entering the grid sets
+`aria-activedescendant` to the cursor row and announces it. The inline editor is labelled with its
+column's `header`, else its `key`. Enter and Escape in the editor return focus to the grid; Tab or a
+click on another control commits the edit and leaves focus where it went.
 
 ## Grid column layout needs no stylesheet
 

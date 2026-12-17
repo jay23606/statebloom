@@ -1,101 +1,213 @@
 // Keyboard and pointer input for `createVirtualList`. `virtual-list.ts` attaches these handlers to
 // the container and removes them on destroy.
-import { measureBudget } from './latency-budget.js';
-import { beginEdit } from './vlist-editing.js';
+import { LATENCY_BUDGET_EXCEEDED } from './diagnostic-registry.js';
+import { emitDiagnostic } from './diagnostics.js';
+import { type BudgetOptions, type BudgetReport, measureBudget } from './latency-budget.js';
+import { beginEdit, moveActiveColumn } from './vlist-editing.js';
 import { isSelectionEmpty } from './vlist-identity.js';
 import {
   clearSelection,
   extendSelection,
+  moveFocus,
   selectAll,
   selectIndex,
   selectRange,
   toggleSelection,
 } from './vlist-selection.js';
-import { rowAt, viewportHeight, type VListState } from './vlist-state.js';
+import { announce, rowAt, viewportHeight, type VListState } from './vlist-state.js';
+
+/** The lists whose key-press overrun has been reported (see {@link reportKeypressOverrun}). */
+const overrunReported = new WeakSet<object>();
+
+/**
+ * Report the first over-budget key press of list `s` as SB601. The measured window includes the
+ * adopter's `onActivate`, `onSelect` and `onSelectionChange`, so the library's own gate reports and
+ * never throws, whatever `setBudgetMode` says: strict mode is for the gates an application measures
+ * itself. Once per list, so a slow callback does not print on every key.
+ */
+function reportKeypressOverrun(s: object, report: BudgetReport): void {
+  if (report.withinBudget || overrunReported.has(s)) return;
+  overrunReported.add(s);
+  emitDiagnostic({
+    code: LATENCY_BUDGET_EXCEEDED.code,
+    message:
+      `createVirtualList: a grid key press took ${report.durationMs.toFixed(1)}ms, over the ` +
+      `${report.budgetMs}ms "${report.name}" budget. The time includes onActivate, onSelect and ` +
+      'onSelectionChange. This gate belongs to the library: it reports the first overrun of each ' +
+      "list and never throws; setBudgetMode('strict') makes only your own measureBudget gates " +
+      'throw. Fix: keep those callbacks short, and move slow work out of them. ' +
+      `See: ${LATENCY_BUDGET_EXCEEDED.url}.`,
+    severity: 'warn',
+  });
+}
+
+/**
+ * {@link reportKeypressOverrun} where development checks run, else undefined. Only the bare
+ * `process.env.NODE_ENV` read folds in a production bundle, so the report and its message are
+ * dropped there. With no `process` at all (an unbundled import map) the page takes the development
+ * posture, as the budget mode does, and reports.
+ */
+let keypressReport: typeof reportKeypressOverrun | undefined;
+try {
+  if (process.env.NODE_ENV !== 'production') keypressReport = reportKeypressOverrun;
+} catch (error) {
+  if (typeof process !== 'undefined' || (error as Error | null)?.name !== 'ReferenceError') {
+    throw error;
+  }
+  keypressReport = reportKeypressOverrun;
+}
 
 /** Editable controls a cell may render (`Column.cell` returns any lit-html result), plus the
  * grid's own inline `<select>` editor. */
 const ROW_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-/** Everything whose keys (Space, Enter, arrows, Ctrl+A) belong to the control, not the grid. */
-const ROW_CONTROL = `${ROW_FIELD}, button, a[href]`;
 
 /**
- * True when `e` comes from a control inside a row host. The container-level handlers would
- * otherwise treat it as a grid gesture: Space would toggle the row instead of typing a space, and a
- * click on the open editor would open the row's detail.
+ * True when a pointer press lands on a field inside a row host. The container-level handler would
+ * otherwise treat it as a grid gesture: a click on the open editor would open the row's detail.
  */
-function fromRowControl(e: Event, selector: string): boolean {
+function fromRowField(e: Event): boolean {
   const target = e.target as Element | null;
   if (target === null || target.nodeType !== Node.ELEMENT_NODE) return false;
   const host = target.closest('[data-rowindex]');
-  const control = target.closest(selector);
+  const control = target.closest(ROW_FIELD);
   return host !== null && control !== null && host.contains(control);
 }
 
+/**
+ * True when a key comes from an element inside a row host. A keydown targets the focused element,
+ * and the grid keeps focus on its own container, so a target inside a row is a control in a cell: a
+ * native field, button or link, an element with a `role` or `tabindex` (such as the `sb-toggle`,
+ * `sb-radio` or `sb-select-trigger` hosts), or a custom element whose shadow root holds the focus.
+ * Its keys (Space, Enter, arrows, Ctrl+A) belong to it: otherwise Space on a toggle in a cell would
+ * also toggle the row's selection.
+ */
+function fromRowControl(e: KeyboardEvent): boolean {
+  const target = e.target as Element | null;
+  if (target === null || target.nodeType !== Node.ELEMENT_NODE) return false;
+  const host = target.closest('[data-rowindex]');
+  return host !== null && host !== target;
+}
+
+/**
+ * The keys of the Ctrl/Cmd chords the grid maps: Ctrl/Cmd+A, Ctrl/Cmd+Space and Ctrl/Cmd+Arrow
+ * Up/Down. Every other chord (Ctrl+PageUp/PageDown, Cmd+Arrow Left/Right, Ctrl/Cmd+Enter, and any
+ * with Shift) is left to the browser and the operating system.
+ */
+const GRID_CHORD_KEYS: Readonly<Record<string, true>> = {
+  ' ': true,
+  a: true,
+  A: true,
+  ArrowUp: true,
+  ArrowDown: true,
+};
+
+/**
+ * Focus entering the grid names the cursor row (or its active cell) and announces it, so a screen
+ * reader hears where it is before the first arrow key.
+ */
+export function handleFocus<Row>(s: VListState<Row>, e: FocusEvent): void {
+  if (e.target !== s.container || s.count === 0) return;
+  announce(s, s.selected.peek());
+}
+
 export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
-  if (fromRowControl(e, ROW_CONTROL)) return;
+  // A handler before this one (a cell control, or the application) already took the key.
+  if (e.defaultPrevented) return;
+  if (fromRowControl(e)) return;
   // Keys on a header control (the sort button, or anything a consumer puts in `Column.header`)
   // stay with it; they are not row gestures.
   if ((e.target as Element | null)?.closest?.('[role="columnheader"]')) return;
   // While a cell editor is open it owns all keys (commit/cancel live on the <select>); the grid
   // stays inert so arrows/Space don't rove or select underneath the editor.
   if (s.editing.peek() !== null) return;
+  // Alt chords and the Ctrl/Cmd chords the grid does not map are browser and system shortcuts.
+  if (e.altKey) return;
+  if ((e.ctrlKey || e.metaKey) && (e.shiftKey || GRID_CHORD_KEYS[e.key] !== true)) return;
   // Budget: performance_budget.md's "Keypress / typing feedback" row (≤16/33/50ms) rather than
   // "Reorder / drag interaction" — this handler moves the roving cursor/selection from the
   // keyboard, not a pointer-drag reorder. Both rows share the same numbers, so the choice only
   // affects the telemetry label. Wraps the selection-move + synchronous re-render
   // (selectIndex/extendSelection/etc. call `emitWindow`/`renderWindow` inline) so the budget
-  // covers the whole keypress-to-paint window, not just the dispatch.
-  measureBudget('grid-keypress-to-paint', 16, () => {
-    // F2 begins editing the focused row's editable cell (the conventional spreadsheet edit key).
-    if (e.key === 'F2') {
-      e.preventDefault();
+  // covers the whole keypress-to-paint window, not just the dispatch. Always lenient: the window
+  // includes the adopter's callbacks, and a library gate must not throw out of a keydown listener.
+  const report = keypressReport;
+  const budget: BudgetOptions =
+    report === undefined ? { mode: 'lenient' } : { mode: 'lenient', onReport: (r) => report(s, r) };
+  measureBudget('grid-keypress-to-paint', 16, () => runGridKey(s, e), budget);
+}
+
+/** The grid's own key map, for a key {@link handleKeydown} decided the grid owns. */
+function runGridKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
+  const modifier = e.ctrlKey || e.metaKey;
+  // F2 begins editing the active cell, or the focused row's first editable cell (the
+  // conventional spreadsheet edit key).
+  if (e.key === 'F2') {
+    e.preventDefault();
+    beginEdit(s);
+    return;
+  }
+  // Enter edits the active cell; on the row itself it activates (opens the row). Space toggles
+  // the focused row's selection: opening a row and (de)selecting it are distinct gestures.
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (s.activeColumn.peek() !== null) {
       beginEdit(s);
       return;
     }
-    // Enter activates (opens the row); Space toggles the focused row's selection — the conventional
-    // grid split so opening a row and (de)selecting it are distinct gestures.
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const rank = s.selected.peek();
-      s.options.onActivate?.(rank, rowAt(s, rank));
-      return;
-    }
-    if (e.key === ' ') {
-      e.preventDefault();
-      toggleSelection(s);
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
-      e.preventDefault();
-      selectAll(s);
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (isSelectionEmpty(s.selection.peek())) return;
-      e.preventDefault();
-      clearSelection(s);
-      return;
-    }
-    const page = Math.max(1, Math.ceil(viewportHeight(s) / s.rowHeight));
-    const moves: Record<string, number> = {
-      ArrowDown: 1,
-      ArrowUp: -1,
-      PageDown: page,
-      PageUp: -page,
-      Home: -s.count,
-      End: s.count,
-    };
-    const delta = moves[e.key];
-    if (delta === undefined) return;
+    const rank = s.selected.peek();
+    s.options.onActivate?.(rank, rowAt(s, rank));
+    return;
+  }
+  if (e.key === ' ') {
     e.preventDefault();
-    // Shift+Arrow range-extends the selection from the anchor; a bare arrow collapses it.
-    if (e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      extendSelection(s, delta);
-      return;
-    }
-    selectIndex(s, s.selected.peek() + delta);
-  });
+    // Shift+Space selects the band from the anchor to the cursor (after Ctrl+Arrow moved the
+    // cursor away from it); Space and Ctrl/Cmd+Space toggle the cursor row.
+    if (e.shiftKey && !modifier) selectRange(s, s.selected.peek());
+    else toggleSelection(s);
+    return;
+  }
+  // Left/Right move the active cell among the focused row's editable columns. With no editable
+  // column they mean nothing here and keep their default action (scrolling the container).
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (moveActiveColumn(s, e.key === 'ArrowLeft' ? -1 : 1)) e.preventDefault();
+    return;
+  }
+  if (modifier && (e.key === 'a' || e.key === 'A')) {
+    e.preventDefault();
+    selectAll(s);
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (isSelectionEmpty(s.selection.peek())) return;
+    e.preventDefault();
+    clearSelection(s);
+    return;
+  }
+  const page = Math.max(1, Math.ceil(viewportHeight(s) / s.rowHeight));
+  const moves: Record<string, number> = {
+    ArrowDown: 1,
+    ArrowUp: -1,
+    PageDown: page,
+    PageUp: -page,
+    Home: -s.count,
+    End: s.count,
+  };
+  const delta = moves[e.key];
+  if (delta === undefined) return;
+  e.preventDefault();
+  // Ctrl/Cmd+Arrow moves the cursor and leaves the selection alone, so Space can then add a row
+  // that is not next to the others.
+  if (modifier && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    moveFocus(s, s.selected.peek() + delta);
+    return;
+  }
+  // Shift with any move key (arrows, Page Up/Down, Home/End) range-extends the selection from the
+  // anchor; a bare move key collapses it.
+  if (e.shiftKey) {
+    extendSelection(s, delta);
+    return;
+  }
+  selectIndex(s, s.selected.peek() + delta);
 }
 
 /** How far (CSS px) a touch or pen contact may travel and still count as a tap rather than a pan. */
@@ -189,7 +301,7 @@ export function createPointerInput<Row>(s: VListState<Row>, container: HTMLEleme
     // row; only the primary button (0) does.
     if (e.button !== 0) return;
     // A press on a cell's field or the open inline editor belongs to that control.
-    if (fromRowControl(e, ROW_FIELD)) return;
+    if (fromRowField(e)) return;
     // A click must land on an actual pooled data row host to select/activate. `[data-rowindex]`
     // (not `[role="row"]`, which the header also carries) excludes the header and empty space below
     // the last row (or, on platforms with overlay-less scrollbars, the scrollbar itself), which

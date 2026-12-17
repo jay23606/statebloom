@@ -131,7 +131,11 @@ export function mountPicker(container: HTMLElement, config: PickerConfig): Dispo
   return () => el.remove();
 }`;
 const latencyBudget = `// Strict mode: throws LatencyBudgetError when the work takes longer than 50 ms.
-measureBudget('render-list', 50, () => renderList(rows));`;
+measureBudget('render-list', 50, () => renderList(rows));
+
+// Report overruns without throwing, for every gate or for one.
+setBudgetMode('lenient');
+measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onReport: log });`;
 ---
 <DocsLayout title="Diagnostics">
   <h1>Diagnostics</h1>
@@ -559,13 +563,22 @@ measureBudget('render-list', 50, () => renderList(rows));`;
     <code>PERF_STRICT=1</code>, a measurement over its budget throws a
     <code>LatencyBudgetError</code> whose <code>report</code> carries the name, the budget and the
     measured duration. In lenient mode, the production posture, the overrun is reported and the result
-    is returned.
+    is returned. <code>setBudgetMode()</code> sets the mode for the whole page, and the
+    <code>mode</code> option sets it for one gate.
+  </p>
+  <p>
+    The mode applies to the gates your application calls. StateBloom's own gate,
+    <code>grid-keypress-to-paint</code> around a <code>createVirtualList</code> or
+    <code>createTable</code> key press, never throws in any mode: its time includes your
+    <code>onActivate</code>, <code>onSelect</code> and <code>onSelectionChange</code> callbacks, so a
+    development build prints the first overrun of each list as a <code>console.warn</code> instead.
   </p>
   <pre><code>{latencyBudget}</code></pre>
   <p>
     <strong>Fix:</strong> make the measured work faster, or, if the budget no longer matches what the
     work legitimately costs, change the budget deliberately. A slow shared machine can push a correct
-    run over; read the numbers in the report before raising a limit.
+    run over; read the numbers in the report before raising a limit. For the grid warning, keep the
+    callbacks short and move slow work out of them.
   </p>
 
 

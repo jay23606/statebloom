@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Dedicated a11y + behaviour coverage for the owned grid's inline cell-editing primitive.
 // An editable column exposes an `edit` config; F2 swaps the focused row's editable cell for a
-// keyboard-operable <select>; Enter/blur commit (firing onEditCommit), Escape cancels, and in
-// every exit path focus returns to the grid so roving navigation continues. `change` alone is
+// keyboard-operable <select>; Enter/blur commit (firing onEditCommit), Escape cancels, and focus
+// returns to the grid so roving navigation continues, unless the blur moved focus to another
+// element (covered in `virtual-list.browser.test.ts`). `change` alone is
 // provisional: a closed, focused <select> fires `change` per arrow keystroke on
 // Windows/Linux, so it must never close the editor on its own.
 import { afterEach, describe, expect, it, vi } from 'vitest';
