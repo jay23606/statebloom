@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "description": "Demo: a React 19 app embedding one StateBloom element whose state flows through the kernel data layer (createLocalStore intent log — optimistic overlay, a server reject that surfaces without silent revert, and time-travel), things the host React app does not provide. The host app does not use React (AGENTS.md, the host app); this is a scoped interop example of a React consumer embedding a StateBloom element.",
+  "description": "Demo: a React 19 app embedding one StateBloom element whose state flows through the kernel data layer (createLocalStore intent log: optimistic overlay, a server reject listed with Retry and Discard, a sync status line, and time-travel), things the host React app does not provide. The host app does not use React (AGENTS.md, the host app); this is a scoped interop example of a React consumer embedding a StateBloom element.",
   "main": "./dist/TodoKernelField.js",
   "types": "./dist/TodoKernelField.d.ts",
   "scripts": {
@@ -15,6 +15,7 @@
   "dependencies": {
     "@statebloom/core": "workspace:*",
     "@statebloom/local-first": "workspace:*",
+    "@statebloom/ui": "workspace:*",
     "@statebloom/view": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

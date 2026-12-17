@@ -1,0 +1,347 @@
+// RejectNotice primitive: a stateless lit-html template function, `rejectNotice(opts) =>
+// TemplateResult`, listing every write of a local-first store that did not go through, each with a
+// Retry and a Discard button. The data and the actions come from the application, so it fits the
+// coordinator's `listRejects()`, the worker store handle and a `createLocalStore` log alike, with no
+// dependency on `@statebloom/local-first`.
+//
+// Rules:
+//   - Every reject is listed, in the order given, keyed by `intentId`.
+//   - The copy is the application's: `describe(reject)` or the generic `messages`. The developer's
+//     `auditLabel` is never rendered.
+//   - Retry on a refused write calls `reapply(reject)` (a new write of `reject.change`), waits for it,
+//     then `acknowledgeReject`, so the change is kept listed until it is written again. Discard
+//     acknowledges. An `'unanswered'` write maps to `retryUnanswered` and `discardUnanswered`
+//     instead: acknowledging it would do nothing. After either Retry, `store.flush()` runs when the
+//     store has one.
+//   - New rejects are announced through `announce()` (polite), once per reject, not per render. The
+//     list is not a live region itself, so nothing is spoken twice.
+//   - Focus: when the user resolves a notice and its item leaves the list, focus moves to the next
+//     notice (the previous one when it was the last), else to `returnFocus()`, else to the notice's
+//     own container, so the next Tab continues where the notice was. Focus the user moved elsewhere
+//     in the meantime is left alone.
+//   - Render it unconditionally: with nothing to list it renders an empty container, which keeps
+//     the state above and a place for focus to land.
+//
+// State without a component: the announcement and the focus move need the previous render's list.
+// It is kept per rendered container in a `WeakMap`, read through a `ref` callback; lit calls a new
+// callback on every render (as `button()`'s `attrs` relies on), and calls the previous one with
+// `undefined` when the container leaves the document.
+import { announce } from '@statebloom/view/announcer';
+import { html, keyedRepeat, nothing, ref, type TemplateResult } from '@statebloom/view/view';
+import { button } from './button.js';
+import { cn } from './cn.js';
+
+/** Why a write is listed: the server refused it, or it never answered within the retry cap. */
+export type RejectNoticeReason = 'refused' | 'unanswered';
+
+/**
+ * One write that did not go through. `@statebloom/local-first`'s `SurfacedReject` (from
+ * `listRejects()`) and the `IntentReject` entries of a local store's `log.rejects` both fit; an entry
+ * without `reason` is a refused write.
+ */
+export interface RejectNoticeReject {
+  readonly intentId: string; // parse-once-exempt: structural input; ui does not depend on local-first's IntentId brand
+  readonly reason?: RejectNoticeReason;
+}
+
+/**
+ * The store calls behind the buttons. The worker store handle (`createStore`), the write-path
+ * coordinator and a local store (`createLocalStore`, refused writes only) fit as they are.
+ */
+export interface RejectNoticeStore {
+  /** Clears a refused write from the list. */
+  acknowledgeReject(intentId: string): void | Promise<void>; // parse-once-exempt: structural port the store's branded method fits
+  /** Drops an unanswered write and reverts its change. Required when an `'unanswered'` write is listed. */
+  discardUnanswered?(intentId: string): void | Promise<void>; // parse-once-exempt: structural port the store's branded method fits
+  /** Sends the queued writes; called after a Retry when present. */
+  flush?(): void | Promise<void>;
+  /** Queues an unanswered write to be sent again. Required when an `'unanswered'` write is listed. */
+  retryUnanswered?(intentId: string): void | Promise<void>; // parse-once-exempt: structural port the store's branded method fits
+}
+
+/** The copy of `rejectNotice()`. Every field has an English default; pass any of them to translate. */
+export interface RejectNoticeMessages {
+  /** Spoken politely when `count` writes are newly listed. */
+  readonly announce: (count: number) => string;
+  /** The Discard button. */
+  readonly discard: string;
+  /** Accessible name of the list. */
+  readonly label: string;
+  /** The text of a refused write when there is no `describe`. */
+  readonly refused: string;
+  /** The Retry button. */
+  readonly retry: string;
+  /** The text of an unanswered write when there is no `describe`. */
+  readonly unanswered: string;
+}
+
+const DEFAULT_MESSAGES: RejectNoticeMessages = {
+  announce: (count) =>
+    count === 1 ? 'A change was not saved.' : `${count} changes were not saved.`,
+  discard: 'Discard',
+  label: 'Changes not saved',
+  refused: 'A change was not saved. The server refused it.',
+  retry: 'Retry',
+  unanswered: 'A change has not been saved. The server did not answer.',
+};
+
+/** Options for `rejectNotice()`. */
+export interface RejectNoticeOptions<R extends RejectNoticeReject> {
+  /**
+   * Escape-hatch extra classes on the container, merged last through `cn`; once
+   * `@statebloom/ui/merge` is loaded, a conflicting utility beats the primitive's own (§9).
+   */
+  readonly class?: string;
+  /**
+   * The text of one write, in the user's terms: `Marking "Write the docs" done was not saved.`
+   * Defaults to `messages.refused` or `messages.unanswered`.
+   */
+  readonly describe?: (reject: R) => string;
+  readonly messages?: Partial<RejectNoticeMessages>;
+  /**
+   * Writes a refused change again, for example `(r) => store.update(r.entityId, r.change)`. A
+   * returned promise is awaited before the reject is acknowledged; when it rejects, the write stays
+   * listed.
+   */
+  readonly reapply: (reject: R) => unknown;
+  /** Every write to list, in order. */
+  readonly rejects: ReadonlyArray<R>;
+  /** Where focus goes when the last notice is resolved: usually the control the change came from. */
+  readonly returnFocus?: () => HTMLElement | null | undefined;
+  readonly store: RejectNoticeStore;
+  /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
+  readonly testId?: string;
+}
+
+const itemBase =
+  'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border p-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+
+// A dotted or a dashed border under forced colors: the two backgrounds collapse to one system color
+// there, and the border style is not color-adjusted, so the two reasons stay apart.
+const itemReasons: Record<RejectNoticeReason, string> = {
+  refused:
+    'border-danger-soft-border bg-danger-soft text-danger-soft-text forced-colors:border-dotted',
+  unanswered:
+    'border-warning-soft-border bg-warning-soft text-warning-soft-text forced-colors:border-dashed',
+};
+
+/** Compose the resolved class string for the notice container (exported for callers and tests). */
+export function rejectNoticeClass(options: { readonly class?: string } = {}): string {
+  return cn('flex flex-col focus:outline-hidden', options.class);
+}
+
+/** Compose the resolved class string for one listed write (exported for callers and tests). */
+export function rejectNoticeItemClass(reason: RejectNoticeReason = 'refused'): string {
+  return cn(itemBase, itemReasons[reason]);
+}
+
+interface NoticeState {
+  /** The intent ids of the last render, in order. */
+  ids: readonly string[];
+  /** The notice the user resolved, until a render no longer lists it. */
+  resolving: { readonly id: string; readonly next: string | undefined } | undefined;
+}
+
+const noticeStates = new WeakMap<Element, NoticeState>();
+// Intent ids whose action is running, so a second activation does not run it twice.
+const inFlight = new Set<string>();
+
+function focusAfterResolve(
+  root: HTMLElement,
+  next: string | undefined,
+  returnFocus: (() => HTMLElement | null | undefined) | undefined
+): void {
+  const active = root.ownerDocument.activeElement;
+  // The user moved focus to something still on the page while the action ran: leave it there.
+  if (active !== null && active !== root.ownerDocument.body && active.isConnected) return;
+  const items = [...root.querySelectorAll<HTMLElement>('[data-reject-id]')];
+  const target =
+    items.find((item) => item.dataset.rejectId === next) ?? items[0] ?? returnFocus?.() ?? root;
+  if (target.isConnected) target.focus();
+}
+
+function track(
+  ids: readonly string[],
+  messages: RejectNoticeMessages,
+  returnFocus: RejectNoticeOptions<RejectNoticeReject>['returnFocus']
+): (element?: Element) => void {
+  let tracked: HTMLElement | undefined;
+  return (node) => {
+    if (node === undefined) {
+      // lit calls the previous render's callback with `undefined` before calling this render's;
+      // the container left the document only if it is still out of it once the render is done.
+      const left = tracked;
+      if (left === undefined) return;
+      queueMicrotask(() => {
+        const state = noticeStates.get(left);
+        if (left.isConnected || state?.resolving === undefined) return;
+        state.resolving = undefined;
+        focusAfterResolve(left, undefined, returnFocus);
+      });
+      return;
+    }
+    // The ref sits on the template's own <div>.
+    const element = node as HTMLElement;
+    tracked = element;
+    const state: NoticeState = noticeStates.get(element) ?? { ids: [], resolving: undefined };
+    noticeStates.set(element, state);
+    const before = new Set(state.ids);
+    const added = ids.filter((id) => !before.has(id)).length;
+    state.ids = ids;
+    if (added > 0) announce(messages.announce(added));
+    const { resolving } = state;
+    if (resolving !== undefined && !ids.includes(resolving.id)) {
+      state.resolving = undefined;
+      // The ref runs before the list below it is committed; focus once the render is done.
+      queueMicrotask(() => focusAfterResolve(element, resolving.next, returnFocus));
+    }
+  };
+}
+
+type NoticeAction<R> = (reject: R) => Promise<void>;
+
+function noticeActions<R extends RejectNoticeReject>(
+  options: RejectNoticeOptions<R>,
+  reason: RejectNoticeReason
+): { readonly discard: NoticeAction<R>; readonly retry: NoticeAction<R> } {
+  const { store } = options;
+  if (reason === 'refused') {
+    return {
+      discard: async ({ intentId }) => {
+        await store.acknowledgeReject(intentId);
+      },
+      retry: async (reject) => {
+        await options.reapply(reject);
+        await store.acknowledgeReject(reject.intentId);
+        await store.flush?.();
+      },
+    };
+  }
+  const { retryUnanswered, discardUnanswered } = store;
+  if (retryUnanswered === undefined || discardUnanswered === undefined) {
+    throw new Error(
+      "rejectNotice: an 'unanswered' write needs store.retryUnanswered and store.discardUnanswered"
+    );
+  }
+  return {
+    discard: async ({ intentId }) => {
+      await discardUnanswered.call(store, intentId);
+    },
+    retry: async ({ intentId }) => {
+      await retryUnanswered.call(store, intentId);
+      await store.flush?.();
+    },
+  };
+}
+
+async function resolveNotice<R extends RejectNoticeReject>(
+  event: Event,
+  reject: R,
+  action: NoticeAction<R>
+): Promise<void> {
+  const { intentId } = reject;
+  if (inFlight.has(intentId)) return;
+  const root = (event.currentTarget as Element | null)?.closest('[data-sb-reject-notice]');
+  const state = root ? noticeStates.get(root) : undefined;
+  if (state !== undefined) {
+    const at = state.ids.indexOf(intentId);
+    state.resolving = { id: intentId, next: state.ids[at + 1] ?? state.ids[at - 1] };
+  }
+  inFlight.add(intentId);
+  try {
+    await action(reject);
+  } catch (error) {
+    if (state?.resolving?.id === intentId) state.resolving = undefined;
+    throw error;
+  } finally {
+    inFlight.delete(intentId);
+  }
+}
+
+function noticeItem<R extends RejectNoticeReject>(
+  reject: R,
+  options: RejectNoticeOptions<R>,
+  messages: RejectNoticeMessages
+): TemplateResult {
+  const reason = reject.reason ?? 'refused';
+  const { retry, discard } = noticeActions(options, reason);
+  const textId = `sb-reject-notice-${reject.intentId}`;
+  return html`<li
+    class=${rejectNoticeItemClass(reason)}
+    tabindex="-1"
+    data-reject-id=${reject.intentId}
+    data-reason=${reason}
+  >
+    <p id=${textId} class="m-0 min-w-0 grow basis-64">
+      ${options.describe?.(reject) ?? messages[reason]}
+    </p>
+    <div class="flex flex-wrap items-center gap-2">
+      ${button(
+        {
+          attrs: { 'aria-describedby': textId },
+          on: { click: (event) => void resolveNotice(event, reject, retry) },
+          size: 'sm',
+          tone: 'neutral',
+          variant: 'primary',
+        },
+        messages.retry
+      )}
+      ${button(
+        {
+          attrs: { 'aria-describedby': textId },
+          on: { click: (event) => void resolveNotice(event, reject, discard) },
+          size: 'sm',
+          tone: 'neutral',
+          variant: 'outline',
+        },
+        messages.discard
+      )}
+    </div>
+  </li>`;
+}
+
+/**
+ * The generic RejectNotice primitive:
+ *
+ * ```ts
+ * rejectNotice({
+ *   rejects: coordinator.listRejects(),
+ *   store: coordinator,
+ *   reapply: (r) => coordinator.emit(editOf(r.entityId, r.change)),
+ *   describe: (r) => i18n.t('task.notSaved', { title: titleOf(r.entityId) }),
+ *   returnFocus: () => taskList.value,
+ * });
+ * rejectNotice({
+ *   rejects: localStore.log.rejects,
+ *   store: localStore,
+ *   reapply: (r) => localStore.update(r.entityId, r.change),
+ * });
+ * ```
+ */
+export function rejectNotice<R extends RejectNoticeReject>(
+  options: RejectNoticeOptions<R>
+): TemplateResult {
+  const { rejects, testId } = options;
+  const messages = { ...DEFAULT_MESSAGES, ...options.messages };
+  const ids = rejects.map((reject) => reject.intentId);
+  return html`<div
+    class=${rejectNoticeClass(options)}
+    tabindex="-1"
+    data-sb-reject-notice
+    data-testid=${testId ?? nothing}
+    ${ref(track(ids, messages, options.returnFocus))}
+  >
+    ${
+      rejects.length === 0
+        ? nothing
+        : // No stylesheet reset ships with the package, so the list clears its own margin and indent.
+          html`<ul class="m-0 flex flex-col gap-2 p-0" aria-label=${messages.label}>
+            ${keyedRepeat(
+              rejects,
+              (reject) => reject.intentId,
+              (reject) => noticeItem(reject, options, messages)
+            )}
+          </ul>`
+    }
+  </div>`;
+}

@@ -351,6 +351,9 @@
 .min-h-0 {
   min-height: 0px;
 }
+.min-h-5 {
+  min-height: calc(var(--spacing) * 5);
+}
 .min-h-6 {
   min-height: calc(var(--spacing) * 6);
 }
@@ -485,6 +488,9 @@
 }
 .basis-40 {
   flex-basis: calc(var(--spacing) * 40);
+}
+.basis-64 {
+  flex-basis: calc(var(--spacing) * 64);
 }
 .border-collapse {
   border-collapse: collapse;
@@ -653,6 +659,9 @@
 .gap-x-1 {
   column-gap: var(--spacing);
 }
+.gap-x-3 {
+  column-gap: calc(var(--spacing) * 3);
+}
 .gap-x-6 {
   column-gap: calc(var(--spacing) * 6);
 }
@@ -797,6 +806,9 @@
 }
 .border-current {
   border-color: currentcolor;
+}
+.border-danger-soft-border {
+  border-color: var(--danger-soft-border);
 }
 .border-destructive {
   border-color: var(--danger-strong);

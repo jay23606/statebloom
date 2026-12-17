@@ -503,6 +503,29 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
   "wipeStore").
 
+### Showing it to the user
+
+This section is about `@statebloom/ui`, which ships two primitives for the states above. They take
+plain data and callbacks and do not import `@statebloom/local-first`; the write-path coordinator,
+the worker store handle and `createLocalStore` fit their `store` option as they are. The
+`@statebloom/ui` README, "`rejectNotice` and `syncStatus`", has the details.
+
+- `rejectNotice` lists every write on `listRejects` (or a local store's `log.rejects`), in the
+  application's words from `describe`; the `auditLabel` is not shown. Each has Retry and Discard
+  buttons. For a refused write, Retry writes `reject.change` again through the application's
+  `reapply`, then calls `acknowledgeReject`, so the change is never dropped before it is written
+  again; Discard calls `acknowledgeReject`. For an unanswered write they call `retryUnanswered` and
+  `discardUnanswered`. New rejects are announced politely, and focus moves to the next notice when
+  one is resolved (`packages/ui/src/reject-notice.a11y.test.ts`, `reject-notice.browser.test.ts`).
+- `syncStatus` is one line: empty when every write is saved, otherwise the number of writes being
+  saved, offline with the writes waiting, a retry in progress, or the writes not sent after the
+  retry cap. `syncStatusState` counts them from an intent log, `listRetrying` and `listRejects`. A
+  change into or out of offline, retrying or not sent is announced politely
+  (`packages/ui/src/sync-status.a11y.test.ts`). The application supplies `online`, since the package
+  does not detect connectivity.
+- `examples/react-kernel-demo` uses both over `createLocalStore`: a forced reject is listed as
+  "Marking 'Write the docs' as done was not saved.", and Retry makes the write pending again.
+
 ### Open limitations
 
 - No automatic merge of concurrent edits; every stale write is surfaced to the application.

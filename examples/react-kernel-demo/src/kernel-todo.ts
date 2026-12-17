@@ -1,16 +1,22 @@
 // The demo custom element, `sb-kernel-todo`. Renders a kernel-backed todo: the viewed projection
 // (live or a historical step), an optimistic-edit checkbox, confirm/reject controls wired to the
-// fake server, a reject notice, and a time-travel slider. `defineView`'s element is a signals
-// renderer: the template reads the `createKernelTodoStore` computeds and re-renders on every
-// change.
+// fake server, the sync status line and the reject notice of `@statebloom/ui`, and a time-travel
+// slider. `defineView`'s element is a signals renderer: the template reads the
+// `createKernelTodoStore` computeds and re-renders on every change.
+//
+// A refused change is not lost: the reject notice lists it in the user's words with Retry, which
+// writes `reject.change` again (a new pending write for the fake server) and then acknowledges the
+// reject, and Discard, which acknowledges it.
 //
 // `defineKernelTodo()` is called once at module scope by TodoKernelField.tsx. That is a narrow
 // demo-entry exception (registering and embedding one element for a demo entry point, not
 // authoring a reusable library component; see define-view.ts's authoring rule).
 import type { IntentId } from '@statebloom/core';
-import { defineView, html, signal } from '@statebloom/view';
+import { rejectNotice } from '@statebloom/ui/reject-notice';
+import { syncStatus, syncStatusState } from '@statebloom/ui/sync-status';
+import { createRef, defineView, html, ref, signal } from '@statebloom/view';
 import { confirm, reject } from './fake-server.js';
-import { createKernelTodoStore } from './kernel-store.js';
+import { createKernelTodoStore, describeRejectedChange } from './kernel-store.js';
 
 export const KERNEL_TODO_TAG = 'sb-kernel-todo';
 
@@ -28,15 +34,16 @@ export function defineKernelTodo(
       const pending = signal<IntentId | undefined>(undefined);
       // `undefined` = live (follow the latest projection); a number = viewing that historical step.
       const viewStep = signal<number | undefined>(undefined);
-      return { kt, pending, viewStep };
+      // Where focus returns once the last reject notice is resolved.
+      const checkbox = createRef<HTMLInputElement>();
+      return { checkbox, kt, pending, viewStep };
     },
-    template: ({ kt, pending, viewStep }) => {
+    template: ({ checkbox, kt, pending, viewStep }) => {
       const step = viewStep();
       const total = kt.store.stepCount();
       const viewed = step === undefined ? undefined : kt.store.projectionAt(kt.todo, step);
       const viewedTitle = step === undefined ? kt.title() : (viewed?.value.title ?? '(none)');
       const viewedDone = step === undefined ? kt.done() : (viewed?.value.done ?? false);
-      const rejected = kt.rejectedLabel();
       const hasPending = pending() !== undefined;
       return html`
         <section data-testid="kernel-todo">
@@ -48,6 +55,7 @@ export function defineKernelTodo(
           </p>
           <label>
             <input
+              ${ref(checkbox)}
               type="checkbox"
               data-testid="todo-done"
               .checked=${kt.done()}
@@ -88,14 +96,19 @@ export function defineKernelTodo(
               Force reject (server refuses)
             </button>
           </div>
-          ${
-            rejected
-              ? html`<p data-testid="reject-notice" role="status">
-                  A change was rejected and reverted — <code>${rejected}</code>. Nothing was lost
-                  silently.
-                </p>`
-              : html``
-          }
+          ${syncStatus({
+            // The fake server is in the page, so the demo is never offline.
+            ...syncStatusState({ intents: kt.store.log.intents, online: true }),
+            testId: 'sync-status',
+          })}
+          ${rejectNotice({
+            describe: (r) => describeRejectedChange(r.change, kt.title()),
+            reapply: (r) => pending.set(kt.edit(r.change)),
+            rejects: kt.rejects(),
+            returnFocus: () => checkbox.value,
+            store: kt.store,
+            testId: 'reject-notice',
+          })}
           <label>
             time-travel
             <input

@@ -74,6 +74,19 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <li>Revoking one project (<code>evict-project</code>): <code>evictProject</code> deletes, in one transaction, the project's rows and the intents for its entities, unsent writes included: the entities of its rows, and its creates that have not synced yet, found by the project column or pivot key in their <code>change</code>. It returns those entities, and the store core passes them to the coordinator's <code>evictEntities</code>, so none of their writes is sent, overlays or is listed as a reject (<code>evict.test.ts</code>, "evictProject and the intent log"). An edit of an entity with no row and no create left in the log names no project and is not evicted.</li>
     <li>Signing out (<code>wipe()</code>) deletes the store's tables and intents, including unsent writes, the intent quarantine and its owner, so the next user starts empty (<code>schema-loader.test.ts</code>, suite "wipeStore").</li>
   </ul>
+  <h2 id="showing-it">Showing it to the user</h2>
+  <p>
+    This section is about <code>@statebloom/ui</code>, which ships two primitives for the states above.
+    They take plain data and callbacks and do not import <code>@statebloom/local-first</code>; the
+    write-path coordinator, the worker store handle and <code>createLocalStore</code> fit their
+    <code>store</code> option as they are. The <code>@statebloom/ui</code> README, "<code>rejectNotice</code>
+    and <code>syncStatus</code>", has the details.
+  </p>
+  <ul>
+    <li><code>rejectNotice</code> lists every write on <code>listRejects</code> (or a local store's <code>log.rejects</code>), in the application's words from <code>describe</code>; the <code>auditLabel</code> is not shown. Each has Retry and Discard buttons. For a refused write, Retry writes <code>reject.change</code> again through the application's <code>reapply</code>, then calls <code>acknowledgeReject</code>, so the change is never dropped before it is written again; Discard calls <code>acknowledgeReject</code>. For an unanswered write they call <code>retryUnanswered</code> and <code>discardUnanswered</code>. New rejects are announced politely, and focus moves to the next notice when one is resolved (<code>packages/ui/src/reject-notice.a11y.test.ts</code>, <code>reject-notice.browser.test.ts</code>).</li>
+    <li><code>syncStatus</code> is one line: empty when every write is saved, otherwise the number of writes being saved, offline with the writes waiting, a retry in progress, or the writes not sent after the retry cap. <code>syncStatusState</code> counts them from an intent log, <code>listRetrying</code> and <code>listRejects</code>. A change into or out of offline, retrying or not sent is announced politely (<code>packages/ui/src/sync-status.a11y.test.ts</code>). The application supplies <code>online</code>, since the package does not detect connectivity.</li>
+    <li><code>examples/react-kernel-demo</code> uses both over <code>createLocalStore</code>: a forced reject is listed as "Marking 'Write the docs' as done was not saved.", and Retry makes the write pending again.</li>
+  </ul>
   <h2 id="limitations">Open limitations</h2>
   <ul>
     <li>No automatic merge of concurrent edits; every stale write is surfaced to the application.</li>
