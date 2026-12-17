@@ -15,7 +15,11 @@
 // (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/). The trigger has
 // `aria-haspopup="listbox"` / `aria-expanded` / `aria-controls`; the content is `role="listbox"`
 // (+ `aria-multiselectable` in multiple mode); each item is `role="option"` + `aria-selected`.
-// Keys: type-ahead, ArrowUp/Down, Home/End, Enter/Space select, Escape close.
+// Keys: type-ahead, ArrowUp/Down, PageUp/PageDown (ten items, clamped at the ends), Home/End,
+// Enter/Space select, Alt+ArrowUp selects and closes, Escape closes without selecting, and Tab
+// selects the highlighted option and lets focus move on (APG select-only combobox, and a native
+// `<select>` on Windows). In a multiple select, Tab and Alt+ArrowUp only close: toggling a value is
+// Enter/Space or a click, so leaving the control never changes the selection.
 //
 // Invariants:
 //   - The root (`SelectElement`) owns all state and provides it through one `ContextProvider` over
@@ -120,6 +124,9 @@ export interface SelectChangeDetail {
   readonly value: string | null;
   readonly values: readonly string[];
 }
+
+/** Items PageUp and PageDown move the highlight by (the APG listbox and select-only combobox value). */
+const PAGE_SIZE = 10;
 
 let selectSeq = 0;
 
@@ -520,6 +527,14 @@ export class SelectElement extends CompoundHostElement {
     }
   }
 
+  /** Close the list from a key that leaves it: a single select commits the highlighted option first
+   * (APG select-only combobox: Tab and Alt+ArrowUp), a multiple select only closes. */
+  #commitAndClose(): void {
+    const highlighted = this.#highlightedSig.peek();
+    if (!this.#multiple && highlighted !== null) this.#select(highlighted);
+    else this.#setOpen(false);
+  }
+
   readonly #onKeydown = (event: KeyboardEvent): void => {
     // A disabled root is inert to the keyboard: no open, navigate, select or typeahead.
     if (this.#disabledSig.peek()) return;
@@ -533,7 +548,20 @@ export class SelectElement extends CompoundHostElement {
       case 'ArrowUp':
         event.preventDefault();
         if (!open) this.#setOpen(true);
+        else if (event.altKey) this.#commitAndClose();
         else this.#moveHighlight(-1);
+        break;
+      case 'PageDown':
+        if (open) {
+          event.preventDefault();
+          this.#moveHighlight(PAGE_SIZE);
+        }
+        break;
+      case 'PageUp':
+        if (open) {
+          event.preventDefault();
+          this.#moveHighlight(-PAGE_SIZE);
+        }
         break;
       case 'Home':
         if (open) {
@@ -571,8 +599,9 @@ export class SelectElement extends CompoundHostElement {
         }
         break;
       case 'Tab':
-        // Let focus leave naturally; close the popover so it does not linger over the next control.
-        if (open) this.#setOpen(false);
+        // Never prevented: focus leaves naturally. The highlighted option is committed first, so
+        // tabbing away from an open list keeps the choice the user navigated to.
+        if (open) this.#commitAndClose();
         break;
       default:
         if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {

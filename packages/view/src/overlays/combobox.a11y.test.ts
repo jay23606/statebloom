@@ -154,6 +154,220 @@ describe('ComboboxElement a11y', () => {
     expect(selected!.textContent).toContain('Ada Lovelace');
   });
 
+  // In a text field Home and End move the caret, and the list is open whenever the user types, so
+  // the combobox must leave both keys to the input (#124).
+  it('leaves Home and End to the text caret while the list is open', () => {
+    const { el, input } = mount();
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown'); // highlight index 1
+    for (const k of ['Home', 'End']) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-1`);
+    expect(options(el)[1]!.hasAttribute('data-highlighted')).toBe(true);
+  });
+
+  it('never points aria-activedescendant at an option that is not rendered', () => {
+    const { el, input } = mount();
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    expect(options(el)).toHaveLength(0);
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    // ArrowUp steps the empty list's index from -1 to 0, which names no rendered option.
+    key(input, 'ArrowUp');
+    key(input, 'ArrowDown');
+    key(input, 'ArrowUp');
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
+  describe('result count live region (#49)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const status = (el: ComboboxElement): HTMLElement => {
+      const node = el.querySelector<HTMLElement>('[data-combobox-status]');
+      if (!node) throw new Error('status region not rendered');
+      return node;
+    };
+    const typeText = (input: HTMLInputElement, value: string): void => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    it('renders a polite status region before anything is typed, empty, and names the listbox', () => {
+      const { el, input } = mount();
+      expect(status(el).getAttribute('role')).toBe('status');
+      expect(status(el).getAttribute('aria-live')).toBe('polite');
+      expect(status(el).className).toContain('sr-only');
+      expect(status(el).textContent?.trim()).toBe('');
+      key(input, 'ArrowDown');
+      expect(listbox(el)!.getAttribute('aria-label')).toBe('Assignee');
+    });
+
+    it('speaks the count once after typing pauses, not on every keystroke', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      typeText(input, 'a');
+      typeText(input, 'al');
+      typeText(input, 'ala');
+      vi.advanceTimersByTime(300);
+      expect(status(el).textContent?.trim()).toBe('');
+      vi.advanceTimersByTime(200);
+      expect(status(el).textContent?.trim()).toBe('1 result');
+    });
+
+    it('speaks the count when the list opens from the keyboard', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      key(input, 'ArrowDown');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('3 results');
+    });
+
+    it('speaks the no-match label for zero, and honours resultsLabel', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount({ noMatchLabel: 'Nobody here' });
+      typeText(input, 'zzz');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('Nobody here');
+    });
+
+    it('uses resultsLabel for the copy', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount({ resultsLabel: (n) => `${n} Treffer` });
+      typeText(input, 'gr');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('1 Treffer');
+    });
+
+    it('clears when the list closes and does not speak a stale count afterwards', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      typeText(input, 'gr');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('1 result');
+      key(input, 'Escape');
+      expect(status(el).textContent?.trim()).toBe('');
+
+      typeText(input, 'gr');
+      key(input, 'Escape'); // closed before the debounce fires
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('');
+    });
+  });
+
+  describe('large option sets (#91)', () => {
+    const many = (count: number): { label: string; value: string }[] =>
+      Array.from({ length: count }, (_, i) => ({ label: `Option ${i}`, value: `v${i}` }));
+    const moreRow = (el: ComboboxElement): HTMLElement | null =>
+      el.querySelector<HTMLElement>('[data-combobox-more]');
+
+    it('renders 100 options and an "N more" row that is not an option', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { el, input } = mount({ options: many(250) });
+        key(input, 'ArrowDown');
+        expect(options(el)).toHaveLength(100);
+        const row = moreRow(el);
+        expect(row?.textContent?.trim()).toBe('150 more');
+        expect(row?.getAttribute('role')).toBe('presentation');
+        expect(row?.closest('[role="listbox"]')).not.toBeNull();
+        // The announced count is every match, not the rendered ones.
+        vi.advanceTimersByTime(500);
+        expect(el.querySelector('[data-combobox-status]')?.textContent?.trim()).toBe('250 results');
+        // A capped listbox tells assistive technology the true set size.
+        expect(options(el)[99]!.getAttribute('aria-setsize')).toBe('250');
+        expect(options(el)[99]!.getAttribute('aria-posinset')).toBe('100');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('has no "N more" row and no set size at or below the cap, and honours moreLabel', () => {
+      const small = mount({ options: many(100) });
+      key(small.input, 'ArrowDown');
+      expect(moreRow(small.el)).toBeNull();
+      expect(options(small.el)[0]!.hasAttribute('aria-setsize')).toBe(false);
+
+      const custom = mount({ moreLabel: (n) => `${n} weitere`, options: many(103) });
+      key(custom.input, 'ArrowDown');
+      expect(moreRow(custom.el)?.textContent?.trim()).toBe('3 weitere');
+    });
+
+    it('keeps keyboard navigation inside the rendered options', () => {
+      const { el, input, onChange } = mount({ options: many(250) });
+      key(input, 'ArrowDown');
+      for (let i = 0; i < 300; i += 1) key(input, 'ArrowDown');
+      expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-99`);
+      key(input, 'Enter');
+      expect(onChange).toHaveBeenCalledWith('v99');
+      expect(options(el)).toHaveLength(0); // closed
+    });
+
+    it('opens on ArrowUp at the last rendered option', () => {
+      const { input } = mount({ options: many(250) });
+      key(input, 'ArrowUp');
+      expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-99`);
+    });
+
+    it('narrowing the query reaches options beyond the cap', () => {
+      const { el, input } = mount({ options: many(250) });
+      input.value = 'Option 24';
+      input.dispatchEvent(new Event('input'));
+      expect(options(el).map((o) => o.textContent?.trim())).toHaveLength(11);
+      expect(moreRow(el)).toBeNull();
+    });
+
+    it('selects on a click inside an option from one handler on the listbox, and ignores other clicks', () => {
+      const { el, input, onChange } = mount({ options: many(150) });
+      key(input, 'ArrowDown');
+      moreRow(el)!.click();
+      listbox(el)!.click();
+      expect(onChange).not.toHaveBeenCalled();
+      options(el)[7]!.click();
+      expect(onChange).toHaveBeenCalledWith('v7');
+    });
+
+    it('does not take a data-index on an ancestor of the listbox for an option', () => {
+      const { el, input, onChange } = mount({ options: many(5) });
+      key(input, 'ArrowDown');
+      const wrapper = document.createElement('div');
+      wrapper.dataset.index = '2';
+      el.replaceWith(wrapper);
+      wrapper.append(el);
+      key(input, 'ArrowDown');
+      listbox(el)!.click();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('reads each label once per options array, not once per key and render', () => {
+      let reads = 0;
+      const counted = Array.from({ length: 400 }, (_, i) => ({
+        get label(): string {
+          reads += 1;
+          return `Option ${i}`;
+        },
+        value: `v${i}`,
+      }));
+      const { input } = mount({ options: counted });
+      input.value = 'op';
+      input.dispatchEvent(new Event('input'));
+      reads = 0;
+      key(input, 'ArrowDown');
+      key(input, 'ArrowUp');
+      // Only the 100 rendered rows read their label, once per render; refiltering would read all 400.
+      expect(reads).toBeLessThanOrEqual(200);
+      input.value = 'opt';
+      input.dispatchEvent(new Event('input'));
+      reads = 0;
+      key(input, 'ArrowDown');
+      expect(reads).toBeLessThanOrEqual(100);
+    });
+  });
+
   it('shows a no-match row when nothing matches', () => {
     const { el, input } = mount({ noMatchLabel: 'Nobody here' });
     input.value = 'zzz';

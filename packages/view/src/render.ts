@@ -84,7 +84,7 @@ interface EventListenerObjectLike {
 }
 
 /**
- * Per-original-function, per-host memoization: the same handler reference across re-renders
+ * Per-host, per-original-function memoization: the same handler reference across re-renders
  * produces the same wrapper object, instead of a fresh `{ handleEvent }` allocation every render.
  * lit-html's own `EventPart._$setValue` (~L1319-1356) only removes and re-adds the DOM listener when
  * a `nothing` transition occurs or when `capture`/`once`/`passive` differ between the old and new
@@ -93,28 +93,25 @@ interface EventListenerObjectLike {
  * wrapper's identity as stable as the handler's, and avoids an allocation per render for every
  * handler that never changes.
  *
- * Keyed by function first (`WeakMap`, so a handler that is garbage-collected does not keep its
- * entry alive). The per-function entry then splits object hosts from the no-host case:
+ * Keyed by host first, then by function, both `WeakMap`s. Host-first matters for inline handlers: a
+ * list that renders `@click=${() => pick(item)}` per row passes a fresh arrow every render, and a
+ * function-first cache allocated a new `WeakMap` plus an entry object for each one. Here a fresh
+ * arrow costs one wrapper and one `set` on the host's existing inner map, and an entry whose
+ * function is collected goes with it.
  *
- *   - `byHost` is itself a `WeakMap<object, EventListenerObjectLike>`. A render `host` option is
- *     often a pooled or transient element (a list-row template, a repeatedly-opened overlay/form, a
- *     virtual-list cell), not a singleton that outlives the app. A plain `Map` here would retain
- *     every host that ever rendered this handler, plus the wrapper's own closure over that host,
- *     for as long as the handler function itself lives, i.e. forever for a stable
- *     module-level/prototype handler. In a long-session local-first app, creating and destroying
- *     such an element type N times would leak N detached hosts. `WeakMap` lets a host (and its
- *     cached wrapper) be collected as soon as nothing else references it, independent of the
- *     handler's lifetime.
- *   - `noHost` is a single optional slot, not a map: when `host` is absent there is only ever one
- *     wrapper per function (there is no per-instance key to distinguish renders by), so retaining it
- *     for the function's lifetime is deliberate and bounded; it cannot grow.
+ *   - `hostWrappers` is a `WeakMap` over the render `host` option, which is often a pooled or
+ *     transient element (a list-row template, a repeatedly-opened overlay/form, a virtual-list cell),
+ *     not a singleton that outlives the app. A plain `Map` would retain every host that ever
+ *     rendered a handler, plus the wrapper's own closure over that host, for as long as the handler
+ *     function lives, i.e. forever for a stable module-level/prototype handler. In a long-session
+ *     local-first app, creating and destroying such an element type N times would leak N detached
+ *     hosts. A `WeakMap` lets a host (and its cached wrappers) be collected as soon as nothing else
+ *     references it, independent of any handler's lifetime.
+ *   - `noHostWrappers` serves a render with no `host`: there is no per-instance key to tell renders
+ *     apart, so there is one wrapper per function, held only as long as the function is.
  */
-interface HostWrappers {
-  readonly byHost: WeakMap<object, EventListenerObjectLike>;
-  noHost?: EventListenerObjectLike;
-}
-
-const wrapperCache = new WeakMap<EventHandlerFn, HostWrappers>();
+const hostWrappers = new WeakMap<object, WeakMap<EventHandlerFn, EventListenerObjectLike>>();
+const noHostWrappers = new WeakMap<EventHandlerFn, EventListenerObjectLike>();
 
 /**
  * `RenderOptions.host` is `object | undefined`: absent, or a valid `WeakMap` key. The `function`
@@ -139,23 +136,20 @@ function createBatchedWrapper(fn: EventHandlerFn, host: unknown): EventListenerO
 }
 
 function getBatchedHandler(fn: EventHandlerFn, host: unknown): EventListenerObjectLike {
-  let entry = wrapperCache.get(fn);
-  if (!entry) {
-    entry = { byHost: new WeakMap() };
-    wrapperCache.set(fn, entry);
-  }
-
+  let byFn = noHostWrappers;
   if (isWeakMapKeyableHost(host)) {
-    const cached = entry.byHost.get(host);
-    if (cached) return cached;
-    const wrapped = createBatchedWrapper(fn, host);
-    entry.byHost.set(host, wrapped);
-    return wrapped;
+    let hostMap = hostWrappers.get(host);
+    if (!hostMap) {
+      hostMap = new WeakMap();
+      hostWrappers.set(host, hostMap);
+    }
+    byFn = hostMap;
   }
-
-  if (entry.noHost) return entry.noHost;
-  const wrapped = createBatchedWrapper(fn, host);
-  entry.noHost = wrapped;
+  let wrapped = byFn.get(fn);
+  if (!wrapped) {
+    wrapped = createBatchedWrapper(fn, host);
+    byFn.set(fn, wrapped);
+  }
   return wrapped;
 }
 

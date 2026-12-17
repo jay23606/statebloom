@@ -36,6 +36,7 @@
 //
 // Imports `/view` and `/anchor`, not the root barrel, whose module graph reaches `motion`.
 import { AnchorController } from '@statebloom/view/anchor';
+import { announce } from '@statebloom/view/announcer';
 import {
   cx,
   defineElement,
@@ -202,6 +203,15 @@ export interface RangeDatePickerConfiguration extends DatePickerSharedConfigurat
    * ("Today" / "Last 7 days" / "Last 30 days" / "This month") when omitted; see
    * `defaultDateRangePresets`. Pass `[]` to render no presets. */
   readonly presets?: ReadonlyArray<DatePickerPreset>;
+  /**
+   * Override for the sentence a screen reader hears when a range is committed. It receives the two
+   * endpoints already formatted for `locale` (for example `'June 20, 2026'`). Default
+   * `` `Selected range: ${start} to ${end}` ``. Pass a function that returns a translated sentence
+   * for non-English UIs, the same English-default-plus-override convention the other messages use.
+   * It is spoken through the shared announcer on every commit route (calendar, preset, typed entry),
+   * and is also the text of the dialog's hidden live region.
+   */
+  readonly rangeSelectedMessage?: (start: string, end: string) => string;
   /**
    * Override for the inline message shown when both typed endpoints parse but `start > end`. Default
    * `'Enter an end date on or after the start date.'`. Typed text is rejected here rather than
@@ -479,6 +489,9 @@ function formattersFor(locale: string | undefined): LocaleFormatters {
 function formatMonthYear(date: CalendarDate, locale: string | undefined): string {
   return formattersFor(locale).monthYear.format(utcInstant(date));
 }
+
+const defaultRangeSelectedMessage = (start: string, end: string): string =>
+  `Selected range: ${start} to ${end}`;
 
 function formatFull(date: CalendarDate, locale: string | undefined): string {
   return formattersFor(locale).full.format(utcInstant(date));
@@ -1058,6 +1071,19 @@ export class DatePickerElement extends HTMLElementBase {
     this.#rangeEndDraft = null;
     this.#rangeEntryError = null;
     config.onChange?.({ end: toISO(end), start: toISO(start) });
+    // The dialog closes on every route but typed entry, and its own live region leaves with it, so
+    // the commit is spoken here (#49).
+    announce(this.#rangeMessage({ end, start }));
+  }
+
+  /** The "Selected range" sentence for a committed range, in the configured locale. */
+  #rangeMessage(range: { readonly end: CalendarDate; readonly start: CalendarDate }): string {
+    const config = this.#config;
+    const message =
+      (config && isRangeConfig(config) ? config.rangeSelectedMessage : undefined) ??
+      defaultRangeSelectedMessage;
+    const locale = this.#locale();
+    return message(formatFull(range.start, locale), formatFull(range.end, locale));
   }
 
   #selectPreset(config: RangeDatePickerConfiguration, preset: DatePickerPreset): void {
@@ -1903,9 +1929,8 @@ export class DatePickerElement extends HTMLElementBase {
   #rangeAnnouncementTemplate(): TemplateResult {
     const range = this.#rangeAnchor ? null : this.#rangeValue;
     if (!range) return html`${nothing}`;
-    const locale = this.#locale();
     return html`<div aria-live="polite" class=${visuallyHiddenClass()} data-dp-range-announcement>
-      Selected range: ${formatFull(range.start, locale)} to ${formatFull(range.end, locale)}
+      ${this.#rangeMessage(range)}
     </div>`;
   }
 

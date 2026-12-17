@@ -14,13 +14,21 @@
 //   - The results are `role="grid"`, not `role="listbox"`, with `aria-rowcount`; each result is a
 //     `role="row"` with a 1-based `aria-rowindex` wrapping a `<button role="gridcell">` carrying
 //     `aria-selected`/`aria-disabled`. `command-element.a11y.test.ts` pins this.
-//   - Focus never leaves the input (active-descendant, not roving tabindex).
+//   - Focus never leaves the input (active-descendant, not roving tabindex). The result buttons carry
+//     `tabindex="-1"`: a click still reaches them, but Tab moves from the input to the next field
+//     instead of walking every result.
 //
 // Rules:
 //   - Filtering is the {@link CommandConfiguration.filter} hook; {@link filterCommandItems}, a
-//     case-insensitive substring match over `label` + `keywords`, is the default.
+//     case-insensitive substring match over `label` + `keywords`, is the default. The result is
+//     memoized per (query, items, filter), so the hook must be pure in those three.
+//   - At most {@link MAX_RENDERED_ROWS} rows are rendered, then one "N more" line beside the grid
+//     (not a row, so the grid still owns only rows). `aria-rowcount` and the live region keep the
+//     full count, and the arrow keys stay within the rendered rows.
+//   - One delegated `click` and one `mousemove` on the grid serve every row (`data-index`).
 //   - The `role="status"` live region stays inside the element, not in the shared announcer.
 //   - Row state is expressed as classes, not `data-*` attributes; consumers rely on that output.
+//     `data-index` is the row's position for the delegated handlers, not a styling hook.
 import { html, nothing, type TemplateResult } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
@@ -59,7 +67,8 @@ export interface CommandConfiguration {
   /**
    * The match function. Defaults to {@link filterCommandItems} (case-insensitive substring over
    * `label` + `keywords`). Supplied as a hook rather than baked in so a host keeps its own matching
-   * semantics; see the module header.
+   * semantics; see the module header. It must be a pure function of `items` and `query`: its result
+   * is reused while the query, the `items` array and this function are all the same references.
    */
   readonly filter?: (
     items: ReadonlyArray<CommandItem>,
@@ -74,6 +83,9 @@ export interface CommandConfiguration {
   readonly items: ReadonlyArray<CommandItem>;
   /** Required accessible name for the results grid (`aria-label`). */
   readonly label: string;
+  /** Text of the line after a capped result list: how many matches are not rendered. Default
+   * `${count} more`. */
+  readonly moreLabel?: (count: number) => string;
   /**
    * Called with the raw query text on every keystroke. A host that wants this debounced (so a registry
    * does not recompute results per character) debounces in its own
@@ -100,6 +112,12 @@ export const DEFAULT_EMPTY_LABEL = 'No matching commands';
 
 /** Default live-region copy: the bare match count. */
 export const defaultResultsLabel = (count: number): string => `${count} results`;
+
+/** Most rows rendered at once. The matches after it collapse into one "N more" line. */
+const MAX_RENDERED_ROWS = 100;
+
+/** Default copy for the line after a capped result list: the number of matches not rendered. */
+const defaultMoreLabel = (count: number): string => `${count} more`;
 
 const normalize = (value: string): string => value.trim().toLowerCase();
 
@@ -139,6 +157,12 @@ class CommandView {
   #config: CommandConfiguration;
   #query = '';
   #activeIndex = 0;
+  // Filter memo, per (query, items, filter): the key handler, the template and `configure` all ask
+  // for the matches of one keystroke.
+  #memoFilter: CommandConfiguration['filter'] | null = null;
+  #memoItems: ReadonlyArray<CommandItem> | null = null;
+  #memoQuery = '';
+  #memoResult: ReadonlyArray<CommandItem> = [];
 
   public constructor(host: HTMLElement, configuration: CommandConfiguration) {
     this.#host = host;
@@ -150,7 +174,7 @@ class CommandView {
   public configure(configuration: CommandConfiguration): void {
     this.#config = configuration;
     // Keep the active index valid against the (possibly changed) filtered length.
-    if (this.#activeIndex >= this.#filtered().length) {
+    if (this.#activeIndex >= this.#renderedCount()) {
       this.#activeIndex = 0;
     }
     this.renderView();
@@ -177,7 +201,37 @@ class CommandView {
   }
 
   #filtered(): ReadonlyArray<CommandItem> {
-    return (this.#config.filter ?? filterCommandItems)(this.#config.items, this.#query);
+    const { filter, items } = this.#config;
+    if (
+      this.#memoItems === items &&
+      this.#memoFilter === filter &&
+      this.#memoQuery === this.#query
+    ) {
+      return this.#memoResult;
+    }
+    const result = (filter ?? filterCommandItems)(items, this.#query);
+    this.#memoItems = items;
+    this.#memoFilter = filter;
+    this.#memoQuery = this.#query;
+    this.#memoResult = result;
+    return result;
+  }
+
+  /** How many of the matches are rendered, and so navigable. */
+  #renderedCount(): number {
+    return Math.min(this.#filtered().length, MAX_RENDERED_ROWS);
+  }
+
+  /** The item a delegated event on the grid is about: the row's `data-index`, if it is a rendered
+   * row of this grid. */
+  #itemAt(event: Event): { index: number; item: CommandItem } | null {
+    const grid = event.currentTarget as HTMLElement;
+    const cell = (event.target as Element).closest('[data-index]');
+    // A `data-index` on an ancestor of the grid (a virtual-list row) is not one of our rows.
+    if (!cell || !grid.contains(cell)) return null;
+    const index = Number(cell.getAttribute('data-index'));
+    const item = index < this.#renderedCount() ? this.#filtered()[index] : undefined;
+    return item ? { index, item } : null;
   }
 
   #run(item: CommandItem): void {
@@ -195,7 +249,7 @@ class CommandView {
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     // The keydown that confirms an IME composition must not move or run the active command.
     if (event.isComposing || event.keyCode === 229) return;
-    const count = this.#filtered().length;
+    const count = this.#renderedCount();
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       this.#activeIndex = clampedStep(this.#activeIndex, 1, count);
@@ -208,7 +262,7 @@ class CommandView {
       this.#scrollActiveIntoView();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const item = this.#filtered()[this.#activeIndex];
+      const item = this.#activeIndex < count ? this.#filtered()[this.#activeIndex] : undefined;
       if (item) {
         this.#run(item);
       }
@@ -222,10 +276,25 @@ class CommandView {
     scrollActiveIntoView(this.#host.querySelector(`[id="${this.#cellId(this.#activeIndex)}"]`));
   }
 
+  readonly #onGridClick = (event: MouseEvent): void => {
+    const hit = this.#itemAt(event);
+    if (hit) this.#run(hit.item);
+  };
+
+  readonly #onGridMousemove = (event: MouseEvent): void => {
+    const hit = this.#itemAt(event);
+    if (hit && this.#activeIndex !== hit.index) {
+      this.#activeIndex = hit.index;
+      this.renderView();
+    }
+  };
+
   #template(): TemplateResult {
     const config = this.#config;
     const filtered = this.#filtered();
-    const activeId = filtered.length > 0 ? this.#cellId(this.#activeIndex) : undefined;
+    const rows =
+      filtered.length > MAX_RENDERED_ROWS ? filtered.slice(0, MAX_RENDERED_ROWS) : filtered;
+    const activeId = rows.length > 0 ? this.#cellId(this.#activeIndex) : undefined;
     return html`
       <div class="space-y-3">
         <div aria-live="polite" class=${visuallyHiddenClass()} role="status">
@@ -252,9 +321,20 @@ class CommandView {
           ?hidden=${filtered.length === 0}
           id=${this.#gridId}
           role="grid"
+          @click=${this.#onGridClick}
+          @mousemove=${this.#onGridMousemove}
         >
-          ${filtered.map((item, index) => this.#renderRow(item, index))}
+          ${rows.map((item, index) => this.#renderRow(item, index))}
         </div>
+        ${
+          // Beside the grid, not in it, for the same reason as the empty message below: a
+          // `role="grid"` may own only rows. The live region and `aria-rowcount` carry the full count.
+          rows.length < filtered.length
+            ? html`<div class="px-4 py-2 text-xs text-[color:var(--text-soft)]" data-command-more>
+                ${(config.moreLabel ?? defaultMoreLabel)(filtered.length - rows.length)}
+              </div>`
+            : nothing
+        }
         ${
           // The empty message sits beside the hidden grid, not in it: a `role="grid"` may own only
           // rows, and the live region above already announces the zero count.
@@ -288,16 +368,11 @@ class CommandView {
           aria-disabled=${item.disabled === true}
           aria-selected=${isActive}
           class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
+          data-index=${index}
           id=${this.#cellId(index)}
           role="gridcell"
+          tabindex="-1"
           type="button"
-          @click=${() => this.#run(item)}
-          @mousemove=${() => {
-            if (this.#activeIndex !== index) {
-              this.#activeIndex = index;
-              this.renderView();
-            }
-          }}
         >
           <span>${item.label}</span>
           <span class="flex items-center gap-2 text-xs text-[color:var(--text-soft)]">

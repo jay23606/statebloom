@@ -1,0 +1,124 @@
+/** @vitest-environment jsdom */
+// A committed range is spoken by the picker itself through the shared announcer. The dialog's own
+// live region leaves the document when the dialog closes on commit, so without this a screen-reader
+// user hears nothing from the picker (#49). The announcer is mocked so each commit route is
+// asserted on the exact sentence it hands over.
+import './test-setup.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Announcer from '@statebloom/view/announcer';
+import { DatePickerElement, type RangeDatePickerConfiguration } from './date-picker.js';
+
+const { announce } = vi.hoisted(() => ({ announce: vi.fn() }));
+vi.mock('@statebloom/view/announcer', async (importOriginal) => ({
+  ...(await importOriginal<typeof Announcer>()),
+  announce,
+}));
+
+beforeAll(() => {
+  if (!customElements.get('sb-date-picker-range-announce')) {
+    customElements.define('sb-date-picker-range-announce', DatePickerElement);
+  }
+  // The month a value-less picker opens on is today's; pin it so the day cells below stay addressable.
+  vi.useFakeTimers({ now: new Date('2026-06-15T12:00:00Z'), toFake: ['Date'] });
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+beforeEach(() => {
+  announce.mockClear();
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function mountRange(overrides: Partial<RangeDatePickerConfiguration> = {}): DatePickerElement {
+  const el = document.createElement('sb-date-picker-range-announce') as DatePickerElement;
+  document.body.append(el);
+  el.configuration = {
+    label: 'Reporting window',
+    locale: 'en-US',
+    mode: 'range',
+    value: null,
+    ...overrides,
+  };
+  return el;
+}
+
+const day = (el: DatePickerElement, date: string): HTMLElement => {
+  const cell = el.querySelector<HTMLElement>(`[data-dp-day][data-date="${date}"]`);
+  if (!cell) throw new Error(`day cell ${date} not rendered`);
+  return cell;
+};
+
+const open = (el: DatePickerElement): void =>
+  el.querySelector<HTMLButtonElement>('[data-dp-trigger]')?.click();
+
+describe('range commit announcement', () => {
+  it('announces the range once when the second calendar day is picked', () => {
+    const el = mountRange();
+    open(el);
+    day(el, '2026-06-20').click();
+    expect(announce).not.toHaveBeenCalled(); // one endpoint is not a range yet
+    day(el, '2026-06-24').click();
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(
+      'Selected range: Saturday, June 20, 2026 to Wednesday, June 24, 2026'
+    );
+    expect(el.querySelector('[data-dp-dialog]')).toBeNull(); // the dialog's own region is gone
+  });
+
+  it('announces the swapped, ascending range for a reversed pick', () => {
+    const el = mountRange();
+    open(el);
+    day(el, '2026-06-24').click();
+    day(el, '2026-06-20').click();
+    expect(announce).toHaveBeenCalledWith(
+      'Selected range: Saturday, June 20, 2026 to Wednesday, June 24, 2026'
+    );
+  });
+
+  it('announces a preset', () => {
+    const el = mountRange();
+    open(el);
+    el.querySelector<HTMLButtonElement>('[data-dp-preset]')?.click();
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce.mock.calls[0]?.[0]).toMatch(/^Selected range: /);
+  });
+
+  it('announces a typed range, which never opens the dialog', () => {
+    const el = mountRange({ textEntry: true });
+    const start = el.querySelector<HTMLInputElement>('[data-dp-input-start]')!;
+    const end = el.querySelector<HTMLInputElement>('[data-dp-input-end]')!;
+    for (const [input, text] of [
+      [start, '2026-06-20'],
+      [end, '2026-06-26'],
+    ] as const) {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    end.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' })
+    );
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(
+      'Selected range: Saturday, June 20, 2026 to Friday, June 26, 2026'
+    );
+  });
+
+  it('uses rangeSelectedMessage with the locale-formatted endpoints', () => {
+    const el = mountRange({
+      locale: 'de-DE',
+      rangeSelectedMessage: (start, end) => `Zeitraum ${start} bis ${end}`,
+    });
+    open(el);
+    day(el, '2026-06-20').click();
+    day(el, '2026-06-24').click();
+    expect(announce).toHaveBeenCalledWith(
+      'Zeitraum Samstag, 20. Juni 2026 bis Mittwoch, 24. Juni 2026'
+    );
+  });
+});

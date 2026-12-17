@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Coverage for the wrapping `render()` that auto-batches template-bound `@event=` handlers.
 import { describe, expect, it, vi } from 'vitest';
-import { html, nothing } from 'lit-html';
+import { html, nothing, type TemplateResult } from 'lit-html';
 import { cache } from 'lit-html/directives/cache.js';
 import { join } from 'lit-html/directives/join.js';
 import { map } from 'lit-html/directives/map.js';
@@ -331,6 +331,57 @@ describe('render (auto-batched @event handlers)', () => {
     // `${'hello'}` binding onto its own line, and the resulting indentation is a real text node —
     // an exact `.toBe(...)` would then fail on a formatting-only change.
     expect(div?.textContent?.replaceAll(/\s+/g, ' ').trim()).toBe('hello');
+  });
+});
+
+describe('render() handler cache with inline handlers (#91)', () => {
+  // A row list that writes `@click=${() => pick(i)}` passes a new function every render. A cache
+  // keyed by function first allocated a `WeakMap` per function; keyed by host first, the host's one
+  // inner map takes every function, so a re-render over the same host constructs none.
+  it('constructs no WeakMap for fresh inline handlers on a host that has rendered before', () => {
+    const host = { name: 'list' };
+    const container = document.createElement('div');
+    const picked: number[] = [];
+    const view = (): TemplateResult =>
+      html`${Array.from({ length: 50 }, (_, i) => html`<button @click=${() => picked.push(i)}>x</button>`)}`;
+    render(view(), container, { host });
+
+    const RealWeakMap = globalThis.WeakMap;
+    let constructed = 0;
+    class CountingWeakMap<K extends WeakKey, V> extends RealWeakMap<K, V> {
+      public constructor(entries?: readonly (readonly [K, V])[] | null) {
+        super(entries);
+        constructed += 1;
+      }
+    }
+    globalThis.WeakMap = CountingWeakMap as unknown as WeakMapConstructor;
+    try {
+      render(view(), container, { host });
+      render(view(), container, { host });
+    } finally {
+      globalThis.WeakMap = RealWeakMap;
+    }
+    expect(constructed).toBe(0);
+
+    // The handlers still run, with the batch wrapper, and each remembers its own row.
+    container.querySelectorAll('button')[7]?.click();
+    expect(picked).toEqual([7]);
+  });
+
+  it('keeps the per-host wrappers apart for one shared handler', () => {
+    const seen: unknown[] = [];
+    const shared = function (this: unknown): void {
+      seen.push(this);
+    };
+    const hostA = { name: 'a' };
+    const hostB = { name: 'b' };
+    const containerA = document.createElement('div');
+    const containerB = document.createElement('div');
+    render(html`<button @click=${shared}>go</button>`, containerA, { host: hostA });
+    render(html`<button @click=${shared}>go</button>`, containerB, { host: hostB });
+    containerA.querySelector('button')?.click();
+    containerB.querySelector('button')?.click();
+    expect(seen).toEqual([hostA, hostB]);
   });
 });
 
