@@ -918,10 +918,13 @@ once. A field behind a show/hide-password toggle is `type: 'text'` while reveale
 `autocomplete: 'current-password'` or `'new-password'` to keep it secret in both states.
 
 A subclass of `FormAssociatedElement` chooses its own restorable state by overriding the protected
-`restorableState(draft)` hook (it defaults to `serializeFormValue(draft)`; return `null` to store
-nothing) and reads it back in `restoreDraft(draft, state)`. `input`, `input-otp` and `textarea`
-submit the raw string, so they do not use that default: `input` and `textarea` store the serialised
-draft as their state, and `input-otp` stores none.
+`restorableState(draft, formValue)` hook and reads it back in `restoreDraft(draft, state)`. The
+default returns `formValue`, the `serializeFormValue(draft)` result the submission value was just
+built from, so the draft is serialised once per edit; return `null` to store nothing. A form whose
+draft should never be restored overrides `restoresFormState()` to return `false`: the browser is
+given no state, `restorableState` is not called, and a state handed back is ignored. `input`,
+`input-otp` and `textarea` submit the raw string, so they do not use the default: `input` and
+`textarea` store the serialised draft as their state, and `input-otp` stores none.
 
 ## `checkboxGroup`: form participation
 
@@ -949,6 +952,28 @@ share an id: the error slot of a field is `declarative-form-<n>-<field>-error` (
 `declarative-form-control-<n>-<field>`. A field name can never make a control id equal an error-slot
 id. The form-level summary id is `form-validation-error-<n>` (`validationSummaryId`). Do not
 hard-code these ids; query a control by `name` or `data-testid`.
+
+## `DeclarativeFormElement`: errors, submitting and focus
+
+A field is validated on submit. An `input` field with `inputMode: 'email'`, or with
+`liveValidate: true`, is also validated when it loses focus, and from then on at every edit, so its
+error clears as soon as the value is fixed. Editing a field clears that field's error and any
+form-level message; the other fields keep their errors until they are edited or the form is
+submitted again.
+
+When a mouse press on Submit or Cancel takes focus from such a field, its error and the summary above
+the fields appear when the press ends, not when it starts. The buttons therefore stay where they
+are until the release, and the first click submits or cancels. Leaving the field with the keyboard
+shows the error at once.
+
+While `onCommit` runs, the fields, Cancel and Submit carry `aria-disabled="true"` and take no input
+(text fields are `readonly`, a checkbox or select change is undone, Cancel and a second submit do
+nothing). They are not natively disabled, so the control that had focus keeps it; style the in-flight
+state with `[aria-disabled="true"]` or the host's `[data-loading]`. The configuration's `disabled`
+and a disabled `<fieldset>` still disable the controls natively.
+
+When a submit fails, focus moves to the first invalid field, or to the summary above the fields when
+no field is invalid (a failed save with no field issue from `onCommitError`).
 
 ## Headings in `emptyState` and `item`
 

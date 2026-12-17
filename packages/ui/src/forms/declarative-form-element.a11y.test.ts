@@ -333,17 +333,17 @@ describe('DeclarativeFormElement — no dangling describedby after editing an in
       errorId(element, 'email')
     );
 
-    // Type into `email` only. It was never blurred and is not live-validated, so this must clear the
-    // whole form's submit-time validation: slot and token together.
+    // Type into `email` only. That clears email's submit-time error: slot and token together.
     const email = control(element, 'email') as HTMLInputElement;
     email.value = 'ada@example.com';
     email.dispatchEvent(new Event('input', { bubbles: true }));
 
     expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
     expect(email.getAttribute('aria-describedby')).toBeNull();
-    // And the same for the other field, whose slot also stops rendering.
+    // `fullName` stays invalid. As the only invalid field its message moves into the summary, so its
+    // inline slot stops rendering and its token is swapped for the summary's.
     expect(element.querySelector(idSelector(errorId(element, 'fullName')))).toBeNull();
-    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBeNull();
+    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(summaryId(element));
   });
 
   it('preserves a foreign describedby token through the same edit', () => {

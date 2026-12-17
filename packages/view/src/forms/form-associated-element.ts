@@ -415,12 +415,16 @@ export abstract class FormAssociatedElement<
   private readonly internals = attachFormInternals(this);
   private configurationValue: Configuration | null = null;
   private draftValue: Draft | null = null;
+  // `isDirty`, computed at its first read after the draft or the baseline was last written.
+  private dirtyValue: boolean | undefined;
   private formValue: string | null = null;
   private initialDraftValue: Draft | null = null;
   private readOnlyValue = false;
   // State the browser restored (history/session restore, autofill) before the draft existed; applied
   // when `configuration` first builds the draft.
   private pendingRestoredState: { readonly state: string | null } | null = null;
+  // The restorable state `syncFormValue` last stored, stored again beside the commit value on submit.
+  private restorableStateValue: string | null = null;
   private validationMessage = '';
   private readonly validationIssuesByField = new Map<string, string>();
   // Fields that currently validate live ("reward early, punish late"): a field enters this set the
@@ -428,6 +432,12 @@ export abstract class FormAssociatedElement<
   // subsequent draft edit so its error clears as the user fixes it. A field not opted in via
   // `liveValidatedFields()` never enters this set, so such a field validates on submit only.
   private readonly touchedFields = new Set<string>();
+  // The document of a primary-button pointer press that started inside this element and has not
+  // ended yet (`null` when there is none). While it is set, a blur's validation render waits for the
+  // press to end; see `onFocusOut`.
+  private pressDocument: Document | null = null;
+  // A blur of a live-validated field whose validation render is waiting for the press to end.
+  private blurRefreshPending = false;
   // `readOnly`/`configuration` written on the element before its class was registered (a lazy chunk,
   // a late `defineFormElement`): captured by the constructor, replayed by `replayPreUpgradeWrites`.
   private preUpgradeReadOnly: PreUpgradeWrite | undefined;
@@ -473,19 +483,22 @@ export abstract class FormAssociatedElement<
   }
 
   /** Form-level unsaved-changes flag: true when the current draft differs from the
-   * `initialDraftValue` snapshot taken by the `configuration` setter. Computed on read rather than
-   * cached: `requestRender()` re-renders on every draft/config mutation, so a getter stays correct
-   * with no extra invalidation surface. The comparison is structural over the values the snapshot's
-   * `structuredClone` preserves (`Map`, `Set`, `Date`, bigint, nested objects and arrays), and
-   * serialises nothing. There is no field-level dirty tracking: `Draft` carries no per-field key
-   * enumeration (unlike `validationIssuesByField`, which works because Zod's `issue.path` names the
-   * failing field), and adding one would thread new generic constraints through every subclass's
-   * `Draft` type. */
+   * `initialDraftValue` snapshot taken by the `configuration` setter. Computed at the first read
+   * after the draft or that baseline is replaced (`updateDraft`, `setDraft`, `rebaseDraft`,
+   * `resetDraft`, a new `configuration`) and cached until the next replacement, so a render that
+   * changes neither (a blur, a submit state, a locale refresh) does not compare again. The draft is
+   * replaced, never mutated in place, so the cache cannot go stale. The comparison is structural
+   * over the values the snapshot's `structuredClone` preserves (`Map`, `Set`, `Date`, bigint, nested
+   * objects and arrays), and serialises nothing. There is no field-level dirty tracking: `Draft`
+   * carries no per-field key enumeration (unlike `validationIssuesByField`, which works because
+   * Zod's `issue.path` names the failing field), and adding one would thread new generic
+   * constraints through every subclass's `Draft` type. */
   public get isDirty(): boolean {
     if (!this.draftValue || !this.initialDraftValue) {
       return false;
     }
-    return !draftValuesEqual(this.draftValue, this.initialDraftValue);
+    this.dirtyValue ??= !draftValuesEqual(this.draftValue, this.initialDraftValue);
+    return this.dirtyValue;
   }
 
   public set configuration(value: Configuration) {
@@ -508,6 +521,7 @@ export abstract class FormAssociatedElement<
     const initialDraft = this.createDraft(value);
     this.initialDraftValue = structuredClone(initialDraft);
     this.draftValue = this.restoredDraftOver(initialDraft);
+    this.dirtyValue = undefined;
     this.touchedFields.clear();
     this.clearValidation();
     this.syncFormValue();
@@ -525,14 +539,21 @@ export abstract class FormAssociatedElement<
     mountedFormRenderers.add(this.rerender);
     // Delegated blur listener for live per-field validation (a no-op for forms that opt no field in
     // via `liveValidatedFields()`). `focusout` bubbles (unlike `blur`), so one host listener covers
-    // every control.
+    // every control. `pointerdown` and `click` time that blur's render around a mouse press (see
+    // `onFocusOut`).
     this.addEventListener('focusout', this.onFocusOut);
+    this.addEventListener('pointerdown', this.onPointerDown);
+    this.addEventListener('click', this.flushBlurRefresh);
     this.requestRender();
   }
 
   public disconnectedCallback(): void {
     mountedFormRenderers.delete(this.rerender);
     this.removeEventListener('focusout', this.onFocusOut);
+    this.removeEventListener('pointerdown', this.onPointerDown);
+    this.removeEventListener('click', this.flushBlurRefresh);
+    this.endPress();
+    this.flushBlurRefresh();
   }
 
   public formDisabledCallback(disabled: boolean): void {
@@ -553,7 +574,7 @@ export abstract class FormAssociatedElement<
     state: File | FormData | string | null,
     _mode: 'autocomplete' | 'restore'
   ): void {
-    if (state !== null && typeof state !== 'string') {
+    if ((state !== null && typeof state !== 'string') || !this.restoresFormState()) {
       return;
     }
     if (!this.draftValue) {
@@ -594,6 +615,7 @@ export abstract class FormAssociatedElement<
       return;
     }
     this.draftValue = structuredClone(this.initialDraftValue);
+    this.dirtyValue = undefined;
     this.touchedFields.clear();
     this.clearValidation();
     this.syncFormValue();
@@ -646,7 +668,21 @@ export abstract class FormAssociatedElement<
 
   // Blur of a live-validated control: mark it touched (it then validates live) and validate it once
   // so its error appears on blur, not per keystroke while the value is still being typed (punish late).
+  //
+  // A mouse press on Submit or Cancel moves focus on `mousedown`, so the blur fires between the press
+  // and the release. Rendering the error then inserts the summary above the fields and moves the
+  // button down before `mouseup`; the press and the release land on different elements and no `click`
+  // reaches the button. So while a pointer press that started inside this element is in progress,
+  // the field is marked touched at once but its validation render waits for the press to end: it
+  // runs on the `click` the press produces, or after `pointerup`/`pointercancel` when there is no
+  // click here. A blur from the keyboard (Tab) renders at once, as before.
   private readonly onFocusOut = (event: FocusEvent): void => {
+    if (this.blurRefreshPending) {
+      // A later blur while one is still waiting: the press that deferred it never ended here (its
+      // release was lost, say to a context menu), so stop waiting for it.
+      this.endPress();
+      this.flushBlurRefresh();
+    }
     if (!this.draftValue) {
       return;
     }
@@ -655,6 +691,59 @@ export abstract class FormAssociatedElement<
       return;
     }
     this.touchedFields.add(name);
+    if (this.pressDocument !== null) {
+      this.blurRefreshPending = true;
+      return;
+    }
+    this.refreshTouchedValidation();
+    this.requestRender();
+  };
+
+  // A primary-button press inside this element starts; its end is watched on the document, so a
+  // release outside this element ends it too.
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) {
+      return;
+    }
+    this.endPress();
+    this.pressDocument = this.ownerDocument;
+    this.pressDocument.addEventListener('pointerup', this.onPressEnd, true);
+    this.pressDocument.addEventListener('pointercancel', this.onPressEnd, true);
+  };
+
+  // The press ended. After `pointercancel` no click follows, so a waiting blur renders now. After
+  // `pointerup` the engine dispatches `mouseup` and `click` in the same task, and that click (when it
+  // lands inside this element) renders it; the timer covers a release that produces no click here.
+  // An engine may run input before timers, so the timer can fire after the next press has begun: it
+  // then leaves the render to that press.
+  private readonly onPressEnd = (event: PointerEvent): void => {
+    this.endPress();
+    if (!this.blurRefreshPending) {
+      return;
+    }
+    if (event.type === 'pointercancel') {
+      this.flushBlurRefresh();
+      return;
+    }
+    setTimeout(() => {
+      if (this.pressDocument === null) {
+        this.flushBlurRefresh();
+      }
+    }, 0);
+  };
+
+  private endPress(): void {
+    this.pressDocument?.removeEventListener('pointerup', this.onPressEnd, true);
+    this.pressDocument?.removeEventListener('pointercancel', this.onPressEnd, true);
+    this.pressDocument = null;
+  }
+
+  // Render the validation of a blur that waited for a press to end (a no-op when none is waiting).
+  private readonly flushBlurRefresh = (): void => {
+    if (!this.blurRefreshPending) {
+      return;
+    }
+    this.blurRefreshPending = false;
     this.refreshTouchedValidation();
     this.requestRender();
   };
@@ -728,14 +817,28 @@ export abstract class FormAssociatedElement<
   /**
    * The state handed to the browser beside the submission value
    * (`ElementInternals.setFormValue(value, state)`), which it persists with the session-history entry
-   * and gives back through `formStateRestoreCallback` ({@link restoreDraft}). Defaults to
-   * {@link serializeFormValue}. Return `null` for a value that must never be persisted, such as a
+   * and gives back through `formStateRestoreCallback` ({@link restoreDraft}). `formValue` is what
+   * {@link serializeFormValue} just returned for `draft`, and the default returns it, so the draft is
+   * serialised once per change. Return `null` for a value that must never be persisted, such as a
    * password or a one-time code: the browser then stores nothing for this control, while the
-   * submission value is unchanged. Re-read after every draft change, configuration push and submit,
-   * so it may depend on `currentConfiguration`.
+   * submission value is unchanged. Re-read after every draft change and configuration push, so it
+   * may depend on `currentConfiguration`; a submit stores the last result again. Not called while
+   * {@link restoresFormState} returns `false`.
    */
-  protected restorableState(draft: Draft): string | null {
-    return this.serializeFormValue(draft);
+  protected restorableState(_draft: Draft, formValue: string | null): string | null {
+    return formValue;
+  }
+
+  /**
+   * Whether this form hands the browser a restorable state at all. Return `false` for a form whose
+   * draft should never come back on Back, tab reopen, session restore or autofill: the browser is
+   * then given no state ({@link restorableState} is not called, so a costly one is not computed on
+   * each edit) and a state it hands back anyway, one stored before, is ignored. The submission value
+   * is unchanged. Default `true`. Read at every draft change and configuration push, so it may
+   * depend on `currentConfiguration`.
+   */
+  protected restoresFormState(): boolean {
+    return true;
   }
 
   /**
@@ -755,12 +858,26 @@ export abstract class FormAssociatedElement<
    * set, so `isDirty` reads the new state. */
   protected draftChanged(_draft: Draft): void {}
 
+  /** Replace the fields named in `patch`. The edit clears the errors of those fields and any
+   * form-level error; every other field keeps its error until it is edited or the form is submitted
+   * again, and the summary is recomputed from the errors that remain. A live (touched) field is
+   * re-validated, so its error clears as it is fixed or returns while it is still invalid. */
   protected updateDraft(patch: Partial<Draft>): void {
     this.draftValue = { ...this.draft, ...patch };
-    this.clearValidation();
-    // Keep live (touched) fields' errors accurate as the draft changes: clearValidation wiped them, so
-    // re-derive them; untouched fields stay clear (no nagging). No-op when nothing is touched yet.
-    this.refreshTouchedValidation();
+    this.dirtyValue = undefined;
+    const showsErrors = this.validationMessage !== '' || this.validationIssuesByField.size > 0;
+    if (showsErrors) {
+      for (const field of Object.keys(patch)) {
+        this.validationIssuesByField.delete(field);
+      }
+    }
+    // Both reconcile the controls and the summary with the remaining errors; the live pass also
+    // re-validates the touched fields first.
+    if (this.touchedFields.size > 0) {
+      this.refreshTouchedValidation();
+    } else if (showsErrors) {
+      this.applyValidityFromIssues(false);
+    }
     this.syncFormValue();
     this.draftChanged(this.draftValue);
     this.requestRender();
@@ -768,6 +885,7 @@ export abstract class FormAssociatedElement<
 
   protected setDraft(value: Draft): void {
     this.draftValue = value;
+    this.dirtyValue = undefined;
     this.clearValidation();
     this.refreshTouchedValidation();
     this.syncFormValue();
@@ -784,6 +902,7 @@ export abstract class FormAssociatedElement<
    */
   protected rebaseDraft(baseline: Draft, draft: Draft): void {
     this.initialDraftValue = structuredClone(baseline);
+    this.dirtyValue = undefined;
     this.setDraft(draft);
   }
 
@@ -885,18 +1004,21 @@ export abstract class FormAssociatedElement<
       this.applyValidationIssues(parsed.error.issues);
       this.internals.reportValidity();
       this.requestRender();
+      this.focusValidationFailure();
       return;
     }
 
     this.clearValidation();
     this.formValue = this.serializeCommitValue(parsed.data);
-    this.internals.setFormValue(this.formValue, this.restorableState(this.draft));
+    this.internals.setFormValue(this.formValue, this.restorableStateValue);
     this.submitting = true;
     this.requestRender();
     const configuration = this.currentConfiguration;
+    let failed = false;
     try {
       await this.commitValue(parsed.data, configuration);
     } catch (error) {
+      failed = true;
       // The generic message is set first, so it stays the fallback if `commitFailed` returns no
       // issues, or throws, which rejects this handler and leaves that error visible.
       this.validationMessage = this.messages().saveFailed;
@@ -909,8 +1031,25 @@ export abstract class FormAssociatedElement<
     } finally {
       this.submitting = false;
       this.requestRender();
+      if (failed) {
+        this.focusValidationFailure();
+      }
     }
   };
+
+  /** After a failed submit, move focus to the first invalid control in document order, or to the
+   * form-level summary (`tabindex="-1"`) when no control is invalid, so a keyboard user starts from
+   * the error instead of wherever focus was left. */
+  private focusValidationFailure(): void {
+    for (const element of this.querySelectorAll<HTMLElement>('[name]')) {
+      const name = element.getAttribute('name');
+      if (name !== null && this.validationIssuesByField.has(name)) {
+        element.focus();
+        return;
+      }
+    }
+    this.querySelector<HTMLElement>(`[id="${this.validationSummaryId}"]`)?.focus();
+  }
 
   /**
    * Called with whatever a failed `commitValue` threw or rejected with (the draft is left as it was).
@@ -921,8 +1060,8 @@ export abstract class FormAssociatedElement<
    * field marks that control `aria-invalid` and shows its `message` as that field's error; an issue
    * with an empty path shows its `message` in the form-level summary. Unlike `parseDraft` issues,
    * whose text is the generic `messages().invalid(label)`, these messages are shown verbatim, so
-   * write them for the person filling in the form. Either kind clears on the next edit, like any
-   * submit error.
+   * write them for the person filling in the form. Like any submit error, a field's error clears
+   * when that field is edited, and a form-level one at the next edit of any field.
    */
   protected commitFailed(
     _error: unknown,
@@ -1140,7 +1279,9 @@ export abstract class FormAssociatedElement<
   private syncFormValue(): void {
     const draft = this.draftValue;
     this.formValue = draft ? this.serializeFormValue(draft) : null;
-    this.internals.setFormValue(this.formValue, draft ? this.restorableState(draft) : null);
+    this.restorableStateValue =
+      draft && this.restoresFormState() ? this.restorableState(draft, this.formValue) : null;
+    this.internals.setFormValue(this.formValue, this.restorableStateValue);
   }
 }
 

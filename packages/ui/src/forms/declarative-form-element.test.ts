@@ -739,6 +739,189 @@ describe('DeclarativeFormElement — onCommitError', () => {
   });
 });
 
+// While a commit is in flight the controls take no input but stay enabled, so the focused one keeps
+// focus (the real-browser half is `declarative-form-element.browser.test.ts`); a failed commit then
+// moves focus to what needs fixing.
+describe('DeclarativeFormElement — controls while submitting and focus after a failure', () => {
+  const fields: DeclarativeFormConfiguration['fields'] = [
+    { kind: 'input', label: 'Name', name: 'name' },
+    { kind: 'textarea', label: 'Notes', name: 'notes' },
+    { kind: 'number', label: 'Count', name: 'count' },
+    { kind: 'checkbox', label: 'Urgent', name: 'urgent' },
+    {
+      kind: 'select',
+      label: 'Size',
+      name: 'size',
+      options: [
+        { label: 'S', value: 's' },
+        { label: 'L', value: 'l' },
+      ],
+    },
+  ];
+  const initialValues = { count: '1', name: 'Ada', notes: '', size: 's', urgent: false };
+
+  /** A form whose commit stays in flight until the test settles it. */
+  function mountPending(overrides: Partial<DeclarativeFormConfiguration<NameDraft>> = {}): {
+    element: DeclarativeFormElement;
+    reject: () => void;
+    resolve: () => void;
+  } {
+    let commit = Promise.withResolvers<void>();
+    const element = mountForm({
+      fields,
+      initialValues,
+      onCommit: () => {
+        commit = Promise.withResolvers<void>();
+        return commit.promise;
+      },
+      ...overrides,
+    });
+    return {
+      element,
+      reject: () => commit.reject(new Error('offline')),
+      resolve: () => commit.resolve(),
+    };
+  }
+
+  const controls = (element: HTMLElement): HTMLElement[] => [
+    ...element.querySelectorAll<HTMLElement>('[name], button'),
+  ];
+
+  it('marks every control aria-disabled instead of disabling it, and unmarks it afterwards', async () => {
+    const { element, resolve } = mountPending();
+
+    submit(element.querySelector('form')!);
+    await flush();
+
+    for (const control of controls(element)) {
+      expect(control.matches(':disabled'), control.outerHTML).toBe(false);
+      expect(control.getAttribute('aria-disabled'), control.outerHTML).toBe('true');
+    }
+    expect(element.querySelector('input[name="name"]')!.hasAttribute('readonly')).toBe(true);
+    expect(element.querySelector('textarea[name="notes"]')!.hasAttribute('readonly')).toBe(true);
+    expect(element.querySelector('input[name="count"]')!.hasAttribute('readonly')).toBe(true);
+
+    resolve();
+    await flush();
+
+    for (const control of controls(element)) {
+      expect(control.hasAttribute('aria-disabled'), control.outerHTML).toBe(false);
+      expect(control.hasAttribute('readonly'), control.outerHTML).toBe(false);
+    }
+  });
+
+  it('refuses a checkbox toggle, a select change and Cancel while submitting', async () => {
+    const onCancel = vi.fn();
+    const onDraftChange = vi.fn();
+    const { element } = mountPending({ onCancel, onDraftChange });
+    onDraftChange.mockClear(); // the first configuration reports its draft
+
+    submit(element.querySelector('form')!);
+    await flush();
+    const checkbox = element.querySelector<HTMLInputElement>('input[name="urgent"]')!;
+    checkbox.click();
+    const select = element.querySelector<HTMLSelectElement>('select[name="size"]')!;
+    select.value = 'l';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    [...element.querySelectorAll('button')]
+      .find((b) => b.textContent!.trim() === 'Cancel')!
+      .click();
+
+    expect(checkbox.checked).toBe(false);
+    expect(select.value).toBe('s');
+    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('a failed commit focuses the first control it marks invalid', async () => {
+    const { element, reject } = mountPending({
+      onCommitError: () => [
+        { message: 'Too many.', path: ['count'] },
+        { message: 'Taken.', path: ['name'] },
+      ],
+    });
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
+
+    submit(element.querySelector('form')!);
+    await flush();
+    reject();
+    await flush();
+
+    expect(document.activeElement).toBe(element.querySelector('input[name="name"]'));
+  });
+
+  it('a failed commit with no field to fix focuses the summary', async () => {
+    const { element, reject } = mountPending();
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
+
+    submit(element.querySelector('form')!);
+    await flush();
+    reject();
+    await flush();
+
+    const summary = element.querySelector('[role="alert"]');
+    expect(summary).not.toBeNull();
+    expect(document.activeElement).toBe(summary);
+  });
+});
+
+// An edit clears the error of the field it changes, not every field's.
+describe('DeclarativeFormElement — an edit clears only its own field’s error', () => {
+  function mountRequired(): DeclarativeFormElement {
+    return mountForm({
+      fields: [
+        { kind: 'input', label: 'First', name: 'first' },
+        { kind: 'input', label: 'Second', name: 'second' },
+        { kind: 'input', label: 'Third', name: 'third' },
+      ],
+      initialValues: { first: '', second: '', third: '' },
+      parse: (draft) => {
+        const issues = ['first', 'second', 'third']
+          .filter((name) => draft[name] === '')
+          .map((name) => ({ message: 'required', path: [name] }));
+        return issues.length > 0
+          ? { error: { issues }, success: false }
+          : { data: { name: '' }, success: true };
+      },
+    });
+  }
+  const input = (element: HTMLElement, name: string): HTMLInputElement =>
+    element.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  const type = (element: HTMLElement, name: string, value: string): void => {
+    input(element, name).value = value;
+    input(element, name).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const summaryText = (element: HTMLElement): string =>
+    element.querySelector('[role="alert"]')?.textContent?.trim() ?? '';
+
+  it('typing in one invalid field leaves the others invalid and the summary in place', () => {
+    const element = mountRequired();
+    submit(element.querySelector('form')!);
+    expect(summaryText(element)).toBe('Review the highlighted fields.');
+
+    type(element, 'first', 'a');
+
+    expect(input(element, 'first').getAttribute('aria-invalid')).not.toBe('true');
+    expect(input(element, 'second').getAttribute('aria-invalid')).toBe('true');
+    expect(input(element, 'third').getAttribute('aria-invalid')).toBe('true');
+    expect(summaryText(element)).toBe('Review the highlighted fields.');
+  });
+
+  it('once one invalid field remains, the summary names it', () => {
+    const element = mountRequired();
+    submit(element.querySelector('form')!);
+
+    type(element, 'first', 'a');
+    type(element, 'second', 'b');
+
+    expect(summaryText(element)).toBe('Third is not valid.');
+    expect(input(element, 'third').getAttribute('aria-invalid')).toBe('true');
+
+    type(element, 'third', 'c');
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
 // The browser persists what `ElementInternals.setFormValue` stores as `state` with the session-history
 // entry and hands it back through `formStateRestoreCallback`. A password or one-time code must not be
 // part of it. jsdom's `attachInternals()` has no `setFormValue`, so the internals are recorded.

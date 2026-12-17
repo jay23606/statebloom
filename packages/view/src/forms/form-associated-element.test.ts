@@ -158,6 +158,26 @@ describe('FormAssociatedElement — isDirty / data-dirty', () => {
     expect(element.hasAttribute('data-dirty')).toBe(false);
   });
 
+  it('compares once per draft change, not at every render', () => {
+    const element = renderDirtyProbe();
+    let reads = 0;
+    const draft = {
+      get name(): string {
+        reads += 1;
+        return 'Grace';
+      },
+    };
+    element.testSetDraft(draft);
+    const afterChange = reads;
+
+    element.readOnly = true;
+    element.readOnly = false;
+    element.readOnly = true;
+
+    expect(element.isDirty).toBe(true);
+    expect(reads).toBe(afterChange);
+  });
+
   it('rebaseDraft replaces the pristine baseline: dirty is measured and reset restores against it', () => {
     const element = renderDirtyProbe();
     element.testUpdateDraft({ name: 'Grace' });
