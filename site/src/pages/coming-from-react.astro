@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // "Coming from React": the React → StateBloom translation page, sourced from the positioning
 // report's Lens 4 idiom review. The other framework guides follow its structure, but /concepts/ is
@@ -116,7 +117,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     array to keep in sync.
   </p>
 
-  <pre><code>{`// React
+  <CodeBlock lang="tsx" code={`// React
 const [count, setCount] = useState(0);
 const doubled = useMemo(() => count * 2, [count]);
 setCount(count + 1);
@@ -124,7 +125,7 @@ setCount(count + 1);
 // StateBloom
 const count = signal(0);
 const doubled = computed(() => count() * 2);
-count.set(count() + 1);`}</code></pre>
+count.set(count() + 1);`} />
 
   <h3 id="rmw">Updating from the current value: no functional updater</h3>
 
@@ -138,11 +139,11 @@ count.set(count() + 1);`}</code></pre>
     instead of a callback form:
   </p>
 
-  <pre><code>{`// React — functional updater
+  <CodeBlock lang="tsx" code={`// React — functional updater
 setCount((n) => n + 1);
 
 // StateBloom — read the current value, then set the computed next value
-count.set(count.peek() + 1);`}</code></pre>
+count.set(count.peek() + 1);`} />
 
   <p>
     Reach for <code>.peek()</code> here, not the callable read (<code>count()</code>): inside an event
@@ -164,7 +165,7 @@ count.set(count.peek() + 1);`}</code></pre>
     No dependency array; the tracked reads <em>are</em> the dependencies.
   </p>
 
-  <pre><code>{`// React
+  <CodeBlock lang="tsx" code={`// React
 useEffect(() => {
   const id = setInterval(tick, 1000);
   return () => clearInterval(id);   // cleanup
@@ -174,7 +175,7 @@ useEffect(() => {
 effect(() => {
   const id = setInterval(tick, 1000);
   return () => clearInterval(id);   // same convention
-});`}</code></pre>
+});`} />
 
   <p>
     That cleanup contract has a narrower scope than it might look: it is a <em>per-run</em> concern,
@@ -188,7 +189,7 @@ effect(() => {
     <code>host.addDisposer(...)</code> instead:
   </p>
 
-  <pre><code>{`// React — effect scoped to the component (empty deps), not to a re-run
+  <CodeBlock lang="tsx" code={`// React — effect scoped to the component (empty deps), not to a re-run
 useEffect(() => {
   const id = setInterval(tick, 1000);
   return () => clearInterval(id);
@@ -205,7 +206,7 @@ defineView({
     return { /* ... */ };
   },
   template: (s) => html\`…\`,
-});`}</code></pre>
+});`} />
 
   <p>
     <code>host.addDisposer</code> runs its disposer once, when the element is removed (at the end
@@ -229,19 +230,19 @@ defineView({
     is even called.
   </p>
 
-  <pre><code>{`const count = signal(0);
+  <CodeBlock lang="ts" code={`const count = signal(0);
 effect(() => console.log(count()));   // logs 0 immediately
 
 count.set(1);   // effect re-runs synchronously here — logs 1
 count.set(2);   // effect re-runs synchronously here too — logs 2
-// two writes, two flushes — nothing was coalesced`}</code></pre>
+// two writes, two flushes — nothing was coalesced`} />
 
   <p>
     Reach for <code>batch()</code> when several writes belong to one logical update and a subscribed
     effect should only see the final state, not each intermediate one:
   </p>
 
-  <pre><code>{`const a = signal(1);
+  <CodeBlock lang="ts" code={`const a = signal(1);
 const b = signal(2);
 effect(() => console.log(a() + b()));   // logs 3 immediately
 
@@ -249,7 +250,7 @@ batch(() => {
   a.set(10);
   b.set(20);
 });
-// one flush for both writes — logs 30 exactly once, not 12 then 30`}</code></pre>
+// one flush for both writes — logs 30 exactly once, not 12 then 30`} />
 
   <p>
     This is a deliberate design choice, not an unfinished scheduler: <code>signals.ts</code>'s own
@@ -272,7 +273,7 @@ batch(() => {
     with no wiring at the call site.
   </p>
 
-  <pre><code>{`// React — a custom hook
+  <CodeBlock lang="tsx" code={`// React — a custom hook
 function useRovingTabindex(ref) { /* effects, listeners */ }
 
 // StateBloom — a controller the element hosts itself
@@ -283,7 +284,7 @@ defineView({
     return { query: signal('') };
   },
   template: (s) => html\`…\`,
-});`}</code></pre>
+});`} />
 
   <p>
     The controller name and member names are Lit's, verbatim and deliberately, so a Lit reactive
@@ -303,7 +304,7 @@ defineView({
     with writes deduped by <code>Object.is</code>.
   </p>
 
-  <pre><code>{`// React — one props object, everything mixed together
+  <CodeBlock lang="tsx" code={`// React — one props object, everything mixed together
 function Card({ user, heading, onSelect }) { /* ... */ }
 
 // StateBloom — attribute-reflected primitives vs. property-only rich values
@@ -319,7 +320,7 @@ defineView({
     <h3>\${heading()}</h3>
     <button @click=\${() => onSelect()(user().name)}>\${user().name}</button>
   \`,
-});`}</code></pre>
+});`} />
 
   <p>
     Which input goes in which channel is a one-line decision. The canonical decision table (plus the
@@ -395,7 +396,7 @@ defineView({
     function: the same identity role React's <code>key</code> plays, made explicit:
   </p>
 
-  <pre><code>{`// React — key is a prop the reconciler reads
+  <CodeBlock lang="tsx" code={`// React — key is a prop the reconciler reads
 {rows.map((row) => (
   <li key={row.id}>
     <input defaultValue={row.title} />
@@ -411,7 +412,7 @@ html\`
       <input .value=\${row.title} />
     </li>\`
   )}
-\``}</code></pre>
+\``} />
 
   <p>
     The dividing line is the same one React draws, just enforced by which function you call rather
@@ -433,14 +434,14 @@ html\`
     React-only state tree.
   </p>
 
-  <pre><code>{`// React — controlled
+  <CodeBlock lang="tsx" code={`// React — controlled
 const [name, setName] = useState('');
 <input value={name} onChange={(e) => setName(e.target.value)} />
 
 // StateBloom — a field() control; value is a signal, and the element is form-associated
 const name = field({ name: 'title', initial: '' });
 html\`<input .value=\${name.value()} @input=\${(e) =>
-  name.value.set((e.target as HTMLInputElement).value)} />\``}</code></pre>
+  name.value.set((e.target as HTMLInputElement).value)} />\``} />
 
   <h2 id="styling">Styling axes: cva <code>variant</code> → <code>variant</code> / <code>tone</code></h2>
 
@@ -453,11 +454,11 @@ html\`<input .value=\${name.value()} @input=\${(e) =>
     verbatim market vocabulary; only the factoring differs.
   </p>
 
-  <pre><code>{`// cva / shadcn
+  <CodeBlock lang="tsx" code={`// cva / shadcn
 <Button variant="destructive" size="sm">Delete</Button>
 
 // StateBloom — weight and intent are separate axes
-button({ variant: 'primary', tone: 'destructive', size: 'sm' }, 'Delete')`}</code></pre>
+button({ variant: 'primary', tone: 'destructive', size: 'sm' }, 'Delete')`} />
 
   <p>
     The <code>data-state</code> / <code>data-selected</code> / <code>data-disabled</code> styling
@@ -477,11 +478,11 @@ button({ variant: 'primary', tone: 'destructive', size: 'sm' }, 'Delete')`}</cod
     composed string is unchanged.
   </p>
 
-  <pre><code>{`// React — clsx into className
+  <CodeBlock lang="tsx" code={`// React — clsx into className
 <button className={clsx('btn', { 'btn--active': active }, size === 'lg' && 'btn--lg')} />
 
 // StateBloom — same shape, dependency-free, plain class= interpolation
-html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' && 'btn--lg')} />\``}</code></pre>
+html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' && 'btn--lg')} />\``} />
 
   <p>
     One deliberate difference: <code>cx</code> is <strong>dependency-free</strong> (a small from-scratch
@@ -542,7 +543,7 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     rest once it loads.
   </p>
 
-  <pre><code>{`<!-- a StateBloom element as a static-site island — no renderer adapter, no client:* directive -->
+  <CodeBlock lang="html" code={`<!-- a StateBloom element as a static-site island — no renderer adapter, no client:* directive -->
 <sb-hello-counter></sb-hello-counter>
 <script type="module">
   import { defineView, html, signal } from '@statebloom/view';
@@ -551,7 +552,7 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     state: () => ({ count: signal(0) }),
     template: ({ count }) => html\`<button type="button" @click=\${() => count.set(count() + 1)}>count is \${count()}</button>\`,
   });
-</script>`}</code></pre>
+</script>`} />
 
   <p>
     This is proven, not asserted: a real static site that embeds the real, prebuilt
@@ -595,8 +596,8 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     it:
   </p>
 
-  <pre><code>{`# examples/react-kernel-demo — a React host embedding a kernel-backed StateBloom element
-pnpm -C examples/react-kernel-demo dev`}</code></pre>
+  <CodeBlock lang="bash" code={`# examples/react-kernel-demo — a React host embedding a kernel-backed StateBloom element
+pnpm -C examples/react-kernel-demo dev`} />
 
   <p>
     Toggle the todo for an optimistic write, then <em>Confirm</em> or <em>Force reject</em> the stubbed
@@ -715,17 +716,6 @@ pnpm -C examples/react-kernel-demo dev`}</code></pre>
     }
     th {
       background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
-    }
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
   </style>
 </DocsLayout>

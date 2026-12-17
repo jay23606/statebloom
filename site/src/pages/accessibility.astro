@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
 // Accessible components. Hand-authored guide to building your own components to the bar
@@ -125,12 +126,12 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     so wait for it before moving focus. This is the rename example's:
   </p>
 
-  <pre><code>{`async function startEditing(): Promise<void> {
+  <CodeBlock lang="ts" code={`async function startEditing(): Promise<void> {
   editing.set(true);
   host.requestUpdate();
   await host.updateComplete; // the edit form is now rendered
   field.value?.focus();
-}`}</code></pre>
+}`} />
 
   <p>
     StateBloom's dialogs, drawers and menus already do both, and the control that has focus shows a
@@ -181,9 +182,9 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <code>prefers-reduced-motion: no-preference</code>:
   </p>
 
-  <pre><code>{`@media (prefers-reduced-motion: no-preference) {
+  <CodeBlock lang="css" code={`@media (prefers-reduced-motion: no-preference) {
   .panel { transition: opacity 150ms ease-out; }
-}`}</code></pre>
+}`} />
 
   <p>
     State changes must still happen without the animation: a panel that closes with a fade must
@@ -304,18 +305,4 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     <a href="/concepts/#accessibility">Concepts → Accessibility</a> and the
     <a href="/components/">Component Gallery</a>.
   </p>
-
-  <style>
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
-    }
-  </style>
 </DocsLayout>

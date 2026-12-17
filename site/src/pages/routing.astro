@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // Routing with @statebloom/router: a route table and matchRoutes, the currentMatch signal read by a
 // view, a navigator, and focus, title and announcement on each navigation (createRouteTransition).
@@ -64,7 +65,7 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
     <code>z</code> from <code>zod</code> and the rest from <code>@statebloom/router</code>:
   </p>
 
-  <pre><code>{routesSample}</code></pre>
+  <CodeBlock lang="ts" code={routesSample} />
 
   <ul>
     <li>
@@ -92,7 +93,7 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
     <a href={publicSourceUrl(ROUTER_SHELL)}><code>router-shell.ts</code></a>:
   </p>
 
-  <pre><code>{pageSample}</code></pre>
+  <CodeBlock lang="ts" code={pageSample} />
 
   <p>
     The <code>HTMLElementTagNameMap</code> entry tells TypeScript and the scaffold's template
@@ -109,7 +110,7 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
     <code>resolve</code> from <code>router-demo.ts</code>:
   </p>
 
-  <pre><code>{loopSample}</code></pre>
+  <CodeBlock lang="ts" code={loopSample} />
 
   <ul>
     <li>
@@ -190,7 +191,7 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
     happy-dom (<code>// @vitest-environment happy-dom</code> on line 1):
   </p>
 
-  <pre><code>{focusSample}</code></pre>
+  <CodeBlock lang="ts" code={focusSample} />
 
   <p>
     happy-dom has no layout, so the test proves which element has focus, not that it is visible or

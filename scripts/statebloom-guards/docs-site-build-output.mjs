@@ -26,6 +26,20 @@
 // can be scrolled from the keyboard (SC 2.1.1). The docs site's build sets it
 // (site/scripts/lib/focusable-pre.mjs); this guard fails a page the build did not reach.
 //
+// Every built <pre> of a hand-written page (a built page whose source is site/src/pages/*.astro) must
+// carry `data-code`, which only the shared code component (site/src/components/CodeBlock.astro)
+// writes, so code on such a page is highlighted and gets its copy button. A page that prints a bare
+// <pre> fails. The one exemption is a <pre> marked `data-plain-text`: the starter prompt on the agents
+// page, which is text to paste into an agent, not code, and has its own copy button.
+//
+// Every colour a built code block uses (the `--shiki-light` and `--shiki-dark` custom properties
+// Shiki writes) must have at least 4.5:1 contrast (WCAG 1.4.3) against the page background of its
+// colour scheme, the two `--docs-bg` values in site/src/layouts/DocsLayout.astro, which is also
+// the code block's background. A theme change that brings a weaker colour fails here.
+//
+// No built page (.html or .md) may contain the text `docgen-example`: the markers around an example
+// in its source file (site/scripts/lib/doc-examples.mjs) must not reach a reader.
+//
 // The search index (Pagefind, `pagefind --site dist`, the last step of the site's `build` script) must
 // be in dist/pagefind/: `pagefind.js`, which the header search loads, and at least one index fragment
 // (`fragment/*.pf_fragment`), so a build whose index step was dropped or found no page fails here.
@@ -223,6 +237,83 @@ function focusProblems(html) {
       ];
 }
 
+/** The dist-relative HTML files built from site/src/pages/*.astro under `root`. */
+function handWrittenPages(root) {
+  const dir = join(root, 'site/src/pages');
+  if (!existsSync(dir)) return new Set();
+  return new Set(
+    readdirSync(dir)
+      .filter((name) => name.endsWith('.astro'))
+      .map((name) => name.slice(0, -'.astro'.length))
+      .map((slug) => (slug === 'index' || slug === '404' ? `${slug}.html` : `${slug}/index.html`))
+  );
+}
+
+/** The <pre> elements of one hand-written page that did not come from the shared code component. */
+function codeBlockProblems(html) {
+  const bare = (html.match(/<pre\b[^>]*>/gi) ?? []).filter(
+    (tag) => !/\sdata-code(?=[\s=>/])/i.test(tag) && !/\sdata-plain-text(?=[\s=>/])/i.test(tag)
+  ).length;
+  return bare === 0
+    ? []
+    : [
+        `${bare} <pre> element(s) without \`data-code\`, so the code is not highlighted and has no copy button; print code with site/src/components/CodeBlock.astro.`,
+      ];
+}
+
+const EXAMPLE_MARKER = 'docgen-example';
+const MIN_CODE_CONTRAST = 4.5;
+const LAYOUT = 'site/src/layouts/DocsLayout.astro';
+
+/** The relative luminance (WCAG 2.x) of `#rgb` or `#rrggbb`. */
+function luminance(hex) {
+  const digits = hex.slice(1);
+  const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join('') : digits;
+  const [red, green, blue] = [0, 2, 4]
+    .map((at) => Number.parseInt(full.slice(at, at + 2), 16) / 255)
+    .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(a, b) {
+  const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** The code colours of built pages whose contrast against their scheme's page background is under 4.5. */
+function codeContrastProblems(root, dist) {
+  const layout = join(root, LAYOUT);
+  if (!existsSync(layout)) return [];
+  const backgrounds = [
+    ...readFileSync(layout, 'utf8').matchAll(/--docs-bg:\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\s*;/gi),
+  ].map((match) => match[1]);
+  if (backgrounds.length < 2)
+    return [
+      `${LAYOUT}: expected a light and a dark \`--docs-bg\` colour to check code colours against.`,
+    ];
+  const schemes = [
+    ['light', backgrounds[0]],
+    ['dark', backgrounds[1]],
+  ];
+  const failing = new Map();
+  for (const file of htmlFiles(dist)) {
+    const html = readFileSync(file, 'utf8');
+    for (const [scheme, background] of schemes) {
+      for (const [, colour] of html.matchAll(
+        new RegExp(`--shiki-${scheme}:\\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\\b`, 'gi')
+      )) {
+        const ratio = contrastRatio(colour, background);
+        if (ratio < MIN_CODE_CONTRAST && !failing.has(`${scheme} ${colour}`))
+          failing.set(
+            `${scheme} ${colour}`,
+            `${file.slice(dist.length + 1)}: the ${scheme} code colour ${colour} has ${ratio.toFixed(2)}:1 contrast against ${background}; code text needs ${MIN_CODE_CONTRAST}:1 (WCAG 1.4.3); change the themes in site/scripts/lib/code-highlight.mjs.`
+          );
+      }
+    }
+  }
+  return [...failing.values()];
+}
+
 function markdownFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -286,12 +377,24 @@ function mirrorProblems(dist) {
   });
 }
 
-/** The problems of every built page under `dist` (focus and bypass block), as messages. */
-function pageProblems(dist) {
+/** The built pages under `dist` (.html and .md) that contain the example-region marker text. */
+function exampleMarkerProblems(dist) {
+  return [...htmlFiles(dist), ...markdownFiles(dist)].flatMap((file) =>
+    readFileSync(file, 'utf8').includes(EXAMPLE_MARKER)
+      ? [
+          `${file.slice(dist.length + 1)}: contains the text \`${EXAMPLE_MARKER}\`; print only the code between the markers (site/scripts/lib/doc-examples.mjs), never the markers or the comments about them.`,
+        ]
+      : []
+  );
+}
+
+/** The problems of every built page under `dist` (focus, code blocks and bypass block), as messages. */
+function pageProblems(dist, handWritten) {
   return htmlFiles(dist).flatMap((file) => {
     const page = file.slice(dist.length + 1);
     const html = readFileSync(file, 'utf8');
     const problems = focusProblems(html);
+    if (handWritten.has(page)) problems.push(...codeBlockProblems(html));
     if (!page.startsWith('gallery/')) problems.push(...bypassProblems(html));
     return problems.map((problem) => `${page}: ${problem}`);
   });
@@ -381,7 +484,9 @@ function main(argv) {
   }
   const problems = [
     ...headerProblems(dist),
-    ...pageProblems(dist),
+    ...pageProblems(dist, handWrittenPages(root)),
+    ...exampleMarkerProblems(dist),
+    ...codeContrastProblems(root, dist),
     ...searchIndexProblems(dist),
     ...mirrorProblems(dist),
     ...apiPageLengthProblems(dist),
@@ -389,12 +494,12 @@ function main(argv) {
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, Markdown mirror, search index or API page length problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, code block, code contrast, example marker, Markdown mirror, search index or API page length problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, the search index is in place, and no API page is over the word limit.'
+    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, every hand-written page prints code through the shared component, its colours have enough contrast, no page shows an example marker, the search index is in place, and no API page is over the word limit.'
   );
   return 0;
 }

@@ -41,6 +41,13 @@ describe('htmlToMarkdown', () => {
     expect(convert('<pre><code class="language-ts">x = `a`;\n```</code></pre>')).toBe('````ts\nx = `a`;\n```\n````');
   });
 
+  it('fences a highlighted block as plain code with its language, without the line spans', () => {
+    const shiki =
+      '<pre class="astro-code" style="--shiki-light:#1f2328" tabindex="0" data-language="ts" data-code=""><code><span class="line"><span style="--shiki-light:#cf222e">const</span><span> a = 1;</span></span>\n<span class="line"><span>b();</span></span></code></pre>';
+    expect(convert(shiki)).toBe('```ts\nconst a = 1;\nb();\n```');
+    expect(convert(shiki.replace('"ts"', '"text"'))).toBe('```\nconst a = 1;\nb();\n```');
+  });
+
   it('writes site paths and fragments of the page as absolute links', () => {
     expect(convert('<p><a href="/concepts/">Concepts</a>, <a href="#inputs">inputs</a>, <a href="https://x.dev/a">x</a></p>')).toBe(
       `[Concepts](${SITE}/concepts/), [inputs](${PAGE}#inputs), [x](https://x.dev/a)`

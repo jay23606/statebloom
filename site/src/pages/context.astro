@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // "Where's context?": the first question a React developer asks StateBloom. The
 // React → StateBloom mapping lives here so it is discoverable in the nav, not buried in Getting Started.
@@ -107,7 +108,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <code>consume()</code> turns that into a signal you read directly in a template.
   </p>
 
-  <pre><code>{`// Provider — a defineView theme wrapper
+  <CodeBlock lang="ts" code={`// Provider — a defineView theme wrapper
 defineView({
   tag: 'app-theme',
   state: (_props, host) => {
@@ -124,7 +125,7 @@ defineView({
   tag: 'themed-badge',
   state: (_props, host) => ({ theme: consume(host, () => host, ThemeContext) }),
   template: (s) => html\`<span data-theme=\${s.theme() ?? 'light'}>badge</span>\`,
-});`}</code></pre>
+});`} />
 
   <p>
     <code>createContext</code>, <code>ContextProvider</code>, <code>ContextConsumer</code>,
@@ -152,17 +153,6 @@ defineView({
     }
     th {
       background: color-mix(in srgb, var(--docs-fg) 5%, transparent);
-    }
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
   </style>
 </DocsLayout>

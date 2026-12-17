@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { PUBLIC_REPO } from '../../scripts/lib/public-repo.mjs';
 // Each statement about escaping on this page is pinned by packages/view/src/render.security.test.ts.
@@ -48,7 +49,7 @@ html\`<a href=\${safe}>profile</a>\`;`;
       A <code>Node</code> bound into a text position is inserted as that node. Nothing re-parses it.
     </li>
   </ul>
-  <pre><code>{textAndAttr}</code></pre>
+  <CodeBlock lang="ts" code={textAndAttr} />
 
   <h2 id="not-escaped">What is not escaped</h2>
   <ul>
@@ -69,7 +70,7 @@ html\`<a href=\${safe}>profile</a>\`;`;
       through <code>{'${}'}</code> bindings.
     </li>
   </ul>
-  <pre><code>{urlAttr}</code></pre>
+  <CodeBlock lang="ts" code={urlAttr} />
 
   <h2 id="content">Projected content</h2>
   <p>
@@ -115,18 +116,4 @@ html\`<a href=\${safe}>profile</a>\`;`;
   </p>
 
   <p>See also <a href="/diagnostics/">Diagnostics</a>.</p>
-
-  <style>
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
-    }
-  </style>
 </DocsLayout>

@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
 // Content & Slots: the authoritative home for content-composition discoverability: the
@@ -69,7 +70,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     template exactly like <code>inputs.content</code> is:
   </aside>
 
-  <pre><code>{`import { defineView, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, html } from '@statebloom/view';
 import type { Renderable } from '@statebloom/view';
 
 // Content that must change after connect -> a properties-typed Renderable, NOT inputs.content.
@@ -91,7 +92,7 @@ document.body.appendChild(banner);
 
 // Later, from anywhere with a reference to the element:
 banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
-// -> re-renders immediately. A properties write is reactive; a content mutation is not.`}</code></pre>
+// -> re-renders immediately. A properties write is reactive; a content mutation is not.`} />
 
   <p>
     No reference to the element handy, or the change needs to originate from state a
@@ -192,13 +193,13 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     You own the host tag, its inputs, and where it's placed — never its rendered descendants. This is
     every component that doesn't need one of the other three profiles.
   </p>
-  <pre><code>{`defineView({
+  <CodeBlock lang="ts" code={`defineView({
   tag: 'sb-hello-counter',
   state: () => ({ count: signal(0) }),
   template: ({ count }) => html\`
     <button @click=\${() => count.set(count() + 1)}>Clicked \${count()} times</button>
   \`,
-});`}</code></pre>
+});`} />
 
   <h3 id="profile-2">2. Content-projecting view</h3>
   <p>
@@ -215,7 +216,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     <a href="/glossary/#controller">controllers</a> you attach. Reach for this when you need roving-tabindex, dismiss-on-outside,
     anchoring, or animation behavior over markup you already control.
   </p>
-  <pre><code>{`const listbox = document.querySelector('#my-listbox');
+  <CodeBlock lang="ts" code={`const listbox = document.querySelector('#my-listbox');
 const host = new MountHost(() => {}); // no-op render — this host never produces DOM
 new RovingTabindexController(host, {
   container: () => listbox,
@@ -223,7 +224,7 @@ new RovingTabindexController(host, {
 });
 host.connect();
 // listbox and its children stay entirely yours; the controller only manages
-// focus/tabindex behavior over nodes it never created or relocated.`}</code></pre>
+// focus/tabindex behavior over nodes it never created or relocated.`} />
 
   <h3 id="profile-4">4. Encapsulated exception</h3>
   <p>
@@ -232,7 +233,7 @@ host.connect();
     light DOM. Reach for this only when style or DOM-structure isolation a light-DOM primitive
     cannot get is the actual requirement, by hand-authoring the element yourself:
   </p>
-  <pre><code>{`class EncapsulatedWidget extends HTMLElement {
+  <CodeBlock lang="ts" code={`class EncapsulatedWidget extends HTMLElement {
   connectedCallback() {
     if (!this.shadowRoot) {
       const root = this.attachShadow({ mode: 'open' });
@@ -240,7 +241,7 @@ host.connect();
     }
   }
 }
-customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`}</code></pre>
+customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`} />
 
   <p>
     Full lifecycle-by-lifecycle detail for all four profiles — including exactly what happens on
@@ -281,17 +282,6 @@ customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`}</code></p
       border-left: 3px solid var(--docs-accent);
       border-radius: 4px;
       background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
-    }
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
     .tablewrap {
       overflow-x: auto;

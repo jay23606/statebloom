@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // Testing components with @statebloom/testing: mount, settle, cleanup, a keyboard test, and where
 // happy-dom differs from a browser. Every code sample is a docgen-example block of the scaffold's
@@ -45,7 +46,7 @@ const TESTING_README = publicSourceUrl('packages/testing/README.md');
     <a href={publicSourceUrl(COUNTER_TEST)}><code>src/hello-counter.test.ts</code></a>:
   </p>
 
-  <pre><code>{mountSample}</code></pre>
+  <CodeBlock lang="ts" code={mountSample} />
 
   <ul>
     <li>
@@ -93,11 +94,11 @@ const TESTING_README = publicSourceUrl('packages/testing/README.md');
     <a href={publicSourceUrl(A11Y_TEST)}><code>src/rename-title.a11y.test.ts</code></a> sets up:
   </p>
 
-  <pre><code>{keyboardSetup}</code></pre>
+  <CodeBlock lang="ts" code={keyboardSetup} />
 
   <p>and tests opening, saving and the announcement:</p>
 
-  <pre><code>{keyboardTest}</code></pre>
+  <CodeBlock lang="ts" code={keyboardTest} />
 
   <ul>
     <li>

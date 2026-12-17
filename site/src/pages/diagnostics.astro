@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { DIAGNOSTICS } from '../../../packages/view/src/diagnostic-registry.ts';
 // Target of the "See:" links in StateBloom's development-time diagnostics. The section ids are a
@@ -157,7 +158,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     link as the runtime check. Error-severity rules fail the scan; warnings are advice and do not. To
     keep a line a rule flags on purpose, put <code>// ast-grep-ignore</code> on the line above it.
   </p>
-  <pre><code>{lintRun}</code></pre>
+  <CodeBlock lang="bash" code={lintRun} />
 
   <p>
     Each diagnostic also has a short code such as <code>SB201</code>, printed in brackets before the
@@ -190,7 +191,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     code or the name of an export, and prints the answer from files installed with the package: no
     network, no site visit. Ask it before guessing.
   </p>
-  <pre><code>{helpCommand}</code></pre>
+  <CodeBlock lang="bash" code={helpCommand} />
   <p>
     For a code it prints the title, the rewrite and the link to its section here. For an export it
     prints the kind, the signature, the import path and the link to its API reference entry, read from
@@ -219,7 +220,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>installUnregisteredElementCheck()</code> finds these elements. Call it once at startup in
     development builds:
   </p>
-  <pre><code>{unregistered}</code></pre>
+  <CodeBlock lang="ts" code={unregistered} />
   <p>
     It scans the page for elements with your tag prefix that have no registered definition, and logs
     one warning per tag. Before warning it waits to see whether the tag gets registered later, so
@@ -262,7 +263,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     (tests running without tree-shaking still pass). Keep a plain import of the module that registers
     the element:
   </p>
-  <pre><code>{typeOnlyImport}</code></pre>
+  <CodeBlock lang="ts" code={typeOnlyImport} />
 
   <h3 id="duplicate-runtime-copies"><span id="SB103"></span>Duplicate runtime copies <code class="diag-code">{codeOf('duplicate-runtime-copies')}</code></h3>
 
@@ -284,7 +285,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <strong>Fix:</strong> make sure your lockfile holds a single <code>@statebloom/view</code>. Find
     where the copies come from:
   </p>
-  <pre><code>{dedupe}</code></pre>
+  <CodeBlock lang="bash" code={dedupe} />
   <p>
     Then pick a version range that satisfies every peer, or add a package-manager override that pins
     one version.
@@ -300,7 +301,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     loudly instead of freezing the tab. The cause is almost always a controller that calls
     <code>requestUpdate()</code> unconditionally, so every update causes the next one.
   </p>
-  <pre><code>{flushLoop}</code></pre>
+  <CodeBlock lang="ts" code={flushLoop} />
   <p>
     <strong>Fix:</strong> request an update only when something actually changed, for example by
     comparing the new value with the one you last rendered, or move the work into a signal and let the
@@ -317,7 +318,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     loudly instead of freezing the tab. The cause is almost always a controller that calls
     <code>requestUpdate()</code> unconditionally, so every update causes the next one.
   </p>
-  <pre><code>{flushLoop}</code></pre>
+  <CodeBlock lang="ts" code={flushLoop} />
   <p>
     <strong>Fix:</strong> request an update only when something actually changed, for example by
     comparing the new value with the one you last rendered, or move the work into a signal and let the
@@ -338,7 +339,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
     its <code>MountHost</code>.
   </p>
-  <pre><code>{mountCompose}</code></pre>
+  <CodeBlock lang="ts" code={mountCompose} />
   <p>
     <strong>Fix:</strong> when the view is an element, make the class own its
     <code>MountHost</code> and have the function create, configure and append that element, returning
@@ -361,7 +362,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>html</code> template. That inserts the signal function, not its value, and TypeScript does not
     report it, because a template interpolation accepts almost any type.
   </p>
-  <pre><code>{bareSignal}</code></pre>
+  <CodeBlock lang="ts" code={bareSignal} />
   <p>
     In development builds, converting a signal to a string throws a
     <code>SignalStringifiedError</code> that names the signal (when it has a debug name) and tells you
@@ -389,7 +390,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     position, so reordering, filtering or editing items can lose focus, element state and CSS
     transitions.
   </p>
-  <pre><code>{inertKey}</code></pre>
+  <CodeBlock lang="ts" code={inertKey} />
   <p>
     <strong>Fix:</strong> use <code>keyedRepeat(items, keyFn, itemTemplate)</code> from
     <code>@statebloom/view</code> for lists whose items move. A static list that never reorders needs
@@ -410,7 +411,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     development builds StateBloom logs one warning per call site, naming the element and, when it has
     a debug name, the signal.
   </p>
-  <pre><code>{stateRead}</code></pre>
+  <CodeBlock lang="ts" code={stateRead} />
   <p>
     <strong>Fix:</strong> read the signal inside <code>computed()</code>, <code>effect()</code>,
     <code>template()</code> or a returned closure. A deliberate one-time snapshot goes in
@@ -427,7 +428,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>signal()</code> or <code>computed()</code>. A callback that also writes that signal, such as
     a clock that counts seconds, is a timer and is not reported.
   </p>
-  <pre><code>{signalPolling}</code></pre>
+  <CodeBlock lang="ts" code={signalPolling} />
   <p>
     <strong>Fix:</strong> read the signal in <code>effect()</code> to act when it changes, or derive a
     value with <code>computed()</code>. A timer that really is periodic, such as an autosave or a
@@ -447,7 +448,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     of these, so it throws instead of running once silently or overflowing the stack. The error is
     thrown in every build.
   </p>
-  <pre><code>{reactiveCycle}</code></pre>
+  <CodeBlock lang="ts" code={reactiveCycle} />
   <p>
     <strong>Fix:</strong> break the loop. Read the value you only need as a snapshot with
     <code>.peek()</code> or <code>untrack()</code>, derive it with <code>computed()</code> instead of
@@ -467,7 +468,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     callback property that is still at its default, and warns once per property in development builds.
     The message names the host frameworks that derive that event name and the fix for each.
   </p>
-  <pre><code>{callbackProp}</code></pre>
+  <CodeBlock lang="tsx" code={callbackProp} />
   <p>
     <strong>Fix:</strong> assign the callback as a DOM property with the syntax your host provides
     (shown above), or listen for a declared event instead.
@@ -482,7 +483,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     throws a <code>DefineViewInvalidAttributeError</code> naming the tag, attribute and value. In
     production it logs this diagnostic and falls back to the prop's declared default.
   </p>
-  <pre><code>{invalidAttr}</code></pre>
+  <CodeBlock lang="html" code={invalidAttr} />
   <p>
     <strong>Fix:</strong> pass a value the declaration accepts, or remove the attribute to use the
     declared default.
@@ -496,7 +497,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     rejects it, so this reaches you from plain JavaScript or a cast. Development builds throw; production
     builds log this diagnostic and do not dispatch the event.
   </p>
-  <pre><code>{undeclaredEvent}</code></pre>
+  <CodeBlock lang="ts" code={undeclaredEvent} />
   <p>
     <strong>Fix:</strong> add the event to <code>events</code>, or emit a name that is declared.
   </p>
@@ -511,7 +512,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     can commit against the wrong row. Development builds warn once per list that gives
     <code>onSelectionChange</code> or <code>onEditCommit</code> without <code>rowId</code>.
   </p>
-  <pre><code>{rowId}</code></pre>
+  <CodeBlock lang="ts" code={rowId} />
   <p>
     <strong>Fix:</strong> pass <code>rowId: (row) =&gt; row.id</code> (any stable string per row).
   </p>
@@ -523,7 +524,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>registerIcons()</code>. A name nothing registered throws in development and test builds.
     In production it logs this diagnostic once per name and renders a blank icon.
   </p>
-  <pre><code>{iconRegistry}</code></pre>
+  <CodeBlock lang="ts" code={iconRegistry} />
   <p>
     <strong>Fix:</strong> register the icon at boot, or correct the name.
   </p>
@@ -543,7 +544,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>alertdialog</code>, <code>menu</code>, <code>menubar</code>, <code>tooltip</code>), sets <code>aria-modal</code> or uses the native <code>popover</code>
     attribute, and a call to <code>showModal()</code> or <code>document.createElement('dialog')</code>.
   </p>
-  <pre><code>{handBuiltOverlay}</code></pre>
+  <CodeBlock lang="ts" code={handBuiltOverlay} />
   <p>
     <strong>Fix:</strong> use the library overlay. When a design needs something none of them can
     express, build it and put <code>// ast-grep-ignore</code> above the line.
@@ -561,7 +562,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     reports <code>as any</code> and <code>: any</code> on a <code>project()</code>,
     <code>projectionAt()</code> or <code>logAt()</code> read.
   </p>
-  <pre><code>{storeAnyCast}</code></pre>
+  <CodeBlock lang="ts" code={storeAnyCast} />
   <p>
     <strong>Fix:</strong> type the store (<code>createLocalStore&lt;Todo&gt;(...)</code>) or the
     projection source (<code>source&lt;Params, Row&gt;(name)</code>), or parse the value at the
@@ -589,7 +590,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>onActivate</code>, <code>onSelect</code> and <code>onSelectionChange</code> callbacks, so a
     development build prints the first overrun of each list as a <code>console.warn</code> instead.
   </p>
-  <pre><code>{latencyBudget}</code></pre>
+  <CodeBlock lang="ts" code={latencyBudget} />
   <p>
     <strong>Fix:</strong> make the measured work faster, or, if the budget no longer matches what the
     work legitimately costs, change the budget deliberately. A slow shared machine can push a correct
@@ -601,17 +602,6 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   <p>For how templates treat untrusted input, see <a href="/security/">Security model</a>.</p>
 
   <style>
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
-    }
     table {
       border-collapse: collapse;
       margin: 1rem 0;

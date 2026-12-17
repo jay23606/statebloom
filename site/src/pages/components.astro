@@ -42,6 +42,7 @@ const DIRECTIONS = [
 const DEFAULT_DIRECTION = DIRECTIONS[0];
 
 import path from 'node:path';
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 import { componentRoute, loadComponentSections } from '../../scripts/lib/component-pages.mjs';
 import { loadGalleryKeys } from '../../scripts/lib/gallery-keys.mjs';
@@ -95,7 +96,7 @@ const { groups: GROUPS, sections: SECTIONS } = loadComponentSections();
       of its own. Its primitives emit Tailwind-v4 utility strings bridged to <code>@theme</code>
       tokens. You import a factory and supply the tokens:
     </p>
-    <pre><code>{`// app.css
+    <CodeBlock lang="ts" code={`// app.css
 @import "tailwindcss";
 @import "@statebloom/ui/tokens.css";   // starting-point calm-light theme (or provide your own @theme)
 
@@ -103,7 +104,7 @@ const { groups: GROUPS, sections: SECTIONS } = loadComponentSections();
 import { button, badge } from "@statebloom/ui";
 import { DatePickerElement } from "@statebloom/ui/date-picker";  // per-factory subpath registers only its tag
 
-render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></pre>
+render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`} />
     <p>
       The consumer's <code>class</code> is merged <strong>last</strong> through <code>tailwind-merge</code>
       (the override contract), so a conflicting utility deterministically wins, with no
@@ -298,9 +299,6 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`}</code></
       padding: 1rem 1.25rem;
       border: 1px solid var(--docs-border, #d0d7de);
       border-radius: 8px;
-    }
-    .installable pre {
-      overflow-x: auto;
     }
     .installable .maturity-note {
       font-size: 0.9rem;

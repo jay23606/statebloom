@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // First-contact page, in this order: the definition of StateBloom and a one-line status; one code
 // sample (the counter); the reasons to use it, each beside its evidence (the SB201 exchange an agent
@@ -55,7 +56,7 @@ const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.h
     <a href={COUNTER_TEST}><code>hello-counter.test.ts</code></a> tests. The element renders into
     <a href="/glossary/#light-dom">light DOM</a> and the template reads the <code>count</code> <a href="/glossary/#signal">signal</a>, so a click updates the text.
   </p>
-  <pre><code>{sample}</code></pre>
+  <CodeBlock lang="ts" code={sample} />
 
   <h2>Why use it</h2>
 
@@ -67,13 +68,13 @@ const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.h
     <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
     the signal read but not called:
   </p>
-  <pre><code>{exchange.wrong}</code></pre>
+  <CodeBlock lang="html" code={exchange.wrong} />
   <p>Rendering the element throws:</p>
-  <pre><code>{exchange.thrown}</code></pre>
+  <CodeBlock lang="text" code={exchange.thrown} />
   <p><code>npx --no statebloom-help SB201</code> prints the rewrite, offline:</p>
-  <pre><code>{exchange.help}</code></pre>
+  <CodeBlock lang="text" code={exchange.help} />
   <p>The corrected line, as the counter has it:</p>
-  <pre><code>{exchange.corrected}</code></pre>
+  <CodeBlock lang="html" code={exchange.corrected} />
   <p>
     <a href="/diagnostics/">Diagnostics</a> lists every code with its rewrite. Strict types across the
     public API and <code>statebloom-lint-preset</code> report problems before the code runs, and
