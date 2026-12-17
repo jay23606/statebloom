@@ -107,7 +107,11 @@ function buildLog(actions: ReadonlyArray<Action>): IntentLog<Task> {
       case 'ack': {
         const id = current.get(action.entity);
         if (id)
-          log = applyServerResult(log, id, { type: 'ack', serverRevision: action.serverRevision });
+          log = applyServerResult(log, id, {
+            type: 'ack',
+            serverRevision: action.serverRevision,
+            rebaseSiblings: true,
+          });
         break;
       }
       case 'reject': {

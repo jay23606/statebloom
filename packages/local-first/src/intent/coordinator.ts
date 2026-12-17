@@ -23,6 +23,7 @@ import {
   createIntent,
   createLog,
   project,
+  rebasedIds,
   requeue,
   submit,
   supersededBy,
@@ -479,12 +480,19 @@ export function createWritePathCoordinator<V extends object>(
         // Persist the authoritative snapshot on the terminal conflict transition so the surfaced
         // conflict, not just the rejected intent, survives reload/crash. `applyServerResult` maps a
         // conflict to `rejected` + a new `log.conflicts` entry; here the conflict is known directly
-        // from `result`, so `{ revision, value }` is durably co-located on the rejected row.
+        // from `result`, so `{ revision, value }` is durably co-located on the rejected row. An
+        // ack writes the queued writes it rebased in the same statement.
         const conflict =
           result.type === 'conflict'
             ? { revision: result.currentRevision, value: result.currentValue }
             : undefined;
-        await persistence.update(settled.id, settled.status, settled.serverRevision, conflict);
+        await persistence.update(
+          settled.id,
+          settled.status,
+          settled.serverRevision,
+          conflict,
+          rebasedIds(before, applied)
+        );
       }
       // A refused insert also rejects the writes held behind it; persist those too, so the
       // durable log matches the in-memory transition.

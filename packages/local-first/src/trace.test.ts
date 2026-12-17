@@ -520,7 +520,7 @@ describe('the write path', () => {
   function coordinatorOver(trace: TraceSettings) {
     const inserted: Array<Intent<Partial<{ title: string }>>> = [];
     const submit: IntentSubmitPort<{ title: string }> = {
-      submit: async () => ({ type: 'ack', serverRevision: 1 }),
+      submit: async () => ({ type: 'ack', serverRevision: 1, rebaseSiblings: true }),
     };
     const coordinator = createWritePathCoordinator<{ title: string }>({
       persistence: {
@@ -576,7 +576,7 @@ describe('the write path', () => {
         submit: async () => {
           now += 5;
           if (offline) throw new Error('offline');
-          return { type: 'ack', serverRevision: 1 };
+          return { type: 'ack', serverRevision: 1, rebaseSiblings: true };
         },
       },
       trace: settings,
@@ -705,7 +705,7 @@ describe('the write path', () => {
         async remove() {},
         async removeByWorkspace() {},
       },
-      submit: { submit: async () => ({ type: 'ack', serverRevision: 1 }) },
+      submit: { submit: async () => ({ type: 'ack', serverRevision: 1, rebaseSiblings: true }) },
       trace: { sink: buffer.sink, clock: () => now, now: () => now },
       workspaceId: WS,
     });

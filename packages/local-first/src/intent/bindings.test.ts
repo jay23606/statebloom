@@ -20,6 +20,7 @@ import {
   toServerResult,
   type EntityMutationAdapter,
   type MutationResponse,
+  type MutationSender,
 } from './bindings.js';
 import { createLog } from './machine.js';
 import type { IntentPersistence } from './store.js';
@@ -72,11 +73,14 @@ describe('toServerResult', () => {
     };
   }
 
-  it('2xx with a readable revision -> ack', () => {
+  // `readRevision` cannot tell the revision this write produced from the row's current one, so its
+  // ack never rebases the writes queued behind it.
+  it('2xx with a readable revision -> ack that does not rebase', () => {
     const response: MutationResponse = { status: 200, body: { revision: 5 } };
     expect(toServerResult(response, fakeAdapter(), { allowConflict: true })).toEqual({
       type: 'ack',
       serverRevision: 5,
+      rebaseSiblings: false,
     });
   });
 
@@ -251,6 +255,7 @@ describe('toServerResult', () => {
     expect(toServerResult(response, deferring, { allowConflict: true })).toEqual({
       type: 'ack',
       serverRevision: 3,
+      rebaseSiblings: false,
     });
   });
 });
@@ -472,9 +477,11 @@ function serverThatNeedsTheCreateFirst(sent: string[]): IntentSubmitPort<Task> {
       sent.push(intent.auditLabel);
       if (intent.expectedRevision === 0) {
         created.add(intent.entityId);
-        return { type: 'ack', serverRevision: 1 };
+        return { type: 'ack', serverRevision: 1, rebaseSiblings: true };
       }
-      return created.has(intent.entityId) ? { type: 'ack', serverRevision: 2 } : { type: 'reject' };
+      return created.has(intent.entityId)
+        ? { type: 'ack', serverRevision: 2, rebaseSiblings: true }
+        : { type: 'reject' };
     },
   };
 }
@@ -570,7 +577,7 @@ describe('bootCoordinator after a crash mid-submit', () => {
       submit: {
         submit: async (intent) => {
           sent.push(intent.id);
-          return { type: 'ack', serverRevision: 2 };
+          return { type: 'ack', serverRevision: 2, rebaseSiblings: true };
         },
       },
       workspaceId: WS,
@@ -579,6 +586,154 @@ describe('bootCoordinator after a crash mid-submit', () => {
     expect(session2.project(asEntityId(TASK))?.value.title).toBe('unsent');
     await session2.flush();
     expect(sent).toEqual([EDIT_ID]);
+  });
+});
+
+// Two edits of one task, the second made while the first is on the wire, against a server that
+// enforces the revision check: a 2xx carries `{ revision, applied }`, the revision this write
+// produced; a stale `expected_revision` gets a 409 with the current row.
+describe('a write queued behind another write to its entity', () => {
+  const FIRST = asIntentId('dddddddd-3801-4801-8801-000000000001');
+  const SECOND = asIntentId('dddddddd-3801-4801-8801-000000000002');
+  const edit = (id: typeof FIRST, title: string, ts: number) => ({
+    id,
+    entityId: asEntityId(TASK),
+    change: { title },
+    expectedRevision: 1,
+    auditLabel: 'task.title.update',
+    ts,
+  });
+  const revisionOf = (body: unknown): number | undefined =>
+    typeof body === 'object' &&
+    body !== null &&
+    'revision' in body &&
+    typeof body.revision === 'number'
+      ? body.revision
+      : undefined;
+  const adapter = (proves: boolean): EntityMutationAdapter => ({
+    createAuditLabel: 'task.create',
+    createPath: () => '/tasks',
+    updatePath: (_ws, entityId) => `/tasks/${entityId}`,
+    readRevision: revisionOf,
+    ...(proves
+      ? {
+          readAck: (body: unknown) => {
+            const serverRevision = revisionOf(body);
+            return serverRevision === undefined
+              ? undefined
+              : { rebaseSiblings: true, serverRevision };
+          },
+        }
+      : {}),
+    readConflict: (body) =>
+      typeof body === 'object' && body !== null && 'conflict' in body
+        ? (body.conflict as { currentRevision: number; currentValue: unknown })
+        : undefined,
+  });
+  /** The server, with the first request parked until `release` so the second edit is made then. */
+  function server() {
+    let revision = 1;
+    let title = 'server';
+    const sent: Array<{ expected: unknown; intent: unknown }> = [];
+    const parked = Promise.withResolvers<void>();
+    const onWire = Promise.withResolvers<void>();
+    const send: MutationSender = async ({ body }) => {
+      sent.push({ intent: body['intent_id'], expected: body['expected_revision'] });
+      if (sent.length === 1) {
+        onWire.resolve();
+        await parked.promise;
+      }
+      if (body['expected_revision'] !== revision) {
+        return {
+          status: 409,
+          body: {
+            conflict: { currentRevision: revision, currentValue: { status: 'open', title } },
+          },
+        };
+      }
+      revision += 1;
+      title = String(body['title']);
+      return { status: 200, body: { revision } };
+    };
+    return { onWire: onWire.promise, release: () => parked.resolve(), send, sent };
+  }
+  const base = { [TASK]: { value: { status: 'open', title: 'server' }, revision: 1 } };
+
+  it('keeps the revision its predecessor ack rebased it onto across a reload before its flush', async () => {
+    const engine = await intentsEngine();
+    const net = server();
+    const submit = createHttpIntentSubmitPort<Task>({
+      mutation: adapter(true),
+      send: net.send,
+      workspaceId: WS,
+    });
+    const session1 = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      base,
+      submit,
+      workspaceId: WS,
+    });
+    await session1.emit(edit(FIRST, 'first', 1));
+    const flushing = session1.flush();
+    await net.onWire;
+    await session1.emit(edit(SECOND, 'second', 2));
+    net.release();
+    await flushing;
+    expect(session1.snapshot().intents.map((it) => it.status)).toEqual(['confirmed', 'queued']);
+
+    const session2 = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      base,
+      submit,
+      workspaceId: WS,
+    });
+    expect(session2.snapshot().intents.find((it) => it.id === SECOND)?.expectedRevision).toBe(2);
+    await session2.flush();
+
+    expect(net.sent).toEqual([
+      { intent: FIRST, expected: 1 },
+      { intent: SECOND, expected: 2 },
+    ]);
+    expect(session2.hasConflict()).toBe(false);
+  });
+
+  it('without a proven ack, is sent at its own revision and surfaces a resolvable conflict, once', async () => {
+    const engine = await intentsEngine();
+    const net = server();
+    const coordinator = await bootCoordinator<Task>({
+      userId: 'user-1',
+      engine,
+      base,
+      submit: createHttpIntentSubmitPort<Task>({
+        mutation: adapter(false),
+        send: net.send,
+        workspaceId: WS,
+      }),
+      workspaceId: WS,
+    });
+    await coordinator.emit(edit(FIRST, 'first', 1));
+    const flushing = coordinator.flush();
+    await net.onWire;
+    await coordinator.emit(edit(SECOND, 'second', 2));
+    net.release();
+    await flushing;
+    await coordinator.flush();
+    await coordinator.flush();
+
+    expect(net.sent).toEqual([
+      { intent: FIRST, expected: 1 },
+      { intent: SECOND, expected: 1 },
+    ]);
+    // The server's row, which carries the first edit, is shown, not overwritten by the second.
+    expect(coordinator.listConflicts()).toMatchObject([
+      { intentId: SECOND, expectedRevision: 1, serverRevision: 2, serverValue: { title: 'first' } },
+    ]);
+    expect(coordinator.project(asEntityId(TASK))?.value.title).toBe('first');
+    await coordinator.resolveConflict(SECOND);
+    expect(coordinator.hasConflict()).toBe(false);
+    expect(await loadConflicts<Task>(engine, WS)).toEqual([]);
   });
 });
 
@@ -724,7 +879,9 @@ describe('createSyncBackSink reset handling against a real coordinator', () => {
     const coordinator = createWritePathCoordinator<Task>({
       workspaceId: asWorkspaceId('11111111-1111-1111-1111-111111111111'),
       persistence,
-      submit: submit ?? { submit: async () => ({ type: 'ack', serverRevision: 2 }) },
+      submit: submit ?? {
+        submit: async () => ({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      },
     });
     const sink = createSyncBackSink<Task>(noopBase, coordinator, { overlayTable: 'tasks' });
     return { coordinator, sink };
@@ -794,7 +951,7 @@ describe('createSyncBackSink with custom id/revision columns', () => {
     return createWritePathCoordinator<Task>({
       workspaceId: asWorkspaceId('11111111-1111-1111-1111-111111111111'),
       persistence,
-      submit: { submit: async () => ({ type: 'ack', serverRevision: 6 }) },
+      submit: { submit: async () => ({ type: 'ack', serverRevision: 6, rebaseSiblings: true }) },
     });
   }
   const options = { overlayTable: 'notes', idColumn: 'note_id', revisionColumn: 'version' };

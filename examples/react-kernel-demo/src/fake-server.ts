@@ -11,7 +11,11 @@ export function confirm<V extends object>(
   id: IntentId,
   serverRevision = 2
 ): void {
-  store.resolve(id, { type: 'ack', serverRevision } satisfies ServerResult<V>);
+  store.resolve(id, {
+    type: 'ack',
+    serverRevision,
+    rebaseSiblings: true,
+  } satisfies ServerResult<V>);
 }
 
 /** The server refused the pending write: reject it. The overlay drops and an `IntentReject` is

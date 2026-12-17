@@ -237,10 +237,20 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   revision it produced" and "the same across a reload between the lost response and the next
   flush").
 - A write queued behind another write to the same entity is rebased onto the revision the earlier
-  write produced, so a client does not conflict with itself. A foreign write in between still
-  conflicts (`intent/coordinator.test.ts`, "rebases the coexisting queued intent onto its
-  predecessor ack" and "still conflicts when a foreign write lands between the ack and the queued
-  intent flush").
+  write produced only when the earlier write's ack proves that revision: an ack with
+  `rebaseSiblings: true`, which `createHttpIntentSubmitPort` returns only when the adapter's
+  `readAck` says so. The rebased revision is written to `intents` with the ack, so a reload before
+  the queued write is sent keeps it (`intent/bindings.test.ts`, "keeps the revision its predecessor
+  ack rebased it onto across a reload before its flush"). A foreign write in between still conflicts
+  (`intent/coordinator.test.ts`, "rebases the coexisting queued intent onto its predecessor ack" and
+  "still conflicts when a foreign write lands between the ack and the queued intent flush").
+- Without that proof (an adapter with `readRevision` only, or `readAck` returning
+  `rebaseSiblings: false`), the queued write keeps its own `expectedRevision`. Once the earlier
+  write has advanced the row, the server answers it with a conflict that carries the row, the
+  earlier write included; the write is rejected, not retried, and the application resolves it like
+  any conflict (`intent/bindings.test.ts`, "without a proven ack, is sent at its own revision and
+  surfaces a resolvable conflict, once"). Supply `readAck` when the server can report the revision
+  a write produced, also when it answers a replayed `intent_id`.
 - Synced rows are authoritative: an upsert from the sync feed replaces the base row, and an intent
   stops overlaying once the base reaches its revision (`intent/machine.test.ts`, "I1/I5").
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
@@ -256,9 +266,10 @@ different fields of one row still conflict, because the revision is per row.
 The package ships no server, no wire format and no transport. The application supplies:
 
 - `IntentSubmitPort.submit(intent)` (`intent/coordinator.ts`), which sends one write and returns
-  `ack`, `reject`, `conflict` or `retry`. `createHttpIntentSubmitPort` and `toServerResult`
-  (`intent/bindings.ts`) map HTTP statuses onto those results for a REST-style server; the table is
-  pinned by `intent/bindings.test.ts` (`toServerResult`).
+  `ack`, `reject`, `conflict` or `retry`. An `ack` states with `rebaseSiblings` whether its
+  `serverRevision` is proven to be the revision this write produced. `createHttpIntentSubmitPort`
+  and `toServerResult` (`intent/bindings.ts`) map HTTP statuses onto those results for a REST-style
+  server; the table is pinned by `intent/bindings.test.ts` (`toServerResult`).
 - A `SyncSource` (`sync/sync-source.ts`), which streams `upsert`, `delete` and `reset` row changes
   into the store. Any feed that satisfies the interface works.
 - A server that keeps a per-row revision starting at 1, rejects a write whose expected revision is

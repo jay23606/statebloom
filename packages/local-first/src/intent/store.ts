@@ -59,20 +59,25 @@ export interface IntentPersistence<V extends object> {
   /**
    * Persist a status transition. `conflict` is set only on the terminal conflict transition (the
    * intent becomes `rejected` and its authoritative snapshot must survive reload); every
-   * other transition passes it undefined, which clears any prior snapshot.
+   * other transition passes it undefined, which clears any prior snapshot. `rebased` is set only
+   * with an ack that rebased queued writes to the same entity (see `rebasedIds` in machine.ts): their
+   * `expected_revision` becomes `serverRevision` in the same atomic write as the ack, so a reload
+   * never finds one without the other.
    */
   update(
     id: IntentId,
     status: IntentStatus,
     serverRevision?: number,
-    conflict?: ConflictServerRow
+    conflict?: ConflictServerRow,
+    rebased?: ReadonlyArray<IntentId>
   ): Promise<void>;
 }
 
 /**
  * Build the PGlite-backed {@link IntentPersistence} that writes through every intent transition to
  * the client-only `intents` table (see file header): parameterized `insert`/`update`/`remove`, with
- * `update`'s `conflict` argument persisting (or, when omitted, clearing) the row's `conflict_snapshot`.
+ * `update`'s `conflict` argument persisting (or, when omitted, clearing) the row's `conflict_snapshot`
+ * and its `rebased` argument writing those rows' `expected_revision` in the same statement.
  */
 export function createPgliteIntentPersistence<V extends object>(
   engine: PgliteEngine,
@@ -101,10 +106,23 @@ export function createPgliteIntentPersistence<V extends object>(
         ]
       );
     },
-    async update(id, status, serverRevision, conflict) {
+    async update(id, status, serverRevision, conflict, rebased) {
+      const params = [
+        id,
+        status,
+        serverRevision ?? null,
+        conflict ? JSON.stringify(conflict) : null,
+      ];
+      const settle =
+        'UPDATE intents SET status = $2, server_revision = $3, conflict_snapshot = $4::jsonb WHERE id = $1';
+      if (rebased === undefined || rebased.length === 0) {
+        await engine.query(settle, params);
+        return;
+      }
+      // One statement, so the ack and the rebase it caused commit together or not at all.
       await engine.query(
-        'UPDATE intents SET status = $2, server_revision = $3, conflict_snapshot = $4::jsonb WHERE id = $1',
-        [id, status, serverRevision ?? null, conflict ? JSON.stringify(conflict) : null]
+        `WITH rebased AS (UPDATE intents SET expected_revision = $3 WHERE id = ANY($5)) ${settle}`,
+        [...params, rebased]
       );
     },
     async remove(ids) {

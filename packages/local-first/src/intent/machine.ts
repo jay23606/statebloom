@@ -23,13 +23,16 @@ export interface BaseRow<V> {
  * `reject`: the server did not refuse the write, it is shedding load under pool pressure ("busy",
  * not "wrong"), so the intent must not revert, only requeue for a later replay.
  *
- * An `ack`'s `serverRevision` is the revision this intent's write produced, which on a replay is
- * not the row's current revision. `rebaseSiblings: false` marks an ack that cannot prove that (a
- * replay whose response carries no applied revision): the intent confirms, but queued siblings keep
- * their `expectedRevision`. Absent means `true`.
+ * An `ack`'s `serverRevision` is the revision the intent confirms at. `rebaseSiblings` says whether
+ * it is proven to be the revision this intent's own write produced, which on a replay is not the
+ * row's current revision. `true`: queued writes to the same entity are rebased onto it (see
+ * `rebaseOnAck`), and so is a later edit while the write still overlays (`rebaseOnOwnConfirmed`).
+ * `false` (an ack that cannot prove it, such as a response carrying only the row's current
+ * revision): the intent confirms, and the other writes keep their `expectedRevision`, so one sent
+ * after this write advanced the row comes back as a conflict.
  */
 export type ServerResult<V> =
-  | { readonly rebaseSiblings?: boolean; readonly serverRevision: number; readonly type: 'ack' }
+  | { readonly rebaseSiblings: boolean; readonly serverRevision: number; readonly type: 'ack' }
   | { readonly type: 'reject' }
   | { readonly currentRevision: number; readonly currentValue: V; readonly type: 'conflict' }
   | { readonly retryAfterMs: number; readonly type: 'retry' };
@@ -210,7 +213,7 @@ export function supersededBy<V extends object>(
  * True iff `intentId` is a write queued behind an unacknowledged insert of its entity: an
  * earlier intent in the log that still has to create the row this one writes to. Such an intent is
  * held: `submit` leaves it queued and the coordinator's flush skips it, until the insert confirms
- * (its ack rebases the held write onto the revision the insert produced, see `rebaseOnAck`) or
+ * (an ack that proves its revision rebases the held write onto it, see `rebaseOnAck`) or
  * fails (`applyServerResult` then rejects the held write, recorded). Never sent first, never lost.
  */
 export function awaitsInsert<V extends object>(log: IntentLog<V>, intentId: IntentId): boolean {
@@ -227,8 +230,9 @@ export function awaitsInsert<V extends object>(log: IntentLog<V>, intentId: Inte
  * a `pending` intent the server has not answered yet. Both carry the revision the client last saw,
  * so sending this one now makes whichever lands second 409 against the client's own first write.
  * Such an intent is held like one behind an unacknowledged insert: `submit` leaves it queued and the
- * coordinator's flush skips it, until the in-flight write settles (an ack rebases it onto the
- * revision that write produced, see `rebaseOnAck`). One write per entity on the wire at a time.
+ * coordinator's flush skips it, until the in-flight write settles (an ack that proves the revision
+ * that write produced rebases it onto it, see `rebaseOnAck`). One write per entity on the wire at a
+ * time.
  */
 export function awaitsInFlight<V extends object>(log: IntentLog<V>, intentId: IntentId): boolean {
   const target = log.intents.find((it) => it.id === intentId);
@@ -417,7 +421,7 @@ export function applyServerResult<V extends object>(
       status: 'confirmed' as const,
       serverRevision: result.serverRevision,
     });
-    if (result.rebaseSiblings !== false) provenRevision.add(confirmed);
+    if (result.rebaseSiblings) provenRevision.add(confirmed);
     return confirmed;
   });
 
@@ -579,6 +583,24 @@ export function project<V extends object>(
   };
 }
 
+/**
+ * The ids of intents whose `expectedRevision` differs between `before` and `after`: the queued
+ * writes an `applyServerResult` ack rebased (see `rebaseOnAck`), each now expecting the ack's
+ * `serverRevision`. The coordinator persists them in the same write as the ack.
+ */
+export function rebasedIds<V extends object>(
+  before: IntentLog<V>,
+  after: IntentLog<V>
+): ReadonlyArray<IntentId> {
+  const prior = new Map(before.intents.map((it) => [it.id, it.expectedRevision]));
+  return after.intents
+    .filter((it) => {
+      const expected = prior.get(it.id);
+      return expected !== undefined && expected !== it.expectedRevision;
+    })
+    .map((it) => it.id);
+}
+
 /** Find an intent by id (e.g. to inspect its status). */
 export function findIntent<V extends object>(
   log: IntentLog<V>,
@@ -640,28 +662,27 @@ export function collectGarbage<V extends object>(log: IntentLog<V>): ReadonlyArr
  * R, the server is past R, and it conflicts as it should. (Covered by the paired tests in
  * coordinator.test.ts.)
  *
- * That argument needs R to be the revision the intent's own write produced. A replayed write
- * answers with the row's current revision, which may include a foreign write that landed after the
- * original; when the application's server reports the produced revision separately, the adapter
- * acks at it (`readAck`). A replay that cannot report it acks with `rebaseSiblings: false`, and the
- * siblings keep their revision, so their own submits surface any foreign write as a conflict.
+ * That argument needs R to be the revision the intent's own write produced. A replayed write may
+ * answer with the row's current revision, which may include a foreign write that landed after the
+ * original, so only an ack with `rebaseSiblings: true` rebases: the adapter proves R (`readAck`).
+ * Any other ack leaves the siblings at their revision, so their own submits surface any foreign
+ * write as a conflict, and a conflict with the client's own earlier write too.
  *
  * Scoped to `queued` for the same reason `supersededBy` is: a `pending` sibling has already been
  * submitted with its `expectedRevision`, so rebasing it would change the client's record of a
  * question already asked, not the question itself. The `<` guard keeps this monotonic and makes a
  * late/out-of-order ack a no-op rather than a regression of the watermark.
  *
- * In memory only. `expected_revision` is written once at insert and `IntentPersistence.update` has
- * no channel for it, so a reload between the ack and the sibling's flush replays the stale value
- * and can re-open the self-conflict on that narrow path. Closing it needs a new persistence method
- * and a store-schema change.
+ * The coordinator persists the rebased `expectedRevision` together with the ack (`rebasedIds`,
+ * `IntentPersistence.update`), so a reload between the ack and the sibling's flush replays the
+ * rebased value.
  */
 function rebaseOnAck<V extends object>(
   it: Intent<Partial<V>>,
   target: Intent<Partial<V>>,
   result: ServerResult<V>
 ): Intent<Partial<V>> {
-  if (result.type !== 'ack' || result.rebaseSiblings === false) return it;
+  if (result.type !== 'ack' || !result.rebaseSiblings) return it;
   if (it.entityId !== target.entityId || it.status !== 'queued') return it;
   if (it.expectedRevision >= result.serverRevision) return it;
   const rebased = Object.freeze({ ...it, expectedRevision: result.serverRevision });
@@ -687,8 +708,8 @@ function sentCopy<V extends object>(it: Intent<Partial<V>>): Intent<Partial<V>> 
 
 /**
  * Confirmed intents whose `serverRevision` is proven to be the revision their own write produced:
- * an ack without `rebaseSiblings: false` (see {@link ServerResult}). A replay ack that cannot prove
- * it answers the row's current revision, which may include a foreign write, so it is never a rebase
+ * an ack with `rebaseSiblings: true` (see {@link ServerResult}). An ack that cannot prove it may
+ * carry the row's current revision, which may include a foreign write, so it is never a rebase
  * target. Held out of band, keyed by the frozen confirmed intent, because the proof is not part of
  * the exported `Intent` shape and a rehydrated confirmed row (which has lost the ack that confirmed
  * it) must not count as proven. A WeakSet entry dies with the intent.

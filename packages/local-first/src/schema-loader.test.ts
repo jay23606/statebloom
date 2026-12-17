@@ -105,6 +105,7 @@ describe('bootCoordinator with a schema', () => {
     const submit = vi.fn(async (_intent: Intent<Partial<{ title: string }>>) => ({
       type: 'ack' as const,
       serverRevision: 4,
+      rebaseSiblings: true,
     }));
     const coordinator = await bootCoordinator<{ title: string }>({
       userId: 'user-1',
@@ -134,7 +135,7 @@ describe('bootCoordinator with a schema', () => {
       userId: 'user-1',
       engine,
       schema,
-      submit: { submit: async () => ({ type: 'ack', serverRevision: 1 }) },
+      submit: { submit: async () => ({ type: 'ack', serverRevision: 1, rebaseSiblings: true }) },
       workspaceId: WS,
     });
     const notes = await engine.query<{ n: string }>('SELECT count(*)::text AS n FROM notes');
@@ -648,7 +649,7 @@ describe('wipeStore', () => {
     await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
 
     await wipeStore({ coordinator, engine, schema: V1, workspaceId: WS });
-    answer({ type: 'ack', serverRevision: 4 });
+    answer({ type: 'ack', serverRevision: 4, rebaseSiblings: true });
     await flushed;
 
     expect(submit).toHaveBeenCalledTimes(1); // the second write is never sent

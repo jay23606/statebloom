@@ -104,6 +104,17 @@ function readOkRevision(body: unknown): number | undefined {
   return b.bookmark.rev;
 }
 
+/**
+ * This app's server answers a replayed `intent_id` with the response it gave the first time, so the
+ * `rev` of a 2xx is always the revision this write produced, never a later one. That is the proof
+ * `readAck` reports, and it lets a write queued behind this one be rebased onto `rev` instead of
+ * conflicting with it.
+ */
+function readOkAck(body: unknown): { rebaseSiblings: boolean; serverRevision: number } | undefined {
+  const serverRevision = readOkRevision(body);
+  return serverRevision === undefined ? undefined : { serverRevision, rebaseSiblings: true };
+}
+
 function readStaleConflict(
   body: unknown
 ): { currentRevision: number; currentValue: unknown } | undefined {
@@ -132,6 +143,7 @@ export const bookmarkAdapter: EntityMutationAdapter = {
   updatePath(workspaceId, entityId) {
     return `/api/v1/workspaces/${workspaceId}/bookmarks/${entityId}`;
   },
+  readAck: readOkAck,
   readRevision: readOkRevision,
   readConflict: readStaleConflict,
 };

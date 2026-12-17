@@ -19,6 +19,7 @@ import {
   findIntent,
   project,
   clearConflict,
+  rebasedIds,
   requeue,
   submit,
   supersededBy,
@@ -52,7 +53,7 @@ function createServer(initial: Record<string, { revision: number; value: string 
       }
       const next = { value: change.status, revision: row.revision + 1 };
       rows.set(entityId, next);
-      return { type: 'ack', serverRevision: next.revision };
+      return { type: 'ack', serverRevision: next.revision, rebaseSiblings: true };
     },
     set(entityId: string, value: string): number {
       const row = rows.get(entityId);
@@ -483,7 +484,7 @@ describe('a queued intent that was sent before', () => {
   it('acks on replay and rebases the newer write onto the revision it produced', () => {
     let log = edit(sentOnce((l) => requeue(l, I1)));
     log = submit(log, I1);
-    log = applyServerResult(log, I1, { type: 'ack', serverRevision: 4 });
+    log = applyServerResult(log, I1, { type: 'ack', serverRevision: 4, rebaseSiblings: true });
     expect(findIntent(log, I2)?.expectedRevision).toBe(4);
   });
 });
@@ -587,6 +588,15 @@ describe('ack rebase of queued siblings', () => {
     // 2, not the row's 3: i2 still goes out behind the foreign write and surfaces it as a conflict.
     expect(findIntent(log, I2)).toMatchObject({ status: 'queued', expectedRevision: 2 });
   });
+
+  it('rebasedIds names the siblings a proven ack rebased, which the coordinator persists with it', () => {
+    const before = inFlightWithQueuedSibling();
+    const ack = (rebaseSiblings: boolean) =>
+      applyServerResult(before, I1, { type: 'ack', serverRevision: 2, rebaseSiblings });
+
+    expect(rebasedIds(before, ack(true))).toEqual([I2]);
+    expect(rebasedIds(before, ack(false))).toEqual([]);
+  });
 });
 
 // An edit emitted after its entity's own acked write reads the base revision, which a lagging
@@ -613,15 +623,18 @@ describe('edit after the entity own acked write', () => {
   };
 
   it('rebases onto the confirmed write while it still overlays', () => {
-    const log = createIntent(ackedOnA({ type: 'ack', serverRevision: 2 }), edit(I2, A, 1, 2));
+    const log = createIntent(
+      ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      edit(I2, A, 1, 2)
+    );
 
     expect(findIntent(log, I2)).toMatchObject({ status: 'queued', expectedRevision: 2 });
   });
 
   it('rebases onto the highest of several confirmed writes', () => {
-    let log = ackedOnA({ type: 'ack', serverRevision: 2 });
+    let log = ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true });
     log = submit(createIntent(log, edit(I2, A, 1, 2)), I2);
-    log = applyServerResult(log, I2, { type: 'ack', serverRevision: 3 });
+    log = applyServerResult(log, I2, { type: 'ack', serverRevision: 3, rebaseSiblings: true });
 
     log = createIntent(log, edit(asIntentId('i3'), A, 1, 3));
 
@@ -629,25 +642,41 @@ describe('edit after the entity own acked write', () => {
   });
 
   it('never lowers a revision the caller already holds above the confirmed write', () => {
-    const log = createIntent(ackedOnA({ type: 'ack', serverRevision: 2 }), edit(I2, A, 5, 2));
+    const log = createIntent(
+      ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      edit(I2, A, 5, 2)
+    );
 
     expect(findIntent(log, I2)?.expectedRevision).toBe(5);
   });
 
   it('leaves an edit of a different entity alone', () => {
-    const log = createIntent(ackedOnA({ type: 'ack', serverRevision: 2 }), edit(I2, B, 1, 2));
+    const log = createIntent(
+      ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      edit(I2, B, 1, 2)
+    );
 
     expect(findIntent(log, I2)?.expectedRevision).toBe(1);
   });
 
   it('leaves the edit alone once the write stopped overlaying (base reached its revision)', () => {
-    const synced = syncBase(ackedOnA({ type: 'ack', serverRevision: 2 }), A, { status: 's1' }, 2);
+    const synced = syncBase(
+      ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      A,
+      { status: 's1' },
+      2
+    );
 
     expect(findIntent(createIntent(synced, edit(I2, A, 1, 2)), I2)?.expectedRevision).toBe(1);
   });
 
   it('leaves the edit alone when base already passed the confirmed revision (a foreign write synced)', () => {
-    const synced = syncBase(ackedOnA({ type: 'ack', serverRevision: 2 }), A, { status: 'x' }, 3);
+    const synced = syncBase(
+      ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true }),
+      A,
+      { status: 'x' },
+      3
+    );
 
     expect(findIntent(createIntent(synced, edit(I2, A, 3, 2)), I2)?.expectedRevision).toBe(3);
   });
@@ -662,7 +691,7 @@ describe('edit after the entity own acked write', () => {
   });
 
   it('ignores a confirmed row whose ack is not known (rehydrated)', () => {
-    const acked = ackedOnA({ type: 'ack', serverRevision: 2 });
+    const acked = ackedOnA({ type: 'ack', serverRevision: 2, rebaseSiblings: true });
     const rehydrated: IntentLog<Task> = {
       ...acked,
       intents: acked.intents.map((it) => ({ ...it })), // same row, but not the object the ack produced
@@ -682,7 +711,7 @@ describe('edit after the entity own acked write', () => {
   it('rebases an update of a base-less entity onto its confirmed insert', () => {
     let log = createLog<Task>();
     log = submit(createIntent(log, edit(I1, A, 0, 1)), I1);
-    log = applyServerResult(log, I1, { type: 'ack', serverRevision: 1 });
+    log = applyServerResult(log, I1, { type: 'ack', serverRevision: 1, rebaseSiblings: true });
 
     expect(findIntent(createIntent(log, edit(I2, A, 0, 2)), I2)?.expectedRevision).toBe(1);
   });
@@ -747,7 +776,11 @@ describe('collectGarbage', () => {
       ts: 1,
     });
     log = submit(log, asIntentId('i1'));
-    log = applyServerResult(log, asIntentId('i1'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('i1'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(intentAt(log, 'i1')?.status).toBe('confirmed');
     expect(collectGarbage(log)).toEqual([asIntentId('i1')]);
 
@@ -787,7 +820,11 @@ describe('collectGarbage', () => {
     expect(intentAt(log, 'queued')?.status).toBe('pending');
     expect(collectGarbage(log)).toEqual([]);
 
-    log = applyServerResult(log, asIntentId('queued'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('queued'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(intentAt(log, 'queued')?.status).toBe('confirmed'); // base still rev 1 < serverRevision 2
     expect(collectGarbage(log)).toEqual([]);
 
@@ -830,7 +867,11 @@ describe('collectGarbage', () => {
       ts: 1,
     });
     log = submit(log, asIntentId('i1'));
-    log = applyServerResult(log, asIntentId('i1'), { type: 'ack', serverRevision: 1 });
+    log = applyServerResult(log, asIntentId('i1'), {
+      type: 'ack',
+      serverRevision: 1,
+      rebaseSiblings: true,
+    });
     expect(intentAt(log, 'i1')?.status).toBe('confirmed');
     expect(log.base.get(A)).toBeUndefined();
     expect(collectGarbage(log)).toEqual([]);
@@ -914,6 +955,7 @@ describe('collectGarbage — handoff invariant (property)', () => {
             log = applyServerResult(log, id, {
               type: 'ack',
               serverRevision: action.serverRevision,
+              rebaseSiblings: true,
             });
           break;
         }
@@ -1050,7 +1092,11 @@ describe('rejects', () => {
   });
 
   it('a retry verdict for a non-pending (already terminal) intent is a no-op', () => {
-    const acked = applyServerResult(mkPendingLog(), I1, { type: 'ack', serverRevision: 2 });
+    const acked = applyServerResult(mkPendingLog(), I1, {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     const result = applyServerResult(acked, I1, { type: 'retry', retryAfterMs: 2000 });
     expect(result).toBe(acked);
   });
@@ -1090,7 +1136,11 @@ describe('syncBaseBatch', () => {
       ts: 1,
     });
     log = submit(log, asIntentId('i1'));
-    log = applyServerResult(log, asIntentId('i1'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('i1'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(findIntent(log, asIntentId('i1'))?.status).toBe('confirmed');
 
     const batched = syncBaseBatch(log, [
@@ -1148,7 +1198,11 @@ describe('syncBaseBatch and rows that arrive out of revision order', () => {
       ts: 1,
     });
     log = submit(log, asIntentId('i1'));
-    log = applyServerResult(log, asIntentId('i1'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('i1'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(val(log, A)).toBe('done'); // control: the confirmed overlay shows
     log = syncBaseBatch(log, [
       { entityId: A, value: { status: 'done' }, revision: 2 },
@@ -1229,7 +1283,7 @@ describe('writes behind an unacknowledged insert', () => {
     expect(awaitsInsert(log, U1)).toBe(true);
     expect(statusOf(submit(log, U1), U1)).toBe('queued');
 
-    log = applyServerResult(log, INSERT, { type: 'ack', serverRevision: 1 });
+    log = applyServerResult(log, INSERT, { type: 'ack', serverRevision: 1, rebaseSiblings: true });
     expect(awaitsInsert(log, U1)).toBe(false);
     log = submit(log, U1);
     expect(statusOf(log, U1)).toBe('pending');
@@ -1237,7 +1291,7 @@ describe('writes behind an unacknowledged insert', () => {
 
   it('an insert ack at a later revision rebases the held update onto it', () => {
     let log = submit(update(insert(createLog<Task>()), U1, 'in_progress', 2), INSERT);
-    log = applyServerResult(log, INSERT, { type: 'ack', serverRevision: 3 });
+    log = applyServerResult(log, INSERT, { type: 'ack', serverRevision: 3, rebaseSiblings: true });
     expect(findIntent(log, U1)?.expectedRevision).toBe(3);
   });
 
@@ -1311,7 +1365,11 @@ describe('a write behind another write to its entity still in flight', () => {
     const otherEntity = submit(log, asIntentId('b1'));
     expect(findIntent(otherEntity, asIntentId('b1'))?.status).toBe('pending'); //
 
-    log = applyServerResult(log, asIntentId('a1'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('a1'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(awaitsInFlight(log, asIntentId('a2'))).toBe(false);
     log = submit(log, asIntentId('a2'));
     expect(findIntent(log, asIntentId('a2'))).toMatchObject({
@@ -1359,7 +1417,11 @@ describe('project for an entity whose insert is unacknowledged', () => {
   it('keeps layering after the insert confirms and before it syncs; the most recent write wins', () => {
     let log = submit(createIntent(createLog<Row>(), insertSpec), asIntentId('insert'));
     log = createIntent(log, updateSpec('u1', { status: 'in_progress' }, 2));
-    log = applyServerResult(log, asIntentId('insert'), { type: 'ack', serverRevision: 1 });
+    log = applyServerResult(log, asIntentId('insert'), {
+      type: 'ack',
+      serverRevision: 1,
+      rebaseSiblings: true,
+    });
     log = submit(log, asIntentId('u1'));
     log = createIntent(log, updateSpec('u2', { status: 'done' }, 3));
     expect(project(log, A)?.value).toEqual({ status: 'done', title: 'New task' });
@@ -1421,7 +1483,11 @@ describe('queued intents that write different fields', () => {
       expect(statusOf(log, id)).toBe('pending');
       expect(findIntent(log, asIntentId(id))?.expectedRevision).toBe(revision);
       revision += 1;
-      log = applyServerResult(log, asIntentId(id), { type: 'ack', serverRevision: revision });
+      log = applyServerResult(log, asIntentId(id), {
+        type: 'ack',
+        serverRevision: revision,
+        rebaseSiblings: true,
+      });
     }
     expect(['status', 'assignee', 'checkpoint'].map((id) => statusOf(log, id))).toEqual([
       'confirmed',
@@ -1482,7 +1548,11 @@ describe('queued intents that write different fields', () => {
   it('a later field edit after the ack rebase is still sent at the produced revision', () => {
     let log = createIntent(seed(), spec('t', { title: 'New' }, 1));
     log = submit(log, asIntentId('t'));
-    log = applyServerResult(log, asIntentId('t'), { type: 'ack', serverRevision: 4 });
+    log = applyServerResult(log, asIntentId('t'), {
+      type: 'ack',
+      serverRevision: 4,
+      rebaseSiblings: true,
+    });
     log = createIntent(log, spec('s', { status: 'todo' }, 2));
     expect(statusOf(log, 't')).toBe('confirmed');
     expect(findIntent(log, asIntentId('s'))?.expectedRevision).toBe(4);
@@ -1492,7 +1562,11 @@ describe('queued intents that write different fields', () => {
     let log = createIntent(seed(), spec('status', { status: 'todo' }, 1));
     log = createIntent(log, spec('assignee', { assignee: null }, 2));
     log = submit(log, asIntentId('status'));
-    log = applyServerResult(log, asIntentId('status'), { type: 'ack', serverRevision: 4 });
+    log = applyServerResult(log, asIntentId('status'), {
+      type: 'ack',
+      serverRevision: 4,
+      rebaseSiblings: true,
+    });
     expect(findIntent(log, asIntentId('assignee'))?.expectedRevision).toBe(4);
   });
 
@@ -1563,7 +1637,11 @@ describe('layered overlaying intents', () => {
   it('keeps projecting a confirmed field until the base reaches its serverRevision', () => {
     let log = submit(createIntent(seed(), spec('title', { title: 'New' }, 1)), asIntentId('title'));
     log = createIntent(log, spec('status', { status: 'done' }, 2));
-    log = applyServerResult(log, asIntentId('title'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('title'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     expect(project(log, A)?.value).toEqual({ title: 'New', status: 'done' });
 
     // Base catches up to the title write only: the title now comes from base; status still overlays.
@@ -1575,10 +1653,18 @@ describe('layered overlaying intents', () => {
   it('a confirmed intent stops overlaying individually once base reaches its own revision', () => {
     let log = createIntent(seed(), spec('title', { title: 'Mine' }, 1));
     log = submit(log, asIntentId('title'));
-    log = applyServerResult(log, asIntentId('title'), { type: 'ack', serverRevision: 2 });
+    log = applyServerResult(log, asIntentId('title'), {
+      type: 'ack',
+      serverRevision: 2,
+      rebaseSiblings: true,
+    });
     log = createIntent(log, spec('status', { status: 'done' }, 2));
     log = submit(log, asIntentId('status'));
-    log = applyServerResult(log, asIntentId('status'), { type: 'ack', serverRevision: 3 });
+    log = applyServerResult(log, asIntentId('status'), {
+      type: 'ack',
+      serverRevision: 3,
+      rebaseSiblings: true,
+    });
     // Base is at revision 2 (a foreign title change was synced at 2): `title` (rev 2) is reflected
     // and must not overlay it again; `status` (rev 3) still overlays.
     log = {

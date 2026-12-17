@@ -86,16 +86,23 @@ export interface EntityMutationAdapter {
    */
   createPath(workspaceId: WorkspaceId, change: Record<string, unknown>): string | undefined;
   /**
-   * Optional: read the ack from a 2xx body when the API reports the revision this intent's write
-   * produced separately from the row's current one. A replay's current revision can include a
-   * foreign write that landed after the original, and acking there would rebase queued siblings
-   * past it. Return `rebaseSiblings: false` for a 2xx that cannot report the produced revision.
-   * `undefined` (or no method): `readRevision` decides.
+   * Optional: read the ack from a 2xx body, saying whether its revision is proven to be the one
+   * this intent's write produced. Return `rebaseSiblings: true` only then, also on a replay of the
+   * same `intent_id`: a replay's current revision can include a foreign write that landed after
+   * the original, and rebasing onto it would send the writes queued behind this one past that
+   * write. `rebaseSiblings: false` for a 2xx that cannot report the produced revision. `undefined`
+   * (or no method): `readRevision` decides, and the ack does not rebase. Without a proven ack, a
+   * write queued behind another write to the same entity is sent at its original
+   * `expectedRevision` and conflicts once the earlier write advanced the row.
    */
   readAck?(body: unknown): { rebaseSiblings: boolean; serverRevision: number } | undefined;
   /** Read an optimistic-lock conflict's authoritative snapshot from a non-2xx body; `undefined` means not a recognized conflict. */
   readConflict(body: unknown): { currentRevision: number; currentValue: unknown } | undefined;
-  /** Read the new server revision from a 2xx body; `undefined` means the machine cannot advance, so reject. */
+  /**
+   * Read the new server revision from a 2xx body when `readAck` is absent or returns `undefined`;
+   * the ack does not rebase (`rebaseSiblings: false`). `undefined` means the machine cannot
+   * advance, so reject.
+   */
   readRevision(body: unknown): number | undefined;
   /** Build the update PATCH path for an existing entity. */
   updatePath(workspaceId: WorkspaceId, entityId: EntityId): string;
@@ -115,6 +122,9 @@ export interface EntityMutationAdapter {
  * | 408, 429, 502, 503 without code, 504    | `retry`                                             |
  * | 401                                     | never reaches this table: `submit` throws it        |
  * | 400, 404, 410, 413, 422, 500, other 4xx | `reject`                                            |
+ *
+ * An `ack` read by `readRevision` carries `rebaseSiblings: false`: only `readAck` can prove the
+ * revision is the one this write produced.
  *
  * A `retry` carries the response's parsed `Retry-After` as `retryAfterMs`, else
  * `DEFAULT_RETRY_AFTER_MS`. The retry arms run before the conflict/reject arms: the server is not
@@ -140,7 +150,9 @@ export function toServerResult<V>(
       };
     }
     const serverRevision = mutation.readRevision(response.body);
-    return serverRevision === undefined ? { type: 'reject' } : { type: 'ack', serverRevision };
+    return serverRevision === undefined
+      ? { type: 'reject' }
+      : { type: 'ack', serverRevision, rebaseSiblings: false };
   }
 
   if (RETRYABLE_STATUSES.has(response.status)) {
