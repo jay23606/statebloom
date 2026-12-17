@@ -59,3 +59,28 @@ export function visuallyHiddenClass(options: VisuallyHiddenOptions = {}): string
   const { focusable = false, class: extra } = options;
   return cx('sr-only', focusable && 'focus:not-sr-only', extra);
 }
+
+/** The visually-hidden declarations: the box Tailwind's `sr-only` produces, one pixel and clipped. */
+const VISUALLY_HIDDEN: Readonly<Record<string, string>> = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  margin: '-1px',
+  padding: '0',
+  border: '0',
+  overflow: 'hidden',
+  'clip-path': 'inset(50%)',
+  'white-space': 'nowrap',
+};
+
+/**
+ * Visually hides `el` without a stylesheet: writes the `sr-only` declarations through the CSSOM
+ * (`el.style.setProperty`), which a Content-Security-Policy without `'unsafe-inline'` allows, unlike
+ * a `style` attribute in markup. For a node the package creates itself (the announcer's live
+ * regions) that must stay hidden in an app that does not run Tailwind. Not exported from the
+ * package entry; template authors use {@link visuallyHiddenClass}.
+ */
+export function applyVisuallyHidden(el: HTMLElement): void {
+  for (const property in VISUALLY_HIDDEN)
+    el.style.setProperty(property, VISUALLY_HIDDEN[property]!);
+}

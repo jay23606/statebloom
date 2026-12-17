@@ -77,6 +77,13 @@ height; a consumer's own padding sits outside the containment and still renders 
 
 ## announcer.ts
 
+The live regions hide themselves with declarations written through the CSSOM
+(`el.style.setProperty`), not with the `sr-only` class alone. The package ships no stylesheet, so a
+region that relied on a Tailwind class would render as page text in any app that does not scan
+`packages/view/src`, the scaffolded project included. CSSOM writes also pass a CSP without
+`'unsafe-inline'`, which a `style` attribute in markup does not. `sr-only` stays on the element as a
+hook for a consumer's own selectors.
+
 Per-consumer live regions would each pick their own politeness, placement and clearing strategy. Two
 surfaces reacting to one underlying event (a durable inline error and a supplemental toast for the
 same failure) would each own a live region unaware of the other, and a screen-reader user would hear
