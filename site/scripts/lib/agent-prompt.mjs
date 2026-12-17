@@ -1,4 +1,4 @@
-// The starter prompt the Getting Started page offers for pasting into a coding agent. One source:
+// The starter prompt the /agents/ page offers for pasting into a coding agent. One source:
 // the page renders it into the static HTML and the copy button copies that rendered text.
 // The skill path is where `@statebloom/view` ships it and where `create-statebloom` writes it.
 import { SITE_URL } from './site-url.mjs';

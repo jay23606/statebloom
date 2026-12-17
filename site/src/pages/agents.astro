@@ -1,0 +1,280 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+// The page for coding agents and the people who run them. It says what the packages ship for an
+// agent, what `create-statebloom` sets up, the order in which an agent meets feedback, the starter
+// prompt and the machine-readable copies of these docs. Each claim names the file it comes from.
+//
+// The SB201 exchange is the one the home page prints: read at build time from the captured
+// fixtures through site/scripts/lib/intro.mjs, so it cannot drift from what the library emits
+// (packages/view/src/sb201-exchange.test.ts fails when the emitted text changes).
+// @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
+// project (see astro/client env types); the string it returns is exactly the file's text content.
+import counterSource from '../../../examples/devtools-demo/src/hello-counter.ts?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as counterSource above.
+import sb201Thrown from '../../../packages/view/src/__fixtures__/sb201-thrown.txt?raw';
+// @ts-expect-error — same `?raw` suffix-import caveat as counterSource above.
+import sb201Help from '../../../packages/view/src/__fixtures__/sb201-help.txt?raw';
+// The starter prompt below: one source (site/scripts/lib/agent-prompt.mjs), rendered into the static
+// HTML so it reads without scripts; the inline script at the end of the page only adds copying.
+import { AGENT_PROMPT } from '../../scripts/lib/agent-prompt.mjs';
+import { counterSample, sb201Exchange } from '../../scripts/lib/intro.mjs';
+import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+
+const exchange = sb201Exchange(counterSample(counterSource), sb201Thrown, sb201Help);
+const SKILL = publicSourceUrl('packages/view/skills/statebloom/SKILL.md');
+const GUIDE = publicSourceUrl('packages/view/AGENT_GUIDE.md');
+const HELP_CLI = publicSourceUrl('packages/view/src/help-cli.ts');
+const TEMPLATE = publicSourceUrl('packages/create-statebloom/template', { tree: true });
+const TEMPLATE_AGENTS = publicSourceUrl('packages/create-statebloom/template/AGENTS.md');
+const TEMPLATE_TSCONFIG = publicSourceUrl('packages/create-statebloom/template/tsconfig.json');
+const LINT_PRESET = publicSourceUrl('packages/statebloom-lint-preset/README.md');
+const VERIFY = publicSourceUrl('packages/testing/src/verify/cli.ts');
+const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.test.ts');
+const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
+  suffix: '#using-statebloom-with-a-coding-agent',
+});
+---
+<DocsLayout
+  title="StateBloom for coding agents"
+  description="What StateBloom ships for coding agents: an authoring guide, a skill, an offline lookup command, a scaffold with lint and a verify command, and Markdown copies of every docs page."
+>
+  <h1>StateBloom for coding agents</h1>
+
+  <p>
+    StateBloom is built for code that coding agents write and people review. Habits from other
+    frameworks often type-check here and still do the wrong thing, so the project ships the
+    material an agent needs inside its packages, and reports the mistakes it can detect with a code
+    and a rewrite. This page lists what ships, what <code>create-statebloom</code> sets up, the
+    order in which an agent meets feedback, a prompt to start an agent with, and where the docs are
+    available as Markdown.
+  </p>
+
+  <aside class="notice">
+    <strong>Pre-release:</strong> no StateBloom package is on an npm registry yet, so the
+    <code>node_modules/@statebloom/view/</code> paths below exist after an install from a
+    checkout, such as the one <code>pnpm create:local</code> makes.
+    <a href="/getting-started/">Getting Started</a> says what works today.
+  </aside>
+
+  <h2 id="in-view">What ships inside <code>@statebloom/view</code></h2>
+
+  <p>
+    Each item is a file in the installed package, so it matches the version in use:
+  </p>
+
+  <ul>
+    <li>
+      <strong>The skill</strong>, <a href={SKILL}><code>skills/statebloom/SKILL.md</code></a>, in the
+      <a href="https://agentskills.io/">Agent Skills</a> format. It gives a reading order, a
+      planning step, a table of what the framework already handles (need, guide, example, export)
+      and a closing checklist with one line per diagnostic code. Copy the directory into the skills
+      directory your agent reads, such as <code>.agents/skills/statebloom</code>.
+    </li>
+    <li>
+      <strong>The authoring guide</strong>, <a href={GUIDE}><code>AGENT_GUIDE.md</code></a>. It states
+      the authoring rules that TypeScript does not catch, such as calling a signal in a template
+      (<code>{'${count()}'}</code>, not <code>{'${count}'}</code>) and using <code>keyedRepeat</code>
+      instead of <code>key=</code>.
+    </li>
+    <li>
+      <strong>An offline lookup command</strong>, <code>statebloom-help</code>
+      (<a href={HELP_CLI}><code>src/help-cli.ts</code></a>). <code>npx --no statebloom-help SB201</code>
+      prints the rewrite for a diagnostic code; <code>npx --no statebloom-help signal</code> prints an
+      export's kind, signature, import path and a link to its API page. A word that names no export,
+      such as <code>listbox</code>, lists the exports whose description mentions it, and
+      <code>--list</code> lists every code. It reads <code>help-exports.json</code>, the export index
+      that ships in the package and is written from the same declarations as the
+      <a href="/api-reference/">API reference</a>, and it needs no network.
+    </li>
+  </ul>
+
+  <p>
+    The package README describes the same files under
+    <a href={VIEW_AGENT_README}>"Using StateBloom with a coding agent"</a>.
+  </p>
+
+  <h2 id="scaffold">What <code>create-statebloom</code> sets up</h2>
+
+  <p>
+    A project made with <code>create-statebloom</code> starts from
+    <a href={TEMPLATE}>the template</a>, which carries:
+  </p>
+
+  <ul>
+    <li>
+      <strong><a href={TEMPLATE_AGENTS}><code>AGENTS.md</code></a></strong> at the project root: a few
+      authoring rules, a pointer to <code>statebloom-help</code> and to the skill, and the instruction
+      to run <code>npm run verify</code> before calling a change done.
+    </li>
+    <li>
+      <strong><code>.agents/skills/statebloom/SKILL.md</code></strong>, the skill from
+      <code>@statebloom/view</code>.
+    </li>
+    <li>
+      <strong><code>npm run verify</code></strong>, which runs <code>statebloom-verify</code> from
+      <code>@statebloom/testing</code> (<a href={VERIFY}>source</a>): the type check, template
+      diagnostics, lint, a boot of <code>index.html</code> in a DOM, an accessibility scan and your
+      <code>*.a11y.test.ts</code> files. It stops at the first problem and prints the problem with its
+      fix. Its report lists what it could not check. <code>npm run verify -- --browser</code> also
+      loads the dev server in Chromium through Playwright.
+    </li>
+    <li>
+      <strong>The lint preset.</strong> <code>npm run lint</code> runs <code>oxlint .</code>, then
+      <code>lit-analyzer src</code>, then <code>ast-grep scan src</code>. The oxlint config extends
+      <a href={LINT_PRESET}><code>statebloom-lint-preset</code></a>, and <code>sgconfig.yml</code> points
+      ast-grep at the preset's rules. A rule's finding carries its <code>SBnnn</code> code and a link
+      to its section of <a href="/diagnostics/">Diagnostics</a>. An error fails the scan; a warning is
+      advice.
+    </li>
+    <li>
+      <strong>Template diagnostics.</strong> <code>tsc</code> never reads inside an
+      <code>html</code> template, so the <code>ts-lit-plugin</code> entry in
+      <a href={TEMPLATE_TSCONFIG}><code>tsconfig.json</code></a> sets <code>strict</code> and makes an
+      unknown tag, attribute, property or event, a missing import and an incompatible binding type
+      errors. The editor and <code>lit-analyzer</code> read that one entry, so both report the same
+      findings. <a href="/editor-support/">Editor Support</a> says what each layer catches.
+    </li>
+  </ul>
+
+  <h2 id="loop">The feedback loop</h2>
+
+  <p>
+    An agent meets feedback in this order:
+  </p>
+
+  <ol>
+    <li>
+      <strong>Types.</strong> <code>npm run typecheck</code> runs <code>tsc --noEmit</code> under
+      <code>strict</code>, plus <code>noUncheckedIndexedAccess</code> and
+      <code>exactOptionalPropertyTypes</code>. The template
+      diagnostics above extend it into <code>html</code> templates.
+    </li>
+    <li>
+      <strong>Lint.</strong> <code>npm run lint</code> reports the mistakes the preset's rules match in
+      source, before the code runs. For example <code>{'${count}'}</code> instead of
+      <code>{'${count()}'}</code> is SB201, an error.
+    </li>
+    <li>
+      <strong>Coded diagnostics.</strong> A mistake only a run shows throws or logs an error whose
+      message carries its code, such as <code>[SB201]</code>, in development builds. Production builds do not check, so the
+      diagnostics cost a shipped application nothing. The <code>boot</code> step of
+      <code>npm run verify</code> fails on any of them.
+    </li>
+    <li>
+      <strong><code>statebloom-help SBnnn</code>.</strong> The agent runs it with the code from the
+      message and gets the rewrite, offline.
+    </li>
+    <li>
+      <strong><code>npm run verify</code>.</strong> The agent runs it again, and every step has to
+      pass before it calls the change done.
+    </li>
+  </ol>
+
+  <p>
+    This exchange, steps 3 and 4 for one mistake, is captured from a real run by
+    <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
+    the signal read but not called:
+  </p>
+  <pre><code>{exchange.wrong}</code></pre>
+  <p>Rendering the element throws:</p>
+  <pre><code>{exchange.thrown}</code></pre>
+  <p><code>npx --no statebloom-help SB201</code> prints the rewrite:</p>
+  <pre><code>{exchange.help}</code></pre>
+  <p>The corrected line, as the counter has it:</p>
+  <pre><code>{exchange.corrected}</code></pre>
+  <p><a href="/diagnostics/">Diagnostics</a> lists every code with its rewrite and a fix section.</p>
+
+  <h2 id="prompts">Pointing an agent at StateBloom</h2>
+
+  <h3 id="agents-md">A line for <code>AGENTS.md</code> or <code>CLAUDE.md</code></h3>
+
+  <p>
+    In a project that did not come from <code>create-statebloom</code>, add this line to your own
+    <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
+  </p>
+
+  <pre><code>Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code></pre>
+
+  <h3 id="agent-prompt">A starter prompt for your agent</h3>
+
+  <p>
+    Paste this into a coding agent to point it at the StateBloom skill and at
+    <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
+  </p>
+
+  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
+
+  <p hidden>
+    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
+      Copy starter prompt
+    </button>
+    <span id="agent-prompt-status" role="status"></span>
+  </p>
+
+  <h2 id="markdown">The docs as Markdown</h2>
+
+  <ul>
+    <li>
+      <a href="/llms.txt"><code>/llms.txt</code></a> is a curated index of the pages worth reading
+      before adopting or evaluating StateBloom, each with a one-line description. It does not list
+      every page.
+    </li>
+    <li>
+      <a href="/llms-full.txt"><code>/llms-full.txt</code></a> holds the text of every page
+      <code>llms.txt</code> lists, in that order, in one file. The site build writes it.
+    </li>
+    <li>
+      Every page has a Markdown copy at its own address with <code>.md</code> instead of the trailing
+      slash: <code>/concepts/</code> is at <a href="/concepts.md"><code>/concepts.md</code></a>, the
+      home page is at <a href="/index.md"><code>/index.md</code></a> and the generated API pages
+      follow the same rule, such as <code>/api/view.md</code>. Each HTML page names its copy in a
+      <code>&lt;link rel="alternate" type="text/markdown"&gt;</code> element. The tutorial, the token
+      reference, the override contract and the API pages are written as Markdown and served as
+      written; the other pages are converted from the built HTML, so a table stays a table and a
+      code block stays a code block.
+    </li>
+  </ul>
+
+  <script>
+    (() => {
+      const prompt = document.getElementById('agent-prompt-text');
+      const button = document.getElementById('agent-prompt-copy');
+      const status = document.getElementById('agent-prompt-status');
+      if (!prompt || !button || !status || !navigator.clipboard) return;
+      button.parentElement.hidden = false;
+      button.addEventListener('click', () => {
+        navigator.clipboard.writeText(prompt.textContent).then(
+          () => {
+            status.textContent = 'Starter prompt copied.';
+          },
+          () => {
+            status.textContent = 'Could not copy. Select the prompt above and copy it.';
+          }
+        );
+      });
+    })();
+  </script>
+
+  <style>
+    .notice {
+      display: block;
+      margin: 1rem 0 1.5rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--docs-border);
+      border-left: 3px solid var(--docs-accent);
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--docs-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+  </style>
+</DocsLayout>

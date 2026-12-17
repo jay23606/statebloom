@@ -6,12 +6,6 @@
 // `<DocsLayout title="...">`), so this wrapper translates one shape into the other rather than
 // changing DocsLayout's contract for both callers.
 //
-// Every page that goes through this layout is `.md`-authored, so it always has a raw-Markdown
-// sibling at `<path>.md` in the built output (scripts/gen-markdown-mirrors.mjs mirrors every
-// `src/pages/**/*.md` file 1:1 by construction). Deriving the sibling URL from
-// `Astro.url.pathname` here, rather than passing it from each page, gives any `.md`-authored page
-// the `<link rel="alternate">` with no extra wiring.
-//
 // `description` is required: a page without one in its frontmatter fails the build with a message
 // naming the page (DocsLayout.astro does the same for an `.astro` page).
 //
@@ -32,10 +26,9 @@ if (typeof frontmatter.description !== 'string' || frontmatter.description.trim(
     `${Astro.url.pathname}: the page has no \`description\` in its frontmatter. Add one plain sentence that says what the page covers (the generator that writes the page sets it).`
   );
 }
-const mdSourceHref = `${Astro.url.pathname.replace(/\/$/, '')}.md`;
 const slug = Astro.url.pathname.replace(/^\/|\/$/g, '');
 const source = frontmatter.source ?? `site/src/pages/${slug === '' ? 'index' : slug}.md`;
 ---
-<DocsLayout title={frontmatter.title} description={frontmatter.description} mdSourceHref={mdSourceHref} source={source}>
+<DocsLayout title={frontmatter.title} description={frontmatter.description} source={source}>
   <slot />
 </DocsLayout>

@@ -6,7 +6,11 @@
 // status 200. So is gallery/index.html, the component gallery /components/ embeds
 // (site/scripts/sync-gallery.mjs copies it from examples/gallery/dist/).
 //
-// It also checks the security headers in dist/_headers (a Content-Security-Policy with
+// Every HTML page in site/dist/ must have its Markdown mirror next to it: `concepts/index.html`
+// needs `concepts.md`, `index.html` needs `index.md`. `404.html` (an error page) and `gallery/`
+// (the component gallery's own app) are the exceptions, as they are in the mirror generator.
+//
+// The guard also checks the security headers in dist/_headers (a Content-Security-Policy with
 // `default-src`, `frame-ancestors` and no `'unsafe-inline'` for scripts, `X-Content-Type-Options:
 // nosniff` and a `Referrer-Policy`, all under `/*`, the CSP line under Cloudflare Pages' 2,000
 // character limit) and that the policy covers the built pages: every inline script, inline style
@@ -46,7 +50,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { loadGallerySections } from '../../site/scripts/lib/gallery-keys.mjs';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { parseOptions, rootFrom, runGuard } from './lib.mjs';
@@ -59,8 +63,13 @@ const ROOT_FILES = [
   ['404.html', 'dist/404.html (src/pages/404.astro)'],
   ['gallery/index.html', 'dist/gallery/index.html (sync:gallery, from examples/gallery)'],
 ];
-// The .md-authored pages; keep in step with site/src/pages and gen-markdown-mirrors.mjs.
+// Mirrors that must exist even if a page were dropped from the build: the .md-authored pages, three
+// converted .astro pages and the API entry points. A page's own mirror is checked for every built
+// HTML page by `mirrorProblems`; keep this list in step with site/src/pages.
 const MIRROR_SLUGS = [
+  'index',
+  'agents',
+  'concepts',
   'tutorial',
   'tokens',
   'override-contract',
@@ -252,6 +261,31 @@ function searchIndexProblems(dist) {
     : [];
 }
 
+/** The dist-relative path of the Markdown mirror of the built HTML page `page`, or undefined for a page with none. */
+function mirrorOf(page) {
+  if (page === '404.html' || page.startsWith('gallery/')) return undefined;
+  const route = page.replace(/\.html$/, '');
+  if (route === 'index') return 'index.md';
+  return `${route.endsWith('/index') ? route.slice(0, -'/index'.length) : route}.md`;
+}
+
+/** The built HTML pages under `dist` whose Markdown mirror is missing or empty, as messages. */
+function mirrorProblems(dist) {
+  return htmlFiles(dist).flatMap((file) => {
+    const page = file
+      .slice(dist.length + 1)
+      .split(sep)
+      .join('/');
+    const mirror = mirrorOf(page);
+    if (mirror === undefined) return [];
+    const path = join(dist, mirror);
+    if (existsSync(path) && statSync(path).size > 0) return [];
+    return [
+      `${page}: no Markdown mirror at ${mirror}; site/scripts/gen-markdown-mirrors.mjs writes one for every page (npm --prefix site run gen:md-mirrors).`,
+    ];
+  });
+}
+
 /** The problems of every built page under `dist` (focus and bypass block), as messages. */
 function pageProblems(dist) {
   return htmlFiles(dist).flatMap((file) => {
@@ -349,17 +383,18 @@ function main(argv) {
     ...headerProblems(dist),
     ...pageProblems(dist),
     ...searchIndexProblems(dist),
+    ...mirrorProblems(dist),
     ...apiPageLengthProblems(dist),
   ];
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, search index or API page length problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, Markdown mirror, search index or API page length problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link and main target, the search index is in place, and no API page is over the word limit.'
+    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, the search index is in place, and no API page is over the word limit.'
   );
   return 0;
 }

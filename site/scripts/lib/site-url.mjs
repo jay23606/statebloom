@@ -5,7 +5,7 @@
 //     absolute URLs (required for a sitemap; recommended for canonical <link> tags).
 //   - scripts/gen-markdown-mirrors.mjs, so the per-page Markdown mirrors' `url:` frontmatter
 //     agrees with what the site actually serves.
-//   - scripts/lib/agent-prompt.mjs, the starter prompt on the Getting Started page.
+//   - scripts/lib/agent-prompt.mjs, the starter prompt on the /agents/ page.
 //
 // `public/llms.txt` and the shipped agent instructions (both `SKILL.md` copies, view's
 // `AGENT_GUIDE.md`, the scaffold's `AGENTS.md`) are hand-curated or generated outside this

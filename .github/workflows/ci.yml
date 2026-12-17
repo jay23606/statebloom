@@ -136,6 +136,8 @@ jobs:
     # `check:docs-search` then serves site/dist/ in headless Chromium, with the Content-Security-Policy
     # from dist/_headers, types SB201, keyedRepeat and createLocalStore into the header search with
     # the keyboard and checks that each lists the page that documents it. It needs Chromium only.
+    # `test:site` runs the site tests that need site/node_modules, which `build:site` installs (the
+    # guards job installs only the root workspace, so `test:guards` leaves them out).
     # `check:audit:site` runs `npm audit` on site/package-lock.json with the same severity and
     # exceptions as the guards job's `check:audit`.
     name: Docs site builds with its agent-readiness files
@@ -151,6 +153,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:site
       - run: pnpm run check:docs-site-build-output
+      - run: pnpm run test:site
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run check:docs-search
       - run: pnpm run check:audit:site
