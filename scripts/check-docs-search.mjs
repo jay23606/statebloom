@@ -13,17 +13,21 @@
 //   - ArrowDown moves from the field to the first result and on to the next, ArrowUp moves back to
 //     the field, a result is a link, and Escape from a result empties the field, closes the list and
 //     returns focus to the field;
+//   - in Chromium, Firefox and WebKit, a mouse click on a result's title, and one on its excerpt
+//     (the link covers the whole row), opens that result's page, and a click outside the search
+//     closes the list and keeps the query. Safari does not focus a clicked link, so a list that
+//     closes when the field loses focus would close there before the click landed;
 //   - the page logs no console error and no page error, and nothing the policy would block (a
 //     `'wasm-unsafe-eval'` missing from `script-src` shows up as a console error), and no request
 //     fails.
 // It writes nothing. The server and browser are closed on every exit path.
 //
 // Usage: pnpm check:docs-search   (after pnpm build:site, which writes site/dist/)
-// Exit code: 0 pass, 1 check failures, 2 setup error (no site/dist/, or Chromium is not installed:
-// `pnpm exec playwright install chromium`).
+// Exit code: 0 pass, 1 check failures, 2 setup error (no site/dist/, or an engine is not installed:
+// `pnpm exec playwright install chromium firefox webkit`).
 //
 // Runs in CI (`.github/workflows/ci.yml`, job `docs-site`), after `build:site`.
-import { chromium } from '@playwright/test';
+import { chromium, firefox, webkit } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -48,6 +52,10 @@ const QUERIES = [
 ];
 /** Pages whose header must carry the search box. */
 const PAGES = ['/', '/getting-started/', '/api/view/', '/404.html'];
+/** The engines the mouse-click checks run in. */
+const CLICK_ENGINES = [chromium, firefox, webkit];
+/** The query whose results the mouse-click checks click. */
+const CLICK_QUERY = 'defineView';
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -151,6 +159,71 @@ async function typeQuery(page, query) {
 }
 
 const noResults = (query) => `${query}: no result appeared within 10 s of typing it.`;
+
+/** Clicks the middle of `locator`'s left edge with the mouse, as a reader's pointer would. */
+async function mouseClick(page, locator) {
+  const box = await locator.boundingBox();
+  await page.mouse.click(box.x + 4, box.y + box.height / 2);
+}
+
+/** Mouse clicks on the results, in one engine; pushes a message per failure. */
+async function checkClicks(browser, baseUrl, failures) {
+  const engine = browser.browserType().name();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const fail = (message) => failures.push(`${engine}: ${message}`);
+  const search = async () => {
+    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await page.getByRole('searchbox', { name: BOX_NAME }).click();
+    return typeQuery(page, CLICK_QUERY);
+  };
+  // Clicking `target` in the result at `index` must open that result's page.
+  const opens = async (index, target, what) => {
+    const hrefs = await search();
+    if (hrefs === null) {
+      fail(noResults(CLICK_QUERY));
+      return;
+    }
+    const href = hrefs[Math.min(index, hrefs.length - 1)];
+    const row = page.locator('.search-results li').nth(hrefs.indexOf(href));
+    await mouseClick(page, row.locator(target));
+    try {
+      await page.waitForURL((url) => url.pathname === href, { timeout: 5000 });
+      console.log(`ok   ${engine}: a click on a result's ${what} opens ${href}`);
+    } catch {
+      fail(`a click on the ${what} of the result ${href} left the page at ${page.url()}.`);
+    }
+  };
+
+  await opens(0, 'a', 'title');
+  await opens(1, '.result-excerpt', 'excerpt');
+
+  if ((await search()) !== null) {
+    await page.mouse.click(4, (page.viewportSize()?.height ?? 600) - 4);
+    const state = await page.evaluate(() => ({
+      value: globalThis.document.querySelector('#docs-search-input').value,
+      hidden: globalThis.document.querySelector('.search-panel').hidden,
+    }));
+    if (state.value !== CLICK_QUERY || !state.hidden)
+      fail(
+        `a click outside the search left ${JSON.stringify(state)}; expected the query kept and no list.`
+      );
+    else console.log(`ok   ${engine}: a click outside closes the list and keeps the query`);
+  } else fail(noResults(CLICK_QUERY));
+
+  await context.close();
+}
+
+/** Launches `engine`; a SetupError naming the install command when it is not installed. */
+async function launch(engine) {
+  try {
+    return await engine.launch();
+  } catch (error) {
+    throw new SetupError(
+      `could not start ${engine.name()}: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install ${engine.name()}`
+    );
+  }
+}
 
 /** One page's checks; pushes a message per failure. */
 async function checkPages(browser, baseUrl, policy, failures) {
@@ -271,9 +344,9 @@ async function main() {
     : undefined;
 
   let server = null;
-  let browser = null;
+  const browsers = [];
   const closeAll = async () => {
-    await browser?.close().catch(() => {});
+    await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
     if (server) await stopStaticServer(server);
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
@@ -286,14 +359,9 @@ async function main() {
   try {
     server = await startStaticServer(DIST_DIR, policy);
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    try {
-      browser = await chromium.launch();
-    } catch (error) {
-      throw new SetupError(
-        `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
-      );
-    }
-    await checkPages(browser, baseUrl, policy, failures);
+    for (const engine of CLICK_ENGINES) browsers.push(await launch(engine));
+    await checkPages(browsers[0], baseUrl, policy, failures);
+    for (const browser of browsers) await checkClicks(browser, baseUrl, failures);
   } finally {
     await closeAll();
   }

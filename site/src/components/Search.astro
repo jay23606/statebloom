@@ -320,6 +320,10 @@
   form.addEventListener('focusout', (event) => {
     if (!form.contains(event.relatedTarget as Node | null)) close();
   });
+  // Safari does not focus a link that is clicked, so a press on a result would blur the field with
+  // no relatedTarget and the list would close before the click landed. Keeping focus in the field
+  // while the pointer is pressed inside the list lets the click reach the link.
+  panel.addEventListener('mousedown', (event) => event.preventDefault());
 
   form.hidden = false;
 </script>

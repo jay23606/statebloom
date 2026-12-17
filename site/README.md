@@ -67,8 +67,9 @@ through the results, Escape clears it. Without JavaScript the form is hidden and
 index's WebAssembly with `'wasm-unsafe-eval'` in `script-src`.
 
 `pnpm run check:docs-search` (CI's `docs-site` job, after `build:site`) serves `dist/` in Chromium
-and searches for `SB201`, `keyedRepeat` and `createLocalStore`; `check:docs-site-build-output`
-fails when the index is missing from `dist/`.
+and searches for `SB201`, `keyedRepeat` and `createLocalStore`, then clicks results with the mouse
+in Chromium, Firefox and WebKit; `check:docs-site-build-output` fails when the index is missing from
+`dist/`.
 
 A page must give `DocsLayout` a `description`, one plain sentence; a page without one fails the
 build with a message naming it. A generated Markdown page gets it from its frontmatter.
