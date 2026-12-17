@@ -28,7 +28,13 @@ defineCommand();
 defineSelect('sb');
 document.getElementById('combo').configuration = {
   label: 'City',
+  onChange: (value) => { window.picked = value; },
   options: ['Berlin', 'Bergen', 'Madrid'].map((label) => ({ label, value: label.toLowerCase() })),
+};
+document.getElementById('big').configuration = {
+  label: 'Big',
+  onChange: (value) => { window.pickedBig = value; },
+  options: Array.from({ length: 5000 }, (_, i) => ({ label: 'Option ' + i, value: 'v' + i })),
 };
 document.getElementById('palette').configuration = {
   label: 'Command palette',
@@ -36,7 +42,7 @@ document.getElementById('palette').configuration = {
     id: String(i),
     label,
     disabled: label === 'Export as CSV',
-    run: () => {},
+    run: () => { window.ran = String(i); },
   })),
 };
 window.ready = true;
@@ -47,6 +53,7 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>list keyboard fixtu
 <sb-command id="palette"></sb-command>
 <button id="after" type="button">After</button>
 <sb-combobox id="combo"></sb-combobox>
+<sb-combobox id="big"></sb-combobox>
 <sb-select id="sel" value="pt">
   <sb-select-trigger>Choose a country</sb-select-trigger>
   <sb-select-content>
@@ -127,9 +134,8 @@ describe('command palette', () => {
 
   it('a result stays clickable', async () => {
     await page.locator('#palette input').focus();
-    const button = page.locator('#palette [role="gridcell"]').first();
-    await button.click();
-    expect(await button.getAttribute('tabindex')).toBe('-1');
+    await page.locator('#palette [role="gridcell"]').filter({ hasText: 'Settings' }).click();
+    expect(await page.evaluate(() => (window as { ran?: string }).ran)).toBe('1');
   });
 });
 
@@ -157,6 +163,29 @@ describe('combobox', () => {
   });
 });
 
+describe('combobox with thousands of options', () => {
+  it('renders a capped window and still selects with a real click, which keeps focus in the input', async () => {
+    const input = page.locator('#big input');
+    await input.focus();
+    await page.keyboard.type('Option 1');
+    expect(await page.locator('#big [role="option"]').count()).toBe(100);
+    expect(await page.locator('#big [data-combobox-more]').textContent()).toContain('1011 more');
+    await page.locator('#big').getByText('Option 12', { exact: true }).click();
+    expect(await page.evaluate(() => (window as { pickedBig?: string }).pickedBig)).toBe('v12');
+    expect(await input.inputValue()).toBe('Option 12');
+    expect(await activeId()).toBe(await input.evaluate((el) => el.id));
+  });
+
+  it('typing to narrow reaches an option that was behind the cap', async () => {
+    const input = page.locator('#big input');
+    await input.focus();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Option 4999');
+    await page.locator('#big [role="option"]').first().click();
+    expect(await page.evaluate(() => (window as { pickedBig?: string }).pickedBig)).toBe('v4999');
+  });
+});
+
 describe('select', () => {
   it('Tab commits the highlighted option and focus moves to the next field', async () => {
     const trigger = page.locator('#sel sb-select-trigger');
@@ -165,7 +194,9 @@ describe('select', () => {
     await page.keyboard.press('Home'); // Germany
     await page.keyboard.press('Tab');
     expect(await activeId()).toBe('sel-after');
-    expect(await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)).toBe('de');
+    expect(
+      await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)
+    ).toBe('de');
     expect(await trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -175,6 +206,8 @@ describe('select', () => {
     await page.keyboard.press('ArrowDown'); // opens on Germany
     await page.keyboard.press('End'); // Spain
     await page.keyboard.press('Escape');
-    expect(await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)).toBe('de');
+    expect(
+      await page.evaluate(() => (document.getElementById('sel') as { value?: string }).value)
+    ).toBe('de');
   });
 });

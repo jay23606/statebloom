@@ -43,6 +43,9 @@ export interface ComboboxConfiguration {
   readonly hideLabel?: boolean;
   /** Required accessible label, rendered as an associated `<label>`. */
   readonly label: string;
+  /** Text of the row after a capped list: the number of matches that are not rendered. The row is not
+   * an option. Default: `` `${count} more` ``. */
+  readonly moreLabel?: (count: number) => string;
   /** Form field name. The committed option `value` (never the visible label or an in-progress query)
    * is submitted under this name via a hidden input; nothing is submitted for the text input. */
   readonly name?: string;
@@ -83,11 +86,23 @@ const optionBase =
 //   [3] Multi-select (`multiple`/chips): not supported. Every consumer commits exactly one `value: string`.
 //   [4] Async/remote data source: not supported. Every consumer builds `options` synchronously.
 //   [5] Grouping/sections: not supported. Consumer option sets are flat.
-//   [6] Virtualization: not supported. These are tens-of-rows lists; `max-h-60 overflow-auto` suffices.
+//   [6] Virtualization: not supported. At most {@link MAX_RENDERED_OPTIONS} matches are rendered, then
+//       one "N more" row that is not an option; typing narrows the list. The filter result is
+//       memoized per (query, options identity) and a single delegated `click` handler serves every
+//       option, so a keystroke over thousands of options filters once and binds no per-option
+//       closures. Keyboard navigation stays within the rendered options; the announced count is the
+//       full match count.
 //   [7] `allowCustomValue`/freeSolo: not supported. Every consumer picks from an existing set.
 //   [8] Explicit clear affordance: not supported; blur reconciliation restores a clean state.
 //   [9] `aria-autocomplete="list"` (manual selection) is deliberate. Typing filters and highlights the
 //       first match but never auto-commits until the user explicitly selects.
+
+/** Most options rendered at once. The rows after it collapse into one "N more" row. */
+const MAX_RENDERED_OPTIONS = 100;
+
+const NO_OPTIONS: readonly ComboboxOption[] = [];
+
+const defaultMoreLabel = (count: number): string => `${count} more`;
 
 /** How long the match count waits after the last keystroke or open before it is spoken, so typing
  * `berlin` is one announcement and not six. */
@@ -109,6 +124,14 @@ export class ComboboxElement extends HTMLElementBase {
   /** The text of the live region: empty until the debounce settles, and again once the list closes. */
   #status = '';
   #statusTimer: ReturnType<typeof setTimeout> | null = null;
+  // Filter memo: one keystroke asks for the matches from the key handler, the template and the
+  // status timer, so the result is kept per (query, options identity). `options` is readonly, so an
+  // in-place edit is not a supported way to change it; assign a new array.
+  #filterOptions: readonly ComboboxOption[] | null = null;
+  #filterQuery = '';
+  #filterResult: readonly ComboboxOption[] = [];
+  #lowerLabels: readonly string[] = [];
+  #lowerLabelsFor: readonly ComboboxOption[] | null = null;
 
   readonly #anchor = new AnchorController(null, {
     floating: () => this.querySelector<HTMLElement>('[data-combobox-listbox]'),
@@ -185,13 +208,33 @@ export class ComboboxElement extends HTMLElementBase {
     this.#status = '';
   }
 
-  /** Options whose label contains the current query (case-insensitive). An empty query shows all. */
-  #filtered(): ComboboxOption[] {
+  /** Options whose label contains the current query (case-insensitive). An empty query shows all.
+   * Memoized per (query, options identity); never mutate the result. */
+  #filtered(): readonly ComboboxOption[] {
     const config = this.#config;
     if (!config) return [];
     const query = this.#query.trim().toLowerCase();
-    if (query === '') return [...config.options];
-    return config.options.filter((option) => option.label.toLowerCase().includes(query));
+    const { options } = config;
+    if (this.#filterOptions === options && this.#filterQuery === query) return this.#filterResult;
+    let result = options;
+    if (query !== '') {
+      // Lowercase each label once per options array, not once per keystroke.
+      if (this.#lowerLabelsFor !== options) {
+        this.#lowerLabels = options.map((option) => option.label.toLowerCase());
+        this.#lowerLabelsFor = options;
+      }
+      const labels = this.#lowerLabels;
+      result = options.filter((_, index) => labels[index]!.includes(query));
+    }
+    this.#filterOptions = options;
+    this.#filterQuery = query;
+    this.#filterResult = result;
+    return result;
+  }
+
+  /** The matches that are rendered, and navigable, for `filtered`. */
+  #renderedCount(filtered: readonly ComboboxOption[]): number {
+    return Math.min(filtered.length, MAX_RENDERED_OPTIONS);
   }
 
   #openList(activeIndex: number): void {
@@ -282,29 +325,53 @@ export class ComboboxElement extends HTMLElementBase {
     this.#scheduleStatus();
   };
 
+  // Option `<li>`s are not focusable, so a `mousedown` on one would otherwise move focus away from
+  // the input (`relatedTarget: null`), and `#onBlur` treats that as a genuine focus-out: closing the
+  // list and reconciling the query synchronously, which tears the `<ul>` out of the DOM before
+  // `mouseup`/`click` fires. Calling `preventDefault()` on the listbox's `mousedown` stops the
+  // browser from moving focus at all, so no blur fires and the subsequent `click` still reaches
+  // `#onListClick` (`preventDefault` on `mousedown` does not suppress `click`). `mousedown` (not
+  // `pointerdown`) because its default action is what moves focus, and preventing it here doesn't
+  // interfere with touch-scrolling a long listbox.
+  readonly #onListMousedown = (event: MouseEvent): void => event.preventDefault();
+
+  /** One delegated handler for every option: the option's position is its `data-index`. */
+  readonly #onListClick = (event: MouseEvent): void => {
+    const list = event.currentTarget as HTMLElement;
+    const row = (event.target as Element).closest('[data-index]');
+    // A `data-index` on an ancestor of the listbox (a virtual-list row) is not one of our options.
+    if (!row || !list.contains(row)) return;
+    const filtered = this.#filtered();
+    const index = Number(row.getAttribute('data-index'));
+    const option = index < this.#renderedCount(filtered) ? filtered[index] : undefined;
+    if (option) this.#selectOption(option);
+  };
+
   readonly #onKeydown = (event: KeyboardEvent): void => {
     // The Enter/Arrow keydown that drives an IME composition is not a command to the list.
     if (event.isComposing || event.keyCode === 229) return;
     const filtered = this.#filtered();
+    const count = this.#renderedCount(filtered);
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
         if (!this.#open) {
-          this.#openList(filtered.length > 0 ? 0 : -1);
+          this.#openList(count > 0 ? 0 : -1);
         } else {
-          this.#openList(clampedStep(this.#activeIndex, 1, filtered.length));
+          this.#openList(clampedStep(this.#activeIndex, 1, count));
         }
         break;
       case 'ArrowUp':
         event.preventDefault();
         if (!this.#open) {
-          this.#openList(filtered.length - 1);
+          this.#openList(count - 1);
         } else {
-          this.#openList(clampedStep(this.#activeIndex, -1, filtered.length));
+          this.#openList(clampedStep(this.#activeIndex, -1, count));
         }
         break;
       case 'Enter': {
-        const active = filtered[this.#activeIndex];
+        // Only a rendered option: a configuration update can leave the index past the cap.
+        const active = this.#activeIndex < count ? filtered[this.#activeIndex] : undefined;
         if (this.#open && active) {
           event.preventDefault();
           this.#selectOption(active);
@@ -325,12 +392,15 @@ export class ComboboxElement extends HTMLElementBase {
   #template(): TemplateResult {
     const config = this.#config;
     if (!config) return html`${nothing}`;
-    const filtered = this.#filtered();
+    // A closed list renders no options, so it does not filter.
+    const filtered = this.#open ? this.#filtered() : NO_OPTIONS;
+    const capped = filtered.length > MAX_RENDERED_OPTIONS;
+    const visible = capped ? filtered.slice(0, MAX_RENDERED_OPTIONS) : filtered;
     const listboxId = `${this.#baseId}-listbox`;
     // Only an index that names a rendered option: ArrowUp on an empty list steps from -1 to 0, and a
     // `configuration` update can shrink the list under a stale index; either would point at no element.
     const activeId =
-      this.#open && this.#activeIndex >= 0 && this.#activeIndex < filtered.length
+      this.#open && this.#activeIndex >= 0 && this.#activeIndex < visible.length
         ? `${this.#baseId}-opt-${this.#activeIndex}`
         : nothing;
     const disabled = config.disabled === true;
@@ -377,44 +447,49 @@ export class ComboboxElement extends HTMLElementBase {
       }
       ${
         this.#open
-          ? // Option `<li>`s are not focusable, so a `mousedown` on one would otherwise move focus
-            // away from the input (`relatedTarget: null`), and `#onBlur` treats that as a genuine
-            // focus-out: closing the list and reconciling the query synchronously, which tears this
-            // `<ul>` (and the clicked option's `@click` handler below) out of the DOM before
-            // `mouseup`/`click` fires. Calling `preventDefault()` on the listbox's `mousedown` stops
-            // the browser from moving focus at all, so no blur fires and the subsequent `click` still
-            // reaches `#selectOption` (`preventDefault` on `mousedown` does not suppress `click`).
-            // `mousedown` (not `pointerdown`) because its default action is what moves focus, and
-            // preventing it here doesn't interfere with touch-scrolling a long listbox.
-            html`<ul
+          ? html`<ul
               aria-label=${config.label}
               class=${listboxBase}
               data-combobox-listbox
               data-state="open"
               id=${listboxId}
               role="listbox"
-              @mousedown=${(event: MouseEvent): void => event.preventDefault()}
+              @click=${this.#onListClick}
+              @mousedown=${this.#onListMousedown}
             >
               ${
                 filtered.length === 0
                   ? html`<li class="px-3 py-2 text-text-soft" role="presentation">
                       ${config.noMatchLabel ?? 'No matches'}
                     </li>`
-                  : filtered.map((option, index) => {
+                  : visible.map((option, index) => {
                       const isActive = index === this.#activeIndex;
                       const isSelected = option.value === this.#value;
                       return html`<li
+                        aria-posinset=${capped ? index + 1 : nothing}
                         aria-selected=${isSelected ? 'true' : 'false'}
+                        aria-setsize=${capped ? filtered.length : nothing}
                         class=${optionBase}
+                        data-index=${index}
                         ?data-highlighted=${isActive}
                         ?data-selected=${isSelected}
                         id=${`${this.#baseId}-opt-${index}`}
                         role="option"
-                        @click=${(): void => this.#selectOption(option)}
                       >
                         ${option.label}
                       </li>`;
                     })
+              }
+              ${
+                capped
+                  ? html`<li
+                      class="px-3 py-2 text-text-soft"
+                      data-combobox-more
+                      role="presentation"
+                    >
+                      ${(config.moreLabel ?? defaultMoreLabel)(filtered.length - visible.length)}
+                    </li>`
+                  : nothing
               }
             </ul>`
           : nothing

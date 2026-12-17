@@ -259,6 +259,115 @@ describe('ComboboxElement a11y', () => {
     });
   });
 
+  describe('large option sets (#91)', () => {
+    const many = (count: number): { label: string; value: string }[] =>
+      Array.from({ length: count }, (_, i) => ({ label: `Option ${i}`, value: `v${i}` }));
+    const moreRow = (el: ComboboxElement): HTMLElement | null =>
+      el.querySelector<HTMLElement>('[data-combobox-more]');
+
+    it('renders 100 options and an "N more" row that is not an option', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { el, input } = mount({ options: many(250) });
+        key(input, 'ArrowDown');
+        expect(options(el)).toHaveLength(100);
+        const row = moreRow(el);
+        expect(row?.textContent?.trim()).toBe('150 more');
+        expect(row?.getAttribute('role')).toBe('presentation');
+        expect(row?.closest('[role="listbox"]')).not.toBeNull();
+        // The announced count is every match, not the rendered ones.
+        vi.advanceTimersByTime(500);
+        expect(el.querySelector('[data-combobox-status]')?.textContent?.trim()).toBe('250 results');
+        // A capped listbox tells assistive technology the true set size.
+        expect(options(el)[99]!.getAttribute('aria-setsize')).toBe('250');
+        expect(options(el)[99]!.getAttribute('aria-posinset')).toBe('100');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('has no "N more" row and no set size at or below the cap, and honours moreLabel', () => {
+      const small = mount({ options: many(100) });
+      key(small.input, 'ArrowDown');
+      expect(moreRow(small.el)).toBeNull();
+      expect(options(small.el)[0]!.hasAttribute('aria-setsize')).toBe(false);
+
+      const custom = mount({ moreLabel: (n) => `${n} weitere`, options: many(103) });
+      key(custom.input, 'ArrowDown');
+      expect(moreRow(custom.el)?.textContent?.trim()).toBe('3 weitere');
+    });
+
+    it('keeps keyboard navigation inside the rendered options', () => {
+      const { el, input, onChange } = mount({ options: many(250) });
+      key(input, 'ArrowDown');
+      for (let i = 0; i < 300; i += 1) key(input, 'ArrowDown');
+      expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-99`);
+      key(input, 'Enter');
+      expect(onChange).toHaveBeenCalledWith('v99');
+      expect(options(el)).toHaveLength(0); // closed
+    });
+
+    it('opens on ArrowUp at the last rendered option', () => {
+      const { input } = mount({ options: many(250) });
+      key(input, 'ArrowUp');
+      expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-opt-99`);
+    });
+
+    it('narrowing the query reaches options beyond the cap', () => {
+      const { el, input } = mount({ options: many(250) });
+      input.value = 'Option 24';
+      input.dispatchEvent(new Event('input'));
+      expect(options(el).map((o) => o.textContent?.trim())).toHaveLength(11);
+      expect(moreRow(el)).toBeNull();
+    });
+
+    it('selects on a click inside an option from one handler on the listbox, and ignores other clicks', () => {
+      const { el, input, onChange } = mount({ options: many(150) });
+      key(input, 'ArrowDown');
+      moreRow(el)!.click();
+      listbox(el)!.click();
+      expect(onChange).not.toHaveBeenCalled();
+      options(el)[7]!.click();
+      expect(onChange).toHaveBeenCalledWith('v7');
+    });
+
+    it('does not take a data-index on an ancestor of the listbox for an option', () => {
+      const { el, input, onChange } = mount({ options: many(5) });
+      key(input, 'ArrowDown');
+      const wrapper = document.createElement('div');
+      wrapper.dataset.index = '2';
+      el.replaceWith(wrapper);
+      wrapper.append(el);
+      key(input, 'ArrowDown');
+      listbox(el)!.click();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('reads each label once per options array, not once per key and render', () => {
+      let reads = 0;
+      const counted = Array.from({ length: 400 }, (_, i) => ({
+        get label(): string {
+          reads += 1;
+          return `Option ${i}`;
+        },
+        value: `v${i}`,
+      }));
+      const { input } = mount({ options: counted });
+      input.value = 'op';
+      input.dispatchEvent(new Event('input'));
+      reads = 0;
+      key(input, 'ArrowDown');
+      key(input, 'ArrowUp');
+      // Only the 100 rendered rows read their label, once per render; refiltering would read all 400.
+      expect(reads).toBeLessThanOrEqual(200);
+      input.value = 'opt';
+      input.dispatchEvent(new Event('input'));
+      reads = 0;
+      key(input, 'ArrowDown');
+      expect(reads).toBeLessThanOrEqual(100);
+    });
+  });
+
   it('shows a no-match row when nothing matches', () => {
     const { el, input } = mount({ noMatchLabel: 'Nobody here' });
     input.value = 'zzz';

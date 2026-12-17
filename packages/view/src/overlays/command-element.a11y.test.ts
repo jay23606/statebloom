@@ -378,3 +378,104 @@ describe('command primitive — IME composition', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 });
+
+// #91: a palette over thousands of commands renders a capped window, filters once per query, and
+// serves every row from one delegated handler.
+describe('command primitive — large result sets', () => {
+  const many = (count: number): CommandItem[] =>
+    Array.from({ length: count }, (_, i) => makeItem(`c${i}`, `Command ${i}`));
+
+  const more = (el: CommandElement): HTMLElement | null =>
+    el.querySelector<HTMLElement>('[data-command-more]');
+
+  it('renders 100 rows and an "N more" line outside the grid, with the full count announced', () => {
+    const { el } = mount({ items: many(250) });
+    expect(cells(el)).toHaveLength(100);
+    expect(more(el)?.textContent?.trim()).toBe('150 more');
+    expect(more(el)?.closest('[role="grid"]')).toBeNull(); // a grid owns only rows
+    expect(grid(el).getAttribute('aria-rowcount')).toBe('250');
+    expect(el.querySelector('[role="status"]')?.textContent?.trim()).toBe('250 results');
+    expect(rows(el)[99]!.getAttribute('aria-rowindex')).toBe('100');
+  });
+
+  it('renders no "N more" line at exactly 100 matches, and honours moreLabel', () => {
+    expect(more(mount({ items: many(100) }).el)).toBeNull();
+    const { el } = mount({ items: many(101), moreLabel: (n) => `${n} weitere` });
+    expect(more(el)?.textContent?.trim()).toBe('1 weitere');
+  });
+
+  it('keeps the arrow keys and Enter inside the rendered rows', () => {
+    const items = many(250);
+    const { input } = mount({ items });
+    for (let i = 0; i < 300; i += 1) key(input, 'ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-99');
+    key(input, 'Enter');
+    expect(items[99]!.run).toHaveBeenCalledTimes(1);
+    expect(items[100]!.run).not.toHaveBeenCalled();
+  });
+
+  it('narrowing the query shows the matches beyond the cap', () => {
+    const { el, input } = mount({ items: many(250) });
+    type(input, 'Command 24');
+    expect(cells(el)).toHaveLength(11); // 24, 240..249
+    expect(more(el)).toBeNull();
+  });
+
+  it('calls the filter once per query, not once per key and render', () => {
+    const filter = vi.fn((items: ReadonlyArray<CommandItem>, query: string) =>
+      items.filter((item) => item.label.includes(query))
+    );
+    const { input } = mount({ filter, items: many(50) });
+    const afterMount = filter.mock.calls.length;
+    type(input, 'Command 4');
+    expect(filter.mock.calls.length).toBe(afterMount + 1);
+    key(input, 'ArrowDown');
+    key(input, 'ArrowUp');
+    key(input, 'Enter');
+    expect(filter.mock.calls.length).toBe(afterMount + 1);
+    type(input, 'Command 45');
+    expect(filter.mock.calls.length).toBe(afterMount + 2);
+  });
+
+  it('refilters when a new items array arrives under the same query', () => {
+    const { el, input } = mount({ items: many(5) });
+    type(input, 'Command 1');
+    expect(cells(el)).toHaveLength(1);
+    el.configuration = { idPrefix: 'test-command', items: many(30), label: 'Command palette' };
+    expect(cells(el)).toHaveLength(11); // 1, 10..19
+  });
+
+  it('runs a row on a click anywhere inside it, from one handler on the grid', () => {
+    const { el, items } = mount();
+    cells(el)[1]!.querySelector('span')!.click();
+    expect(items[1]!.run).toHaveBeenCalledTimes(1);
+    for (const cell of cells(el)) expect(cell.getAttribute('onclick')).toBeNull();
+  });
+
+  it('ignores a click on the "N more" line and on the grid itself', () => {
+    const items = many(150);
+    const { el } = mount({ items });
+    more(el)!.click();
+    grid(el).click();
+    for (const item of items) expect(item.run).not.toHaveBeenCalled();
+  });
+
+  it('does not take a data-index on an ancestor of the grid for a row', () => {
+    const items = many(5);
+    const { el } = mount({ items });
+    const wrapper = document.createElement('div');
+    wrapper.dataset.index = '2';
+    el.replaceWith(wrapper);
+    wrapper.append(el);
+    grid(el).click();
+    for (const item of items) expect(item.run).not.toHaveBeenCalled();
+  });
+
+  it('moves the active row with the pointer through the same delegated handler', () => {
+    const { el, input } = mount();
+    cells(el)[2]!
+      .querySelector('span')!
+      .dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-2');
+  });
+});

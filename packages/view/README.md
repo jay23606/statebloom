@@ -841,20 +841,20 @@ click on another control commits the edit and leaves focus where it went.
 the select trigger) and name the highlighted option with `aria-activedescendant`. Tab never walks the
 options: the command palette's result buttons carry `tabindex="-1"` and stay clickable.
 
-| Widget   | Key               | Action                                                                                                       |
-| -------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Combobox | Arrow Up/Down     | Move the highlight; opens the list when it is closed.                                                        |
-| Combobox | Enter, Escape     | Select the highlighted option; close the list.                                                               |
-| Combobox | Home, End         | Left to the text field: they move the caret, because the list is open whenever the user is typing.            |
-| Select   | Arrow Up/Down     | Open the list, then move the highlight.                                                                      |
-| Select   | Page Up/Down      | Move the highlight ten items, stopping at the first or last enabled item.                                    |
-| Select   | Home, End         | Highlight the first or last enabled item.                                                                    |
-| Select   | Enter, Space      | Open the list, then select the highlighted option. Space is a search character while type-ahead is active.   |
-| Select   | Tab               | Select the highlighted option, close the list and let focus move on, as a native `<select>` does on Windows. |
-| Select   | Alt + Arrow Up    | Select the highlighted option and close the list; focus stays on the trigger.                                |
-| Select   | Escape            | Close the list and keep the current value.                                                                   |
-| Command  | Arrow Up/Down     | Move the highlighted result.                                                                                 |
-| Command  | Enter             | Run the highlighted result.                                                                                  |
+| Widget   | Key            | Action                                                                                                       |
+| -------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| Combobox | Arrow Up/Down  | Move the highlight; opens the list when it is closed.                                                        |
+| Combobox | Enter, Escape  | Select the highlighted option; close the list.                                                               |
+| Combobox | Home, End      | Left to the text field: they move the caret, because the list is open whenever the user is typing.           |
+| Select   | Arrow Up/Down  | Open the list, then move the highlight.                                                                      |
+| Select   | Page Up/Down   | Move the highlight ten items, stopping at the first or last enabled item.                                    |
+| Select   | Home, End      | Highlight the first or last enabled item.                                                                    |
+| Select   | Enter, Space   | Open the list, then select the highlighted option. Space is a search character while type-ahead is active.   |
+| Select   | Tab            | Select the highlighted option, close the list and let focus move on, as a native `<select>` does on Windows. |
+| Select   | Alt + Arrow Up | Select the highlighted option and close the list; focus stays on the trigger.                                |
+| Select   | Escape         | Close the list and keep the current value.                                                                   |
+| Command  | Arrow Up/Down  | Move the highlighted result.                                                                                 |
+| Command  | Enter          | Run the highlighted result.                                                                                  |
 
 A `multiple` select keeps the list open on Enter and Space, and Tab and Alt + Arrow Up only close it:
 leaving the control never adds or removes a value.
@@ -865,6 +865,14 @@ the last keystroke (or after the list opens) before it speaks, so typing a word 
 the command palette speaks on every change, and a host that wants a pause debounces its own
 `onQueryChange`. Set `resultsLabel` on either configuration to change the wording. A combobox says
 "No matches" (or its `noMatchLabel`) for zero results.
+
+Both render at most 100 matches, then one "N more" line that is not an option (`moreLabel` changes
+the wording). Typing narrows the list; the arrow keys and Enter stay within the rendered options, and
+the announced count and `aria-rowcount` are the full match count. A capped combobox sets
+`aria-setsize` and `aria-posinset` on its options. The matches for a query are computed once and
+reused until the query, the options array or, for the command palette, the `filter` function changes,
+so a custom `filter` must be a pure function of `items` and `query`. Options and rows share one
+delegated click handler each, keyed by a `data-index` attribute.
 
 ## Grid column layout needs no stylesheet
 
