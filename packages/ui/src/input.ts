@@ -28,6 +28,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -116,10 +117,12 @@ export type InputEnterKeyHint = 'done' | 'enter' | 'go' | 'next' | 'previous' | 
 // (variable-width text, a real interactive target) handles the easy case (a fixed-size icon) too, so
 // there is no layout axis left to discriminate.
 //
-// Safety property: the segmented wrapper appears only when at least one of
-// `prefixAddon`/`suffixAddon` is configured. `template()` below returns the bare `<input>` markup
-// whenever neither is set, as a separate early-return branch, so the no-addon output stays exactly
-// what `input.a11y.test.ts` and the `input-*.png` visual baselines pin.
+// Safety property: the segmented wrapper's classes (border, background, flex row) apply only when
+// at least one of `prefixAddon`/`suffixAddon` is configured. `template()` below renders one
+// template for both shapes, so the `<input>` node survives an addon appearing or disappearing
+// (focus and caret stay). Without an addon the wrapper is a plain block `<div>` with no classes
+// and the `<input>` keeps `inputBase`, so the rendered look is what the `input-*.png` visual
+// baselines pin.
 //
 // Addon kinds: a discriminated union (prefer a union over a
 // `TemplateResult` plus a pile of booleans), because the three kinds have different a11y contracts,
@@ -291,10 +294,13 @@ export interface InputConfiguration {
    * A prefix addon composed immediately before the `<input>`: an icon, meaningful text, or a
    * caller-wired interactive control. See the file section above {@link InputAddon} for the
    * kind-by-kind a11y contract and the segmented-layout decision. Configuring either `prefixAddon`
-   * or `suffixAddon` switches the rendered markup from a bare `<input>` to a bordered wrapper that
-   * owns the border/`focus-within` ring instead; with neither configured, the bare `<input>` renders.
+   * or `suffixAddon` moves the border from the `<input>` to its wrapper `<div>`, which owns the
+   * border instead; with neither configured, the `<input>` keeps its own border. The `<input>` node
+   * is the same either way, so adding or removing an addon keeps focus and the caret.
    */
   readonly prefixAddon?: InputAddon;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   /** Control height, padding and type size; see {@link InputSize}. Defaults to `'md'`. */
   readonly size?: InputSize;
@@ -330,11 +336,12 @@ const inputBase =
   'flex w-full rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 // size → height, inline padding and type size. Shared by the bare `<input>` and the `<input>`
-// inside an addon wrapper, so both paths grow by the same steps. `sm` keeps `text-sm` (as a `sm`
-// button does) and `lg` moves to `text-base` (as a `lg` button does).
+// inside an addon wrapper, so both paths grow by the same steps. Every size is 16px below `md`
+// (`text-base`): iOS Safari zooms the page when a focused field computes under 16px. `sm` and `md`
+// step down to `text-sm` from `md` up; `lg` stays `text-base`.
 const inputSizes: Record<InputSize, string> = {
-  sm: 'h-8 px-3 py-1 text-sm',
-  md: 'h-10 px-3 py-2 text-sm',
+  sm: 'h-8 px-3 py-1 text-base md:text-sm',
+  md: 'h-10 px-3 py-2 text-base md:text-sm',
   lg: 'h-12 px-4 py-2.5 text-base',
 };
 
@@ -604,104 +611,63 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
     const errorId = `${this.#inputId}-error`;
     const showHint = Boolean(config.hint);
     const showError = invalid && Boolean(config.errorMessage);
-    // Hint id before error id, the ordering convention of `packages/view/src/forms/field.ts`'s
-    // `fieldA11y()` (help before error): the hint explains the constraint, the error reports the
-    // current violation of it, so a screen reader hears the context before the problem.
-    // `composeDescribedBy` makes this a stable, testable rule rather than a nested ternary.
-    const describedBy = composeDescribedBy(
-      showHint ? hintId : undefined,
-      showError ? errorId : undefined
-    );
-    // The one class both branches' `<label>` share. `visuallyHiddenClass()` (never `hidden`) keeps
-    // the label in the accessibility tree.
+    // `visuallyHiddenClass()` (never `hidden`) keeps the label in the accessibility tree.
     const labelClass =
       config.hideLabel === true ? visuallyHiddenClass() : 'text-sm font-semibold text-app-fg';
 
-    // Safety property: with no addon, this branch renders the bare `<input>` markup, kept separate
-    // from the addon path below so the no-addon output does not change when addon rendering does.
-    // See the safety property note above `InputAddon`'s declaration.
-    if (config.prefixAddon === undefined && config.suffixAddon === undefined) {
-      return html`
-        <label class=${labelClass} for=${this.#inputId}>${config.label}</label>
-        <input
-          aria-describedby=${describedBy ?? nothing}
-          aria-invalid=${invalid ? 'true' : 'false'}
-          autocomplete=${ifDefined(config.autocomplete)}
-          class=${cn(
-            inputBase,
-            inputSizes[size],
-            // `forced-colors:border-dashed`: `border-destructive` vs. `border-border-control` is a
-            // color-only distinction, and both resolve to the same forced-colors border color once the
-            // author's palette is replaced. `border-style` is not color-adjusted, so a dashed border
-            // stays the invalid signal even when the color channel collapses (paired with
-            // `data-invalid`'s `[data-invalid]` reference styling in index.css and this file's
-            // `aria-invalid` for the a11y-tree channel).
-            invalid
-              ? 'border-2 border-destructive forced-colors:border-dashed'
-              : 'border-border-control',
-            config.class
-          )}
-          data-testid=${config.testId ?? nothing}
-          ?disabled=${disabled}
-          enterkeyhint=${ifDefined(config.enterKeyHint)}
-          id=${this.#inputId}
-          inputmode=${ifDefined(config.inputMode)}
-          maxlength=${ifDefined(config.maxLength)}
-          name=${ifDefined(this.#controlName(config))}
-          placeholder=${ifDefined(config.placeholder)}
-          ?required=${config.required === true}
-          type=${config.type ?? 'text'}
-          .value=${this.draft.value}
-          @input=${this.#handleInput}
-        />
-        ${
-          showHint
-            ? html`<p class="mt-1 text-xs text-text-muted" id=${hintId}>${config.hint}</p>`
-            : nothing
-        }
-        ${
-          showError
-            ? html`<p
-                class="mt-1 text-xs font-medium text-destructive-soft-text"
-                id=${errorId}
-                role="alert"
-              >
-                ${config.errorMessage}
-              </p>`
-            : nothing
-        }
-      `;
-    }
-
-    // Addon path. A `kind: 'text'` addon needs a stable id folded into aria-describedby;
-    // `'icon'`/`'action'` addons do not describe anything of their own, so they get no id
-    // (`addonTextId` returns `undefined` for both; see its doc).
+    // One template for both shapes. A second template literal for the addon path would make
+    // lit-html discard the rendered nodes when the first addon appears or disappears, replacing the
+    // focused `<input>` (focus and caret lost, e.g. by a clear button shown only while the field has
+    // a value). The wrapper `<div>` and the two addon slots are therefore always present; only
+    // their content and classes change.
+    const hasAddon = config.prefixAddon !== undefined || config.suffixAddon !== undefined;
+    // A `kind: 'text'` addon needs a stable id folded into aria-describedby; `'icon'`/`'action'`
+    // addons do not describe anything of their own, so they get no id (`addonTextId` returns
+    // `undefined` for both; see its doc).
     const prefixTextId = addonTextId(config.prefixAddon, `${this.#inputId}-prefix`);
     const suffixTextId = addonTextId(config.suffixAddon, `${this.#inputId}-suffix`);
     // Ordering: prefix (leading, most primary context) -> hint -> error -> suffix (trailing,
-    // supplementary); see the aria-describedby ordering note above `InputAddon`'s declaration.
-    const groupDescribedBy = composeDescribedBy(
+    // supplementary); see the aria-describedby ordering note above `InputAddon`'s declaration. Hint
+    // before error is the ordering convention of `packages/view/src/forms/field.ts`'s `fieldA11y()`
+    // (help before error): the hint explains the constraint, the error reports the current
+    // violation of it, so a screen reader hears the context before the problem.
+    const describedBy = composeDescribedBy(
       prefixTextId,
       showHint ? hintId : undefined,
       showError ? errorId : undefined,
       suffixTextId
     );
+    // `forced-colors:border-dashed`: `border-destructive` vs. `border-border-control` is a
+    // color-only distinction, and both resolve to the same forced-colors border color once the
+    // author's palette is replaced. `border-style` is not color-adjusted, so a dashed border
+    // stays the invalid signal even when the color channel collapses (paired with `data-invalid`'s
+    // `[data-invalid]` reference styling in index.css and this file's `aria-invalid` for the
+    // a11y-tree channel). The border sits on the `<input>` without an addon and on the wrapper
+    // with one.
+    const borderClass = invalid
+      ? 'border-2 border-destructive forced-colors:border-dashed'
+      : 'border-border-control';
 
     return html`
-      <label class=${labelClass} for=${this.#inputId}>${config.label}</label>
+      ${fieldLabel({
+        class: labelClass,
+        for: this.#inputId,
+        label: config.label,
+        required: config.required,
+      })}
       <div
-        class=${cn(
-          inputGroupWrapperBase,
-          // The no-addon branch's forced-colors reasoning, applied to the wrapper (which owns the
-          // border here) instead of the `<input>`.
-          invalid
-            ? 'border-2 border-destructive forced-colors:border-dashed'
-            : 'border-border-control',
-          // Cursor only, never `opacity-50` here. See `inputGroupControlBase`'s note: a
-          // wrapper-level opacity fades the addon spans (which are not disabled) and fails the axe
-          // contrast sweep at 2.26:1. The dimming lives on the natively disabled `<input>`, which
-          // axe correctly skips.
-          disabled ? 'cursor-not-allowed' : undefined
+        class=${ifDefined(
+          hasAddon
+            ? cn(
+                inputGroupWrapperBase,
+                borderClass,
+                // Cursor only, never `opacity-50` here. See `inputGroupControlBase`'s note: a
+                // wrapper-level opacity fades the addon spans (which are not disabled) and fails
+                // the axe contrast sweep at 2.26:1. The dimming lives on the natively disabled
+                // `<input>`, which axe correctly skips.
+                disabled ? 'cursor-not-allowed' : undefined
+              )
+            : undefined
         )}
       >
         ${
@@ -710,10 +676,14 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
             : nothing
         }
         <input
-          aria-describedby=${groupDescribedBy ?? nothing}
+          aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete=${ifDefined(config.autocomplete)}
-          class=${cn(inputGroupControlBase, inputSizes[size], config.class)}
+          class=${
+            hasAddon
+              ? cn(inputGroupControlBase, inputSizes[size], config.class)
+              : cn(inputBase, inputSizes[size], borderClass, config.class)
+          }
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           enterkeyhint=${ifDefined(config.enterKeyHint)}

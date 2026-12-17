@@ -27,6 +27,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -108,6 +109,8 @@ export interface TextareaConfiguration {
   readonly name?: string;
   readonly onInput?: (value: string) => void;
   readonly placeholder?: string;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   /**
    * Forwarded verbatim to the native `rows` attribute, the number of visible text lines. Purely a
@@ -143,9 +146,11 @@ const textareaBase =
   'flex w-full resize-y rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 // size → starting floor, padding and type size (the `md` floor is the `formClasses` match above).
+// Every size is 16px below `md` (`text-base`): iOS Safari zooms the page when a focused field
+// computes under 16px. `sm` and `md` step down to `text-sm` from `md` up.
 const textareaSizes: Record<TextareaSize, string> = {
-  sm: 'min-h-20 px-3 py-1 text-sm',
-  md: 'min-h-[110px] px-3 py-2 text-sm',
+  sm: 'min-h-20 px-3 py-1 text-base md:text-sm',
+  md: 'min-h-[110px] px-3 py-2 text-base md:text-sm',
   lg: 'min-h-36 px-4 py-2.5 text-base',
 };
 
@@ -305,7 +310,12 @@ export class TextareaElement extends FormAssociatedElement<
       config.hideLabel === true ? visuallyHiddenClass() : 'text-sm font-semibold text-app-fg';
 
     return html`
-      <label class=${labelClass} for=${this.#textareaId}>${config.label}</label>
+      ${fieldLabel({
+        class: labelClass,
+        for: this.#textareaId,
+        label: config.label,
+        required: config.required,
+      })}
       <textarea
         aria-describedby=${describedBy ?? nothing}
         aria-invalid=${invalid ? 'true' : 'false'}

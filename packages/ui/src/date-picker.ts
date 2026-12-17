@@ -565,7 +565,7 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
 // usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
-  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-base md:text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
 // different jobs: the `<input>` carries the value and grows, the trigger is a square icon-only
 // control beside it.
@@ -582,7 +582,7 @@ const triggerBase =
 // content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
 // scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
-  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
+  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-base md:text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is
@@ -828,6 +828,32 @@ export class DatePickerElement extends HTMLElementBase {
     if (this.#config) this.#renderView();
   }
 
+  /**
+   * Focus the control a user types into: the text-entry input (the start input in range entry), or
+   * the trigger button in picker-only mode. This host is a light-DOM custom element with no
+   * `tabindex`, so the inherited `focus()` does nothing. The picker-only label's click goes to the
+   * same trigger.
+   */
+  public override focus(options?: FocusOptions): void {
+    const target = this.querySelector<HTMLElement>('[data-dp-input], [data-dp-trigger]');
+    if (target === null) {
+      super.focus(options);
+      return;
+    }
+    target.focus(options);
+  }
+
+  /**
+   * Enter in a text entry: the field has already committed in place, so the keypress is not
+   * allowed to reach implicit submission with unparsed text. Once the commit was accepted the
+   * owning form is submitted here instead (`requestSubmit()`, so validation runs), which is what
+   * Enter does in every other text field; a rejected entry keeps the form from submitting and
+   * shows its inline error.
+   */
+  #submitAfterCommit(accepted: boolean): void {
+    if (accepted) this.#formInternals().form?.requestSubmit();
+  }
+
   public disconnectedCallback(): void {
     // A move/reconnect ends the gesture (as for menu/popover): close without focus restore, so the
     // reconnect renders closed rather than open with no outside-click listener or anchor.
@@ -941,7 +967,7 @@ export class DatePickerElement extends HTMLElementBase {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet.
       event.preventDefault();
-      this.#commitEntry();
+      this.#submitAfterCommit(this.#commitEntry());
       return;
     }
     // Alt+ArrowDown opens the calendar from the field (the WAI-ARIA combobox convention). A plain
@@ -956,12 +982,14 @@ export class DatePickerElement extends HTMLElementBase {
   /**
    * Parse and commit the typed draft. Called on Enter and on the field's native `change`
    * (i.e. leaving the field after editing). A no-op when nothing has been typed since the last
-   * commit, so re-blurring an untouched field never re-fires `onChange`.
+   * commit, so re-blurring an untouched field never re-fires `onChange`. Returns whether the field
+   * now holds an accepted value (or none): `false` when the typed text was rejected.
    */
-  #commitEntry(): void {
+  #commitEntry(): boolean {
     const config = this.#textEntryConfig();
     const draft = this.#entryDraft;
-    if (!config || draft === null) return;
+    if (!config) return false;
+    if (draft === null) return this.#entryError === null;
     const raw = draft.trim();
 
     if (raw === '') {
@@ -972,22 +1000,23 @@ export class DatePickerElement extends HTMLElementBase {
       this.#value = null;
       if (hadValue) config.onChange?.('');
       this.#renderView();
-      return;
+      return true;
     }
 
     const parsed = parseTypedDate(raw);
     if (!parsed) {
       this.#entryError = 'format';
       this.#renderView();
-      return;
+      return false;
     }
     if (outOfBounds(parsed, resolveBounds(config))) {
       this.#entryError = 'range';
       this.#renderView();
-      return;
+      return false;
     }
     this.#commitSingle(config, parsed);
     this.#renderView();
+    return true;
   }
 
   /** The inline message to show below the entry field, or `null` when there is nothing to say. */
@@ -1165,7 +1194,7 @@ export class DatePickerElement extends HTMLElementBase {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet. Enter is the explicit commit.
       event.preventDefault();
-      this.#commitRangeEntry(true);
+      this.#submitAfterCommit(this.#commitRangeEntry(true));
       return;
     }
     if (event.key === 'ArrowDown' && event.altKey) {
@@ -1181,12 +1210,15 @@ export class DatePickerElement extends HTMLElementBase {
    * keystroke-by-keystroke feedback. Everything else (unparseable text, an out-of-bounds endpoint, a
    * reversed pair) is reported either way, since those are wrong regardless of what the other field
    * holds. A no-op when nothing has been typed since the last commit, so re-blurring an untouched
-   * field never re-fires `onChange`.
+   * field never re-fires `onChange`. Returns whether the fields now hold an accepted range (or
+   * none): `false` when the typed text was rejected or is still incomplete.
    */
-  #commitRangeEntry(explicit: boolean): void {
+  #commitRangeEntry(explicit: boolean): boolean {
     const config = this.#rangeEntryConfig();
-    if (!config) return;
-    if (this.#rangeStartDraft === null && this.#rangeEndDraft === null) return;
+    if (!config) return false;
+    if (this.#rangeStartDraft === null && this.#rangeEndDraft === null) {
+      return this.#rangeEntryError === null;
+    }
     const rawStart = this.#rangeEntryValue('start').trim();
     const rawEnd = this.#rangeEntryValue('end').trim();
 
@@ -1201,7 +1233,7 @@ export class DatePickerElement extends HTMLElementBase {
       this.#rangeAnchor = null;
       if (hadValue) config.onChange?.(null);
       this.#renderView();
-      return;
+      return true;
     }
 
     const bounds = resolveBounds(config);
@@ -1221,16 +1253,17 @@ export class DatePickerElement extends HTMLElementBase {
         ? { end: end.kind, reversed: false, start: start.kind }
         : null;
       this.#renderView();
-      return;
+      return false;
     }
     if (compareDate(start.date, end.date) > 0) {
       // D4: rejected, never reordered. Both typed strings stay exactly as the user wrote them.
       this.#rangeEntryError = { end: null, reversed: true, start: null };
       this.#renderView();
-      return;
+      return false;
     }
     this.#commitRange(config, start.date, end.date);
     this.#renderView();
+    return true;
   }
 
   /** The inline message for one typed range endpoint, or `null` when that endpoint is fine. */
@@ -1746,6 +1779,7 @@ export class DatePickerElement extends HTMLElementBase {
           config.hideLabel ? visuallyHiddenClass() : 'mb-2 block text-sm font-semibold text-app-fg'
         )}
         id=${labelId}
+        @click=${(): void => this.focus()}
       >
         ${config.label}
       </label>

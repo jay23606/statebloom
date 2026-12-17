@@ -8,9 +8,14 @@
 // Usage: node scripts/statebloom-guards/aria-invalid-styling.mjs [--root <dir>]   (pnpm run check:aria-invalid-styling)
 // Exit: 0 clean; 1 a violation; 2 the guard could not run (no files found).
 //
-// Flags, in packages/ui/src and packages/view/src (tests excluded, comment lines skipped):
-//   .ts/.tsx  the Tailwind arbitrary variant `aria-[invalid…`
-//   .css      the attribute selector `[aria-invalid…`
+// Flags, in packages/ui (its TypeScript, `tokens.css`, `variants.css`, the generated `styles.css` and
+// `themes/`) and packages/view/src (tests excluded), in every file type:
+//   the Tailwind arbitrary variant   `aria-[invalid…`          (`aria-[invalid=true]:border-…`)
+//   the attribute selector           `[aria-invalid…`          (`[&[aria-invalid=true]]:…`,
+//                                    `has-[[aria-invalid]]:…`, `.f[aria-invalid] { … }`)
+// CSS is scanned with its block comments removed. In TypeScript a line that starts a comment (`//`,
+// `/*`, or a `*` followed by a space or `/`, a JSDoc line) is skipped; a `*[aria-invalid]` rule is
+// not a comment.
 // The `aria-invalid` attribute itself is not flagged: it is the accessibility channel and stays.
 // A clean run reports how many `data-invalid` styling seams it saw, so green carries evidence.
 
@@ -19,20 +24,26 @@ import { join } from 'node:path';
 import { isEntryPoint } from '../lib/entry-point.mjs';
 import { isTestFile, listFiles, parseOptions, rootFrom, runGuard } from './lib.mjs';
 
-const ROOTS = ['packages/ui/src', 'packages/view/src'];
-const COMMENT_LINE = /^\s*(?:\/\/|\*|\/\*)/;
+const ROOTS = ['packages/ui', 'packages/view/src'];
+// A comment line in TypeScript. A bare `*` followed by anything else is the universal selector.
+const COMMENT_LINE = /^\s*(?:\/\/|\*(?:\s|\/|$)|\/\*)/;
+const STYLING_PATTERN = /aria-\[invalid|\[aria-invalid/;
+const DESCRIPTION =
+  'styling keyed on aria-invalid (an aria-[invalid…] variant or an [aria-invalid…] selector)';
+
+/** `css` with every `/* … *\/` block comment blanked out, newlines kept so line numbers hold. */
+function blankBlockComments(css) {
+  return css.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) => comment.replaceAll(/[^\n]/g, ' '));
+}
 
 /** `{ findings: { line, text, description }[], seams }` for one file. */
 export function scanFile(rel, source) {
   const css = rel.endsWith('.css');
-  const pattern = css ? /\[aria-invalid/ : /aria-\[invalid/;
-  const description = css
-    ? 'CSS attribute selector styling off aria-invalid'
-    : 'Tailwind arbitrary variant styling off aria-invalid';
   const findings = [];
-  source.split('\n').forEach((text, i) => {
-    if (pattern.test(text) && !COMMENT_LINE.test(text)) {
-      findings.push({ line: i + 1, text: text.trim().slice(0, 160), description });
+  const lines = (css ? blankBlockComments(source) : source).split('\n');
+  lines.forEach((text, i) => {
+    if (STYLING_PATTERN.test(text) && (css || !COMMENT_LINE.test(text))) {
+      findings.push({ line: i + 1, text: text.trim().slice(0, 160), description: DESCRIPTION });
     }
   });
   const seams = source.match(/data-\[invalid|\[data-invalid/g)?.length ?? 0;

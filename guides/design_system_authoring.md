@@ -283,7 +283,10 @@ fieldArray({
 The row's `id`/`name` must be derived from its current `index` (`checklist-item-${index}` above); that
 is what keeps each row's `field()` (its help/error ids, its `aria-describedby` chain) uniquely
 addressable as rows are added and removed. Keyboard access to Add/Remove needs no extra wiring: they are
-real `<button type="button">` elements, so Tab order and activation come free from the browser.
+real `<button type="button">` elements, so Tab order and activation come free from the browser. Focus
+follows the list: after Remove, focus moves to the Remove button of the row that took the removed
+row's place (the previous row's when the last row went, Add when none is left); after Add it moves
+to the first control of the new last row, provided `onAdd` appended one.
 
 Both primitives are exported from the `@statebloom/view/forms` barrel and demoed together in the gallery
 (`data-gallery-section="form-ergonomics"`, `gallery/main.ts`'s `mountFormErgonomics()`).

@@ -250,11 +250,13 @@ seam under today's constraints.
 A documented convention was judged insufficient here, because the failure mode is invisible: an
 `aria-[invalid=…]` styling hook keeps announcing correctly and simply stops painting. So the rule is
 a gate — `pnpm run check:aria-invalid-styling`, which runs on every change, with a negative control that
-plants the violation (`pnpm run test:guards`). It flags `aria-[invalid…` Tailwind variants in
-`.ts`/`.tsx` and `[aria-invalid…` selectors in `.css` across `packages/ui/src` and
-`packages/view/src`, and the host app's source where there is one; it deliberately does **not** flag the
-`aria-invalid` attribute itself (that channel must keep being emitted), comment lines, or test
-files. It fails loud on an empty file list rather than reporting a green scan of nothing.
+plants the violation (`pnpm run test:guards`). It flags both the `aria-[invalid…` Tailwind variant and
+the `[aria-invalid…` attribute selector (`[&[aria-invalid=true]]:`, `has-[[aria-invalid]]:`, a plain
+CSS rule) in every `.ts`/`.tsx`/`.css` file under `packages/ui` (its sources, `tokens.css`,
+`variants.css`, the generated `styles.css` and `themes/`) and `packages/view/src`, and the host app's
+source where there is one; it deliberately does **not** flag the `aria-invalid` attribute itself (that
+channel must keep being emitted), comments, or test files. It fails loud on an empty file list rather
+than reporting a green scan of nothing.
 
 Unit-level assertions back it up per primitive: the date-picker suites assert that the trigger and
 each entry field carry bare-presence `data-invalid` alongside `aria-invalid`, that both drop when

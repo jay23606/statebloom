@@ -10,7 +10,8 @@
 //     input sits on top (`absolute inset-0 z-raised`) and covers the whole box row, so every click
 //     lands on it.
 //   - The real input is never `opacity-0`, which would hide its focus ring. It is made invisible with
-//     `border-0 bg-transparent text-transparent caret-transparent` and keeps
+//     `border-0 bg-transparent text-base text-transparent caret-transparent` (`text-base`: a
+//     focused field below 16px makes iOS Safari zoom the page) and keeps
 //     `focus:ring-focus focus:ring-focus-ring` on the element that holds focus.
 //   - Paste, auto-advance and Backspace are the native behaviour of that one input; there is no
 //     focus-moving code. The "active box" highlight is derived from `draft.value.length` and is
@@ -29,6 +30,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { fieldLabel } from './field-label.js';
 import {
   defineFormElement,
   FormAssociatedElement,
@@ -81,6 +83,8 @@ export interface InputOtpConfiguration {
   readonly length?: number;
   readonly name?: string;
   readonly onInput?: (value: string) => void;
+  /** Sets the native `required` attribute and shows a visible ` *` after the label text (hidden
+   * from assistive tech, which hears "required" from the control). */
   readonly required?: boolean;
   readonly testId?: string;
   readonly value?: string;
@@ -303,13 +307,18 @@ export class InputOtpElement extends FormAssociatedElement<
     const boxes = Array.from({ length }, (_unused, index) => index);
 
     return html`
-      <label class="text-sm font-semibold text-app-fg" for=${this.#otpId}>${config.label}</label>
+      ${fieldLabel({
+        class: 'text-sm font-semibold text-app-fg',
+        for: this.#otpId,
+        label: config.label,
+        required: config.required,
+      })}
       <div class="group relative inline-flex">
         <input
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="one-time-code"
-          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-transparent caret-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed"
+          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-base text-transparent caret-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed"
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           id=${this.#otpId}

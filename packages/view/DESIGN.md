@@ -776,7 +776,7 @@ scroll-driven shrink.
 
 Row ids are indexed (`checklist-item-${index}`) so each row's `field()` stays uniquely addressable. `aria-describedby` and error ids are derived from that `id` by `fieldA11y` in field.ts, so two rows never collide as long as the caller derives the id from the row's current index.
 
-Keyboard and focus for the Add and Remove controls come from real `<button type="button">` elements, so the primitive needs no roving tabindex or custom key handling.
+Keyboard and focus for the Add and Remove controls come from real `<button type="button">` elements, so the primitive needs no roving tabindex or custom key handling. Moving focus after a change is the one thing it does itself: a removed row takes its focused Remove button with it, which would leave focus on `<body>`. The click handlers therefore queue a microtask that, once the caller's `onRemove`/`onAdd` has re-rendered, focuses the next row's Remove button (the previous row's after the last row, Add after the only row) or the new row's first control. Rows and buttons carry `data-field-array-*` attributes for this lookup, and only direct children of the fieldset are read, so a nested field array in a row is not matched.
 
 The primitive reuses the sibling `formClasses.button`, `buttonOutline`, `buttonGhost` and `label` token strings rather than defining new styling. The built-in copy defaults ('Add' and `Remove item N`) are calm, neutral and non-coercive, following the project taxonomy.
 

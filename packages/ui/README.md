@@ -780,7 +780,10 @@ handling of non-ISO strings is implementation-defined, so it produces silent wro
 out-of-`min`/`max` input all raise an inline `role="alert"` message (`[data-dp-error]`), set
 `aria-invalid="true"`, commit nothing, and **leave the typed text in the field** for the user to
 correct. The error is raised on commit (Enter, or leaving the field), never keystroke by keystroke,
-and is retracted as soon as the user resumes typing.
+and is retracted as soon as the user resumes typing. Enter inside a `<form>` commits in place and,
+once the text is accepted (or the field is empty or unchanged), submits the form with
+`requestSubmit()`, as Enter does in any other text field; a rejected entry keeps the form from
+submitting. The range fields do the same.
 
 **Typed text survives a re-render that did not change the value.** Re-assigning `configuration` with
 the same committed `value` (a store tick, a sibling field's edit, a locale refresh) keeps the
@@ -930,6 +933,21 @@ consumer's schema, and this attribute is the DOM's echo of it. **Authoring rule:
 known accessibility complaint, and `hint` is the persistent `aria-describedby`-wired channel that
 answers it. Documented, not enforced, matching the `invalid` + `errorMessage` pairing.
 
+**`required` is visible.** `required: true` on `input`, `textarea` and `input-otp` sets the native
+`required` attribute and adds an `aria-hidden` ` *` inside the `<label>` (the marker `field()` in
+`@statebloom/view/forms` renders), so sighted users see which fields are required before a failed
+submit. Assistive tech hears "required" from the control, not the asterisk. `checkbox` and `switch`
+take `required` too, and also `invalid` and `errorMessage`, which work as on `input`. Because their
+control is a `<button role="checkbox">` or `role="switch"`, which has no native `required`, the host
+reports `valueMissing` through `ElementInternals` while the control is off (`aria-required` is set on
+the control): `form.checkValidity()` is false, and a native submit is blocked and focuses it.
+
+**Text-entry controls are 16px below the `md` breakpoint.** iOS Safari zooms the page when a focused
+text field computes under 16px, so `input`, `input-otp`, `textarea`, the `date-picker` trigger and
+entry fields, `combobox`, and `formClasses.input`/`select`/`textarea` use `text-base md:text-sm`:
+16px on narrow viewports and 14px from `md` up. A `class` override that sets its own text size
+replaces the narrow-viewport size, so keep it at 16px or larger on touch devices.
+
 **There is no `autofocus` property; `focus()` works instead.** The host is a light-DOM element with
 no `tabindex`, so a bare `autofocus` attribute on it could never focus the inner control anyway (the
 platform's autofocus algorithm needs the attribute-carrying element to be focusable, and there is no
@@ -939,6 +957,18 @@ the classic WCAG 3.2.1 "On Focus" complaint. So the primitive overrides the inhe
 `HTMLElement.focus()` to delegate to its native `<input>` and leaves the _timing_ with the consumer,
 which is where a legitimate focus move (after a failed submit, on a deliberate step change)
 belongs.
+
+`focus()` is overridden the same way on `sb-textarea`, `sb-input-otp`, `sb-slider` (the first thumb),
+`sb-date-picker` (the text-entry input, or the trigger button without `textEntry`) and
+`sb-declarative-form` (the first enabled control). Clicking a slider's label, or a picker-only date
+picker's label, focuses that same target; a click on the label of a text-entry date picker already
+did, through `for`.
+
+**Adding or removing an addon keeps focus.** `prefixAddon` and `suffixAddon` render into slots of one
+template, so the `<input>` is the same node whether or not an addon is configured. A clear button
+that appears on the first keystroke, or an icon that comes and goes, no longer replaces the focused
+input and drops the caret. The wrapper `<div>` around the `<input>` is always present; without an
+addon it carries no classes and the `<input>` keeps its own border.
 
 **There is no id override, and callers should not need one.** The generated `sb-input-{n}` id is
 internal wiring for `<label for>` and `aria-describedby`. Pinning a caller-chosen id turns into a

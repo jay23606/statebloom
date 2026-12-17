@@ -117,3 +117,107 @@ describe('fieldArray — keyed rows', () => {
     expect(onRemove).toHaveBeenCalledWith(0);
   });
 });
+
+describe('fieldArray — focus follows the list', () => {
+  /** A list the test owns: `onAdd`/`onRemove` change it and redraw, as a form's `updateDraft` does. */
+  function mountList(initial: readonly Collaborator[], keyed: boolean) {
+    const container = mountContainer();
+    let items = initial;
+    let added = 0;
+    const draw = (): void => {
+      render(
+        fieldArray<Collaborator>({
+          items,
+          ...(keyed ? { key: (item: Collaborator) => item.id } : {}),
+          legend: 'Collaborators',
+          onAdd: () => {
+            added += 1;
+            items = [...items, { id: `new-${added}`, name: `New ${added}` }];
+            draw();
+          },
+          onRemove: (index) => {
+            items = items.filter((_item, i) => i !== index);
+            draw();
+          },
+          renderItem: (item) =>
+            html`<label
+              >${item.name}<input name=${`name-${item.id}`} .value=${item.name}
+            /></label>`,
+        }),
+        container
+      );
+    };
+    draw();
+    const removeButtons = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-field-array-remove]'),
+    ];
+    const addButton = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>('[data-field-array-add]')!;
+    return { addButton, container, removeButtons };
+  }
+
+  const settle = (): Promise<void> => Promise.resolve();
+
+  it.each([true, false])(
+    'Remove moves focus to the next row’s Remove button (keyed: %s)',
+    async (keyed) => {
+      const { removeButtons } = mountList([alice, bob, { id: 'cy', name: 'Cy' }], keyed);
+      removeButtons()[1]!.focus();
+      removeButtons()[1]!.click();
+      await settle();
+      const buttons = removeButtons();
+      expect(buttons).toHaveLength(2);
+      expect(document.activeElement).toBe(buttons[1]);
+      expect(buttons[1]!.closest('[data-field-array-row]')!.textContent).toContain('Cy');
+    }
+  );
+
+  it.each([true, false])(
+    'removing the last row focuses the new last row’s Remove button (keyed: %s)',
+    async (keyed) => {
+      const { removeButtons } = mountList([alice, bob], keyed);
+      removeButtons()[1]!.focus();
+      removeButtons()[1]!.click();
+      await settle();
+      expect(document.activeElement).toBe(removeButtons()[0]);
+    }
+  );
+
+  it('removing the only row focuses Add', async () => {
+    const { addButton, removeButtons } = mountList([alice], true);
+    removeButtons()[0]!.focus();
+    removeButtons()[0]!.click();
+    await settle();
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it('Add focuses the first control of the new row', async () => {
+    const { addButton, container } = mountList([alice], true);
+    addButton().focus();
+    addButton().click();
+    await settle();
+    const rows = container.querySelectorAll('[data-field-array-row]');
+    expect(rows).toHaveLength(2);
+    expect(document.activeElement).toBe(rows[1]!.querySelector('input'));
+  });
+
+  it('Add leaves focus alone when the caller did not append a row', async () => {
+    const container = mountContainer();
+    render(
+      fieldArray<Collaborator>({
+        items: [alice],
+        key: (item) => item.id,
+        legend: 'Collaborators',
+        onAdd: () => {},
+        onRemove: () => {},
+        renderItem: (item) => html`<input name=${item.id} />`,
+      }),
+      container
+    );
+    const add = container.querySelector<HTMLButtonElement>('[data-field-array-add]')!;
+    add.focus();
+    add.click();
+    await settle();
+    expect(document.activeElement).toBe(add);
+  });
+});

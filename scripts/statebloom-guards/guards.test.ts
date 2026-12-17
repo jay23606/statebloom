@@ -237,13 +237,41 @@ describe('aria-invalid-styling', () => {
     expect(result.out).toContain('found 1 data-invalid styling seam');
   });
 
+  it('passes comments that name a selector, in TypeScript and in multi-line CSS comments', () => {
+    const result = guard('aria-invalid-styling', [
+      '--root',
+      fixture({
+        ...ok,
+        'packages/ui/variants.css':
+          '/* never styled off [aria-invalid]\n   nor .x[aria-invalid="true"] { }\n*/\n.y { color: red; }\n',
+        'packages/ui/src/b.ts':
+          '/**\n * Do not write [&[aria-invalid=true]]:border-destructive.\n */\nexport const b = 1;\n',
+      }),
+    ]);
+    expect(result.status).toBe(0);
+  });
+
+  // Both spellings, in TypeScript and in the real stylesheets under `packages/ui`.
   it.each([
     ['packages/view/src/x.ts', "export const c = 'aria-[invalid=true]:border-destructive';\n"],
+    ['packages/ui/src/x.ts', "export const c = '[&[aria-invalid=true]]:border-destructive';\n"],
+    ['packages/ui/src/x.ts', "export const c = 'has-[[aria-invalid]]:ring-1';\n"],
     ['packages/ui/src/x.css', '.f[aria-invalid="true"] { outline: 1px dashed; }\n'],
+    ['packages/ui/variants.css', '.f[aria-invalid="true"] { outline: 1px dashed; }\n'],
+    [
+      'packages/ui/tokens.css',
+      ':root {\n  --x: 1;\n}\n.f[aria-invalid] { outline: 1px dashed; }\n',
+    ],
+    ['packages/ui/styles.css', '.f:has([aria-invalid="true"]) { outline: 1px dashed; }\n'],
+    ['packages/ui/themes/catppuccin.css', '.f[aria-invalid="true"] { outline: 1px dashed; }\n'],
+    ['packages/ui/variants.css', '.f { color: red; }\n/* ok */ .f[aria-invalid] { outline: 0; }\n'],
+    ['packages/ui/variants.css', '*[aria-invalid] { outline: 1px dashed; }\n'],
+    ['packages/ui/src/x.css', '* [aria-invalid] { outline: 1px dashed; }\n'],
+    ['packages/ui/src/x.ts', '*[aria-invalid] { outline: 1px dashed; }\nexport const c = 1;\n'],
   ])('fails on aria-invalid used as a style in %s', (rel, content) => {
     const result = guard('aria-invalid-styling', ['--root', fixture({ ...ok, [rel]: content })]);
     expect(result.status).toBe(1);
-    expect(result.out).toContain(`${rel}:1`);
+    expect(result.out).toContain(`FAIL ${rel}:`);
   });
 });
 

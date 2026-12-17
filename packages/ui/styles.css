@@ -532,6 +532,9 @@
   .basis-64 {
     flex-basis: calc(var(--spacing) * 64);
   }
+  .basis-full {
+    flex-basis: 100%;
+  }
   .border-collapse {
     border-collapse: collapse;
   }
@@ -2050,6 +2053,13 @@
   .data-\[state\=unchecked\]\:bg-surface[data-state='unchecked'] {
     background-color: var(--surface);
   }
+  .data-\[invalid\]\:data-\[state\=unchecked\]\:border-2[data-invalid][data-state='unchecked'] {
+    border-style: var(--tw-border-style);
+    border-width: 2px;
+  }
+  .data-\[invalid\]\:data-\[state\=unchecked\]\:border-destructive[data-invalid][data-state='unchecked'] {
+    border-color: var(--danger-strong);
+  }
   .data-\[today\]\:border[data-today] {
     border-style: var(--tw-border-style);
     border-width: 1px;
@@ -2068,6 +2078,12 @@
     .motion-reduce\:after\:transition-none::after {
       content: var(--tw-content);
       transition-property: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .md\:text-sm {
+      font-size: var(--text-sm);
+      line-height: var(--tw-leading, var(--text-sm--line-height));
     }
   }
   @container (width >= 26rem) {
@@ -2317,6 +2333,10 @@
     }
     .forced-colors\:data-\[state\=on\]\:bg-\[Highlight\][data-state='on'] {
       background-color: Highlight;
+    }
+    .forced-colors\:data-\[invalid\]\:data-\[state\=unchecked\]\:border-dashed[data-invalid][data-state='unchecked'] {
+      --tw-border-style: dashed;
+      border-style: dashed;
     }
   }
   .state-open\:ring-focus:state(open) {

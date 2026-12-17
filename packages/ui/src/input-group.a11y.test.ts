@@ -56,27 +56,61 @@ function actionAddon(onClick: () => void): InputAddon {
 }
 
 describe('InputElement addons', () => {
-  // The safety property: configuring neither addon renders the plain input markup.
-  // `input.a11y.test.ts` covers that markup, and `template()`'s no-addon branch is an early return
-  // of it (see that method's own comment). These are the structural assertions a unit test can make
-  // on top of that.
+  // The safety property: configuring neither addon renders the plain input look. `input.a11y.test.ts`
+  // covers that markup. `template()` renders one template for both shapes, so the wrapper `<div>` is
+  // always there, and these are the structural assertions a unit test can make on top of that.
   describe('safety property — no addon configured', () => {
     // `exactOptionalPropertyTypes` means a real caller cannot construct `{ prefixAddon: undefined }`
-    // against `InputConfiguration`: omitting the key is the only way to reach the no-addon branch, so
+    // against `InputConfiguration`: omitting the key is the only way to reach the no-addon shape, so
     // the safety property collapses to one case, asserted directly against the exact literal class
     // string `inputBase` (input.ts) produces.
-    it('renders the exact plain-input class string on a plain <input> — no wrapper, no addon classes', () => {
+    it('renders the exact plain-input class string on the <input> — no addon classes', () => {
       const el = mount();
       const input = inputOf(el);
       expect(input.getAttribute('class')).toBe(
-        'flex w-full rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 h-10 px-3 py-2 text-sm border-border-control'
+        'flex w-full rounded-control border bg-surface text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 h-10 px-3 py-2 text-base md:text-sm border-border-control'
       );
     });
 
-    it('introduces NO wrapper element — <input> is a direct child of the host', () => {
+    it('wraps the <input> in a plain, unstyled <div> that carries no segment classes', () => {
       const el = mount();
-      expect(el.querySelector(':scope > input')).not.toBeNull();
-      expect(el.querySelector('div')).toBeNull();
+      const wrapper = inputOf(el).parentElement!;
+      expect(wrapper.tagName).toBe('DIV');
+      expect(wrapper.parentElement).toBe(el);
+      expect(wrapper.hasAttribute('class')).toBe(false);
+    });
+  });
+
+  describe('the <input> node is stable across addon changes', () => {
+    it('keeps the same <input> node when an addon is added, changed and removed', () => {
+      const el = mount();
+      const input = inputOf(el);
+      const configure = (config: Partial<InputConfiguration>): void => {
+        el.configuration = { label: 'Full name', ...config };
+      };
+      configure({ suffixAddon: currencyText });
+      expect(inputOf(el)).toBe(input);
+      configure({ prefixAddon: decorativeIcon, suffixAddon: protocolText });
+      expect(inputOf(el)).toBe(input);
+      configure({});
+      expect(inputOf(el)).toBe(input);
+    });
+
+    it('keeps focus, the caret and the typed value when a clear button appears on the first keystroke', () => {
+      const el = mount();
+      const input = inputOf(el);
+      input.focus();
+      input.value = 'abc';
+      input.setSelectionRange(2, 2);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      el.configuration = {
+        label: 'Full name',
+        suffixAddon: actionAddon(() => undefined),
+      };
+      expect(inputOf(el)).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('abc');
+      expect(input.selectionStart).toBe(2);
     });
   });
 
