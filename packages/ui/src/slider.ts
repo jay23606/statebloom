@@ -220,6 +220,12 @@ let sliderSeq = 0;
 // No `@customElement` JSDoc tag here: this class is framework-neutral (the host supplies the tag
 // string at runtime via `defineSlider(tag)`, and a consumer can register it under any tag). A host
 // that wants lit-analyzer recognition annotates its own registration.
+/**
+ * The slider custom element (`<sb-slider>`): one focusable thumb with a numeric `value`, or two
+ * thumbs with a `[lower, upper]` range. It takes a {@link SliderConfiguration} through its
+ * `configuration` property, is form-associated, and handles arrow, Page Up/Down, Home and End keys
+ * and pointer dragging.
+ */
 export class SliderElement extends HTMLElementBase {
   /** Participates in native forms; see {@link SliderElement.formResetCallback}. */
   public static readonly formAssociated = true;

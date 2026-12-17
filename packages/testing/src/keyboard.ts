@@ -39,6 +39,7 @@ export interface FocusStop {
   readonly selector: string;
 }
 
+/** The kind of a {@link TabWalkProblem}; each member's own comment says what it reports. */
 export type TabWalkProblemKind =
   /** The stop shows no visible change when focused (or, with `indicator: 'outline'`, no outline). */
   | 'indicator'
@@ -53,6 +54,7 @@ export type TabWalkProblemKind =
   /** `maxStops` presses did not reach the end of the page. */
   | 'limit';
 
+/** One problem {@link tabWalk} found: its kind, a message and the stop it is about. */
 export interface TabWalkProblem {
   readonly kind: TabWalkProblemKind;
   readonly message: string;
@@ -60,12 +62,14 @@ export interface TabWalkProblem {
   readonly stop: FocusStop | null;
 }
 
+/** What {@link tabWalk} returns: every stop in Tab order and the problems found along the way. */
 export interface TabWalkResult {
   readonly problems: readonly TabWalkProblem[];
   /** Every stop in Tab order, each element once. */
   readonly stops: readonly FocusStop[];
 }
 
+/** Options of {@link tabWalk} and {@link expectTabWalk}. */
 export interface TabWalkOptions {
   /** A CSS selector; each stop's `group` is the `id` of its closest ancestor matching it. */
   readonly group?: string;
@@ -80,6 +84,7 @@ export interface TabWalkOptions {
   readonly maxStops?: number;
 }
 
+/** Options of {@link expectFocusContained}. */
 export interface FocusContainmentOptions {
   /** The key to press: `'Tab'` (default) or `'Shift+Tab'`. */
   readonly key?: string;

@@ -2,9 +2,17 @@ import type { Dispose } from '@statebloom/view';
 import type { z } from 'zod';
 import { joinPaths } from './location.js';
 
-// A layout/parent mount: returns its teardown plus the outlet element its child mounts into.
+/**
+ * The `layout` function of a {@link RouteObject}: it renders into `container` and returns its
+ * teardown together with the `outlet` element where the child route mounts.
+ */
 export type MountLayout = (container: HTMLElement) => { dispose: Dispose; outlet: HTMLElement };
 
+/**
+ * One entry of a route table: a `path` (or `index: true`), what to render (`mount` for a leaf, or
+ * `layout` for a parent whose `children` mount into its outlet), an optional `paramsSchema` and
+ * the host-owned `deps` keys. `TDepKey` is the union of dependency keys the host injects.
+ */
 export interface RouteObject<TDepKey extends string = string> {
   children?: RouteObject<TDepKey>[];
   /**
@@ -47,6 +55,11 @@ export interface RouteObject<TDepKey extends string = string> {
   path?: string;
 }
 
+/**
+ * One matched route in a branch, from {@link matchRoutes}: the route object, the params captured so
+ * far (this route's and every ancestor's), the pathname matched through this route, and
+ * `pathnameBase`, that pathname without a trailing `*` remainder.
+ */
 export interface RouteMatch<TDepKey extends string = string> {
   params: Readonly<Record<string, string>>;
   pathname: string;
@@ -210,6 +223,12 @@ function staticSegmentSource(seg: string): string {
   return variants.length === 1 ? escapeRegExp(seg) : `(?:${variants.map(escapeRegExp).join('|')})`;
 }
 
+/**
+ * Compile a route `path` into a case-insensitive regular expression and the names of the params it
+ * captures (`:name` segments, and `*` for a remainder). With `end` set the expression matches the
+ * whole pathname, allowing a trailing slash; without it, it matches a prefix that ends at a segment
+ * boundary.
+ */
 export function compilePath(path: string, end: boolean): { paramNames: string[]; regex: RegExp } {
   const paramNames: string[] = [];
   let source = '^';
@@ -244,6 +263,10 @@ interface PathMatch {
   pathnameBase: string;
 }
 
+/**
+ * Match one route `path` against `pathname`. Returns the decoded params, the matched pathname and
+ * its `pathnameBase`, or `null` when the path does not match. `end` is as for {@link compilePath}.
+ */
 export function matchPath(path: string, end: boolean, pathname: string): PathMatch | null {
   return execCompiled(compilePath(path, end), pathname);
 }
@@ -336,6 +359,12 @@ function branchesFor<TDepKey extends string>(
   return branches;
 }
 
+/**
+ * Match `pathname` against a route table. Returns the chain of matches from the outermost layout
+ * to the leaf, or `null` when no branch matches or a route's `paramsSchema` rejects its params.
+ * Branches are tried in rank order and the first match wins. The compiled table is cached by array
+ * identity, so keep one array per router and do not change it after the first match.
+ */
 export function matchRoutes<TDepKey extends string = string>(
   routes: readonly RouteObject<TDepKey>[],
   pathname: string

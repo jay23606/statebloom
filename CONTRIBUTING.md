@@ -310,6 +310,37 @@ A package that bundles generated docs (`API.md`, `help-exports.json`) refuses to
 Every package under `packages/` is in `PUBLIC_PACKAGES`, after each workspace package it depends on.
 `pnpm test:guards` fails until a new package is added there in that order.
 
+## The API reference
+
+`site/scripts/gen-api-reference.mjs` (`npm run gen:api` in `site/`, and part of `pnpm gen:docs`)
+writes the API pages under `site/src/pages/api/`, a copy of the export reference at
+`packages/<pkg>/API.md` for the packages whose tarball ships one, and
+`packages/view/help-exports.json`, the index `statebloom-help` reads. None of them is committed or
+edited by hand. The site's API Reference index (`site/src/pages/api-reference.astro`) has one line
+per package.
+
+- A package's page is its exports first, under a link to its README. The README text is not copied
+  into the page. Signatures, generics, option fields and return types are read off the compiled
+  declarations by the TypeScript compiler API, so a page cannot drift from the package.
+- An entry point whose exports fit about 4,300 words is one page, at `/api/<package>/` (a package's
+  root) or `/api/<package>/<subpath>/`. A longer one becomes an index at that route, listing every
+  export with a link to its entry, and one page per export kind below it (`functions`, `classes`,
+  `types`, `constants`). A kind that is still too long is split by the source file that defines each
+  export, at `/api/<package>/<kind>/<file>/`, so an export keeps its URL unless it moves to another
+  file; `statebloom-help` prints these URLs from an installed version. No API page may be longer
+  than 5,000 words: `gen:api` fails and names the page (split that source file), and
+  `pnpm run check:docs-site-build-output` checks the built pages again.
+- `PACKAGES` lists the packages with a page and `SUBPATHS` the entry points beyond a package's root.
+  `@statebloom/view/bundle` has none on purpose. `create-statebloom` and `statebloom-lint-preset`
+  have no page; the index says why.
+- Every export of a covered entry point needs a doc comment: JSDoc on its declaration, the
+  barrel's one-line comment on the re-export, or, for the interactive-primitive files listed in
+  `AC4_PRIMARY_EXPORTS`, the module-header comment. A relative link in a copied document that
+  resolves to no file in the repository also fails the run. The only exemption is an entry in
+  `KNOWN_UNDOCUMENTED_EXPORTS`, which should stay empty.
+- `statebloom-help` prints each export's link from `help-exports.json`, so a link follows an export
+  to the page it moves to when the pages are regenerated.
+
 ## Deploying the docs
 
 The docs site (`site/`) is served by the Cloudflare Pages project `statebloom-docs` at

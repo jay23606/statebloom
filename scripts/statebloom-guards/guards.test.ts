@@ -472,9 +472,16 @@ describe('docs-site-build-output', () => {
     'tutorial',
     'tokens',
     'override-contract',
+    'api/view',
     'api/local-first',
     'api/boundaries',
-    'api/view',
+    'api/core',
+    'api/observe',
+    'api/router',
+    'api/ui',
+    'api/testing',
+    'api/devtools',
+    'api/vite-hmr',
   ];
   const CSP =
     "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'";
@@ -502,6 +509,7 @@ describe('docs-site-build-output', () => {
           'api/view/table',
           'api/view/view',
           'api/view/virtual-list',
+          'api/ui/forms',
         ].map((s) => `${s}.md`),
       ]
         .map((f) => [`site/dist/${f}`, 'content\n'])
@@ -689,6 +697,21 @@ describe('docs-site-build-output', () => {
         fixture({ ...built(), 'site/dist/api/view.md': '' }),
       ]).status
     ).toBe(1);
+  });
+
+  it('fails an API page over 5,000 words, including one an index splits into', () => {
+    const words = (n: number) => `${'word '.repeat(n)}\n`;
+    const atLimit = guard('docs-site-build-output', [
+      '--root',
+      fixture({ ...built(), 'site/dist/api/view/functions-1.md': words(5000) }),
+    ]);
+    expect(atLimit.status).toBe(0);
+    const over = guard('docs-site-build-output', [
+      '--root',
+      fixture({ ...built(), 'site/dist/api/view/functions-1.md': words(5001) }),
+    ]);
+    expect(over.status).toBe(1);
+    expect(over.out).toContain('api/view/functions-1.md: 5001 words');
   });
 
   it.each(['tokens', 'override-contract'])(

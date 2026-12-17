@@ -1,23 +1,35 @@
 #!/usr/bin/env node
 // gen-api-reference.mjs
 //
-// Renders the site's generated doc pages: the API reference (src/pages/api/<pkg>.md, one per package
-// in `PACKAGES`, plus src/pages/api/<pkg>/<subpath>.md for @statebloom/view's `RUNTIME_SUBPATHS`),
-// a copy of each package page at packages/<pkg>/API.md, and the tutorial (src/pages/tutorial.md,
-// from guides/one_spectrum_tutorial.md). Each package page is that package's README,
-// copied verbatim with relative links rewritten, plus a "Public exports" table extracted by a real
-// type checker (`lib/ts-extract.mjs`; see its header). Background: site/README.md, "How the API
-// reference is generated".
+// Renders the site's generated doc pages: the API reference (src/pages/api/**, for each package in
+// `PACKAGES` and each entry in `SUBPATHS`) and the tutorial (src/pages/tutorial.md, from
+// guides/one_spectrum_tutorial.md). A reference page is the exports first, extracted by a real type
+// checker (`lib/ts-extract.mjs`; see its header), under a one-line link to the package README: the
+// README prose is not copied into the page. Background: site/README.md, "How the API reference is
+// generated".
 //
-// It also writes packages/view/help-exports.json, the export index `statebloom-help` (shipped in the
-// @statebloom/view tarball) reads offline: one record per export of each package entry point and
-// view subpath, with kind, signature, first doc paragraph and the link to its API reference entry.
+// Page layout. An entry point (a package's `src/index.ts`, or a subpath of `SUBPATHS`) is one page
+// at `/api/<pkg>/` (or `/api/<pkg>/<subpath>/`) when its entries fit `PAGE_WORD_BUDGET` words. When
+// they do not, that route becomes an index that lists every export with a link to its entry, and
+// the entries move to one page per export kind below it (`functions`, `classes`, `types`,
+// `constants`). A kind that is still too long is split by the source file that defines each export
+// (`functions/define-view`). A page name never depends on the other exports, so an export keeps its
+// URL unless it moves kind or file, which matters because `statebloom-help` prints these URLs from
+// an installed version. No generated API page may exceed `MAX_PAGE_WORDS` words; the run fails and
+// lists the pages that do (the remedy is to split the source file).
+//
+// It also writes packages/<pkg>/API.md for each package in `TARBALL_API_MD`, the whole root export
+// reference in one file for that package's tarball, and packages/view/help-exports.json, the export
+// index `statebloom-help` (shipped in the @statebloom/view tarball) reads offline: one record per
+// export of each package entry point, with kind, signature, first doc paragraph and the link to its
+// API reference entry.
 //
 // Usage: `npm run gen:api` (in `site/`), then `npx astro build`. A build-time step, like
 // sync-gallery.mjs: all output is generated and gitignored, never committed or edited by hand.
-// Exit: 0 on success; 1 on any failure, with every `missingDocs` and `brokenLinks` entry listed.
+// Exit: 0 on success; 1 on any failure, with every `missingDocs`, `brokenLinks` and over-long page
+// listed.
 //
-// Rules (also stated for readers in src/pages/api-reference.astro):
+// Rules (also stated for readers in CONTRIBUTING.md, "The API reference"):
 //   - Every exported symbol in a covered barrel/subpath resolves a non-empty doc comment from
 //     (a) JSDoc on its own declaration, (b) the barrel's one-line comment on the re-export, or
 //     (c) only for files in `AC4_PRIMARY_EXPORTS`, the module-header prose rendered inline for that
@@ -43,38 +55,69 @@ const OUT_DIR = path.join(SITE_ROOT, 'src', 'pages', 'api');
 const TUTORIAL_SRC_REPO_RELATIVE = 'guides/one_spectrum_tutorial.md';
 const TUTORIAL_OUT = path.join(SITE_ROOT, 'src', 'pages', 'tutorial.md');
 
-// Directory names under packages/; each directory matches its package's npm name. Used for all
-// filesystem/route lookups below.
-const KNOWN_PACKAGE_PAGES = new Set(['view', 'local-first', 'boundaries', 'core', 'observe']);
+// Directory names under packages/; each directory is `@statebloom/<name>`. Every package here gets an
+// API page. `create-statebloom` (a scaffolder with no importable API) and `statebloom-lint-preset`
+// (an ESLint configuration) are not listed: they export no runtime or type surface to document, and
+// the API index says so.
+const PACKAGES = [
+  'view',
+  'local-first',
+  'boundaries',
+  'core',
+  'observe',
+  'router',
+  'ui',
+  'testing',
+  'devtools',
+  'vite-hmr',
+];
 
-const PACKAGES = ['view', 'local-first', 'boundaries', 'core', 'observe'];
+// The packages whose tarball carries API.md (their `package.json` `files` lists it, and
+// `scripts/lib/statebloom-generated.mjs` and `scripts/statebloom-pack-check.mjs` check it).
+const TARBALL_API_MD = new Set(['view', 'local-first', 'boundaries', 'core', 'observe']);
 
-// Published npm package name per directory, used only for reader-facing text
-// (frontmatter title/description); routes and file paths stay directory-based above.
-const NPM_PACKAGE_NAME = {
-  view: '@statebloom/view',
-  'local-first': '@statebloom/local-first',
-  boundaries: '@statebloom/boundaries',
-  core: '@statebloom/core',
-  observe: '@statebloom/observe',
+/** The published npm name of a package directory under packages/. */
+const npmNameOf = (pkg) => `@statebloom/${pkg}`;
+
+// Adopter-facing subpath entry points beyond a package's root, from that package's `package.json`
+// `exports` map (not README prose, which only names them). `@statebloom/view/bundle` is excluded: its
+// README calls it "discouraged... not for production", so this reference does not present it as a
+// first-class entry point. `@statebloom/ui/*` (any built module) and `@statebloom/testing/setup` (a
+// module with side effects and no exports of its own to list) have no page of their own.
+const SUBPATHS = {
+  view: [
+    { entryRelative: 'src/view.ts', slug: 'view', summary: 'The lean authoring path: `defineView`, `signal`/`computed`/`effect`, the templating surface and the small helpers, without `AnchorController`, `AnimationController` or their packages.' },
+    { entryRelative: 'src/signals.ts', slug: 'signals', summary: 'The reactivity core alone — `signal`/`computed`/`effect`/`batch`/`untrack`/`on` — for a consumer that wants reactivity without the renderer.' },
+    { entryRelative: 'src/latency-budget.ts', slug: 'latency-budget', summary: 'The `measureBudget`/`assertWithinBudget` timing-budget gate, standalone and engine-free.' },
+    { entryRelative: 'src/forms/index.ts', slug: 'forms', summary: 'The day-one form primitives — `field`/`fieldA11y`, `fieldArray`, `formErrorSummary`, `FormAssociatedElement`, `DeclarativeFormElement`.' },
+    { entryRelative: 'src/virtual-list.ts', slug: 'virtual-list', summary: 'The `createVirtualList` renderer and its types, without the rest of the root barrel.' },
+    { entryRelative: 'src/table-entry.ts', slug: 'table', summary: 'The headless `createTable` and its opt-in `applyTableQuery` row model.' },
+    { entryRelative: 'src/context.ts', slug: 'context', summary: 'The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`.' },
+    { entryRelative: 'src/announcer.ts', slug: 'announcer', summary: 'The screen-reader announcer: `announce`, `teardownAnnouncer` and their options and timing constants.' },
+    { entryRelative: 'src/anchor-controller.ts', slug: 'anchor', summary: 'Anchored positioning on its own: `AnchorController`, its engine and options, and `Placement`.' },
+    { entryRelative: 'src/overlays/index.ts', slug: 'overlays', summary: 'The headless overlay shells — `OverlayElement`, `PopoverElement`, `TooltipElement`, `MenuElement`, `ToasterElement`, `ComboboxElement`, `SelectElement`.' },
+  ],
+  ui: [
+    { entryRelative: 'src/forms/index.ts', slug: 'forms', summary: 'The schema-driven form composer: `DeclarativeFormElement`, `defineDeclarativeForm` and their configuration types. Separate from the root so a form that renders the input primitives sits above them.' },
+  ],
 };
 
-// @statebloom/view's adopter-facing subpaths (packages/view/package.json's `exports` map, not the
-// README prose, which only names them). `/bundle` is excluded: the package's own README calls it
-// "discouraged... not for production", so this reference does not present it as a first-class entry
-// point.
-const RUNTIME_SUBPATHS = [
-  { entryRelative: 'src/view.ts', slug: 'view', summary: 'The lean authoring path: `defineView`, `signal`/`computed`/`effect`, the templating surface and the small helpers, without `AnchorController`, `AnimationController` or their packages.' },
-  { entryRelative: 'src/signals.ts', slug: 'signals', summary: 'The reactivity core alone — `signal`/`computed`/`effect`/`batch`/`untrack`/`on` — for a consumer that wants reactivity without the renderer.' },
-  { entryRelative: 'src/latency-budget.ts', slug: 'latency-budget', summary: 'The `measureBudget`/`assertWithinBudget` timing-budget gate, standalone and engine-free.' },
-  { entryRelative: 'src/forms/index.ts', slug: 'forms', summary: 'The day-one form primitives — `field`/`fieldA11y`, `fieldArray`, `formErrorSummary`, `FormAssociatedElement`, `DeclarativeFormElement`.' },
-  { entryRelative: 'src/virtual-list.ts', slug: 'virtual-list', summary: 'The `createVirtualList` renderer and its types, without the rest of the root barrel.' },
-  { entryRelative: 'src/table-entry.ts', slug: 'table', summary: 'The headless `createTable` and its opt-in `applyTableQuery` row model.' },
-  { entryRelative: 'src/context.ts', slug: 'context', summary: 'The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`.' },
-  { entryRelative: 'src/announcer.ts', slug: 'announcer', summary: 'The screen-reader announcer: `announce`, `teardownAnnouncer` and their options and timing constants.' },
-  { entryRelative: 'src/anchor-controller.ts', slug: 'anchor', summary: 'Anchored positioning on its own: `AnchorController`, its engine and options, and `Placement`.' },
-  { entryRelative: 'src/overlays/index.ts', slug: 'overlays', summary: 'The headless overlay shells — `OverlayElement`, `PopoverElement`, `TooltipElement`, `MenuElement`, `ToasterElement`, `ComboboxElement`, `SelectElement`.' },
+// A page holds at most this many estimated words of export entries; an entry point over it is split
+// by kind. The limit is below `MAX_PAGE_WORDS` to leave room for a page's heading and intro.
+const PAGE_WORD_BUDGET = 4300;
+
+// No generated API page may be longer than this (words in the written file, frontmatter included).
+const MAX_PAGE_WORDS = 5000;
+
+// How a split entry point groups its exports into pages, in page order.
+const KIND_GROUPS = [
+  { kinds: ['function'], label: 'Functions', slug: 'functions' },
+  { kinds: ['class'], label: 'Classes', slug: 'classes' },
+  { kinds: ['interface', 'type'], label: 'Types', slug: 'types' },
+  { kinds: ['const'], label: 'Constants', slug: 'constants' },
+  { kinds: ['unresolved'], label: 'Other exports', slug: 'other' },
 ];
+
 
 // The interactive primitives whose own module-header comment carries the WAI-ARIA
 // role/keyboard-model/focus-behaviour prose no per-symbol JSDoc captures. Keyed by the file's path
@@ -119,14 +162,14 @@ function githubHeadingSlug(heading) {
     .replace(/ /g, '-');
 }
 
-// ── Relative link rewriting (shared: README pages + the tutorial page) ──────
+// ── Relative link rewriting (the tutorial page) ──────────────────────────────
 
 /**
  * Rewrite a doc's relative markdown links so nothing 404s once the doc is copied onto the site.
  * `baseDir` is the source file's own directory, given repo-root-relative in POSIX form (e.g.
  * `'packages/view'` for a package README, `'guides'` for the tutorial doc). Every
  * relative link in `markdown` is resolved against it to get a repo-relative target, then mapped to
- * either an in-site route (a package API page) or a GitHub URL on `main`.
+ * a GitHub URL on `main` (or a site route for the two designer docs, in gen-designer-docs.mjs).
  *
  * Absolute URLs, in-page anchors (`#...`), and site-root-relative links (`/...`) pass through
  * untouched. Everything else is assumed to be a real in-repo relative path. Resolving it against
@@ -142,13 +185,6 @@ function rewriteRelativeLinks(markdown, baseDir) {
     const hashSuffix = hash ? `#${hash}` : '';
 
     const resolved = path.posix.normalize(path.posix.join(baseDir, pathPart)).replace(/\/$/, '');
-
-    // A link to a published package (its README, or just the package directory) — send it to that
-    // package's own site page instead of GitHub, since we render it too.
-    const siblingPkg = resolved.match(/^packages\/([^/]+)(\/README\.md)?$/);
-    if (siblingPkg && KNOWN_PACKAGE_PAGES.has(siblingPkg[1])) {
-      return `[${text}](/api/${siblingPkg[1]}/${hashSuffix})`;
-    }
 
     if (!existsSync(path.join(REPO_ROOT, resolved))) {
       brokenLinks.push({ resolved, sourceContext: baseDir, text });
@@ -279,7 +315,7 @@ function renderEntry(entry, ctx) {
 
   // Doc-coverage check.
   const key = entry.sourceFile ? `${entry.sourceFile}#${entry.name}` : null;
-  if (!entry.docComment && ac4Name !== entry.name && !entry.isExternal) {
+  if (ctx.report && !entry.docComment && ac4Name !== entry.name && !entry.isExternal) {
     if (!key || !KNOWN_UNDOCUMENTED_EXPORTS.has(key)) {
       missingDocs.push({ file: ctx.pageLabel, key: key ?? entry.name, name: entry.name });
     }
@@ -288,14 +324,36 @@ function renderEntry(entry, ctx) {
   return out.join('\n');
 }
 
-function renderExportsSection(pageLabel, entries, examples, sourceRepoRelativeForLink) {
+/** Words as `wc -w` counts them: runs of non-whitespace characters. */
+function wordCount(text) {
+  return text.match(/\S+/g)?.length ?? 0;
+}
+
+/** Render-time state for one page (or for one throwaway estimate when `report` is false, so an
+ * estimate never records a missing doc comment). */
+function makeCtx(pageLabel, examples, report) {
   const ac4PrimaryByFile = new Map(
     [...AC4_PRIMARY_EXPORTS].map(([rel, name]) => [`packages/view/src/${rel}`, name])
   );
-  const ctx = { ac2Noted: new Set(), ac4PrimaryByFile, ac4Rendered: new Set(), examples, pageLabel };
+  return { ac2Noted: new Set(), ac4PrimaryByFile, ac4Rendered: new Set(), examples, pageLabel, report };
+}
 
-  const byKind = { class: 0, const: 0, function: 0, interface: 0, type: 0, unresolved: 0 };
+function renderExportsSection(pageLabel, entries, examples, sourceRepoRelativeForLink, { report = true } = {}) {
+  const ctx = makeCtx(pageLabel, examples, report);
+
+  const byKind = {};
   for (const e of entries) byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
+  const kindCounts = [
+    ['function', 'functions'],
+    ['class', 'classes'],
+    ['interface', 'interfaces'],
+    ['type', 'type aliases'],
+    ['const', 'consts'],
+    ['unresolved', 'unresolved'],
+  ]
+    .filter(([kind]) => byKind[kind] > 0)
+    .map(([kind, label]) => `${byKind[kind]} ${label}`)
+    .join(', ');
 
   const toc = entries
     .map((e) => `\`${e.name}\``)
@@ -310,9 +368,7 @@ function renderExportsSection(pageLabel, entries, examples, sourceRepoRelativeFo
       `by \`site/scripts/gen-api-reference.mjs\` (via a real TypeScript-Compiler-API type checker) ` +
       `on every site build — signatures, generics, option fields, and return types are read off the ` +
       `actual resolved declaration, never hand-transcribed, so this section cannot drift from the ` +
-      `package's real exports. ${entries.length} exports (${byKind.function} functions, ` +
-      `${byKind.class} classes, ${byKind.interface} interfaces, ${byKind.type} type aliases, ` +
-      `${byKind.const} consts).`,
+      `package's real exports. ${entries.length} exports (${kindCounts}).`,
     '',
     `_All exports on this page: ${toc}_`,
     '',
@@ -323,108 +379,288 @@ function renderExportsSection(pageLabel, entries, examples, sourceRepoRelativeFo
   ].join('\n');
 }
 
-// ── Markdown emission — package pages ────────────────────────────────────────
+// ── Page planning ────────────────────────────────────────────────────────────
 
-/** `depth` is how many directories `src/pages/api/...` this page lives under (2 for
- * `src/pages/api/<pkg>.md`, 3 for `src/pages/api/<pkg>/<subpath>.md`); it determines how many
- * `../` segments reach `src/layouts/` from wherever Astro resolves this file's own relative
- * frontmatter `layout` from. */
-function frontmatterFor(pkg, subtitle, depth = 2) {
-  const npmName = NPM_PACKAGE_NAME[pkg] ?? pkg;
-  const title = subtitle ? `${npmName}${subtitle} — API Reference` : `${npmName} — API Reference`;
-  const layoutPath = `${'../'.repeat(depth)}layouts/MarkdownDocsLayout.astro`;
-  return [
-    '---',
-    `layout: ${layoutPath}`,
-    `title: '${title}'`,
-    `description: 'Published-surface reference for ${npmName}${subtitle ?? ''}, generated from its real TypeScript declarations.'`,
-    '---',
-  ].join('\n');
+const byNameLowercase = (a, b) => {
+  const x = a.name.toLowerCase();
+  const y = b.name.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** The page-name slug of the module that defines `entry`: its path below `packages/<pkg>/src/`
+ * without the extension, `/` turned into `-` (`overlays/combobox.ts` -> `overlays-combobox`). */
+function moduleOf(pkg, entry) {
+  const file = entry.sourceFile ?? 'external';
+  const rel = file
+    .replace(new RegExp(`^packages/${pkg}/src/`), '')
+    .replace(/^packages\//, '')
+    .replace(/\.d\.ts$|\.[cm]?[jt]sx?$/, '');
+  return { file, slug: rel.replace(/[^A-Za-z0-9_]+/g, '-').replace(/^-|-$/g, '').toLowerCase() };
 }
 
-/** The tarball-bundled sibling of `src/pages/api/<pkg>.md`: same README + exports
- * content, no Astro frontmatter (meaningless outside this site), written to the package's own
- * directory so `pnpm pack` picks it up as an ordinary file. See site/README.md, "How the API reference is generated", for why
- * this script (not `statebloom-pack-check.mjs`) owns the write. */
-function writePackageApiMd(pkg, readmeRewritten, exportsSection) {
+/**
+ * How an entry point's exports divide into pages. Each item is a leaf page `{ entries, label,
+ * slug }` or a kind index `{ index: true, label, leaves, slug }`; `slug` is the path below the
+ * entry point's route. One leaf with a `null` slug when every entry fits `PAGE_WORD_BUDGET` (the
+ * entry point is a single page). Otherwise one page per export kind, sorted by name, at `<kind>`.
+ * A kind that alone is over the budget becomes an index at `<kind>` over one page per source module
+ * that defines its exports, at `<kind>/<module>`. A page name is the kind and, for a long kind, the
+ * defining module's file name: it does not depend on the other exports, so an export's page changes
+ * only when it moves to another kind or file (or its kind crosses the budget). A module whose
+ * exports alone are over the budget fails the run at the page-length check: split the module. An
+ * entry's size is its rendering on a page of its own, which counts the once-per-file notes every
+ * time, so it never underestimates the page it lands on.
+ */
+function planParts(pkg, entries, examples) {
+  const cost = new Map(
+    entries.map((e) => [e, wordCount(renderEntry(e, makeCtx('estimate', examples, false)))])
+  );
+  const wordsOf = (list) => list.reduce((n, e) => n + cost.get(e), 0);
+  if (wordsOf(entries) <= PAGE_WORD_BUDGET) return [{ entries, label: null, slug: null }];
+
+  const parts = [];
+  for (const group of KIND_GROUPS) {
+    const members = entries.filter((e) => group.kinds.includes(e.kind)).sort(byNameLowercase);
+    if (members.length === 0) continue;
+    if (wordsOf(members) <= PAGE_WORD_BUDGET) {
+      parts.push({ entries: members, label: group.label, slug: group.slug });
+      continue;
+    }
+    const modules = new Map();
+    for (const entry of members) {
+      const { file, slug } = moduleOf(pkg, entry);
+      const known = modules.get(slug);
+      if (known && known.file !== file) {
+        fail(`gen:api: ${known.file} and ${file} both map to the page name "${slug}" in ${pkg}`);
+      }
+      if (known) known.entries.push(entry);
+      else modules.set(slug, { entries: [entry], file, slug });
+    }
+    const leaves = [...modules.values()]
+      .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+      .map((m) => ({
+        entries: m.entries,
+        label: `${group.label} in \`${m.file.replace(/^packages\//, '')}\``,
+        slug: `${group.slug}/${m.slug}`,
+      }));
+    parts.push({ entries: members, index: true, label: group.label, leaves, slug: group.slug });
+  }
+  const placed = parts.reduce(
+    (n, part) => n + (part.index ? part.leaves : [part]).reduce((m, p) => m + p.entries.length, 0),
+    0
+  );
+  if (placed !== entries.length) {
+    const unknown = entries.filter((e) => !KIND_GROUPS.some((g) => g.kinds.includes(e.kind)));
+    fail(`gen:api: no page group for export kind of ${unknown.map((e) => `${e.name} (${e.kind})`).join(', ')}; add it to KIND_GROUPS`);
+  }
+  return parts;
+}
+
+// ── Markdown emission — API pages ────────────────────────────────────────────
+
+/** `depth` is how many directories up from the page file Astro resolves `src/layouts/`: the page
+ * file's path segments below `src/pages/` (`api/view.md` is 2, `api/view/signals.md` is 3). */
+function frontmatterFor(title, description, depth) {
+  const layoutPath = `${'../'.repeat(depth)}layouts/MarkdownDocsLayout.astro`;
+  return ['---', `layout: ${layoutPath}`, `title: '${title}'`, `description: '${description}'`, '---'].join('\n');
+}
+
+const usedPagePaths = new Set();
+// One record per page written: `{ exports, kind: 'index' | 'page', outPath, route, words }`.
+const pageLog = [];
+
+/** Write one generated page under `src/pages/api/` and record its size. `fileSegments` are the
+ * path segments below `api/`, without the extension. */
+function emitPage({ content, entries, fileSegments, kind, route }) {
+  const outPath = path.join(OUT_DIR, ...fileSegments) + '.md';
+  if (usedPagePaths.has(outPath)) {
+    fail(`gen:api: two API pages would be written to ${path.relative(SITE_ROOT, outPath)}`);
+  }
+  usedPagePaths.add(outPath);
+  mkdirSync(path.dirname(outPath), { recursive: true });
+  writeFileSync(outPath, content, 'utf8');
+  pageLog.push({ exports: entries.length, kind, outPath, route, words: wordCount(content) });
+  return outPath;
+}
+
+const readmeLink = (pkg) =>
+  sourceLink(`\`packages/${pkg}/README.md\``, `packages/${pkg}/README.md`);
+
+/** A list of a package's other entry points, for its root page. Empty for a package without any. */
+function entryPointsSection(pkg) {
+  const subpaths = SUBPATHS[pkg] ?? [];
+  if (subpaths.length === 0) return [];
+  return [
+    '## Other entry points',
+    '',
+    ...subpaths.map(
+      (s) => `- [\`${npmNameOf(pkg)}/${s.slug}\`](/api/${pkg}/${s.slug}/): ${s.summary}`
+    ),
+    '',
+  ];
+}
+
+/** A heading linking a page, then each of its exports' names linked to its entry on that page. */
+function pageListing(level, part, route) {
+  const pageRoute = `${route}${part.slug}/`;
+  return [
+    `${'#'.repeat(level)} [${part.label}](${pageRoute})`,
+    '',
+    part.entries
+      .map((e) => `[\`${e.name}\`](${pageRoute}#${githubHeadingSlug(e.name)})`)
+      .join(', '),
+    '',
+  ];
+}
+
+/** The listing of a split entry point (or of one long kind): every export's name linked to its entry
+ * on the page it is on. */
+function indexSection(count, parts, route, level = 3) {
+  const lines = [];
+  for (const part of parts) {
+    if (!part.index) {
+      lines.push(...pageListing(level, part, route));
+      continue;
+    }
+    lines.push(`${'#'.repeat(level)} [${part.label}](${route}${part.slug}/)`, '');
+    for (const leaf of part.leaves) lines.push(...pageListing(level + 1, leaf, route));
+  }
+  return [
+    '## Exports by page',
+    '',
+    `${count} exports, split by kind, and a long kind by source file, so that no page is long. Each name links to its entry.`,
+    '',
+    ...lines,
+  ];
+}
+
+/**
+ * Generate the API page, or index and pages, of one entry point: the package's `src/index.ts`
+ * (`subpath` null) or one of its `SUBPATHS`. Returns `{ entries, importPath, pages }` where `pages`
+ * are the pages that hold entries, each `{ entries, route }`, for the `statebloom-help` index.
+ */
+function generateReference(pkg, subpath, { checker, program }, examples) {
+  const npmName = npmNameOf(pkg);
+  const importPath = subpath ? `${npmName}/${subpath.slug}` : npmName;
+  const entryRelative = subpath ? subpath.entryRelative : 'src/index.ts';
+  const sourceRelative = `packages/${pkg}/${entryRelative}`;
+  const entries = extractExports(program, checker, path.join(PACKAGES_DIR, pkg, entryRelative), REPO_ROOT);
+  const baseSegments = subpath ? [pkg, subpath.slug] : [pkg];
+  const route = `/${['api', ...baseSegments].join('/')}/`;
+  const note = `> Generated by \`site/scripts/gen-api-reference.mjs\` from ${sourceLink(`\`${sourceRelative}\``, sourceRelative)} — do not edit this file directly, it is gitignored output.`;
+  const description = `Published-surface reference for ${importPath}, generated from its real TypeScript declarations.`;
+
+  const lead = subpath
+    ? [
+        subpath.summary,
+        '',
+        `See the full [\`${npmName}\` reference](/api/${pkg}/) for the rest of the package. This entry point is the subset importable from \`${importPath}\` directly.`,
+        '',
+      ]
+    : [
+        `Install, usage and design notes are in the package README, ${readmeLink(pkg)}. This reference covers the exports.`,
+        '',
+        ...entryPointsSection(pkg),
+      ];
+
+  const parts = planParts(pkg, entries, examples);
+  const pages = [];
+  const frontmatter = (title, segments) =>
+    frontmatterFor(`${title} — API Reference`, description, segments.length + 1);
+
+  if (parts.length === 1 && parts[0].slug === null) {
+    const content = [
+      frontmatter(importPath, baseSegments),
+      '',
+      note,
+      '',
+      `# \`${importPath}\``,
+      '',
+      ...lead,
+      renderExportsSection(`${pkg}${subpath ? `/${subpath.slug}` : ''}`, entries, examples, sourceRelative),
+      '',
+    ].join('\n');
+    emitPage({ content, entries, fileSegments: baseSegments, kind: 'page', route });
+    pages.push({ entries, route });
+    return { entries, importPath, pages };
+  }
+
+  const indexContent = [
+    frontmatter(importPath, baseSegments),
+    '',
+    note,
+    '',
+    `# \`${importPath}\``,
+    '',
+    ...lead,
+    ...indexSection(entries.length, parts, route),
+  ].join('\n');
+  emitPage({ content: indexContent, entries: [], fileSegments: baseSegments, kind: 'index', route });
+
+  const leafPage = (part) => {
+    const segments = [...baseSegments, ...part.slug.split('/')];
+    const pageRoute = `${route}${part.slug}/`;
+    const names = part.entries.map((e) => e.name);
+    const content = [
+      frontmatter(`${importPath} ${part.label.toLowerCase().replaceAll('`', '')}`, segments),
+      '',
+      note,
+      '',
+      `# \`${importPath}\`: ${part.label}`,
+      '',
+      `${part.entries.length} exports, \`${names[0]}\` to \`${names.at(-1)}\`. See the [\`${importPath}\` index](${route}) for every export.`,
+      '',
+      renderExportsSection(`${pkg}/${segments.slice(1).join('/')}`, part.entries, examples, sourceRelative),
+      '',
+    ].join('\n');
+    emitPage({ content, entries: part.entries, fileSegments: segments, kind: 'page', route: pageRoute });
+    pages.push({ entries: part.entries, route: pageRoute });
+  };
+  for (const part of parts) {
+    if (!part.index) {
+      leafPage(part);
+      continue;
+    }
+    // A long kind: an index of its source files, then one page per file.
+    const kindRoute = `${route}${part.slug}/`;
+    const kindSegments = [...baseSegments, part.slug];
+    const kindContent = [
+      frontmatter(`${importPath} ${part.label.toLowerCase()}`, kindSegments),
+      '',
+      note,
+      '',
+      `# \`${importPath}\`: ${part.label.toLowerCase()}`,
+      '',
+      `${part.entries.length} exports on ${part.leaves.length} pages, one per source file. See the [\`${importPath}\` index](${route}) for every export.`,
+      '',
+      ...indexSection(part.entries.length, part.leaves, route),
+    ].join('\n');
+    emitPage({ content: kindContent, entries: [], fileSegments: kindSegments, kind: 'index', route: kindRoute });
+    part.leaves.forEach(leafPage);
+  }
+  return { entries, importPath, pages };
+}
+
+/** The tarball-bundled export reference of a package in `TARBALL_API_MD`: every root export in one
+ * file, no Astro frontmatter (meaningless outside this site), written to the package's own directory
+ * so `pnpm pack` picks it up as an ordinary file. It is a file, not a page, so it is not split. The
+ * README sits beside it in the tarball. See site/README.md for why this script (not
+ * `statebloom-pack-check.mjs`) owns the write. */
+function writePackageApiMd(pkg, entries, examples) {
   const content = [
-    `# ${NPM_PACKAGE_NAME[pkg]} — API Reference`,
+    `# ${npmNameOf(pkg)} — API Reference`,
     '',
-    `> Generated by \`site/scripts/gen-api-reference.mjs\` from ${sourceLink(`\`packages/${pkg}/README.md\``, `packages/${pkg}/README.md`)} ` +
-      `and the package's real TypeScript declarations — do not edit this file directly, it is generated ` +
-      `(gitignored) output. Regenerate via \`cd site && npm install && npm run gen:api\`. The live ` +
-      `rendered version is at ${SITE_URL}/api/${pkg}/.`,
+    `> Generated by \`site/scripts/gen-api-reference.mjs\` from the package's real TypeScript declarations — ` +
+      `do not edit this file directly, it is generated (gitignored) output. Regenerate via ` +
+      `\`cd site && npm install && npm run gen:api\`. Install, usage and design notes are in this ` +
+      `package's \`README.md\`. The rendered version, split into pages, is at ${SITE_URL}/api/${pkg}/.`,
     '',
-    readmeRewritten.trimEnd(),
-    '',
-    exportsSection,
+    renderExportsSection(pkg, entries, examples, `packages/${pkg}/src/index.ts`, { report: false }),
   ].join('\n');
 
   const outPath = path.join(PACKAGES_DIR, pkg, 'API.md');
   writeFileSync(outPath, content, 'utf8');
   return outPath;
-}
-
-function generatePackagePage(pkg, examples) {
-  const readmePath = path.join(PACKAGES_DIR, pkg, 'README.md');
-  if (!existsSync(readmePath)) fail(`README not found: ${readmePath}`);
-  const readmeRaw = readFileSync(readmePath, 'utf8');
-  const readmeRewritten = rewriteRelativeLinks(readmeRaw, `packages/${pkg}`);
-
-  const pkgDir = path.join(PACKAGES_DIR, pkg);
-  const { checker, program } = loadPackageProgram(pkgDir);
-  const entryAbs = path.join(pkgDir, 'src', 'index.ts');
-  const entries = extractExports(program, checker, entryAbs, REPO_ROOT);
-  const exportsSection = renderExportsSection(pkg, entries, examples, `packages/${pkg}/src/index.ts`);
-
-  const content = [
-    frontmatterFor(pkg),
-    '',
-    `> Generated by \`site/scripts/gen-api-reference.mjs\` from ${sourceLink(`\`packages/${pkg}/README.md\``, `packages/${pkg}/README.md`)} — do not edit this file directly, it is gitignored output.`,
-    '',
-    readmeRewritten.trimEnd(),
-    '',
-    exportsSection,
-    '',
-  ].join('\n');
-
-  mkdirSync(OUT_DIR, { recursive: true });
-  const outPath = path.join(OUT_DIR, `${pkg}.md`);
-  writeFileSync(outPath, content, 'utf8');
-  const apiMdPath = writePackageApiMd(pkg, readmeRewritten, exportsSection);
-  return { apiMdPath, entries, outPath };
-}
-
-/** One page per @statebloom/view subpath (`RUNTIME_SUBPATHS`), reusing the same TypeChecker-backed
- * extractor against that subpath's own entry file. Reuses the already-loaded @statebloom/view
- * `ts.Program` (all package files are already rootNames on it; see `ts-extract.mjs`'s
- * `loadPackageProgram`) rather than re-parsing the package a second time per subpath. */
-function generateSubpathPage(pkg, subpath, program, checker, examples) {
-  const pkgDir = path.join(PACKAGES_DIR, pkg);
-  const entryAbs = path.join(pkgDir, subpath.entryRelative);
-  const entries = extractExports(program, checker, entryAbs, REPO_ROOT);
-  const npmName = `${NPM_PACKAGE_NAME[pkg]}/${subpath.slug}`;
-
-  const content = [
-    frontmatterFor(pkg, `/${subpath.slug}`, 3),
-    '',
-    `> Generated by \`site/scripts/gen-api-reference.mjs\` from ${sourceLink(`\`packages/${pkg}/${subpath.entryRelative}\``, `packages/${pkg}/${subpath.entryRelative}`)} — do not edit this file directly, it is gitignored output.`,
-    '',
-    `# \`${npmName}\``,
-    '',
-    subpath.summary,
-    '',
-    `See the full [\`${NPM_PACKAGE_NAME[pkg]}\` reference](/api/${pkg}/) for the rest of the package; this page is exactly the tree-shakeable subset importable from \`${npmName}\` directly.`,
-    '',
-    renderExportsSection(`${pkg}/${subpath.slug}`, entries, examples, `packages/${pkg}/${subpath.entryRelative}`),
-    '',
-  ].join('\n');
-
-  const outDir = path.join(OUT_DIR, pkg);
-  mkdirSync(outDir, { recursive: true });
-  const outPath = path.join(outDir, `${subpath.slug}.md`);
-  writeFileSync(outPath, content, 'utf8');
-  return { entries, outPath };
 }
 
 // ── Export index for `statebloom-help` ────────────────────────────────────────
@@ -519,45 +755,41 @@ const examples = collectExamples(REPO_ROOT, fail);
 // was renamed or dropped from PACKAGES never ships from a stale earlier run.
 rmSync(OUT_DIR, { force: true, recursive: true });
 
-const summary = [];
+// A subpath page and a kind page share the entry point's directory: their names must differ.
+for (const [pkg, subpaths] of Object.entries(SUBPATHS)) {
+  for (const { slug } of subpaths) {
+    if (KIND_GROUPS.some((g) => g.slug === slug)) {
+      fail(`gen:api: the ${pkg} subpath "${slug}" has the name of a page kind; rename one`);
+    }
+  }
+}
+
+const helpPages = [];
+const apiMdFiles = [];
 for (const pkg of PACKAGES) {
-  const { apiMdPath, entries, outPath } = generatePackagePage(pkg, examples);
-  summary.push({ apiMdPath, count: entries.length, entries, outPath, pkg });
+  const loaded = loadPackageProgram(path.join(PACKAGES_DIR, pkg));
+  const references = [generateReference(pkg, null, loaded, examples)];
+  if (TARBALL_API_MD.has(pkg)) {
+    apiMdFiles.push(writePackageApiMd(pkg, references[0].entries, examples));
+  }
+  for (const subpath of SUBPATHS[pkg] ?? []) {
+    references.push(generateReference(pkg, subpath, loaded, examples));
+  }
+  // The package entry point first, so a symbol also reachable from a subpath keeps its root import path.
+  for (const { importPath, pages } of references) {
+    for (const page of pages) {
+      helpPages.push({ entries: page.entries, importPath, pkg, route: page.route });
+    }
+  }
 }
 
-console.log('OK Generated API reference pages:');
-for (const { apiMdPath, count, outPath } of summary) {
-  console.log(`   ${path.relative(SITE_ROOT, outPath)}  (${count} exports)`);
-  console.log(`   ${path.relative(REPO_ROOT, apiMdPath)}  (tarball-bundled copy)`);
+console.log(`OK Generated ${pageLog.length} API reference pages (src/pages/api/):`);
+for (const { exports, kind, outPath, words } of pageLog) {
+  const what = kind === 'index' ? 'index' : `${exports} exports`;
+  console.log(`   ${path.relative(SITE_ROOT, outPath)}  (${what}, ${words} words)`);
 }
-
-// View subpaths, reusing view's already-loaded Program.
-const { checker: runtimeChecker, program: runtimeProgram } = loadPackageProgram(
-  path.join(PACKAGES_DIR, 'view')
-);
-console.log('OK Generated @statebloom/view subpath pages:');
-const helpPages = summary.map(({ entries, pkg }) => ({
-  entries,
-  importPath: NPM_PACKAGE_NAME[pkg],
-  pkg,
-  route: `/api/${pkg}/`,
-}));
-for (const subpath of RUNTIME_SUBPATHS) {
-  const { entries, outPath } = generateSubpathPage(
-    'view',
-    subpath,
-    runtimeProgram,
-    runtimeChecker,
-    examples
-  );
-  console.log(`   ${path.relative(SITE_ROOT, outPath)}  (${entries.length} exports)`);
-  helpPages.push({
-    entries,
-    importPath: `${NPM_PACKAGE_NAME.view}/${subpath.slug}`,
-    pkg: 'view',
-    route: `/api/view/${subpath.slug}/`,
-  });
-}
+console.log('OK Generated tarball-bundled export references:');
+for (const apiMdPath of apiMdFiles) console.log(`   ${path.relative(REPO_ROOT, apiMdPath)}`);
 
 const helpCount = writeHelpIndex(helpPages);
 console.log('OK Generated statebloom-help export index:');
@@ -567,11 +799,19 @@ const tutorial = generateTutorialPage();
 console.log('OK Generated tutorial page:');
 console.log(`   ${path.relative(SITE_ROOT, tutorial.outPath)}  ("${tutorial.title}")`);
 
-// Enforce the documentation-coverage / broken-link policy stated in this file's header and in
-// src/pages/api-reference.astro. Reported together (not one at a time) so a contributor sees the
+const longPages = pageLog.filter(({ words }) => words > MAX_PAGE_WORDS);
+
+// Enforce the documentation-coverage / broken-link / page-length policy stated in this file's header
+// and in CONTRIBUTING.md. Reported together (not one at a time) so a contributor sees the
 // full scope of what needs fixing in one run.
-if (missingDocs.length > 0 || brokenLinks.length > 0) {
+if (missingDocs.length > 0 || brokenLinks.length > 0 || longPages.length > 0) {
   console.error('');
+  if (longPages.length > 0) {
+    console.error(`FAIL ${longPages.length} API page(s) are over ${MAX_PAGE_WORDS} words:`);
+    for (const p of longPages) {
+      console.error(`   - ${path.relative(SITE_ROOT, p.outPath)}: ${p.words} words`);
+    }
+  }
   if (missingDocs.length > 0) {
     console.error(`FAIL ${missingDocs.length} exported symbol(s) have no doc comment (declaration JSDoc, barrel comment, or AC4 module-header entry):`);
     for (const m of missingDocs) console.error(`   - [${m.file}] ${m.key}`);
@@ -581,7 +821,9 @@ if (missingDocs.length > 0 || brokenLinks.length > 0) {
     for (const b of brokenLinks) console.error(`   - "${b.text}" -> ${b.resolved} (from ${b.sourceContext})`);
   }
   fail(
-    'gen:api failed its documentation-coverage / broken-link policy. Add a doc comment to ' +
+    'gen:api failed its documentation-coverage / broken-link / page-length policy. A page ' +
+      'over the limit is one source file whose exports are too long for a page: split the file. ' +
+      'Add a doc comment to ' +
       'each symbol above (or, for a genuinely pre-existing gap outside this change, add it to ' +
       'KNOWN_UNDOCUMENTED_EXPORTS in gen-api-reference.mjs with a reason), and fix each broken link at ' +
       'its source file.'

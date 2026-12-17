@@ -37,8 +37,9 @@ import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
     <code>@statebloom/local-first</code>, and <code>@statebloom/boundaries</code> are the real
     package names. They are <code>private: true</code> packages consumed only via
     <code>workspace:*</code>, and <strong>the host app is the only consumer</strong>: there is nothing on
-    a public registry to install from yet. See each package's "Maturity" section in the
-    <a href="/api-reference/">API Reference</a> for the current status. One detail worth knowing up
+    a public registry to install from yet. See the "Maturity" section of each package's README, such
+    as <a href={publicSourceUrl('packages/view/README.md', { suffix: '#maturity' })}>the
+    <code>@statebloom/view</code> README</a>, for the current status. One detail worth knowing up
     front: installing <code>@statebloom/local-first</code> also pulls <code>@statebloom/core</code> and
     <code>@statebloom/observe</code> transitively, and npm resolves these for you.
   </aside>
@@ -580,8 +581,8 @@ template: ({ active, size }) => html\`
     adapter</strong>, not part of the public authoring surface — it exists so existing app call sites
     keep working during an incremental, controller-by-controller migration. As a new adopter, reach
     for <code>defineView</code> for components and a <code>ReactiveController</code> (see the
-    <a href="/api-reference/">API Reference</a>'s <code>@statebloom/view</code> page, "Public API
-    surface story") for behavior — full stop. Don't build on <code>mount*</code>.
+    <a href={publicSourceUrl('packages/view/README.md', { suffix: '#public-api-surface-story' })}><code>@statebloom/view</code>
+    README</a>, "Public API surface story") for behavior — full stop. Don't build on <code>mount*</code>.
   </p>
 
   <h2>Hot reloading: <code>@statebloom/vite-hmr</code></h2>
@@ -664,9 +665,9 @@ export default defineConfig({
       <code>src/rename-title.ts</code> and its <code>.a11y.test.ts</code> are the worked example.
     </li>
     <li>
-      <a href="/api-reference/">API Reference</a> — the full, generated export inventory for
-      <code>@statebloom/view</code>, <code>@statebloom/local-first</code>, and <code>@statebloom/boundaries</code>,
-      plus each package's maintained README (dependency contracts, size notes, maturity).
+      <a href="/api-reference/">API Reference</a> — the full, generated export inventory for each
+      package, with a link to the package's maintained README (dependency contracts, size notes,
+      maturity).
     </li>
     <li>
       <a href="/tutorial/">Tutorial</a> — the longer <code>defineView</code> → controller → eject

@@ -145,6 +145,12 @@ let tabsSeq = 0;
 // No `@customElement` JSDoc tag here: this class is framework-neutral (the host supplies the tag
 // string at runtime via `defineTabs(tag)`, and a consumer can register it under any tag). A host
 // that wants lit-analyzer recognition annotates its own registration.
+/**
+ * The tab strip custom element (`<sb-tabs>`): a `role="tablist"` of `role="tab"` buttons with a
+ * roving `tabindex`. It takes a {@link TabsConfiguration} through its `configuration` property and
+ * selects a tab with the arrow, Home, End, Enter and Space keys. It renders no panels; each tab's
+ * `ariaControls` points at a panel the page renders itself.
+ */
 export class TabsElement extends HTMLElementBase {
   readonly #baseId = `sb-tabs-${(tabsSeq += 1)}`;
   #config: TabsConfiguration | null = null;

@@ -70,6 +70,7 @@ export interface RouteTransitionMeta {
   title?: string;
 }
 
+/** Options of {@link createRouteTransition}. */
 export interface RouteTransitionOptions {
   /** The region the default focus target is looked up inside — the host's main landmark. Called on
    * every `apply()` (never cached), so a host whose main region is re-created per route is fine. */
@@ -94,6 +95,10 @@ export interface RouteTransitionOutcome {
   titled: string | null;
 }
 
+/**
+ * What {@link createRouteTransition} returns: `apply()` moves focus, announces the change and sets
+ * the title for one navigation, and `reset()` forgets the last URL.
+ */
 export interface RouteTransitionController {
   /** Apply the route-change contract for `location`. Idempotent for a repeated URL. */
   apply(location: RouteTransitionLocation, meta?: RouteTransitionMeta): RouteTransitionOutcome;

@@ -30,12 +30,14 @@
 // Lines: one element per line (`<tag attr="v" ...>`), two spaces of indent per depth, no closing-tag
 // lines; each text node on its own JSON-quoted line. Diff: an LCS over the two line arrays, never a
 // positional compare.
+/** Options of {@link renderSnapshot}. */
 export interface RenderSnapshotOptions {
   /** Stabilize generated/author ids by reference (see the module header). Default `true`; pass
    * `false` to see literal id/IDREF values instead. */
   readonly stableIds?: boolean;
 }
 
+/** Options of {@link RenderSnapshotView.diff}. */
 export interface RenderSnapshotDiffOptions {
   /** Unchanged lines of context to include around each change. Default `0` — the point of this
    * helper is a small, self-describing inline snapshot; widen it when a change needs surrounding
@@ -43,6 +45,10 @@ export interface RenderSnapshotDiffOptions {
   readonly context?: number;
 }
 
+/**
+ * What {@link renderSnapshot} returns: `diff()` for the change since the last call, and `text()`
+ * for the current serialization.
+ */
 export interface RenderSnapshotView {
   /**
    * Diff the subtree's current serialization against the baseline, then advance the baseline to the

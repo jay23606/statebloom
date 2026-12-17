@@ -1,34 +1,52 @@
 ---
 import DocsLayout from '../layouts/DocsLayout.astro';
 
-// The five per-package pages, plus @statebloom/view's four subpath pages, are generated
-// (src/pages/api/<slug>.md / src/pages/api/<slug>/<subpath>.md, gitignored) by `npm run gen:api`
-// (scripts/gen-api-reference.mjs, which derives real signatures via the TypeScript Compiler API);
-// run it before `astro build`/`astro dev`.
-// Each package page is that package's own README rendered natively (links fixed up so nothing 404s
-// on this site) plus a generated "Public exports" reference: one entry per exported symbol, with its
-// real signature/generics/option-fields/return-type, doc comment, and source link, all read straight
-// off the package's actual TypeScript declarations (never hand-transcribed), so the reference cannot
-// drift from the package's real exports. Each subpath page is the same treatment applied to one
-// `@statebloom/view` entry point (`package.json`'s `exports` map) instead of the whole package.
+// One line per package, linking to that package's generated reference (src/pages/api/<slug>.md,
+// from scripts/gen-api-reference.mjs). A package's page lists its other entry points and, when its
+// exports are too many for one page, links the pages they are split across. How the pages are
+// generated and the documentation policy are in CONTRIBUTING.md, "The API reference".
 //
-// `slug` is the packages/ directory name and drives the generated route; `name` is the published
-// npm package name shown to readers.
+// `slug` is the packages/ directory name and the route; `name` is the published npm package name.
 const packages = [
   {
     slug: 'view',
     name: '@statebloom/view',
-    role: 'Signals + the owned custom-element renderer — `defineView` and the Reactive Controller protocol.',
+    role: 'Signals and the owned custom-element renderer: `defineView` and the Reactive Controller protocol.',
+  },
+  {
+    slug: 'ui',
+    name: '@statebloom/ui',
+    role: 'The component primitives built on `@statebloom/view`, their design tokens and the schema-driven form composer.',
   },
   {
     slug: 'local-first',
     name: '@statebloom/local-first',
-    role: 'The data-layer core — store handle, projection registry, optimism-as-join intent machine, sync.',
+    role: 'The data-layer core: store handle, projection registry, optimism-as-join intent machine, sync.',
+  },
+  {
+    slug: 'router',
+    name: '@statebloom/router',
+    role: 'A framework-neutral Navigation API router: URL helpers, three navigators, a route matcher, a query-string codec and route-change focus and announcements.',
+  },
+  {
+    slug: 'testing',
+    name: '@statebloom/testing',
+    role: 'Test helpers for custom elements: fresh tags, fixture mount and cleanup, lifecycle helpers, Tab-order checks and DOM shims.',
+  },
+  {
+    slug: 'devtools',
+    name: '@statebloom/devtools',
+    role: 'Development-only debugging elements: the inspector, render HUD, time-travel panel and signal-graph panel.',
+  },
+  {
+    slug: 'vite-hmr',
+    name: '@statebloom/vite-hmr',
+    role: 'The Vite plugin for state-preserving `defineView` hot reload.',
   },
   {
     slug: 'boundaries',
     name: '@statebloom/boundaries',
-    role: 'The boundary-contract types (`ProjectionSource`, `Intent`, `CommandDefinition`, …) — types only, no runtime code.',
+    role: 'The boundary-contract types (`ProjectionSource`, `Intent`, `CommandDefinition` and others). Types only, no runtime code.',
   },
   {
     slug: 'core',
@@ -41,33 +59,12 @@ const packages = [
     role: 'Diagnostic logging, performance observer hooks, and telemetry integration seams.',
   },
 ];
-
-// @statebloom/view's adopter-facing subpaths (its package.json `exports` map, minus the discouraged
-// `/bundle` convenience specifier). Kept in sync with gen-api-reference.mjs's `RUNTIME_SUBPATHS` by
-// hand (both read the same real `package.json` exports map as their source of truth; nothing here
-// is invented independently of it).
-const runtimeSubpaths = [
-  { slug: 'view', label: '@statebloom/view/view' },
-  { slug: 'signals', label: '@statebloom/view/signals' },
-  { slug: 'latency-budget', label: '@statebloom/view/latency-budget' },
-  { slug: 'forms', label: '@statebloom/view/forms' },
-  { slug: 'virtual-list', label: '@statebloom/view/virtual-list' },
-  { slug: 'table', label: '@statebloom/view/table' },
-  { slug: 'context', label: '@statebloom/view/context' },
-  { slug: 'announcer', label: '@statebloom/view/announcer' },
-  { slug: 'anchor', label: '@statebloom/view/anchor' },
-  { slug: 'overlays', label: '@statebloom/view/overlays' },
-];
 ---
 <DocsLayout title="API Reference">
   <h1>API Reference</h1>
   <p>
-    Together these packages are StateBloom's generic core. Each page below renders that
-    package's own README verbatim (the maintained, canonical prose) plus a <strong>generated</strong>
-    "Public exports" reference — every exported symbol's real signature, generics, option fields, and
-    return type, read directly off its actual TypeScript declaration via the TypeScript Compiler
-    API, not a hand-transcribed summary. Neither the prose nor the export reference is retyped by
-    hand here, so neither can silently drift from the packages themselves.
+    One page per package, listing its exports with their signatures and doc comments. Install,
+    usage and design notes are in each package's README, which its page links.
   </p>
   <ul>
     {
@@ -75,49 +72,21 @@ const runtimeSubpaths = [
         <li>
           <a href={`/api/${pkg.slug}/`}>
             <code>{pkg.name}</code>
-          </a>{' '}
-          — {pkg.role}
-        </li>
-      ))
-    }
-  </ul>
-  <h2>@statebloom/view subpaths</h2>
-  <p>
-    Four tree-shakeable entry points into <code>@statebloom/view</code>, each importable on its own
-    without pulling in the rest of the package (its <code>package.json</code> <code>exports</code>
-    map, not a convention layered on top of it):
-  </p>
-  <ul>
-    {
-      runtimeSubpaths.map((sub) => (
-        <li>
-          <a href={`/api/view/${sub.slug}/`}>
-            <code>{sub.label}</code>
           </a>
+          : {pkg.role}
         </li>
       ))
     }
   </ul>
   <p>
-    New to StateBloom? Start at <a href="/getting-started/">Getting Started</a> — the authoring surface
-    is exactly two idioms, <code>defineView</code> and the <code>ReactiveController</code> protocol.
-    <code>mount*</code> also appears in these READMEs; it is the host app's own internal migration adapter,
-    not part of the public authoring surface, and is called out as such where it appears.
+    <code>create-statebloom</code> and <code>statebloom-lint-preset</code> have no page: the first is
+    a command-line scaffolder with no importable API, and the second exports one oxlint
+    configuration, described in its README.
   </p>
   <p>
-    See also the <a href="/components/">Component Gallery</a> for every primitive rendered live, and
-    the <a href="/tutorial/">Tutorial</a> for a worked <code>defineView</code> → controller → eject
+    New to StateBloom? Start at <a href="/getting-started/">Getting Started</a>. See also the
+    <a href="/components/">Component Gallery</a> for every primitive rendered live, and the
+    <a href="/tutorial/">Tutorial</a> for a worked <code>defineView</code> → controller → eject
     walkthrough.
-  </p>
-  <h2>Documentation policy</h2>
-  <p>
-    <code>npm run gen:api</code>, and so the site's build, fails if either holds: (1) an exported
-    symbol in a covered barrel/subpath has no doc comment from any of (a) real JSDoc on its own
-    declaration, (b) the barrel's one-line comment on the re-export, or (c) narrowly, for the
-    interactive-primitive files documented under "Accessible role, keyboard interaction, and focus
-    behavior", that file's module-header comment; or (2) a relative link this generator rewrites
-    resolves to neither a real in-repo path nor a known in-site route. The only exemption is an
-    explicitly named list in <code>gen-api-reference.mjs</code>
-    (<code>KNOWN_UNDOCUMENTED_EXPORTS</code>); no other undocumented export is exempt.
   </p>
 </DocsLayout>

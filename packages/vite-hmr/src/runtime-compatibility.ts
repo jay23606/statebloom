@@ -186,6 +186,10 @@ export function readCompatibleRuntimeRange(manifestPath: string = OWN_MANIFEST_P
  * package's own `peerDependencies["@statebloom/view"]`, read from its `package.json`. */
 export const COMPATIBLE_RUNTIME_RANGE: string = readCompatibleRuntimeRange();
 
+/**
+ * The result of {@link checkRuntimeCompatibility}: whether the installed version satisfies the
+ * range, and a message when it does not.
+ */
 export interface RuntimeCompatibilityResult {
   readonly compatible: boolean;
   /** Present (and actionable) only when `compatible` is `false`. */
