@@ -13,7 +13,7 @@
 //  - createSyncBackSinks: the list form of createSyncBackSink; folds N per-entity entries (each
 //    with its own coordinator + overlayTable) over a single base sink, so a consumer with multiple
 //    optimistic entities does not hand-nest createSyncBackSink calls one level per entity.
-//  - bootCoordinator: rehydrate the intent log from PGlite via loadIntents and build the
+//  - bootCoordinator: rehydrate the intent log from PGlite via rehydrateLog and build the
 //    coordinator so a reload preserves optimistic, not-yet-confirmed writes.
 //
 // The HTTP transport is an injected `send` so this stays testable headless and the app supplies the
@@ -37,9 +37,15 @@ import {
   type IntentSubmitPort,
   type WritePathCoordinator,
 } from './coordinator.js';
-import { bootSchema, claimStoreOwner, wipeSchema, type ClientSchema } from '../schema-loader.js';
+import {
+  bootSchema,
+  claimStoreOwner,
+  wipeSchema,
+  type ClientSchema,
+  type StaleSchemaCheck,
+} from '../schema-loader.js';
 import type { TraceSettings } from '../trace.js';
-import { createPgliteIntentPersistence, loadConflicts, loadIntents, loadRejects } from './store.js';
+import { createPgliteIntentPersistence, rehydrateLog } from './store.js';
 
 /** A transport-agnostic HTTP response the submit port maps to a ServerResult. */
 export interface MutationResponse {
@@ -407,10 +413,36 @@ export function createSyncBackSinks<V extends object>(
   );
 }
 
+/**
+ * What a boot did to the stored intent log, given to {@link BootCoordinatorOptions.onBootReport}.
+ * The rows counted in `schema.quarantined` and `quarantinedAtLoad` were moved to the intent
+ * quarantine and are not in the coordinator's log: `readQuarantinedIntents` reads them, so the
+ * application can show "N changes could not be restored" and let the user export or dismiss them.
+ */
+export interface BootReport {
+  /**
+   * Intent rows that failed the row contract when the log was rehydrated, after any schema boot
+   * (for example a `status` this version does not know), moved to the quarantine.
+   */
+  readonly quarantinedAtLoad: number;
+  /**
+   * With `schema`: the stale-schema check, which says whether the local tables were discarded and
+   * why (`reason`), how many intents were preserved (`preservedIntents`) and how many went to the
+   * quarantine (`quarantined`). Null without `schema`.
+   */
+  readonly schema: StaleSchemaCheck | null;
+}
+
 export interface BootCoordinatorOptions<V extends object> {
   /** Seed authoritative base rows (keyed by raw entity id) the rehydrated overlay sits over. */
   base?: Readonly<Record<string, BaseRow<V>>>;
   engine: PgliteEngine;
+  /**
+   * Told once what the boot did to the stored intent log, after the rehydrate and before the
+   * coordinator is built or anything is flushed. A throw fails the boot, which leaves the store as
+   * the rehydrate left it. Absent: the outcome is not reported; the quarantine can still be read.
+   */
+  onBootReport?: (report: BootReport) => void;
   /**
    * Schedules the coordinator's delayed load-shed re-flush; passed on as
    * {@link CoordinatorOptions.scheduleRetry}. Absent: `setTimeout`.
@@ -419,21 +451,24 @@ export interface BootCoordinatorOptions<V extends object> {
   /**
    * Boot the schema too. Absent: the caller has already loaded the schema and `bootCoordinator`
    * only rehydrates the log. Given, the engine's schema is not loaded yet, and boot runs in order:
-   * one transaction holding `discardStaleSchema` (a stamped version or DDL hash that differs from
-   * this schema drops the local tables), the schema load, a re-insert of the intents the discard
+   * one transaction holding `discardStaleSchema` (a stamped version lower than this schema's, or
+   * the same version with a different DDL hash, drops the local tables; an unparseable intent row
+   * is copied to the quarantine first), the schema load, a re-insert of the intents the discard
    * preserved and the new version stamp; then the rehydrate below, then a `flush` of the queued
    * writes that is not awaited (a failure leaves them queued for the next flush, as for the
    * coordinator's own retry replay). A boot interrupted, or failing, inside the transaction leaves
-   * the previous schema, its intent log and its owner stamp for the next boot.
+   * the previous schema, its intent log, the quarantine and the owner stamp for the next boot. A
+   * store stamped with a higher version than this schema's was written by a newer version of the
+   * application: the boot throws `SchemaDowngradeError` and nothing is dropped, loaded or sent.
    */
   schema?: ClientSchema;
   submit: IntentSubmitPort<V>;
   /**
    * Take over a store that belongs to another user: the application's explicit choice after a boot
-   * failed with `StoreOwnerError`. In the schema transaction, every table of `schema` and the owner
-   * stamp are dropped, that user's unsent writes with them, before `userId` adopts the empty store;
-   * nothing of theirs is loaded or sent. A store of `userId`, or one without an owner, boots as
-   * without it. Needs `schema`, which names the tables to drop.
+   * failed with `StoreOwnerError`. In the schema transaction, every table of `schema`, the intent
+   * quarantine and the owner stamp are dropped, that user's unsent writes with them, before `userId`
+   * adopts the empty store; nothing of theirs is loaded or sent. A store of `userId`, or one without
+   * an owner, boots as without it. Needs `schema`, which names the tables to drop.
    */
   takeOver?: true;
   /** Passed on as {@link CoordinatorOptions.trace}. Absent: the coordinator traces nothing. */
@@ -456,24 +491,40 @@ export interface BootCoordinatorOptions<V extends object> {
  * reads the persisted intent log (queued/pending overlays survive reload) and seeds the in-memory
  * machine, `loadConflicts` rebuilds the surfaced-conflict list from the durable `conflict_snapshot`
  * (so a conflict awaiting the user's decision survives a reload/crash), and
- * `createPgliteIntentPersistence` keeps writing every subsequent transition through. The result is a
- * coordinator whose optimistic, not-yet-confirmed writes and unresolved conflicts are visible
- * immediately after a reload, before any new sync arrives. With `schema`, it also discards a stale
- * local schema, restores the intents that discard preserved and flushes at the end of the boot.
- * Before any of that it checks the store's owner (see {@link BootCoordinatorOptions.userId}).
+ * `createPgliteIntentPersistence` keeps writing every subsequent transition through. A row that
+ * fails the row contract is moved to the intent quarantine instead. The result is a coordinator
+ * whose optimistic, not-yet-confirmed writes and unresolved conflicts are visible immediately after
+ * a reload, before any new sync arrives. With `schema`, it also discards a stale local schema,
+ * restores the intents that discard preserved and flushes at the end of the boot. Before any of
+ * that it checks the store's owner (see {@link BootCoordinatorOptions.userId}). What the boot
+ * preserved, discarded and quarantined goes to {@link BootCoordinatorOptions.onBootReport}.
  */
 export async function bootCoordinator<V extends object>(
   options: BootCoordinatorOptions<V>
 ): Promise<WritePathCoordinator<V>> {
-  const { engine, submit, base, scheduleRetry, schema, takeOver, trace, userId, workspaceId } =
-    options;
+  const {
+    engine,
+    submit,
+    base,
+    onBootReport,
+    scheduleRetry,
+    schema,
+    takeOver,
+    trace,
+    userId,
+    workspaceId,
+  } = options;
   const persistence = createPgliteIntentPersistence<V>(engine, workspaceId);
-  if (schema) await bootSchema(engine, schema, userId, takeOver === true);
+  let check: StaleSchemaCheck | null = null;
+  if (schema) check = await bootSchema(engine, schema, userId, takeOver === true);
   else if (takeOver) throw new Error('[store] takeOver needs the schema whose tables it drops');
   else await engine.transaction((tx) => claimStoreOwner(tx, userId));
-  const persisted = await loadIntents<V>(engine, workspaceId);
-  const conflicts = await loadConflicts<V>(engine, workspaceId);
-  const rejects = await loadRejects<V>(engine, workspaceId);
+  const {
+    intents: persisted,
+    conflicts,
+    rejects,
+    quarantined,
+  } = await rehydrateLog<V>(engine, workspaceId);
   let log: IntentLog<V> = {
     ...createLog<V>(base),
     intents: [...persisted],
@@ -494,6 +545,7 @@ export async function bootCoordinator<V extends object>(
   for (const it of persisted.filter((i) => i.status === 'pending')) {
     log = requeue(log, it.id);
   }
+  onBootReport?.({ schema: check, quarantinedAtLoad: quarantined });
   const coordinator = createWritePathCoordinator<V>({
     persistence,
     submit,
@@ -526,8 +578,8 @@ export interface WipeStoreOptions<V extends object> {
  * coordinator's log is emptied first, in memory and durably, and a flush parked on a submit
  * abandons its batch when the submit settles (the eviction path, `evictWorkspace`), so no write is
  * sent or persisted again after this starts. Then one transaction drops every table of `schema`,
- * `intents` among them, and the owner stamp, so the next boot adopts its user. A write already on
- * the wire may still reach the server; its result is dropped.
+ * `intents` among them, the intent quarantine and the owner stamp, so the next boot adopts its
+ * user. A write already on the wire may still reach the server; its result is dropped.
  */
 export async function wipeStore<V extends object>(options: WipeStoreOptions<V>): Promise<void> {
   const { coordinator, engine, schema, workspaceId } = options;

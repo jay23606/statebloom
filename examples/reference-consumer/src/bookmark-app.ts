@@ -24,9 +24,11 @@ import { asWorkspaceId, type EntityId, type IntentId, type WorkspaceId } from '@
 import {
   bootCoordinator,
   createHttpIntentSubmitPort,
+  SchemaDowngradeError,
   StoreOwnerError,
   type BaseRow,
   type BootCoordinatorOptions,
+  type BootReport,
   type EntityMutationAdapter,
   type EntityOverlayDescriptor,
   type MutationSender,
@@ -207,6 +209,8 @@ export interface WritePathOptions {
   base?: Readonly<Record<string, BaseRow<BookmarkValue>>>;
   /** The engine the host opened for this store. */
   engine: BootCoordinatorOptions<BookmarkValue>['engine'];
+  /** Told what the boot preserved and quarantined; see {@link unrestoredNotice}. */
+  onBootReport?: (report: BootReport) => void;
   /** The HTTP transport to the app's bookmark API. */
   send: MutationSender;
   /**
@@ -221,11 +225,12 @@ export interface WritePathOptions {
 
 /**
  * Boot the optimistic write path for bookmarks: the app's schema (a stale one is discarded with its
- * unsent writes kept), the generic HTTP submit port bound to this app's `bookmarkAdapter`, and the
- * generic write-path coordinator over the rehydrated intent log. Every kernel symbol here comes from
- * the public `.` barrel: this is the create/edit/conflict machine a second consumer gets without
- * writing its own. Rejects with `StoreOwnerError` when the store belongs to another user; see
- * {@link bootFailureNotice}.
+ * unsent writes kept, and those that cannot be restored quarantined), the generic HTTP submit port
+ * bound to this app's `bookmarkAdapter`, and the generic write-path coordinator over the rehydrated
+ * intent log. Every kernel symbol here comes from the public `.` barrel: this is the
+ * create/edit/conflict machine a second consumer gets without writing its own. Rejects with
+ * `StoreOwnerError` when the store belongs to another user, and with `SchemaDowngradeError` when a
+ * newer version of the app wrote it; see {@link bootFailureNotice}.
  */
 export function bootBookmarkWritePath(
   options: WritePathOptions
@@ -243,6 +248,7 @@ export function bootBookmarkWritePath(
     userId: options.userId,
     workspaceId,
     ...(options.base === undefined ? {} : { base: options.base }),
+    ...(options.onBootReport === undefined ? {} : { onBootReport: options.onBootReport }),
     ...(options.takeOver === undefined ? {} : { takeOver: options.takeOver }),
   });
 }
@@ -253,8 +259,27 @@ export function bootBookmarkWritePath(
  * sent yet, so it is cleared only when the user says so: the app then boots again with `takeOver`.
  */
 export function bootFailureNotice(error: unknown): string | undefined {
-  return error instanceof StoreOwnerError
-    ? 'This device holds data of another account, possibly changes it has not sent yet. Sign in ' +
-        'with that account, or clear its data from this device and continue.'
-    : undefined;
+  if (error instanceof StoreOwnerError) {
+    return (
+      'This device holds data of another account, possibly changes it has not sent yet. Sign in ' +
+      'with that account, or clear its data from this device and continue.'
+    );
+  }
+  // A newer version of the app wrote the store: this one must not touch it, so it asks for a reload.
+  if (error instanceof SchemaDowngradeError) {
+    return 'This device holds data of a newer version of Marks. Reload the page to update.';
+  }
+  return undefined;
+}
+
+/**
+ * What the app tells the user after a boot that could not restore some stored changes into the
+ * log, or `undefined` when every change was restored. The changes are in the kernel's intent
+ * quarantine (`readQuarantinedIntents`), where the user can export them before dismissing them
+ * (`deleteQuarantinedIntents`). None of them was sent.
+ */
+export function unrestoredNotice(report: BootReport): string | undefined {
+  const count = (report.schema?.quarantined ?? 0) + report.quarantinedAtLoad;
+  if (count === 0) return undefined;
+  return `${count} ${count === 1 ? 'change' : 'changes'} could not be restored and were not sent.`;
 }

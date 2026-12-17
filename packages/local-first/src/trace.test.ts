@@ -802,7 +802,9 @@ describe('the write path', () => {
       ts: 1700,
     };
 
-    const [intent, ...rest] = mapRows([legacyRow], (raw) => intentFromRow<{ title: string }>(raw));
+    const {
+      parsed: [intent, ...rest],
+    } = mapRows([legacyRow], (raw) => intentFromRow<{ title: string }>(raw));
 
     expect(rest).toEqual([]);
     expect(intent).toEqual({

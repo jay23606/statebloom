@@ -19,6 +19,7 @@ import {
   optimisticEntity,
   wipeStore,
   type BaseRow,
+  type BootReport,
   type MutationSender,
   type ProjectionDefinition,
   type ProjectionResult,
@@ -152,6 +153,8 @@ export interface ReferenceConsumerOptions {
    * so a test can boot one engine again as it would reopen one data directory after a reload.
    */
   engine?: PgliteEngine;
+  /** Told what the boot preserved and quarantined, for `unrestoredNotice`. */
+  onBootReport?: (report: BootReport) => void;
   send: MutationSender;
   /** Replace a store of another user, as the user chose after `StoreOwnerError`. */
   takeOver?: true;
@@ -165,8 +168,8 @@ export interface ReferenceConsumerOptions {
  * user, the public-API write path, the overlay projection source, and a sync-back sink that writes
  * authoritative rows into `bookmarks` (`createBaseTableSink`) and drives the confirm→sync handoff
  * (`createSyncBackSink`).
- * A store that belongs to another user rejects with `StoreOwnerError`, which the app turns into
- * `bootFailureNotice`.
+ * A store that belongs to another user rejects with `StoreOwnerError`, and one a newer version of
+ * the app wrote with `SchemaDowngradeError`, which the app turns into `bootFailureNotice`.
  */
 export async function createReferenceConsumer(
   options: ReferenceConsumerOptions
@@ -180,6 +183,7 @@ export async function createReferenceConsumer(
       userId: options.userId,
       workspaceId: options.workspaceId,
       ...(options.base === undefined ? {} : { base: options.base }),
+      ...(options.onBootReport === undefined ? {} : { onBootReport: options.onBootReport }),
       ...(options.takeOver === undefined ? {} : { takeOver: options.takeOver }),
     });
   } catch (error) {

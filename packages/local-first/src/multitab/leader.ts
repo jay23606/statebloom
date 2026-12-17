@@ -32,6 +32,7 @@
 import type { BootTiming } from '../boot.js';
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
+import { SCHEMA_DOWNGRADE_FAILURE } from '../schema-downgrade.js';
 import {
   OWNER_ERROR_EVENT,
   STORE_OWNER_FAILURE,
@@ -92,8 +93,9 @@ export interface LeaderDeps {
   locks?: LockManagerLike | undefined;
   /**
    * Called once the leader has stopped serving: its own boot was refused because the store belongs
-   * to another user, or a `wipe` was handled (whether the core handled or rejected it). Every
-   * request after that is dropped; the runtime gives up the election lock.
+   * to another user or was written by a newer schema version, or a `wipe` was handled (whether the
+   * core handled or rejected it). Every request after that is dropped; the runtime gives up the
+   * election lock.
    */
   onEnd?: () => void;
 }
@@ -251,9 +253,11 @@ export function createLeader(deps: LeaderDeps): Leader {
   };
 
   function settleOwnBoot(outcome: 'ready' | 'failed', failure: StoreEvent | undefined): void {
-    if (failure?.kind === 'error' && failure.context?.['failure'] === STORE_OWNER_FAILURE) {
-      // The store belongs to another user: stop serving, so a tab of that user can lead it. The
-      // waiting followers send their boot again to the next leader.
+    const refusal = failure?.kind === 'error' ? failure.context?.['failure'] : undefined;
+    if (refusal === STORE_OWNER_FAILURE || refusal === SCHEMA_DOWNGRADE_FAILURE) {
+      // The store belongs to another user, or a newer bundle wrote it: stop serving, so a tab of
+      // that user, or on that bundle, can lead it. The waiting followers send their boot again to
+      // the next leader.
       ownBoot = 'failed';
       end();
       q = q.then(async () => {

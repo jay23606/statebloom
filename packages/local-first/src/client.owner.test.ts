@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { asWorkspaceId } from '@statebloom/core';
 import { createStore, type WorkerLike } from './client.js';
 import type { StoreEvent, StoreRequest } from './protocol.js';
+import { SchemaDowngradeError } from './schema-downgrade.js';
 import { StoreOwnerError } from './store-owner.js';
 
 const WS = asWorkspaceId('22222222-2222-4222-8222-222222222222');
@@ -55,6 +56,17 @@ describe('createStore and the user a store belongs to', () => {
     const error: unknown = await boot(failed.worker).catch((e) => e);
     expect(error).not.toBeInstanceOf(StoreOwnerError);
     expect(error).toMatchObject({ message: 'engine failed to open' });
+  });
+
+  it('rejects a boot refused for a newer schema version with SchemaDowngradeError', async () => {
+    const refused = makeWorker(() => [
+      {
+        kind: 'error',
+        message: new SchemaDowngradeError().message,
+        context: { failure: 'schema-downgrade' },
+      },
+    ]);
+    await expect(boot(refused.worker)).rejects.toBeInstanceOf(SchemaDowngradeError);
   });
 });
 

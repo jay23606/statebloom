@@ -4,7 +4,12 @@ import type { Intent } from '@statebloom/boundaries';
 import type { IntentSubmitPort } from './intent/coordinator.js';
 import type { ServerResult } from './intent/machine.js';
 import { openEngine, type PgliteEngine, type PgliteTransaction } from './engine.js';
-import { bootCoordinator, wipeStore } from './intent/bindings.js';
+import { bootCoordinator, wipeStore, type BootReport } from './intent/bindings.js';
+import {
+  countQuarantinedIntents,
+  deleteQuarantinedIntents,
+  readQuarantinedIntents,
+} from './intent/quarantine.js';
 import { createPgliteIntentPersistence, loadIntents } from './intent/store.js';
 import {
   buildTableBlocks,
@@ -18,6 +23,7 @@ import {
   readSchemaVersion,
   splitSchemaBlocks,
 } from './schema-loader.js';
+import { SchemaDowngradeError } from './schema-downgrade.js';
 import { StoreOwnerError } from './store-owner.js';
 import { scaledTimeout } from './test/timeout-scale.js';
 
@@ -72,9 +78,11 @@ describe('discardStaleSchema keeps the unsent intent log', () => {
     const engine = await openEngine({ dataDir: 'memory://' });
     expect(await discardStaleSchema(engine, { sql: SCHEMA_SQL, version: 1 })).toEqual({
       discarded: false,
+      reason: null,
       priorVersion: null,
       intentCount: 0,
       preservedIntents: [],
+      quarantined: 0,
     });
     await loadSchema(engine, { sql: SCHEMA_SQL, version: 1 });
     expect(await discardStaleSchema(engine, { sql: SCHEMA_SQL, version: 1 })).toMatchObject({
@@ -146,6 +154,7 @@ describe('bootCoordinator with a schema', () => {
 
 describe('bootCoordinator schema upgrade is one atomic unit', () => {
   const NOTE_ID = asEntityId('5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c');
+  const PARKED_ID = 'd1b9023f-8a4e-4c32-af66-1e7a3b5c9da2';
   const V2 = { sql: SCHEMA_SQL, version: 2 };
 
   /**
@@ -181,8 +190,11 @@ describe('bootCoordinator schema upgrade is one atomic unit', () => {
     };
   }
 
-  /** A v1 database of `user-1` holding one queued intent and one cached note. */
-  async function seed(): Promise<PgliteEngine> {
+  /**
+   * A v1 database of `user-1` holding one queued intent and one cached note. With `unparseable`,
+   * the log also holds a row whose `status` this build does not know, which an upgrade quarantines.
+   */
+  async function seed(unparseable = false): Promise<PgliteEngine> {
     const engine = await openEngine({ dataDir: 'memory://' });
     await loadSchema(engine, { sql: SCHEMA_SQL, version: 1 });
     await claimStoreOwner(engine, 'user-1');
@@ -196,7 +208,23 @@ describe('bootCoordinator schema upgrade is one atomic unit', () => {
       ts: 1,
     });
     await engine.exec("INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'cached');");
+    if (unparseable) {
+      await engine.exec('ALTER TABLE intents DROP CONSTRAINT intents_status_check;');
+      await engine.query(
+        `INSERT INTO intents (id, entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+         VALUES ($1, $2, $3, '{}', 3, 'note.title.update', 'parked', 2)`,
+        [PARKED_ID, NOTE_ID, WS]
+      );
+    }
     return engine;
+  }
+
+  /** Every `intents` row id, read directly, so no row is quarantined by the read. */
+  async function storedIntentIds(engine: PgliteEngine): Promise<string[]> {
+    const res = await engine.query<{ id: string }>(
+      'SELECT id::text AS id FROM intents ORDER BY ts'
+    );
+    return res.rows.map((row) => row.id);
   }
 
   /** Boot with a server that never answers, so the boot's flush leaves the log as rehydrated. */
@@ -227,6 +255,56 @@ describe('bootCoordinator schema upgrade is one atomic unit', () => {
     const coordinator = await boot(engine, V2);
     expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual([INTENT_ID]);
     expect(await readSchemaVersion(engine)).toBe(2);
+    await engine.close();
+  });
+
+  it('an interrupted discard leaves the intents and the quarantine as they were', async () => {
+    for (const death of [
+      /INSERT INTO statebloom_intent_quarantine/,
+      /DROP TABLE IF EXISTS "intents"/,
+      /DELETE FROM statebloom_meta/,
+    ]) {
+      const engine = await seed(true);
+      await expect(boot(dyingAfter(engine, death), V2)).rejects.toThrow('tab closed');
+      expect(await storedIntentIds(engine)).toEqual([INTENT_ID, PARKED_ID]);
+      expect(await countQuarantinedIntents(engine)).toBe(0);
+      expect(await readSchemaVersion(engine)).toBe(1);
+
+      const coordinator = await boot(engine, V2);
+      expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual([INTENT_ID]);
+      expect((await readQuarantinedIntents(engine)).map((entry) => entry.intent['id'])).toEqual([
+        PARKED_ID,
+      ]);
+      await engine.close();
+    }
+  });
+
+  it('refuses a boot with an older schema version than the stored one, and changes nothing', async () => {
+    const engine = await seed();
+    await boot(engine, V2);
+    await engine.exec("INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'cached');");
+
+    const submit = vi.fn(() => new Promise<never>(() => {}));
+    const error: unknown = await bootCoordinator<{ title: string }>({
+      engine,
+      schema: { sql: SCHEMA_SQL, version: 1 },
+      submit: { submit },
+      userId: 'user-1',
+      workspaceId: WS,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(SchemaDowngradeError);
+    expect((error as SchemaDowngradeError).failure).toBe('schema-downgrade');
+    await expect(
+      discardStaleSchema(engine, { sql: SCHEMA_SQL, version: 1 })
+    ).rejects.toBeInstanceOf(SchemaDowngradeError);
+
+    expect(submit).not.toHaveBeenCalled();
+    expect(await readSchemaVersion(engine)).toBe(2);
+    expect(await noteCount(engine)).toBe('1');
+    expect(await storedIntentIds(engine)).toEqual([INTENT_ID]);
+    const again = await boot(engine, V2);
+    expect(again.snapshot().intents.map((it) => it.id)).toEqual([INTENT_ID]);
+    expect(await noteCount(engine)).toBe('1');
     await engine.close();
   });
 
@@ -316,6 +394,10 @@ describe('bootCoordinator schema upgrade is one atomic unit', () => {
     await oldShape.exec(`INSERT INTO intents (id, payload) VALUES ('${INTENT_ID}', '{}');`);
     expect((await boot(oldShape, V2)).snapshot().intents).toEqual([]);
     expect(await readSchemaVersion(oldShape)).toBe(2);
+    // The old-shape row is not lost: it is in the quarantine, whole.
+    expect((await readQuarantinedIntents(oldShape)).map((entry) => entry.intent)).toEqual([
+      { id: INTENT_ID, payload: {} },
+    ]);
     await oldShape.close();
 
     const absent = await openEngine({ dataDir: 'memory://' });
@@ -676,7 +758,12 @@ describe('discardStaleSchema detects a DDL change under an unchanged version', (
     });
 
     const check = await discardStaleSchema(engine, { sql: CHANGED_SQL, version: 1 });
-    expect(check).toMatchObject({ discarded: true, priorVersion: 1, intentCount: 1 });
+    expect(check).toMatchObject({
+      discarded: true,
+      reason: 'ddl-hash',
+      priorVersion: 1,
+      intentCount: 1,
+    });
     await loadSchema(engine, { sql: CHANGED_SQL, version: 1 });
     const cols = await engine.query<{ column_name: string }>(
       "SELECT column_name FROM information_schema.columns WHERE table_name = 'notes'"
@@ -698,6 +785,127 @@ describe('discardStaleSchema detects a DDL change under an unchanged version', (
       discarded: false,
     });
     await engine.close();
+  });
+});
+
+describe('the intent quarantine', () => {
+  const NOTE_ID = asEntityId('5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c');
+  const PARKED_ID = 'd1b9023f-8a4e-4c32-af66-1e7a3b5c9da2';
+  // The DDL of version 1 as a newer build ships it: one more status, so only the hash differs.
+  const NEWER_SQL = SCHEMA_SQL.replace("'abandoned')", "'abandoned', 'parked')");
+  const V1 = { sql: SCHEMA_SQL, version: 1 };
+  const V2 = { sql: SCHEMA_SQL, version: 2 };
+
+  /**
+   * A store of `user-1` written by the newer build: one queued intent and one row whose `status`
+   * this build does not know.
+   */
+  async function seed(): Promise<PgliteEngine> {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await loadSchema(engine, { sql: NEWER_SQL, version: 1 });
+    await claimStoreOwner(engine, 'user-1');
+    await createPgliteIntentPersistence(engine, WS).insert({
+      id: asIntentId(INTENT_ID),
+      entityId: NOTE_ID,
+      change: { title: 'typed offline, never sent' },
+      expectedRevision: 3,
+      auditLabel: 'note.title.update',
+      status: 'queued',
+      ts: 1,
+    });
+    await engine.query(
+      `INSERT INTO intents (id, entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+       VALUES ($1, $2, $3, $4::jsonb, 3, 'note.title.update', 'parked', 2)`,
+      [PARKED_ID, NOTE_ID, WS, JSON.stringify({ title: 'parked by the newer build' })]
+    );
+    return engine;
+  }
+
+  function boot(
+    engine: PgliteEngine,
+    schema: { sql: string; version: number },
+    options: { onBootReport?: (report: BootReport) => void; takeOver?: true; userId?: string } = {}
+  ) {
+    return bootCoordinator<{ title: string }>({
+      engine,
+      schema,
+      submit: { submit: () => new Promise(() => {}) },
+      userId: options.userId ?? 'user-1',
+      workspaceId: WS,
+      ...(options.onBootReport === undefined ? {} : { onBootReport: options.onBootReport }),
+      ...(options.takeOver === undefined ? {} : { takeOver: options.takeOver }),
+    });
+  }
+
+  it('a discard keeps the good intents, quarantines an unparseable row whole and reports both', async () => {
+    const engine = await seed();
+    const reports: BootReport[] = [];
+    const coordinator = await boot(engine, V1, { onBootReport: (report) => reports.push(report) });
+
+    expect(coordinator.snapshot().intents.map((it) => it.id)).toEqual([INTENT_ID]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      quarantinedAtLoad: 0,
+      schema: {
+        discarded: true,
+        reason: 'ddl-hash',
+        priorVersion: 1,
+        intentCount: 2,
+        quarantined: 1,
+      },
+    });
+    expect(reports[0]?.schema?.preservedIntents.map((it) => it.id)).toEqual([INTENT_ID]);
+    const quarantined = await readQuarantinedIntents(engine);
+    expect(quarantined).toEqual([
+      {
+        id: expect.any(Number),
+        intent: {
+          id: PARKED_ID,
+          entity_id: NOTE_ID,
+          workspace_id: WS,
+          change: { title: 'parked by the newer build' },
+          expected_revision: 3,
+          audit_label: 'note.title.update',
+          status: 'parked',
+          server_revision: null,
+          conflict_snapshot: null,
+          ts: 2,
+        },
+        reason: 'status (invalid_value)',
+        schemaVersion: 1,
+        quarantinedAt: expect.any(Number),
+      },
+    ]);
+    expect(await countQuarantinedIntents(engine)).toBe(1);
+
+    await deleteQuarantinedIntents(engine, [quarantined[0]?.id ?? -1]);
+    expect(await countQuarantinedIntents(engine)).toBe(0);
+    await engine.close();
+  });
+
+  it('survives a later discard; a takeover and a wipe remove it', async () => {
+    const engine = await seed();
+    await boot(engine, V1);
+    const reports: BootReport[] = [];
+    await boot(engine, V2, { onBootReport: (report) => reports.push(report) });
+    expect(reports[0]?.schema).toMatchObject({
+      discarded: true,
+      reason: 'version',
+      quarantined: 0,
+    });
+    expect(await countQuarantinedIntents(engine)).toBe(1);
+
+    await boot(engine, V2, { takeOver: true, userId: 'user-2' });
+    expect(await countQuarantinedIntents(engine)).toBe(0);
+    await engine.close();
+
+    const wiped = await seed();
+    const coordinator = await boot(wiped, V1);
+    expect(await countQuarantinedIntents(wiped)).toBe(1);
+    await wipeStore({ coordinator, engine: wiped, schema: V1, workspaceId: WS });
+    expect(await countQuarantinedIntents(wiped)).toBe(0);
+    expect(await readQuarantinedIntents(wiped)).toEqual([]);
+    await wiped.close();
   });
 });
 
