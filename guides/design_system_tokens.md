@@ -20,6 +20,7 @@ public Tokens page on the docs site is this file without them.
 application used, which is where the package's naming came from, are described in a marked subsection.
 
 <!-- site:omit -->
+
 ### The originating application's two homes (by whether they vary per theme)
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -186,7 +187,8 @@ default theme. Utilities are generated on demand (Tailwind v4 JIT).
 (`--color-success-soft`, `--color-success-strong`, …), and there is no bare `--color-success`,
 `--color-warning`, `--color-info`, `--color-neutral` or `--color-accent`, so `bg-success` and `bg-accent`
 compile to nothing. The bare names that do exist are `--color-destructive`, `--color-overlay` and the
-structural ones (`bg-surface`, `text-app-fg`, `border-border`).
+structural ones (`bg-surface`, `text-app-fg`, `border-border`). `pnpm run check:doc-examples` compiles the
+classes the docs show against `tokens.css` and fails on one that produces no rule.
 
 Every color key is bridged **verbatim**, with no key renamed, so the arbitrary-value form
 `bg-[color:var(--accent-strong)]` and the bridged utility `bg-accent-strong` both resolve to the same property.
@@ -209,6 +211,7 @@ so the converted color is visually identical to the hex. Spot-check anchors: `#f
 `#000000 → oklch(0 0 0)`, `#ff0000 → oklch(0.628 0.2577 29.23)`.
 
 <!-- site:omit -->
+
 ### Migrating to a 12-step tonal ramp (ADR-0009) — read this before adding a new color token
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -241,6 +244,7 @@ names remain usable, and the `@theme inline` bridge below exposes them as utilit
 <!-- /site:omit -->
 
 <!-- site:omit -->
+
 ## Typography scale (static `@theme`, `index.css`)
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -358,6 +362,7 @@ convention** for what consumers put inside it (see `card.ts`'s own doc-comment e
 Card section), not rendering logic Card enforces itself.
 
 <!-- site:omit -->
+
 ## Spacing scale
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -414,6 +419,7 @@ Settings view, a separate route from every grid.
 <!-- /site:omit -->
 
 <!-- site:omit -->
+
 ## Cascade layers
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -456,6 +462,7 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
   neither.
 
 <!-- site:omit -->
+
 ## The `info` + `neutral` tone families
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -554,6 +561,7 @@ product UI reaches for it (plus app-level `attention`/`change`) rather than grad
 <!-- /site:omit -->
 
 <!-- site:omit -->
+
 ## Enforcement policy (D3)
 
 > **Contributors only.** This section describes how this repository checks and demonstrates its
@@ -607,6 +615,7 @@ enforce the `@layer` order.
 <!-- /site:omit -->
 
 <!-- site:omit -->
+
 ## Verifying the bridge
 
 > **Originating application only.** This section describes the application `@statebloom/ui` was
@@ -618,6 +627,7 @@ enforce the `@layer` order.
 # then, in a file, use e.g. `class="bg-success-soft text-lg p-2 bg-destructive"` and rebuild —
 # the utilities appear in dist/assets/index-*.css referencing the right custom properties.
 ```
+
 <!-- /site:omit -->
 
 ## Layer (z-index) + elevation (shadow) scale
@@ -707,9 +717,11 @@ shadow alone to read in dark themes.
 ### Verifying the utilities
 
 `pnpm run check:design-tokens` compiles every named `z-<name>` and `shadow-<name>` class in shipped source
-with Tailwind against `tokens.css` and fails on one that produces no rule.
+with Tailwind against `tokens.css` and fails on one that produces no rule. `pnpm run check:doc-examples`
+does the same for the utility classes the docs show.
 
 <!-- site:omit -->
+
 ## Component gallery
 
 > **Contributors only.** This section describes how this repository checks and demonstrates its

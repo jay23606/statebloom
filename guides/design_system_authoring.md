@@ -103,8 +103,8 @@ open, consumer-styles-everything substrate as shadcn/Radix. The system commits t
 the generic layer is portable and the styled layer is overridable without specificity wars:
 
 1. **Token↔utility bridge via `@theme` (Tailwind v4).** Every §1 token is declared in an `@theme` block so the
-   **token name is the utility name**: `--color-success` → `bg-success`/`text-success`, `--space-2` → `p-2`,
-   `--text-lg` → `text-lg`. This is the concrete mechanism that makes the naming spine real in CSS. The arbitrary
+   **token name is the utility name**: `--color-success-soft` → `bg-success-soft`/`text-success-soft`,
+   `--spacing` → `p-2`, `--text-lg` → `text-lg`. This is the concrete mechanism that makes the naming spine real in CSS. The arbitrary
    form `bg-[color:var(--accent-strong)]` resolves to the same property and remains valid.
 2. **OKLCH color tokens.** Tokens are authored in OKLCH (Tailwind v4's default color space) for perceptual
    uniformity and clean dark-mode / theme derivation.
@@ -330,7 +330,7 @@ html`<div
   role="option"
   data-selected=${selected}
   data-cursor=${isCursor}
-  class="p-2 data-[selected]:bg-accent/10 data-[cursor]:ring-1 data-[cursor]:ring-accent"
+  class="p-2 data-[selected]:bg-accent-soft data-[cursor]:ring-1 data-[cursor]:ring-accent-strong"
 >
   ${label}
 </div>`;
@@ -1930,7 +1930,7 @@ card({ tone: 'neutral' }, html`
     : members().length === 0
                    ? emptyState({ title: 'No members yet', action: invite })
     : html`<ul class="@container">${members().map((m) => html`
-        <li data-selected=${m.id === selectedId()} class="px-2 py-1 data-[selected]:bg-accent/10">
+        <li data-selected=${m.id === selectedId()} class="px-2 py-1 data-[selected]:bg-accent-soft">
           ${m.name}
           ${button({ variant: 'ghost', size: 'sm', tone: 'destructive', on: { click: () => remove(m) } }, 'Remove')}
         </li>`)}</ul>`
@@ -1939,7 +1939,7 @@ card({ tone: 'neutral' }, html`
 ```
 
 Seven distinct primitives, the three async states, the `data-*` selection idiom, `@theme` utilities
-(`text-lg`/`px-2`/`bg-accent/10`), a container query on the list, and `destructive` used only for the destructive
+(`text-lg`/`px-2`/`bg-accent-soft`), a container query on the list, and `destructive` used only for the destructive
 _action_: reading like one author wrote all of it. A screenshot of it belongs in the component gallery.
 
 ---
@@ -1953,7 +1953,9 @@ A new primitive is a **quick win, not a project**:
    content-last. `variant`/`size`/`tone` from §1; industry-norm tones, never a new synonym, never an app-only
    tone in the generic layer.
 3. **State as `data-*`** (§4) if any, never a hardcoded look, never a bespoke class.
-4. **`@theme` utilities only** (§2): no arbitrary `var()`; responsive via `@container`.
+4. **`@theme` utilities** (§2): use the bridged utility (`bg-accent-contrast`), not the arbitrary
+   `bg-[color:var(--accent-contrast)]`. The published layer still has some arbitrary `[color:var(--…)]`
+   uses and no check fails on them yet; do not add more. Responsive via `@container`.
 5. **One test** `<name>.a11y.test.ts` (ARIA state _and_ real focus) + **one gallery entry** + passes axe.
 6. **Born under the `data-*` contract** (ADR-0008); element form (if needed) registers via ADR-0006's guarded path.
 

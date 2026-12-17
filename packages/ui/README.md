@@ -1,9 +1,10 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 35 generic styled primitives (the table under
+The **installable styled component layer**, providing 35 generic primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 35 generic, **domain-free** primitives that render with a real look.
+ships 35 generic, **domain-free** primitives. All but `tabs` render with a real look; `tabs` renders only
+the tab strip with no classes of its own, and `tabClass` is where you style it.
 
 **No application-domain coupling crosses this boundary**: no i18n, no copy policy, no
 signals/experiment/notice domain type. What ships is generic; what is
@@ -163,6 +164,7 @@ from the element sources (`node scripts/check-statebloom-generated.mjs --write`)
 (`cssProperties`) for tools that read the manifest.
 
 <!-- generated:ui-styling-hooks -->
+
 | Tag                   | `:state()` | `data-*`                                                                                                                                                                                                                                                                                                                                                                                                                      | Custom properties read                | `size`         |
 | --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- |
 | `sb-avatar`           | none       | none                                                                                                                                                                                                                                                                                                                                                                                                                          | none                                  | `sm` `md` `lg` |
@@ -175,6 +177,7 @@ from the element sources (`node scripts/check-statebloom-generated.mjs --write`)
 | `sb-switch`           | none       | `data-invalid` `data-state` `data-disabled`                                                                                                                                                                                                                                                                                                                                                                                   | `--accent-strong`                     | none           |
 | `sb-tabs`             | none       | `data-tab-value` `data-disabled` `data-selected`                                                                                                                                                                                                                                                                                                                                                                              | none                                  | none           |
 | `sb-textarea`         | none       | `data-invalid`                                                                                                                                                                                                                                                                                                                                                                                                                | none                                  | `sm` `md` `lg` |
+
 <!-- /generated:ui-styling-hooks -->
 
 - `data-*` lists every `data-` attribute the element's module writes or selects on, on the host or on
@@ -642,7 +645,7 @@ twice: once pinned by `data-theme`, once inside its `prefers-*` media query for 
 theme pinned. A
 `@media print` block re-declares the light colours for every element. The generator writes all of
 these blocks from one entry per token in `tokens.json`. `@theme inline` then bridges each onto a
-first-class Tailwind utility, so `bg-success`, `text-app-fg`, `border-border-control` and
+first-class Tailwind utility, so `bg-success-strong`, `text-app-fg`, `border-border-control` and
 `data-[highlighted]:bg-accent-soft` compile. `inline` is what keeps the utility pointing at the live
 custom property: re-point one value, or switch `data-theme`, and every utility built on it follows.
 Token name == utility name is the ADR-0008 convention.

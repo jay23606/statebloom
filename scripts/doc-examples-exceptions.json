@@ -1,0 +1,28 @@
+{
+  "files": {
+    "guides/design_system_tokens.md": [
+      {
+        "class": "bg-success",
+        "reason": "Named as a class that does not exist: tokens.css bridges only the suffixed colour names."
+      },
+      {
+        "class": "bg-accent",
+        "reason": "Named as a class that does not exist: there is no bare --color-accent."
+      },
+      {
+        "class": "bg-info",
+        "reason": "Named as a class that does not exist in @statebloom/ui, in the application-only section that says the application has a bare --color-info."
+      },
+      {
+        "class": "bg-neutral",
+        "reason": "Named as a class that does not exist in @statebloom/ui, in the application-only section that says the application has a bare --color-neutral."
+      }
+    ],
+    "packages/ui/DESIGN.md": [
+      {
+        "class": "border-accent",
+        "reason": "Named as a class that compiles to nothing, because there is no plain accent token."
+      }
+    ]
+  }
+}
