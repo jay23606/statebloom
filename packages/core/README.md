@@ -35,8 +35,11 @@ dependency rather than duplicating its branded-id, error and result primitives.
 ## The 1-dependency external contract
 
 - **Zod** — schema-backed parsing machinery: `ZodParser`/`zodParser` (a `Parser<unknown, T>`
-  implementation backed by a Zod schema) and `envParser` (`parse.ts`). This package ships no schemas
-  of its own — see "What this package does _not_ do" below.
+  implementation backed by a Zod schema) and `envParser` (`parse.ts`). A failure is a `ParseError`
+  with fixed message text (`validation failed: invalid_type, expected number`) that names no input;
+  the first issue's `path` and the full `ZodError` (`cause`) carry the keys and Zod's issue text,
+  which can quote user data. This package ships no schemas of its own — see "What this package does
+  _not_ do" below.
 
 No sync engine, query builder, template library, date library, or transport of any kind is imported
 here, directly or transitively — this package is the dependency-free foundation everything else in

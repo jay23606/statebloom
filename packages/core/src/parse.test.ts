@@ -69,7 +69,52 @@ describe('ZodParser', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe('validation_failed');
-      expect(result.error.message.toLowerCase()).toContain('id: invalid uuid');
+      expect(result.error.message).toBe('validation failed: invalid_format, expected uuid');
+      expect(result.error.path).toEqual(['id']);
+    }
+  });
+
+  it('names the expected type for a wrong-typed declared key', () => {
+    const result = parser.parse({ id: '00000000-0000-4000-8000-000000000000', name: 5 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toBe('validation failed: invalid_type, expected string');
+      expect(result.error.path).toEqual(['name']);
+    }
+  });
+
+  it('gives a missing key the same fixed message as a wrong type', () => {
+    const result = parser.parse({ id: '00000000-0000-4000-8000-000000000000' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toBe('validation failed: invalid_type, expected string');
+    }
+  });
+
+  it('keeps an unrecognized key out of the message and the summary, and the issues in cause', () => {
+    const strict = zodParser(z.strictObject({ name: z.string() }));
+    const result = strict.parse({ name: 'x', 'bob@example.com': 1 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toBe('validation failed: unrecognized_keys');
+      expect(summarizeError(result.error).message).not.toContain('bob@example.com');
+      expect(result.error.cause).toBeInstanceOf(z.ZodError);
+      expect(JSON.stringify((result.error.cause as z.ZodError).issues)).toContain(
+        'bob@example.com'
+      );
+    }
+  });
+
+  it('keeps a record key out of the message and the summary, and the issues in cause', () => {
+    const record = zodParser(z.record(z.string(), z.number()));
+    const result = record.parse({ 'bob@example.com': 'not a number' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toBe('validation failed: invalid_type, expected number');
+      expect(JSON.stringify(summarizeError(result.error))).not.toContain('bob@example.com');
+      expect(result.error.path).toEqual(['bob@example.com']);
+      const issues = (result.error.cause as z.ZodError).issues;
+      expect(issues[0]?.path).toEqual(['bob@example.com']);
     }
   });
 });
@@ -151,5 +196,19 @@ describe('unwrapOrThrow', () => {
   it('should throw for error result', () => {
     const error = parseError('fail', 'test', ['a']);
     expect(() => unwrapOrThrow(err(error))).toThrow('fail');
+  });
+
+  it('carries the error cause onto the thrown Error', () => {
+    const result = zodParser(z.object({ n: z.number() })).parse({ n: 'x' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      try {
+        unwrapOrThrow(result);
+        expect.unreachable();
+      } catch (e) {
+        expect((e as Error).message).toBe('validation failed: invalid_type, expected number');
+        expect((e as Error).cause).toBe(result.error.cause);
+      }
+    }
   });
 });

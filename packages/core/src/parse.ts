@@ -6,13 +6,17 @@ export type ParseResult<T> = Result<T, ParseError>;
 
 /** A single parse failure — one member of the {@link DomainError} taxonomy (`kind: 'parse'`). */
 export interface ParseError {
-  /** The value {@link safeParse} caught when the parser threw. {@link summarizeError} drops it, so it
-   * never reaches a trace or an inspection snapshot. */
+  /** The raw failure behind the error: the value {@link safeParse} caught when the parser threw, or
+   * the `ZodError` that {@link ZodParser} got, whose issues carry every path and message.
+   * {@link summarizeError} drops it, so it never reaches a trace or an inspection snapshot. */
   cause?: unknown;
   code: string;
   /** Discriminant for the domain error taxonomy (see ./errors). */
   kind: 'parse';
+  /** Fixed text naming no input (see {@link DomainError}). */
   message: string;
+  /** Where in the input the failure is. A segment can be an object or record key from the input,
+   * so it is never part of `message`; {@link summarizeError} drops it. */
   path?: Array<PropertyKey> | undefined;
   received?: unknown;
 }
@@ -60,8 +64,12 @@ export function safeParse<I, O>(parser: Parser<I, O>, input: I): ParseResult<O> 
   }
 }
 
-/** A {@link Parser} backed by a Zod schema: `parse.safeParse` in, {@link ParseResult} out, with the
- * first Zod issue folded into a {@link ParseError} on failure. */
+/** A {@link Parser} backed by a Zod schema: `schema.safeParse` in, {@link ParseResult} out. On
+ * failure the {@link ParseError} has `code: 'validation_failed'`, the first issue's `path`, a fixed
+ * `message` built from that issue's code and, where Zod reports one from the schema, its expected
+ * type or format (`validation failed: invalid_type, expected number`), and the full `ZodError` as
+ * `cause`. The message omits the path and Zod's own issue text because both can quote input keys
+ * (an unrecognized key, a record key); read them from `path` and `cause`. */
 export class ZodParser<T extends z.ZodTypeAny> implements Parser<unknown, z.infer<T>> {
   constructor(private schema: T) {}
 
@@ -74,12 +82,25 @@ export class ZodParser<T extends z.ZodTypeAny> implements Parser<unknown, z.infe
     return err({
       kind: 'parse',
       code: 'validation_failed',
-      message: firstError
-        ? `${firstError.path.join('.')}: ${firstError.message}`
-        : 'Validation failed',
+      message: validationMessage(firstError),
       path: firstError?.path,
       received: input,
+      cause: result.error,
     });
+  }
+}
+
+// Only the issue code and the schema's own `expected`/`format` go in: Zod's issue text and its path
+// can quote input keys.
+function validationMessage(issue: z.core.$ZodIssue | undefined): string {
+  if (!issue) return 'validation failed';
+  switch (issue.code) {
+    case 'invalid_type':
+      return `validation failed: ${issue.code}, expected ${issue.expected}`;
+    case 'invalid_format':
+      return `validation failed: ${issue.code}, expected ${issue.format}`;
+    default:
+      return `validation failed: ${issue.code}`;
   }
 }
 
@@ -121,15 +142,15 @@ export function parseRows<T>(
   return { rows, rejects };
 }
 
-/** Unwrap a {@link ParseResult}, throwing an `Error` (with `code`/`path`/`status` attached) on
- * failure. Reserved for boundaries that must throw (e.g. a Fastify route handler) — everywhere else
+/** Unwrap a {@link ParseResult}, throwing an `Error` (with `code`/`path`/`status` attached, and the
+ * error's `cause` as the `Error`'s) on failure. Reserved for boundaries that must throw (e.g. a Fastify route handler) — everywhere else
  * should handle the `Result` directly rather than reaching for this. */
 export function unwrapOrThrow<T>(result: ParseResult<T>): T {
   if (result.ok) {
     return result.value;
   }
   const error: Error & { code: string; path?: Array<PropertyKey> | undefined; status: number } =
-    Object.assign(new Error(result.error.message), {
+    Object.assign(new Error(result.error.message, { cause: result.error.cause }), {
       code: result.error.code,
       path: result.error.path,
       status: 400,
