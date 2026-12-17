@@ -1142,6 +1142,12 @@
               "type": {
                 "text": "string"
               }
+            },
+            {
+              "name": "orientation",
+              "type": {
+                "text": "string"
+              }
             }
           ],
           "members": [
@@ -1168,6 +1174,15 @@
                 "text": "'multiple' | 'single'"
               },
               "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "orientation",
+              "type": {
+                "text": "'horizontal' | 'vertical'"
+              },
+              "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
               "readonly": true
             }
           ],

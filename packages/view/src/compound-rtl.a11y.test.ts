@@ -55,9 +55,10 @@ function mountRadioGroup(): {
   return { changes, radios: Array.from(el.querySelectorAll<HTMLElement>('[role="radio"]')) };
 }
 
-function mountToggleGroup(): { toggles: HTMLElement[] } {
+function mountToggleGroup(orientation?: 'vertical'): { toggles: HTMLElement[] } {
   const el = document.createElement('sb-toggle-group') as ToggleGroupElement;
   el.setAttribute('type', 'single');
+  if (orientation) el.setAttribute('orientation', orientation);
   for (const option of OPTIONS) {
     const toggle = document.createElement('sb-toggle');
     toggle.setAttribute('value', option.value);
@@ -116,9 +117,9 @@ describe('ToggleGroup horizontal arrows under dir=rtl', () => {
     expect(document.activeElement).toBe(toggles[2]);
   });
 
-  it('ArrowDown/ArrowUp are unchanged under rtl (block axis is not mirrored)', () => {
+  it('ArrowDown/ArrowUp of a vertical group are unchanged under rtl (block axis is not mirrored)', () => {
     document.documentElement.setAttribute('dir', 'rtl');
-    const { toggles } = mountToggleGroup();
+    const { toggles } = mountToggleGroup('vertical');
     toggles[0]!.focus();
     key(toggles[0]!, 'ArrowDown');
     expect(document.activeElement).toBe(toggles[1]);

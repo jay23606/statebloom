@@ -46,6 +46,14 @@ opened, exactly one item is open. With `collapsible`, activating the open item c
 controlled `value` attribute is the whole string in single mode and a comma-separated list in
 multiple mode, the same parsing as ToggleGroup.
 
+That open trigger of a non-collapsible single accordion reports `aria-disabled="true"`, as the APG
+pattern asks, so a screen reader does not announce an enabled button that does nothing. It is not
+disabled in any other way: it stays a Tab stop, `:state(disabled)` stays off, and arrows still land on
+it. The Root exposes the condition as `openLocked`, a signal in the context, so it follows a later
+change of `type` or `collapsible`. Holding Enter or Space toggles a trigger once: the trigger ignores
+auto-repeat `keydown`s, as a native button and `sb-checkbox` do, because a held key would otherwise
+flip the section at the key-repeat rate.
+
 The primitive ships no animation. A panel toggles through the `hidden` attribute (instant show and
 hide) plus the `:state(open)` custom state, which is motion-neutral, so it satisfies
 `prefers-reduced-motion` with no media-query branching of its own. An expand or collapse effect
@@ -681,6 +689,12 @@ variant of this element.
 
 An editable control nested inside a toggle keeps its own keys and clicks, grouped or standalone; see
 `radio-group.ts` for the rule.
+
+`orientation` (`horizontal` by default, or `vertical`) names the axis the arrows move on, as `sb-tabs`
+does: a horizontal group takes Left and Right and leaves Up and Down to page scrolling, a vertical
+group the reverse. A group that took both pairs would swallow the page's vertical scroll whenever focus
+sat on a segmented control. It does not write `aria-orientation`, because `role="group"` does not
+support it. As on the accordion, a held Enter or Space toggles once: auto-repeat `keydown`s are ignored.
 
 The Root is not form-associated because a toggle group is a toolbar-style control (bold, italic,
 underline, alignment), not a form field. `attachInternals()` carries no form-association
