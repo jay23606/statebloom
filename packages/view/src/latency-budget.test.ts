@@ -190,9 +190,10 @@ describe('real-clock smoke (no injected now)', () => {
 // Under `NODE_ENV === 'test'` the module's ambient default is `lenient`, unless `PERF_STRICT=1` opts
 // a dedicated, serially-run perf gate into strict enforcement. Under the parallel
 // vitest/turbo `test` run, CPU contention across many concurrently building/testing packages
-// can push a real (unmocked) wall-clock measurement in a functional test (the F2 test in
-// virtual-list.editing.test.ts) past the 16ms `grid-keypress-to-paint` budget; in strict mode that
-// throws on noise, not on a regression. These tests re-evaluate the module fresh (via
+// can push a real (unmocked) wall-clock measurement in a functional test past its budget; in strict
+// mode an application's gate then throws on noise, not on a regression. (The grid's own
+// `grid-keypress-to-paint` gate is always lenient: `virtual-list.budget-mode.test.ts`.) These tests
+// re-evaluate the module fresh (via
 // `vi.resetModules()` + a dynamic re-import) against the real, un-overridden `process.env`, so they
 // exercise `detectDefaultMode()` itself rather than the `setBudgetMode` escape hatch covered above.
 describe('ambient default mode under NODE_ENV=test', () => {

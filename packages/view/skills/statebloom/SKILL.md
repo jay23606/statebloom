@@ -102,4 +102,4 @@ Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` 
 - [ ] No SB402 (Unregistered icon name): Register the icon with registerIcons({ name: entry }) at boot, or correct the name.
 - [ ] No SB403 (Hand-built overlay): Use dialog(), alertDialog() or drawer() from @statebloom/ui, or sb-popover, sb-menu, sb-tooltip, sb-select or sb-combobox from @statebloom/view.
 - [ ] No SB501 (any on store data): Type the store (createLocalStore<Todo>(...)) and use the typed projection, or parse the value, instead of casting it to any.
-- [ ] No SB601 (Latency budget exceeded): Make the measured work faster, or raise the budget for that gate on purpose; lenient mode reports the overrun without throwing.
+- [ ] No SB601 (Latency budget exceeded): Make the measured work faster, or raise the budget for that gate on purpose. To report overruns without throwing, call setBudgetMode('lenient') at bootstrap or pass { mode: 'lenient' } to that gate; the library's own gates never throw.

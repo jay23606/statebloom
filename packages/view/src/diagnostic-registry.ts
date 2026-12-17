@@ -260,14 +260,17 @@ export const STORE_DATA_ANY_CAST = {
   url: 'https://docs.statebloom.dev/diagnostics/#store-data-any-cast',
 } as const satisfies DiagnosticEntry;
 
-/** SB601: a latency-budget gate whose measurement ran over budget in strict mode. */
+/**
+ * SB601: a latency-budget gate whose measurement ran over budget: thrown in strict mode by an
+ * application's own gate, or reported as a development warning by a library gate, which never throws.
+ */
 export const LATENCY_BUDGET_EXCEEDED = {
   anchor: 'latency-budget-exceeded',
   code: 'SB601',
   name: 'LATENCY_BUDGET_EXCEEDED',
   rewrite:
-    'Make the measured work faster, or raise the budget for that gate on purpose; lenient mode reports the overrun without throwing.',
-  sources: ['packages/view/src/latency-budget.ts'],
+    "Make the measured work faster, or raise the budget for that gate on purpose. To report overruns without throwing, call setBudgetMode('lenient') at bootstrap or pass { mode: 'lenient' } to that gate; the library's own gates never throw.",
+  sources: ['packages/view/src/latency-budget.ts', 'packages/view/src/vlist-input.ts'],
   title: 'Latency budget exceeded',
   url: 'https://docs.statebloom.dev/diagnostics/#latency-budget-exceeded',
 } as const satisfies DiagnosticEntry;

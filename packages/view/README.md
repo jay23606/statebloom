@@ -571,6 +571,12 @@ build loud rather than shipping a silent regression); production defaults to `le
 reports and the interaction still completes). CI enforces these three interactions; see
 `packages/view/src/latency-budget.test.ts`'s "wired budget contracts" suite.
 
+The mode applies to the gates your application calls with `measureBudget`, `measureBudgetAsync` and
+`assertWithinBudget`. The library's own gate, `grid-keypress-to-paint` around each
+`createVirtualList` and `createTable` key press, never throws in any mode, because its time includes
+your `onActivate`, `onSelect` and `onSelectionChange` callbacks. A development build reports its
+first overrun on each list as an `SB601` `console.warn`; a production build reports nothing.
+
 `observeInputLatency(options?)` from the same subpath measures what an fps counter hides: the time from
 an input event's timestamp to just after the next paint (default events `keydown` and `pointerdown`).
 Its `stats()` return the last sample, the count, the average and maximum, and how many went over
