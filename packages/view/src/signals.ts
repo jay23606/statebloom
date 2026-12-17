@@ -170,7 +170,9 @@ interface Producer {
   /** Optional debug label from `options.name`, read only by error messages and
    * {@link getNodeName}; never by tracking/scheduling behavior. */
   readonly name?: string;
-  readonly observers: Set<Reaction>;
+  /** The reactions that read this node, created by the first `subscribe()`: a signal or computed
+   * that no reaction ever reads never allocates the set. */
+  observers: Set<Reaction> | undefined;
   refresh(): void;
   /** Bumped whenever the value observers see changes (a committed write, a recompute to a different
    * value, the first recompute after a failure a reader saw). A released computed compares it with
@@ -345,7 +347,10 @@ let currentOwner: Reaction | null = null;
 // Depth, not a boolean: batches nest, and effects must flush only when the outermost one exits.
 let batchDepth = 0;
 // Effects coloured stale during the current batch, deduplicated by identity until flush.
-const pending = new Set<Effect>();
+let pending = new Set<Effect>();
+// The set a flush wave runs from: each wave swaps it with `pending`, so effects queued while the
+// wave runs land in the other set, and runs this one (emptied afterwards) without copying it.
+let waveSet = new Set<Effect>();
 // Computeds that may have lost their last observer, waiting for `releaseUnobserved()`. A
 // reaction re-run unlinks from all its sources before its body re-reads them, so a computed whose
 // only observer is re-running has none for a moment; deciding once the outermost run has ended
@@ -380,14 +385,19 @@ function subscribe(producer: Producer): void {
           ` through ${namedNoun('computed', observer.name)}`
       );
     }
-    producer.observers.add(observer);
+    (producer.observers ??= new Set<Reaction>()).add(observer);
     observer.sources.add(producer);
   }
 }
 
+/** True when no reaction reads `producer` (its observer set is unallocated or empty). */
+function isUnobserved(producer: Producer): boolean {
+  return producer.observers === undefined || producer.observers.size === 0;
+}
+
 function unlink(reaction: Reaction): void {
   for (const src of reaction.sources) {
-    if (src.observers.delete(reaction) && src.observers.size === 0 && src.linked === true) {
+    if (src.observers?.delete(reaction) && src.observers.size === 0 && src.linked === true) {
       releaseCandidates.push(src);
     }
   }
@@ -401,7 +411,7 @@ function releaseUnobserved(): void {
   // Releasing a node can make its own sources candidates; the loop reaches them as the array grows.
   for (let i = 0; i < releaseCandidates.length; i++) {
     const node = releaseCandidates[i] as ComputedNode;
-    if (node.linked && !node.disposed && node.observers.size === 0) releaseComputed(node);
+    if (node.linked && !node.disposed && isUnobserved(node)) releaseComputed(node);
   }
   releaseCandidates.length = 0;
 }
@@ -417,7 +427,7 @@ function releaseComputed(node: ComputedNode): void {
   node.sourceVersions = current ? Array.from(node.sources, (src) => src.version) : undefined;
   node.state = current ? CHECK : DIRTY;
   for (const src of node.sources) {
-    if (src.observers.delete(node) && src.observers.size === 0 && src.linked === true) {
+    if (src.observers?.delete(node) && src.observers.size === 0 && src.linked === true) {
       releaseCandidates.push(src);
     }
   }
@@ -436,7 +446,7 @@ function attach(node: ComputedNode): void {
   node.sourceVersions = undefined;
   node.state = CLEAN;
   for (const src of node.sources) {
-    src.observers.add(node);
+    (src.observers ??= new Set<Reaction>()).add(node);
     if (src.linked !== false || (src as ComputedNode).disposed) continue;
     const released = src as ComputedNode;
     if (released.sourceVersions !== undefined) {
@@ -586,9 +596,10 @@ function drainEffects(countEffects?: (n: number) => void): void {
       throw cycle;
     }
     waves++;
-    const runnable = Array.from(pending);
-    pending.clear();
-    countEffects?.(runnable.length);
+    const runnable = pending;
+    pending = waveSet;
+    waveSet = runnable;
+    countEffects?.(runnable.size);
     for (const eff of runnable) {
       // One effect throwing must not stop its siblings from seeing this change, or from ever
       // running again (the value is already committed by the time notification starts).
@@ -599,6 +610,7 @@ function drainEffects(countEffects?: (n: number) => void): void {
         if (eff.name !== undefined) failedNames.push(eff.name);
       }
     }
+    runnable.clear();
   }
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
@@ -619,7 +631,7 @@ function drainEffects(countEffects?: (n: number) => void): void {
 export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
   let value = initial;
   const producer: Producer = {
-    observers: new Set<Reaction>(),
+    observers: undefined,
     refresh: refreshNothing,
     version: 0,
     // exactOptionalPropertyTypes: only set `name` when actually provided.
@@ -640,7 +652,8 @@ export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
     // Detected before the value is committed, so the throw leaves the signal and every derivation of
     // it agreeing on the pre-write value, instead of committing it and abandoning the observers after
     // the offender uncoloured.
-    if (currentObserver !== null && producer.observers.has(currentObserver)) {
+    const observers = producer.observers;
+    if (currentObserver !== null && observers?.has(currentObserver) === true) {
       throw new ReactiveCycleError(
         `${namedNoun('effect', currentObserver.name)} wrote to a signal it reads, during its own run`
       );
@@ -652,8 +665,10 @@ export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
     // while a write nested in a user `batch` defers to the outermost flush.
     batchDepth++;
     try {
-      // Copy first: an effect may resubscribe (or unsubscribe) while we iterate.
-      for (const obs of Array.from(producer.observers)) obs.markStale(DIRTY);
+      // The live set, not a copy: `markStale` only colours and queues (no effect body, computed
+      // `fn` or cleanup runs before the `flush()` below), so nothing subscribes or unsubscribes
+      // while this loop runs.
+      if (observers !== undefined) for (const obs of observers) obs.markStale(DIRTY);
     } finally {
       batchDepth--;
       if (batchDepth === 0) flush();
@@ -725,7 +740,7 @@ export function computed<T>(fn: () => T, options?: SignalOptions<T>): Computed<T
       node.computing = false;
       // A computed with nothing observing it (read outside any effect, or checked by a
       // released computed downstream) is released once the outermost run has ended.
-      if (node.observers.size === 0) releaseCandidates.push(node);
+      if (isUnobserved(node)) releaseCandidates.push(node);
     }
     if (!hasValue || errored || !isUnchanged(next, value, options)) {
       value = next;
@@ -737,9 +752,11 @@ export function computed<T>(fn: () => T, options?: SignalOptions<T>): Computed<T
       // queued, and `markStale` only queues on the CLEAN->stale transition, so it could never be
       // notified again. An effect whose CHECK verification threw is exactly that: CLEAN yet still
       // linked to this not-yet-refreshed node.
-      for (const obs of node.observers) {
-        if (obs.state === CLEAN) obs.markStale(DIRTY);
-        else obs.state = DIRTY;
+      if (node.observers !== undefined) {
+        for (const obs of node.observers) {
+          if (obs.state === CLEAN) obs.markStale(DIRTY);
+          else obs.state = DIRTY;
+        }
       }
     }
     errored = false;
@@ -747,7 +764,7 @@ export function computed<T>(fn: () => T, options?: SignalOptions<T>): Computed<T
 
   const node: ComputedNode = {
     sources: new Set<Producer>(),
-    observers: new Set<Reaction>(),
+    observers: undefined,
     state: DIRTY,
     cleanups: [],
     checkedAt: -1,
@@ -776,7 +793,9 @@ export function computed<T>(fn: () => T, options?: SignalOptions<T>): Computed<T
         failed = false;
         if (node.state < next) node.state = next;
         // Forward as CHECK only: observers must not trust that our value changed until we recompute.
-        for (const obs of Array.from(node.observers)) obs.markStale(CHECK);
+        // The live set, not a copy: as in a signal's `set`, `markStale` runs no user code, so the
+        // set cannot change while this loop runs.
+        if (node.observers !== undefined) for (const obs of node.observers) obs.markStale(CHECK);
       }
     },
     refresh(): void {
@@ -810,7 +829,7 @@ export function computed<T>(fn: () => T, options?: SignalOptions<T>): Computed<T
       try {
         node.refresh();
         // Read by an observer while released, and proved current: link it back.
-        if (!node.linked && node.observers.size > 0) attach(node);
+        if (!node.linked && !isUnobserved(node)) attach(node);
       } catch (err) {
         if (currentObserver !== null) errored = true; // a reader saw the failure; see `errored`
         throw err;

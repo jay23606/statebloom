@@ -2335,6 +2335,124 @@ describe('per-node bookkeeping', () => {
   });
 });
 
+describe('a signal no reaction reads', () => {
+  // Production module: a development build also registers every node with the signal-graph
+  // inspector, which keeps sets of its own; it is re-imported after the env stub, hence `import()`.
+  it('allocates no observer set when written, read and peeked outside any reaction', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.resetModules();
+    const prod = await import('./signals.js');
+    const RealSet = globalThis.Set;
+    let constructed = 0;
+    globalThis.Set = new Proxy(RealSet, {
+      construct(target, args, newTarget) {
+        constructed++;
+        return Reflect.construct(target, args, newTarget) as object;
+      },
+    });
+    let seen: number[];
+    try {
+      const s = prod.signal(1);
+      s.set(2);
+      seen = [s(), s.peek(), s.get()];
+    } finally {
+      globalThis.Set = RealSet;
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+    expect({ constructed, seen }).toEqual({ constructed: 0, seen: [2, 2, 2] });
+  });
+
+  it('notifies a reaction that first reads it after many writes', () => {
+    const s = signal(0);
+    for (let i = 1; i <= 5; i++) s.set(i);
+    const seen: number[] = [];
+    const stop = effect(() => void seen.push(s()));
+    s.set(6);
+    stop();
+    s.set(7);
+    expect(seen).toEqual([5, 6]);
+  });
+});
+
+describe('subscribing and unsubscribing while a write notifies', () => {
+  it('an effect disposing a sibling that reads the same signal stops the sibling before it runs', () => {
+    const s = signal(0);
+    const seen: string[] = [];
+    const siblings: Array<() => void> = [];
+    const stopFirst = effect(() => {
+      const v = s();
+      seen.push(`first:${v}`);
+      if (v === 1) for (const stop of siblings) stop();
+    });
+    for (let i = 0; i < 10; i++) siblings.push(effect(() => void seen.push(`sibling${i}:${s()}`)));
+    seen.length = 0;
+    s.set(1);
+    s.set(2);
+    stopFirst();
+    expect(seen).toEqual(['first:1', 'first:2']);
+  });
+
+  it('an effect created during notification runs once with the new value and joins later writes', () => {
+    const s = signal(0);
+    const seen: string[] = [];
+    let child: (() => void) | undefined;
+    const stopParent = effect(() => {
+      const v = s();
+      seen.push(`parent:${v}`);
+      if (v === 1 && child === undefined) {
+        child = unowned(() => effect(() => void seen.push(`child:${s()}`)));
+      }
+    });
+    s.set(1);
+    s.set(2);
+    stopParent();
+    child?.();
+    expect(seen).toEqual(['parent:0', 'parent:1', 'child:1', 'parent:2', 'child:2']);
+  });
+
+  it('effects that stop and start reading a computed on the same write see each later write once', () => {
+    const s = signal(0);
+    const doubled = computed(() => s() * 2);
+    const early = computed(() => s() < 2);
+    const seen: string[] = [];
+    const stops = [
+      // Reads `doubled` only while `s` is below 2: the write of 2 unsubscribes it.
+      effect(() => {
+        if (early()) seen.push(`early:${doubled()}`);
+      }),
+      // Starts reading `doubled` on that same write.
+      effect(() => {
+        if (!early()) seen.push(`late:${doubled()}`);
+      }),
+    ];
+    s.set(1);
+    s.set(2);
+    s.set(3);
+    for (const stop of stops) stop();
+    expect(seen).toEqual(['early:0', 'early:2', 'late:4', 'late:6']);
+  });
+});
+
+describe('detached set and peek', () => {
+  it('a signal’s set and peek, a computed’s peek and a readonly view’s peek work off the object', () => {
+    const s = signal(0);
+    const { set, peek } = s;
+    const seen: number[] = [];
+    const stop = effect(() => void seen.push(s()));
+    [1, 2].forEach(set);
+    const doubledPeek = computed(() => s() * 2).peek;
+    const viewPeek = readonly(s).peek;
+    stop();
+    expect({ seen, peek: peek(), doubled: doubledPeek(), view: viewPeek() }).toEqual({
+      seen: [0, 1, 2],
+      peek: 2,
+      doubled: 4,
+      view: 2,
+    });
+  });
+});
+
 describe('effect whose verification throws after an earlier source changed', () => {
   // The effect reads `w` then `u`, and `w` reads `u` then `t`. Verifying `w` refreshes `u` first, so
   // a change to `u` promotes the effect to DIRTY before `t` throws.
