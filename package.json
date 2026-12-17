@@ -55,6 +55,7 @@
     "@nkzw/oxlint-config": "^1.2.1",
     "@playwright/test": "^1.64.1",
     "@types/node": "^26.6.5",
+    "@typescript/typescript6": "^6.0.2",
     "@vitest/coverage-v8": "^5.0.5",
     "esbuild": "^0.28.1",
     "fast-check": "^4.10.2",

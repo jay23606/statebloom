@@ -472,7 +472,7 @@ stylesheet:
 `styles.entry.css`) and inlines `tokens.css` + `variants.css` + every utility class this
 package's factories and `@statebloom/view`'s styled form primitives can emit, so no separate
 `<link>`s are needed for those two. It is **reset-free**: it never imports Tailwind's
-`preflight.css`, so it only adds the classes it defines and never zeroes out the host page's
+preflight stylesheet, so it only adds the classes it defines and never zeroes out the host page's
 existing styling.
 
 **Coverage caveat:** the `@source` scan covers `packages/ui/src` and `packages/view/src`
@@ -694,9 +694,9 @@ for (const mode of ['light', 'dark', 'high-contrast', 'dark-high-contrast']) {
 }
 ```
 
-It writes `tokens.light.json`, `tokens.dark.json`, `tokens.high-contrast.json` and
-`tokens.dark-high-contrast.json`, with the same token names in each. Aliases such as
-`{accent.strong}` stay aliases, so they resolve to the right mode's value inside each file. Then:
+It writes one `tokens.<mode>.json` file for each of the four modes, with the same token names in
+each. Aliases such as `{accent.strong}` stay aliases, so they resolve to the right mode's value
+inside each file. Then:
 
 - **Figma Variables:** create a collection with four modes (light, dark, high-contrast,
   dark-high-contrast) and import each file into its mode from the Variables view. Figma variables
@@ -706,7 +706,7 @@ It writes `tokens.light.json`, `tokens.dark.json`, `tokens.high-contrast.json` a
 - **Tokens Studio:** set the token format to W3C DTCG, load each file as a token set, and create
   one theme per file that enables its set.
 - **Style Dictionary** (version 4 or later reads DTCG): run one build per file, each with its own
-  output selector, for example `[data-theme='dark']` for `tokens.dark.json`.
+  output selector, for example `[data-theme='dark']` for the dark file.
 
 ### Vendor metadata
 

@@ -2,9 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 // Minimal, standalone config with no dependency on the monorepo's root vitest.config.ts: this tree
 // is copied verbatim into every scaffolded project, so it cannot reach into repo internals.
-// `hello-counter.test.ts` opts into `happy-dom` per-file (`// @vitest-environment happy-dom`),
-// matching @statebloom/view's own hello-view.test.ts convention; `todo-store.test.ts` needs no DOM, so
-// the default environment below stays 'node'.
+// `hello-counter.test.ts` opts into `happy-dom` per-file (`// @vitest-environment happy-dom`);
+// `todo-store.test.ts` needs no DOM, so the default environment below stays 'node'.
 //
 // `globals: true` is required. `hello-counter.test.ts` calls `registerAutoCleanup()` from
 // @statebloom/testing, which looks up a global `afterEach` at call time and throws without one, so

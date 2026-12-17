@@ -1,0 +1,67 @@
+{
+  "references": {
+    "adrs/0006-reactive-controller-protocol-scoped-registry.md": [
+      "name:CheckpointBadgeElement.ts"
+    ],
+    "adrs/0008-headless-state-exposure-styling-contract.md": [
+      "name:index.css",
+      "name:reactive_controller_authoring_poc.md"
+    ],
+    "adrs/0011-baseline-support-floor.md": [
+      "name:web_standards_conformance.md",
+      "path:scripts/baseline-fallback-expiries.tsv",
+      "path:scripts/check-contrast-guarantees.ts"
+    ],
+    "guides/design_system_authoring.md": [
+      "name:BulkActionToolbarElement.ts",
+      "name:animate-presence-controller.ts",
+      "name:element.ts",
+      "name:frontend_standards.md",
+      "name:gallery.html",
+      "name:index.css",
+      "name:mountAppShell.ts",
+      "name:mountSyncStatus.ts",
+      "name:mountToaster.ts",
+      "name:mountWorkspaceAccessNotice.ts",
+      "name:reactive_controller_authoring_poc.md",
+      "name:registerTooltip.ts",
+      "name:skipToContent.test.ts",
+      "name:statebloom_competitive_positioning_report.md",
+      "name:statebloom_debugging.md",
+      "name:themes.css",
+      "name:ui_system.md",
+      "name:workspaceUnavailableNotice.ts",
+      "path:packages/view/src/overlays/toaster-",
+      "path:scripts/gen-component-reference.mjs",
+      "path:scripts/perpetual-motion-allowlist.tsv"
+    ],
+    "guides/design_system_tokens.md": [
+      "name:alpha-ramps.test.ts",
+      "name:check-html-sinks.mjs",
+      "name:design_system_catppuccin_ramp_generator.md",
+      "name:design_system_custom_theme_recipe.md",
+      "name:gallery.html",
+      "name:index.css",
+      "name:themes.css",
+      "path:scripts/gen-theme-css.ts"
+    ],
+    "guides/one_spectrum_tutorial.md": [
+      "name:reactive_controller_authoring_poc.md"
+    ],
+    "guides/statebloom_runtime_authoring_contract.md": [
+      "name:mountWorkspaceDashboard.ts"
+    ],
+    "packages/router/README.md": [
+      "name:unsavedWritesGuard.ts"
+    ],
+    "packages/view/DESIGN.md": [
+      "name:CommandPaletteElement.a11y.test.ts"
+    ],
+    "site/src/pages/coming-from-react.astro": [
+      "name:oss-frontend-strategy.md"
+    ],
+    "site/src/pages/overrides.astro": [
+      "name:index.css"
+    ]
+  }
+}

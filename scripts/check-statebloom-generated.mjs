@@ -7,7 +7,9 @@
 //   node scripts/check-statebloom-generated.mjs --write   regenerate only (the remedy for drift)
 //
 // Regeneration first writes `packages/ui/tokens.css` from `packages/ui/tokens.json` and stamps the
-// token contrast table into `guides/design_system_tokens.md` (scripts/gen-ui-tokens.mjs), then runs
+// token contrast table into `guides/design_system_tokens.md` (scripts/gen-ui-tokens.mjs), writes
+// `packages/{view,ui}/custom-elements.json` and `web-types.json` from the element sources
+// (scripts/gen-element-manifests.mjs), then runs
 // `gen:api` and `gen:counts` in `site/`, installing `site/`'s dependencies with `npm ci` when they
 // are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
 // `packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**` (gitignored), and
@@ -16,6 +18,7 @@
 // Exit: 0 clean; 1 drift or a generator failure, each named with the command that fixes it.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ELEMENT_MANIFEST_ARTIFACTS, generateElementManifests } from './gen-element-manifests.mjs';
 import { generateUiTokens, UI_TOKEN_ARTIFACTS } from './gen-ui-tokens.mjs';
 import {
   checkGenerated,
@@ -33,20 +36,21 @@ if (unknown.length > 0) {
   process.exit(2);
 }
 
-const generate = () => {
+const generate = async () => {
   generateUiTokens({ root });
+  await generateElementManifests({ root });
   generateDocs({ root });
 };
 
 try {
   if (args.includes('--write')) {
-    generate();
+    await generate();
     console.log('check-statebloom-generated: regenerated; review `git diff` and commit the result');
   } else {
     const stale = await checkGenerated({
       root,
       generate,
-      committed: [...COMMITTED_ARTIFACTS, ...UI_TOKEN_ARTIFACTS],
+      committed: [...COMMITTED_ARTIFACTS, ...UI_TOKEN_ARTIFACTS, ...ELEMENT_MANIFEST_ARTIFACTS],
     });
     if (stale.length > 0) {
       console.error(

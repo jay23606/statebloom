@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
-// The "hello world" authored-with-defineView demonstration. Mirrors @statebloom/view's own
-// hello-view.test.ts style/assertions, adapted only for this file's import path, so the scaffold's
-// counter behaves exactly like StateBloom's own. Uses @statebloom/testing for fixture
+// The "hello world" authored-with-defineView demonstration. Uses @statebloom/testing for fixture
 // mount/cleanup, the pattern this scaffold recommends to every adopter, so a scaffolded app's first
 // test shows the supported way to test a component.
 import { describe, expect, it } from 'vitest';

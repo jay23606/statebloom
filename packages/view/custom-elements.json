@@ -43,27 +43,11 @@
           "members": [
             {
               "kind": "field",
-              "name": "value",
-              "type": {
-                "text": "string"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
-            },
-            {
-              "kind": "field",
-              "name": "values",
-              "type": {
-                "text": "readonly string[]"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
-            },
-            {
-              "kind": "field",
               "name": "type",
               "type": {
                 "text": "'multiple' | 'single'"
               },
-              "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+              "description": "`\"single\"` (default) or `\"multiple\"` — mirrors the `type` attribute.",
               "readonly": true
             },
             {
@@ -72,8 +56,24 @@
               "type": {
                 "text": "boolean"
               },
-              "description": "Public accessor — the class's own `get collapsible` (no matching setter: read-only).",
+              "description": "Whether the single open item can be closed to an all-closed state — mirrors the `collapsible` boolean attribute. Ignored in `type=\"multiple\"`.",
               "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "Controlled open value for `type=\"single\"` (empty string ⇒ nothing open). For `type=\"multiple\"` use `values`."
+            },
+            {
+              "kind": "field",
+              "name": "values",
+              "type": {
+                "text": "readonly string[]"
+              },
+              "description": "Controlled open set — the `type=\"multiple\"` analog of `value`."
             }
           ],
           "events": [
@@ -120,7 +120,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
+              "description": "The value this item represents, read by the `trigger`/`panel` parts via `closestAccordionItem`. Backed by a signal so the parts' sync effects that read it re-run when a recycled item is re-keyed.",
               "readonly": true
             },
             {
@@ -129,7 +129,7 @@
               "type": {
                 "text": "boolean"
               },
-              "description": "Public accessor — the class's own `get disabled` (no matching setter: read-only).",
+              "description": "Whether this whole item (trigger + panel) is disabled. Combined with the trigger's own `disabled` attribute by `AccordionTriggerElement`.",
               "readonly": true
             },
             {
@@ -138,7 +138,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — the class's own `get triggerId` (no matching setter: read-only).",
+              "description": "The stable id the `trigger` part sets as its own DOM `id` — the `panel`'s `aria-labelledby` target.",
               "readonly": true
             },
             {
@@ -147,31 +147,10 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — the class's own `get panelId` (no matching setter: read-only).",
+              "description": "The stable id the `panel` part sets as its own DOM `id` — the `trigger`'s `aria-controls` target.",
               "readonly": true
             }
           ],
-          "events": [],
-          "slots": [],
-          "cssParts": [],
-          "cssProperties": [],
-          "cssStates": [
-            {
-              "name": "open"
-            }
-          ]
-        },
-        {
-          "kind": "class",
-          "customElement": true,
-          "name": "AccordionPanelElement",
-          "tagName": "sb-accordion-panel",
-          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
-          "superclass": {
-            "name": "AccordionPartElement"
-          },
-          "attributes": [],
-          "members": [],
           "events": [],
           "slots": [],
           "cssParts": [],
@@ -212,6 +191,27 @@
               "name": "disabled"
             }
           ]
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "AccordionPanelElement",
+          "tagName": "sb-accordion-panel",
+          "description": "Default tag registered by `defineAccordion()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "AccordionPartElement"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
         }
       ],
       "exports": [
@@ -231,16 +231,16 @@
         },
         {
           "kind": "custom-element-definition",
-          "name": "sb-accordion-panel",
+          "name": "sb-accordion-trigger",
           "declaration": {
-            "name": "AccordionPanelElement"
+            "name": "AccordionTriggerElement"
           }
         },
         {
           "kind": "custom-element-definition",
-          "name": "sb-accordion-trigger",
+          "name": "sb-accordion-panel",
           "declaration": {
-            "name": "AccordionTriggerElement"
+            "name": "AccordionPanelElement"
           }
         }
       ]
@@ -264,9 +264,9 @@
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "ComboboxConfiguration"
+                "text": "ComboboxConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
@@ -305,15 +305,43 @@
               "kind": "field",
               "name": "configuration",
               "type": {
-                "text": "CommandConfiguration"
+                "text": "CommandConfiguration | null"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--border"
+            },
+            {
+              "name": "--surface-muted"
+            },
+            {
+              "name": "--surface"
+            },
+            {
+              "name": "--app-fg"
+            },
+            {
+              "name": "--focus-ring"
+            },
+            {
+              "name": "--text-soft"
+            },
+            {
+              "name": "--text-muted"
+            },
+            {
+              "name": "--accent-soft"
+            },
+            {
+              "name": "--accent-soft-text"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -444,7 +472,7 @@
               "type": {
                 "text": "OverlayConfiguration"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set configuration`)."
+              "description": "The element's whole configuration. Set it as a property (`.configuration = {...}`); it is not an observed attribute."
             }
           ],
           "events": [
@@ -458,7 +486,23 @@
           ],
           "slots": [],
           "cssParts": [],
-          "cssProperties": [],
+          "cssProperties": [
+            {
+              "name": "--border"
+            },
+            {
+              "name": "--surface"
+            },
+            {
+              "name": "--app-fg"
+            },
+            {
+              "name": "--text-muted"
+            },
+            {
+              "name": "--surface-muted"
+            }
+          ],
           "cssStates": []
         }
       ],
@@ -493,6 +537,7 @@
               "type": {
                 "text": "'center' | 'end' | 'start'"
               },
+              "description": "Where, relative to the trigger, the content is aligned.",
               "default": "center"
             }
           ],
@@ -544,6 +589,12 @@
               "type": {
                 "text": "string"
               }
+            },
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              }
             }
           ],
           "members": [
@@ -553,7 +604,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+              "description": "Controlled single value (empty string ⇒ nothing selected). In multiple mode use `values`."
             },
             {
               "kind": "field",
@@ -561,15 +612,14 @@
               "type": {
                 "text": "readonly string[]"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
+              "description": "Controlled selection set: the multiple-mode analog of `value`."
             },
             {
               "kind": "field",
               "name": "multiple",
               "type": {
                 "text": "boolean"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set multiple`)."
+              }
             },
             {
               "kind": "field",
@@ -577,7 +627,7 @@
               "type": {
                 "text": "FormData | string | null"
               },
-              "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+              "description": "The value the element contributes to a form: the single value (or `null`), or a `FormData` of `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform submits nothing for it). Exposed for tests + introspection.",
               "readonly": true
             }
           ],
@@ -594,6 +644,27 @@
           "cssParts": [],
           "cssProperties": [],
           "cssStates": []
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "SelectTriggerElement",
+          "tagName": "sb-select-trigger",
+          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "SelectPartElement"
+          },
+          "attributes": [],
+          "members": [],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "open"
+            }
+          ]
         },
         {
           "kind": "class",
@@ -646,7 +717,6 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
               "readonly": true
             }
           ],
@@ -662,27 +732,6 @@
               "name": "disabled"
             }
           ]
-        },
-        {
-          "kind": "class",
-          "customElement": true,
-          "name": "SelectTriggerElement",
-          "tagName": "sb-select-trigger",
-          "description": "Default tag registered by `defineSelect()`. The tag is configurable — pass a different value to the factory to override it.",
-          "superclass": {
-            "name": "SelectPartElement"
-          },
-          "attributes": [],
-          "members": [],
-          "events": [],
-          "slots": [],
-          "cssParts": [],
-          "cssProperties": [],
-          "cssStates": [
-            {
-              "name": "open"
-            }
-          ]
         }
       ],
       "exports": [
@@ -691,6 +740,13 @@
           "name": "sb-select",
           "declaration": {
             "name": "SelectElement"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sb-select-trigger",
+          "declaration": {
+            "name": "SelectTriggerElement"
           }
         },
         {
@@ -705,13 +761,6 @@
           "name": "sb-select-item",
           "declaration": {
             "name": "SelectItemElement"
-          }
-        },
-        {
-          "kind": "custom-element-definition",
-          "name": "sb-select-trigger",
-          "declaration": {
-            "name": "SelectTriggerElement"
           }
         }
       ]
@@ -769,6 +818,7 @@
               "type": {
                 "text": "Placement"
               },
+              "description": "The preferred side, per floating-ui's `Placement` union; see the `@attr` tag above.",
               "default": "top"
             }
           ],
@@ -793,53 +843,6 @@
       "kind": "javascript-module",
       "path": "src/radio-group.ts",
       "declarations": [
-        {
-          "kind": "class",
-          "customElement": true,
-          "name": "RadioElement",
-          "tagName": "sb-radio",
-          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
-          "superclass": {
-            "name": "CompoundHostElement"
-          },
-          "attributes": [
-            {
-              "name": "value",
-              "type": {
-                "text": "string"
-              }
-            },
-            {
-              "name": "disabled",
-              "type": {
-                "text": "string"
-              }
-            }
-          ],
-          "members": [
-            {
-              "kind": "field",
-              "name": "value",
-              "type": {
-                "text": "string"
-              },
-              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
-              "readonly": true
-            }
-          ],
-          "events": [],
-          "slots": [],
-          "cssParts": [],
-          "cssProperties": [],
-          "cssStates": [
-            {
-              "name": "checked"
-            },
-            {
-              "name": "disabled"
-            }
-          ]
-        },
         {
           "kind": "class",
           "customElement": true,
@@ -870,7 +873,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
+              "description": "Controlled selected value (empty string ⇒ nothing selected)."
             },
             {
               "kind": "field",
@@ -878,7 +881,7 @@
               "type": {
                 "text": "string | null"
               },
-              "description": "Public accessor — the class's own `get formValue` (no matching setter: read-only).",
+              "description": "The value the element contributes to a form under its `name` attribute: the selected value, or `null` when nothing is selected. Exposed for tests and introspection (as Select's `formValue`).",
               "readonly": true
             }
           ],
@@ -895,21 +898,67 @@
           "cssParts": [],
           "cssProperties": [],
           "cssStates": []
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "RadioElement",
+          "tagName": "sb-radio",
+          "description": "Default tag registered by `defineRadioGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "readonly": true
+            }
+          ],
+          "events": [],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "checked"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
         }
       ],
       "exports": [
         {
           "kind": "custom-element-definition",
-          "name": "sb-radio",
+          "name": "sb-radio-group",
           "declaration": {
-            "name": "RadioElement"
+            "name": "RadioGroupElement"
           }
         },
         {
           "kind": "custom-element-definition",
-          "name": "sb-radio-group",
+          "name": "sb-radio",
           "declaration": {
-            "name": "RadioGroupElement"
+            "name": "RadioElement"
           }
         }
       ]
@@ -974,19 +1023,11 @@
           "members": [
             {
               "kind": "field",
-              "name": "value",
-              "type": {
-                "text": "number"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
-            },
-            {
-              "kind": "field",
               "name": "orientation",
               "type": {
                 "text": "ResizableOrientation"
               },
-              "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
+              "description": "The separator's orientation (see `ResizableOrientation`). Defaults to `'vertical'`.",
               "readonly": true
             },
             {
@@ -995,7 +1036,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "Public accessor — the class's own `get min` (no matching setter: read-only).",
+              "description": "Smallest primary-pane percentage the separator can reach.",
               "readonly": true
             },
             {
@@ -1004,7 +1045,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "Public accessor — the class's own `get max` (no matching setter: read-only).",
+              "description": "Largest primary-pane percentage the separator can reach.",
               "readonly": true
             },
             {
@@ -1013,8 +1054,16 @@
               "type": {
                 "text": "number"
               },
-              "description": "Public accessor — the class's own `get step` (no matching setter: read-only).",
+              "description": "Percentage points moved per arrow key or per step-control click.",
               "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "number"
+              },
+              "description": "The primary pane's size, as a percentage of the host's content box along the split axis. Setting it clamps into `[min, max]` and emits `change` when the clamped value actually moves. Not reflected to the `value` attribute: the attribute is the initial/controlled input, the property is the live state (as `ToggleGroupElement.value`)."
             }
           ],
           "events": [
@@ -1046,75 +1095,6 @@
       "kind": "javascript-module",
       "path": "src/toggle-group.ts",
       "declarations": [
-        {
-          "kind": "class",
-          "customElement": true,
-          "name": "ToggleElement",
-          "tagName": "sb-toggle",
-          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
-          "superclass": {
-            "name": "CompoundHostElement"
-          },
-          "attributes": [
-            {
-              "name": "pressed",
-              "type": {
-                "text": "string"
-              }
-            },
-            {
-              "name": "value",
-              "type": {
-                "text": "string"
-              }
-            },
-            {
-              "name": "disabled",
-              "type": {
-                "text": "string"
-              }
-            }
-          ],
-          "members": [
-            {
-              "kind": "field",
-              "name": "pressed",
-              "type": {
-                "text": "boolean"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set pressed`)."
-            },
-            {
-              "kind": "field",
-              "name": "value",
-              "type": {
-                "text": "string"
-              },
-              "description": "Public accessor — the class's own `get value` (no matching setter: read-only).",
-              "readonly": true
-            }
-          ],
-          "events": [
-            {
-              "name": "change",
-              "type": {
-                "text": "CustomEvent<ToggleChangeDetail>"
-              },
-              "description": "bubbles: true, cancelable: false, composed: false"
-            }
-          ],
-          "slots": [],
-          "cssParts": [],
-          "cssProperties": [],
-          "cssStates": [
-            {
-              "name": "on"
-            },
-            {
-              "name": "disabled"
-            }
-          ]
-        },
         {
           "kind": "class",
           "customElement": true,
@@ -1153,19 +1133,12 @@
           "members": [
             {
               "kind": "field",
-              "name": "value",
+              "name": "orientation",
               "type": {
-                "text": "string"
+                "text": "'horizontal' | 'vertical'"
               },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set value`)."
-            },
-            {
-              "kind": "field",
-              "name": "values",
-              "type": {
-                "text": "readonly string[]"
-              },
-              "description": "Public accessor — a real, adopter-facing configuration surface (see the class's own `set values`)."
+              "description": "`\"horizontal\"` (default) or `\"vertical\"`; mirrors the `orientation` attribute. It picks the arrow keys that move focus: Left/Right or Up/Down. The other pair is left to the page.",
+              "readonly": true
             },
             {
               "kind": "field",
@@ -1173,17 +1146,24 @@
               "type": {
                 "text": "'multiple' | 'single'"
               },
-              "description": "Public accessor — the class's own `get type` (no matching setter: read-only).",
+              "description": "`\"single\"` (default) or `\"multiple\"`; mirrors the `type` attribute.",
               "readonly": true
             },
             {
               "kind": "field",
-              "name": "orientation",
+              "name": "value",
               "type": {
-                "text": "'horizontal' | 'vertical'"
+                "text": "string"
               },
-              "description": "Public accessor — the class's own `get orientation` (no matching setter: read-only).",
-              "readonly": true
+              "description": "Controlled pressed value for `type=\"single\"` (empty string ⇒ nothing pressed). For `type=\"multiple\"` use `values`."
+            },
+            {
+              "kind": "field",
+              "name": "values",
+              "type": {
+                "text": "readonly string[]"
+              },
+              "description": "Controlled pressed set: the `type=\"multiple\"` analog of `value`."
             }
           ],
           "events": [
@@ -1199,21 +1179,90 @@
           "cssParts": [],
           "cssProperties": [],
           "cssStates": []
+        },
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "ToggleElement",
+          "tagName": "sb-toggle",
+          "description": "Default tag registered by `defineToggleGroup()`. The tag is configurable — pass a different value to the factory to override it.",
+          "superclass": {
+            "name": "CompoundHostElement"
+          },
+          "attributes": [
+            {
+              "name": "pressed",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "disabled",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "string"
+              },
+              "description": "The value this toggle registers under when grouped (ignored when standalone).",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "pressed",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Whether this toggle is pressed. Grouped, this is a read-through onto the group's membership, driven by the Root, so setting it while grouped is a no-op; drive state through the group's `value`/`values`/`toggle()` instead. Standalone, this is the element's own controlled state."
+            }
+          ],
+          "events": [
+            {
+              "name": "change",
+              "type": {
+                "text": "CustomEvent<ToggleChangeDetail>"
+              },
+              "description": "bubbles: true, cancelable: false, composed: false"
+            }
+          ],
+          "slots": [],
+          "cssParts": [],
+          "cssProperties": [],
+          "cssStates": [
+            {
+              "name": "on"
+            },
+            {
+              "name": "disabled"
+            }
+          ]
         }
       ],
       "exports": [
         {
           "kind": "custom-element-definition",
-          "name": "sb-toggle",
+          "name": "sb-toggle-group",
           "declaration": {
-            "name": "ToggleElement"
+            "name": "ToggleGroupElement"
           }
         },
         {
           "kind": "custom-element-definition",
-          "name": "sb-toggle-group",
+          "name": "sb-toggle",
           "declaration": {
-            "name": "ToggleGroupElement"
+            "name": "ToggleElement"
           }
         }
       ]
