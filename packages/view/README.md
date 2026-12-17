@@ -914,7 +914,8 @@ notice that `<sb-toaster>` shows. Mount one `<sb-toaster>` per page.
 - **Timing.** A success toast without an action closes after 5 seconds. An `error` toast and a toast
   with an `action` stay until the user dismisses them. An explicit `duration` applies to every kind;
   `persistent: true` (or `toast.critical()`) never has a timer and is spoken through `announce()`.
-  The timer pauses while the pointer or keyboard focus is on the toast.
+  The timer pauses while the pointer or keyboard focus is on the toast, while a touch or pen is on it
+  (and for 3 seconds after), and while the page is hidden; after a hide it goes on with the time left.
 - **Keyboard.** F6 moves focus to the newest toast, and F6 or Escape inside the stack moves it back to
   the element that had focus. Dismissing or actioning a toast that has focus moves focus to the next
   toast, then back to that element (the `main` landmark when it is gone). While a modal dialog is
