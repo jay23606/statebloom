@@ -428,6 +428,66 @@ export function renderContrastTable(tokens) {
   ].join('\n\n');
 }
 
+/** The themes in the order the docs list them: light first, then the `THEMES` entries. */
+export const THEME_NAMES = ['light', ...THEMES.map(({ name }) => name)];
+
+/**
+ * Every colour token with its CSS colour in each theme, for the swatch page:
+ * `[{ name, group, values: { [theme]: 'oklch(…)' } }]` in file order, `name` being the CSS name
+ * without `--`. Values go through the same conversion as `tokens.css`, so a swatch is the colour
+ * the stylesheet paints. A `rootVar: false` alias (`destructive-*`) is listed too, resolved to its
+ * target's value.
+ */
+export function colourMatrix(tokens) {
+  const entries = flattenTokens(tokens);
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+  return entries
+    .filter((entry) => entry.type === 'color')
+    .map((entry) => ({
+      name: entry.name,
+      group: entry.path.split('.')[0],
+      values: Object.fromEntries(
+        THEME_NAMES.map((theme) => [theme, cssColor(rawValue(entry, theme, byPath), entry.path)])
+      ),
+    }));
+}
+
+/** The tone families the docs show, as `[tone name, token family]`; `destructive` reads `danger-*`. */
+export const TONE_FAMILIES = [
+  ['neutral', 'neutral'],
+  ['info', 'info'],
+  ['success', 'success'],
+  ['warning', 'warning'],
+  ['destructive', 'danger'],
+];
+
+/** The slots every tone family carries, in the order the tone matrix lists them. */
+export const TONE_SLOTS = [
+  'soft',
+  'soft-border',
+  'soft-text',
+  'strong',
+  'strong-hover',
+  'contrast',
+];
+
+/**
+ * The tone matrix: for each theme and tone, the token family it reads and the WCAG 2 contrast of
+ * the two pairs `button()` and `badge()` paint, `[{ theme, tone, family, primary, badge }]`
+ * (`primary` is `-contrast` on `-strong`, `badge` is `-soft-text` on `-soft`).
+ */
+export function toneMatrix(tokens) {
+  return eachTheme(tokens).flatMap(([theme, colour]) =>
+    TONE_FAMILIES.map(([tone, family]) => ({
+      theme,
+      tone,
+      family,
+      primary: contrastRatio(colour(`${family}-contrast`), colour(`${family}-strong`)),
+      badge: contrastRatio(colour(`${family}-soft-text`), colour(`${family}-soft`)),
+    }))
+  );
+}
+
 // ── Output ───────────────────────────────────────────────────────────────────
 
 /** Regenerate tokens.css and the guide's contrast table under `root`. */

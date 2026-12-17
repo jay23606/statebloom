@@ -102,16 +102,17 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>The full token grammar</h2>
 
   <p>
-    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the generated
-    reference written for the application StateBloom was extracted from, and it describes that
-    application's token system, which is richer than the starter theme in
-    <code>@statebloom/ui</code> (named themes, 12-step ramps and a density knob that the package
-    does not ship). It lists the color/typography/spacing/layer/motion tokens, the cascade-layer
-    order, and the enforcement policy that keeps raw palette colors out of the codebase. For what
-    the package ships, read "Theming: the token companion" in the <code>@statebloom/ui</code> README.
-    The reference is generated verbatim from
-    <code>guides/design_system_tokens.md</code> at build time
-    (<code>site/scripts/gen-designer-docs.mjs</code>) — this page frames it, it doesn't duplicate it.
+    <a href="/tokens/">Tokens — Design System — Token Implementation Record</a> is the reference for
+    what <code>@statebloom/ui</code> ships: how a token is named and generated, the token-to-utility
+    bridge, the type, layer and elevation scales, the cascade layers of the island stylesheet, the
+    forced-colors policy and the WCAG contrast of the pairs the primitives paint. The guide it comes
+    from also describes the application StateBloom was extracted from (named themes, 12-step ramps, a
+    density knob), which the package does not ship, and how this repository checks its own tokens;
+    those sections are left out of the page. <a href="/token-swatches/">Token swatches</a> shows every
+    colour in every theme, built from <code>tokens.json</code>. For what the package ships, read
+    "Theming: the token companion" in the <code>@statebloom/ui</code> README. The reference is
+    generated from <code>guides/design_system_tokens.md</code> at build time
+    (<code>site/scripts/gen-designer-docs.mjs</code>), so this page frames it and does not duplicate it.
   </p>
 
   <p>

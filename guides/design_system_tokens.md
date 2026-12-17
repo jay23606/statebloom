@@ -7,7 +7,24 @@
 Where the authoring guide describes the `@theme` bridge and the OKLCH palette, this document lists the exact
 tokens, the files they live in, and their values.
 
-## Where tokens live (two homes, by whether they vary per theme)
+**Scope.** This record covers the tokens `@statebloom/ui` ships (`packages/ui/tokens.json` and the
+`tokens.css` generated from it) and, in sections marked "Originating application only" or
+"Contributors only", the token system of the application the package was extracted from and the way this
+repository checks its own tokens. The marked sections name files that are not in this repository. The
+public Tokens page on the docs site is this file without them.
+
+## Where tokens live
+
+`@statebloom/ui` ships one source of tokens, `packages/ui/tokens.json`, and one generated stylesheet,
+`packages/ui/tokens.css`. The package's own theme is described below. The two homes the originating
+application used, which is where the package's naming came from, are described in a marked subsection.
+
+<!-- site:omit -->
+### The originating application's two homes (by whether they vary per theme)
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 | Kind                     | Varies per theme? | Home                                            | Applied by                                                                                                                                             |
 | ------------------------ | ----------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -19,11 +36,12 @@ tokens, the files they live in, and their values.
 **not** vary per theme; routing them through the per-theme swap would force every theme object to carry
 identical values, invite accidental per-theme forks, and add redundant per-theme declarations. So static tokens
 are declared **once** in `@theme`, and only theme-varying tokens live in `ThemeVariables`.
+<!-- /site:omit -->
 
-### A third home, for the packaged starting-point theme (`@statebloom/ui`)
+### The packaged theme (`@statebloom/ui`)
 
-The two homes above are **the host app's** tokens. `@statebloom/ui` ships its own minimal starting-point
-theme for standalone adopters, with a different ownership shape worth knowing before you edit it:
+`@statebloom/ui` ships a minimal starting-point theme for standalone adopters. Its ownership shape is
+worth knowing before you edit it:
 
 | File                      | Role                                                                                                                                                 |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -143,25 +161,32 @@ The focus ring (`--focus-ring`) against the surfaces it is drawn on. It needs 3:
 
 <!-- /generated:ui-token-contrast -->
 
-Adopter-facing documentation: `packages/ui/README.md` § Design tokens.
-For the recipe an adopter follows to override these tokens (which of the 84
-`packages/ui/styles.css` theme properties to redeclare, and why the rest stay inherited), see
-`design_system_custom_theme_recipe.md`.
+Adopter-facing documentation: `packages/ui/README.md` § Design tokens. To override these tokens, see
+its "A brand accent" section: it names the six `--accent-*` properties to redeclare in each mode and
+leaves every other token inherited. The docs site's Token swatches page shows every colour in every theme.
 
 ## The token↔utility bridge (`@theme`)
 
-`index.css` declares two `@theme` blocks:
+`tokens.css` declares two `@theme` blocks:
 
 - **`@theme inline { … }`** — the **color bridge**. Each runtime-swappable color property gets a `--color-<name>`
   entry pointing at it: `--color-accent-strong: var(--accent-strong)`. `inline` is load-bearing — it compiles
   `bg-accent-strong` to `background-color: var(--accent-strong)` **directly**, so a runtime theme switch (which
   rewrites `--accent-strong` on `<html>`) is followed instantly. A non-inline block would freeze the value. This is
   the same pattern shadcn/ui uses for its light/dark variables.
-- **`@theme { … }`** — the **static scale** (typography + spacing), literal values, no indirection.
+- **`@theme { … }`** — the **static scale** (the `text-2xs` size, motion, container breakpoints, shadows
+  and layer tiers), literal values, no indirection.
 
 **Token name is the utility name** (north star §2.1): `--color-success-soft` → `bg-success-soft` /
-`text-success-soft`; `--text-lg` → `text-lg`; `--spacing` → `p-2` / `gap-4`; `--font-weight-semibold` →
-`font-semibold`. Utilities are generated on demand (Tailwind v4 JIT).
+`text-success-soft`; `--text-2xs` → `text-2xs`; `--shadow-raised` → `shadow-raised`. The sizes, spacing and
+weights that `tokens.css` does not define (`text-lg`, `p-2`, `font-semibold`) come from Tailwind's own
+default theme. Utilities are generated on demand (Tailwind v4 JIT).
+
+**Only the names `tokens.css` bridges exist as utilities.** Each tone is bridged by its suffixed names
+(`--color-success-soft`, `--color-success-strong`, …), and there is no bare `--color-success`,
+`--color-warning`, `--color-info`, `--color-neutral` or `--color-accent`, so `bg-success` and `bg-accent`
+compile to nothing. The bare names that do exist are `--color-destructive`, `--color-overlay` and the
+structural ones (`bg-surface`, `text-app-fg`, `border-border`).
 
 Every color key is bridged **verbatim**, with no key renamed, so the arbitrary-value form
 `bg-[color:var(--accent-strong)]` and the bridged utility `bg-accent-strong` both resolve to the same property.
@@ -183,23 +208,28 @@ All color tokens are authored in **OKLCH** (north star §2.2), in every theme. T
 so the converted color is visually identical to the hex. Spot-check anchors: `#ffffff → oklch(1 0 0)`,
 `#000000 → oklch(0 0 0)`, `#ff0000 → oklch(0.628 0.2577 29.23)`.
 
+<!-- site:omit -->
 ### Migrating to a 12-step tonal ramp (ADR-0009) — read this before adding a new color token
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 Each tone has a **12-step OKLCH ramp**: `--{tone}-1` … `--{tone}-12` plus a paired `--{tone}-contrast`
 foreground, on a lightness ladder shared by every tone. The ramp steps are declared per theme in the generated
 `themes/themes.css` on `:root[data-theme]`. The ramp replaces the 3-slot-per-tone model
 (`-soft`/`-strong`/`-contrast` etc.), which an external design review traced several symptoms back to
 (dark-mode over-saturation, missing `success`/`warning` solid fills, no formalized ≥3:1 interactive border).
+`@statebloom/ui` does not ship the ramp: its tones have the six slots `-soft`, `-soft-border`,
+`-soft-text`, `-strong`, `-strong-hover` and `-contrast`.
 
 - **Why 12 steps:** each interactive state gets its own rung with its own contrast guarantee (three
   background weights for resting, hover and pressed; a decorative and a ≥3:1 interactive border; a
   solid fill and its hover; body and emphasis text; two static backgrounds). Twelve also matches
   Radix Colors' scale. Every tone carries the same 12 roles in the same order.
-- **The living reference** — full per-tone OKLCH values for the StateBloom default and the host app calm
-  palettes, the Catppuccin re-derivation strategy, the old-name → ramp-step migration map, and the
-  per-step contrast verification checklist — is
-  the tonal-ramp reference (plus the
-  companion `design_system_catppuccin_ramp_generator.md`).
+- **The living reference** (per-tone OKLCH values for the application's palettes, the Catppuccin
+  re-derivation strategy, the old-name → ramp-step migration map and the per-step contrast checklist) is a
+  document of the originating application and is not part of this repository.
 
 **The 3-slot names are an alias layer over the ramp.** `index.css` declares each old name as a `var()` onto a
 ramp step (`--accent-soft: var(--accent-3)`, `--accent-strong: var(--accent-9)`, `--hyperlink:
@@ -208,8 +238,14 @@ rewrites. The alias rule is a plain, unlayered `:root` rule, outside the `@layer
 rule can shadow an alias. `{tone}-contrast` is not aliased where it already exists as a `ThemeVariables` key
 (`accent`, `danger`, `info`, `neutral`): `themes.css` declares the theme's own literal for it. The 3-slot
 names remain usable, and the `@theme inline` bridge below exposes them as utilities.
+<!-- /site:omit -->
 
+<!-- site:omit -->
 ## Typography scale (static `@theme`, `index.css`)
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 Sizes match Tailwind's default scale, so existing `text-*` consumers do not reflow. What the scale owns is the
 extended range (a `2xs` micro step; `4xl`/`5xl` display steps Tailwind lacks) and app-tuned, calmer
@@ -263,26 +299,37 @@ the paired declaration.
 `calc(1.75/1.25)` = 1.40 vs. this app's `calc(1.7/1.25)` = 1.36) differ, both authored tighter here,
 consistent with the "larger text, tighter leading" rule the rest of this ramp follows.
 `styles.entry.css` carries a minimal `@theme` override for exactly those two tokens, not the full app
-ramp: `2xs`/`2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to reconcile with, and
+ramp: `2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to reconcile with, and
 declaring them would publish surface (a factory would then need `text-2xl` etc. to exist as an island
 utility) that nothing uses. Tailwind v4 tree-shakes `@theme` to what the compiled utilities
 reference, so an unused override costs nothing at build time, but it is still review and
 documentation surface, which is the cost the two-token override avoids.
 
-**`--text-2xs` stays app-only, not published to the island.** Its ratio (`1 / 0.6875` ≈ 1.4545) is
-looser than `--text-xs`'s (1.333), which reads like a "larger is tighter" violation but is intended:
-`--text-2xs` and `--text-xs` share the identical `1rem`/16px line box by design (dense table row
-rhythm needs one fixed row height regardless of which of the two sizes a cell uses), so its ratio is
-whatever `1 / 0.6875` computes to, not an independently chosen number. Do not tighten it to look
-monotonic: that would break the shared line box it exists for. It is not added to the island scale:
-it is a dense-table device with no established use outside this app's own table rendering, and the
-same reasoning as the `lg`/`xl` minimal override applies: publish a token only when something needs
-it as an island utility.
+**`--text-2xs` is published to the island.** `tokens.css` defines `--text-2xs` (0.6875rem) and
+`--text-2xs--line-height` in its `@theme` block, so `text-2xs` is a utility in `styles.css`
+(`packages/ui/styles.test.ts` asserts it). Its ratio (`1 / 0.6875` ≈ 1.4545) is looser than `--text-xs`'s
+(1.333), which reads like a "larger is tighter" violation but is intended: `--text-2xs` and `--text-xs`
+share the identical `1rem`/16px line box by design (dense table row rhythm needs one fixed row height
+regardless of which of the two sizes a cell uses), so its ratio is whatever `1 / 0.6875` computes to, not
+an independently chosen number. Do not tighten it to look monotonic: that would break the shared line box
+it exists for. The other steps this application's scale adds (`2xl` to `5xl`) are not published.
 
 **Adopter overrides win.** The island declares its theme block as
 `@layer theme { :where(:root), :where(:host) { … } }`, so an adopter's own `@theme` value wins over
 the island's in every load order. That is what makes publishing authored (not stock-Tailwind) `lg`/`xl`
 values safe: an adopter's own `lg`/`xl` override still takes effect.
+<!-- /site:omit -->
+
+## Typography
+
+`@statebloom/ui` defines one type token of its own, `--text-2xs` (0.6875rem, line-height 1.4545), which
+`text-2xs` uses. Every other size, weight and leading comes from Tailwind's default theme, which
+`styles.css` includes, except that `styles.css` sets the line-heights of `text-lg` and `text-xl` to
+`calc(1.6 / 1.125)` and `calc(1.7 / 1.25)`, tighter than Tailwind's. An adopter's own `@theme` value for
+any of them wins in every load order, because the island declares its theme block in
+`@layer theme { :where(:root), :where(:host) { … } }`. A hand-written rule that sets
+`font-size: var(--text-X)` must also set `line-height: var(--text-X--line-height)`, as the `text-X`
+utilities do.
 
 ## Type roles
 
@@ -298,19 +345,24 @@ classes**, not new type-scale tokens.
 | `title` | `text-base font-semibold`                            | Card title                  |
 | `body`  | `text-sm` + `text-text-muted`                        | Card body text              |
 
-`text-text-muted` is the muted-text utility (`--color-text-muted` → `--text-muted`, `index.css`);
+`text-text-muted` is the muted-text utility (`--color-text-muted` → `--text-muted`, `tokens.css`);
 `text-destructive-soft-text` is the danger/destructive soft-text utility (`--color-destructive-soft-text`,
 shared with `danger-soft-text` per the D4 tone-alias policy below). Both are used by
-the host app's input and card primitives and `packages/view/src/forms/field.ts`.
+the `input` and `card` primitives and `packages/view/src/forms/field.ts`.
 
 **No size tokens of its own.** The roles name the existing `text-sm`/`text-xs`/`text-base`,
 `font-medium`/`font-semibold` and muted/danger text utilities as one convention.
 
 Card is a generic container (no owned content typography); the `title`/`body` roles are a **documented
 convention** for what consumers put inside it (see `card.ts`'s own doc-comment example and the gallery's
-`mountCards()` demo), not rendering logic Card enforces itself.
+Card section), not rendering logic Card enforces itself.
 
+<!-- site:omit -->
 ## Spacing scale
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 `--spacing: 0.25rem` — a 4px base rhythm; `p-2 = 0.5rem`, `gap-4 = 1rem`, etc. all derive from it (Tailwind v4's
 `calc(var(--spacing) * n)` model). Declared explicitly so the base rhythm is an owned decision. The `.layout-stack-md`
@@ -359,8 +411,14 @@ flow through `scaleRowHeight()` (same 0.8× ratio, `COMPACT_SPACING_RATIO` — k
 read at **mount** time, so an already-mounted grid picks up a density change on its next navigation/mount; the CSS
 spacing/padding it contains updates instantly. In practice this is seamless because density is changed from the
 Settings view, a separate route from every grid.
+<!-- /site:omit -->
 
+<!-- site:omit -->
 ## Cascade layers
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 `index.css` declares `@layer tokens, base, primitives, app, overrides;` (north star §2.3). These are the design
 system's **own** semantic layers, orthogonal to Tailwind's internal `theme/base/components/utilities` (declared by
@@ -368,6 +426,17 @@ system's **own** semantic layers, orthogonal to Tailwind's internal `theme/base/
 component styles; `app` = app-specific styling; `overrides` = the escape hatch that wins without
 `!important`. `primitives`, `app` and `overrides` carry no rules in `index.css`. The grid-state styles live in
 Tailwind's `components` layer so utility classes keep overriding them.
+<!-- /site:omit -->
+
+## Cascade layers in the island stylesheet
+
+`styles.css` declares `@layer theme, statebloom.base, statebloom.components;`. Tailwind's theme (and
+`tokens.css`, which is inlined into it) is in `theme`, the `box-sizing` reset is in `statebloom.base`, and every
+utility class is in `statebloom.components`. These are layers of the shipped stylesheet only. An unlayered
+rule of your own beats all of them, whatever the load order, and a statement you place before the stylesheet
+(`@layer reset, theme, statebloom, overrides;`) can order your layers around them. `tokens.css` imported on its
+own declares no layers: every selector in it has zero specificity, so a `:root` override of yours wins.
+`packages/ui/README.md` § "No-build / island styling" has the details.
 
 ## Semantic tone roles (D4)
 
@@ -381,19 +450,26 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
   status-of-work verdict.
 - **`success`/`warning`** are bridged as-is.
 - **`info` and `neutral`** are first-class OKLCH families (`--info-*`/`--neutral-*`) in every theme, not
-  aliases. See "The `info` + `neutral` tone families" below for values and the naming-collision rule.
-- **`attention` / `change`** are **the host app styled-layer additions** (theme-level, non-verdict emphasis), **not**
-  renames of `danger-*`/`warning-*`, and are **not** in the generic token roles, per the north star's refinement of
-  D4. They belong to the styled layer, not to these tokens.
+  aliases. Their values are on the docs site's Token swatches page.
+- **`attention` / `change`** exist only in the originating application's styled layer (theme-level,
+  non-verdict emphasis). They are **not** renames of `danger-*`/`warning-*`, and `@statebloom/ui` defines
+  neither.
 
+<!-- site:omit -->
 ## The `info` + `neutral` tone families
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 `info` and `neutral` complete the five industry-norm generic tones (design_system_authoring.md §1) alongside
 `success`/`warning`/`destructive`. No other token maps to them: `accent` is a brand affordance, not an
 informational tone, and the surface/border/text families are structural grays, not a status tone. Both are
 perceptual OKLCH families with **their own values, not aliases**, in `ThemeVariables` and every theme object,
-bridged verbatim through the `@theme inline` block, with a bare `--color-info`/`--color-neutral` alias to each
-tone's `-strong` variant (the same one-word convention `accent`/`destructive` follow).
+bridged verbatim through the `@theme inline` block. In the originating application a bare
+`--color-info`/`--color-neutral` also aliases each tone's `-strong` variant. `@statebloom/ui` bridges only the
+suffixed names, so `bg-info` and `bg-neutral` are not utilities there; use `bg-info-strong` and
+`bg-neutral-strong`.
 
 **Family shape — full 6 keys, mirroring `danger-*`** (`-contrast`, `-soft`, `-soft-border`, `-soft-text`, `-strong`,
 `-strong-hover`), _not_ `success`/`warning`'s minimal 3-key shape. StateBloom primitives ship the full industry tone
@@ -475,8 +551,13 @@ table:
 absence of a verdict. Per design_system_authoring.md §6, **`neutral` is the host app's _preferred_ status tone**: the
 product UI reaches for it (plus app-level `attention`/`change`) rather than grading a signal with `success`/
 `destructive`.
+<!-- /site:omit -->
 
+<!-- site:omit -->
 ## Enforcement policy (D3)
+
+> **Contributors only.** This section describes how this repository checks and demonstrates its
+> tokens. The public Tokens page leaves it out.
 
 The policy is two-tier:
 
@@ -523,19 +604,26 @@ guard must fail on (`pnpm run test:guards`).
 
 The guard does **not** flag an arbitrary `bg-[color:var(--…)]` where a bridged utility exists, and does not
 enforce the `@layer` order.
+<!-- /site:omit -->
 
+<!-- site:omit -->
 ## Verifying the bridge
+
+> **Originating application only.** This section describes the application `@statebloom/ui` was
+> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
+> ships none of them. The public Tokens page leaves it out.
 
 ```sh
 # build the host app (its web bundle)
 # then, in a file, use e.g. `class="bg-success-soft text-lg p-2 bg-destructive"` and rebuild —
 # the utilities appear in dist/assets/index-*.css referencing the right custom properties.
 ```
+<!-- /site:omit -->
 
 ## Layer (z-index) + elevation (shadow) scale
 
 Static, non-per-theme axes — same reasoning as typography/spacing: stacking order and shadow depth don't vary by
-theme, so both are declared once in the same `@theme` block in `index.css`, right after the leading tokens.
+theme, so both are declared once in the `@theme` block of `tokens.css`.
 
 ### Layer tiers (`--z-index-*` → `z-<name>`)
 
@@ -562,8 +650,7 @@ largest 32-bit z-index, because a debugging aid has to stay above host code that
 devtools panels are plain CSS injected at runtime, not Tailwind classes, so they read
 `var(--z-index-dev, 2147483000)` rather than the `z-dev` utility.
 
-**Native `<dialog>` and the top layer.** `OverlayElement` (the owned modal primitive `TaskDetailPanelElement`,
-`CommandPaletteElement`, etc. build on) calls `.showModal()`, which renders the dialog in the browser's **top
+**Native `<dialog>` and the top layer.** `OverlayElement` (the modal element `dialog()` and `drawer()` build on) calls `.showModal()`, which renders the dialog in the browser's **top
 layer**, a distinct stacking structure defined by the HTML/CSS spec, entirely separate from the normal z-index
 stacking context tree. A top-layer element always paints above every element in ordinary stacking contexts,
 **regardless of z-index value**, and this cannot be overridden by giving something a bigger number. There is
@@ -598,8 +685,8 @@ border-led, not shadow-led" below for why each of them keeps its border.
 ### Dark-mode elevation policy: border-led, not shadow-led
 
 The four `--shadow-*` tokens above are a **single literal value per tier**, not per-theme data: unlike the color
-ramp tokens, they are declared once in `index.css`'s root `@theme` block and do not vary across the app's light,
-dark, and Catppuccin themes. A `rgb(0 0 0 / X)` shadow has good contrast composited over a light canvas and very
+tokens, they are declared once in `tokens.css`'s `@theme` block and do not vary across the light,
+dark, high-contrast and Catppuccin themes. A `rgb(0 0 0 / X)` shadow has good contrast composited over a light canvas and very
 little over an already near-black dark canvas, so the shadow all but disappears in dark themes.
 
 What keeps an elevated surface legible in dark themes is a **border**, not the shadow. Each of the four shared
@@ -617,27 +704,16 @@ adds a secondary depth cue that mostly reads in light themes. Any primitive that
 `shadow-<tier>` utilities should pair it with a real border for the same reason, rather than relying on the
 shadow alone to read in dark themes.
 
-**Why not a `gray-a`-based shadow instead?** The alpha ramp (`themes/alpha-ramps.ts`, `--gray-a1`..`--gray-a12` in
-`index.css`) is alpha-based rather than a fixed literal, so a `gray-a` shadow would darken (and thus read) against
-both a light and a dark canvas; `alpha-ramps.test.ts` verifies that compositing behavior. No shadow token consumes
-it. Doing so would mean extending `ThemeDefinition`/each theme file's `rampVariables` with per-theme (or
-per-appearance) shadow values. Border-led elevation needs no extra tokens or wiring; a `gray-a`-backed
-`--shadow-*` remains an available option.
+### Verifying the utilities
 
-### Verifying the bridge
+`pnpm run check:design-tokens` compiles every named `z-<name>` and `shadow-<name>` class in shipped source
+with Tailwind against `tokens.css` and fails on one that produces no rule.
 
-Same method as the color/typography bridge: build, reference a new utility in a throwaway file, rebuild, grep the
-compiled CSS, then revert.
-
-```sh
-# build the host app (its web bundle)
-# temporarily reference e.g. `class="z-overlay z-toast shadow-overlay shadow-toast"`, rebuild, then:
-grep -o "\.z-overlay{[^}]*}\|\.shadow-toast{[^}]*}" dist/assets/index-*.css
-# → .z-overlay{z-index:var(--z-index-overlay)}
-# → .shadow-toast{--tw-shadow:...;box-shadow:...}
-```
-
+<!-- site:omit -->
 ## Component gallery
+
+> **Contributors only.** This section describes how this repository checks and demonstrates its
+> tokens. The public Tokens page leaves it out.
 
 Visual QA infrastructure: a standalone route for rendering isolated owned primitives outside the full app, plus a
 Playwright suite that screenshots them across the theme matrix, axe-scans them, and checks overlay focus
@@ -737,6 +813,7 @@ Add one file, `examples/gallery/src/sections/<id>.ts`, as "Adding a section" in
 is no list to update. Give each control that opens an overlay a `data-gallery-open` attribute (and
 `data-gallery-close` when Escape does not close the overlay) so that `pnpm check:gallery` opens it.
 To check one section quickly: `pnpm check:gallery --section <id> --theme light`.
+<!-- /site:omit -->
 
 ## Forced-colors policy
 
@@ -784,8 +861,8 @@ vanish under forced-colors rather than degrading to a system color. Every focusa
 `focus-visible:outline-hidden`, never `outline-none`. Tailwind v4's `outline-hidden` sets
 `outline-style: none` in normal rendering and, inside `@media (forced-colors: active)`,
 `outline: 2px solid transparent; outline-offset: 2px`. Forced colors repaint that transparent
-outline in a system color, so the focused control keeps a visible outline with no stylesheet from
-the host app. `outline-none` sets `outline-style: none` in forced colors too, which leaves a
+outline in a system color, so the focused control keeps a visible outline with no stylesheet of
+your own. `outline-none` sets `outline-style: none` in forced colors too, which leaves a
 ring-only control with no focus indicator at all.
 
 `pnpm check:gallery` checks this in Chromium with forced colors emulated: it presses Tab through
@@ -800,9 +877,9 @@ StateBloom has two component shapes, and each carries its forced-colors rules di
   `date-picker.ts`, `badge.ts`, `card.ts`, `errorState.ts`, and `@statebloom/view`'s
   `toaster-element.ts`) carry their `forced-colors:` Tailwind classes **inline, in the same class
   string as the state they extend** — co-located with the normal-mode styling, and shipped in the
-  package's own `dist/*.js` output. An external adopter who doesn't use the host app's `index.css` therefore
-  still gets forced-colors support, the focus outline included (`outline-hidden`, above): it travels
-  with the component, not with this app's stylesheet.
+  package's own `dist/*.js` output. An adopter therefore gets forced-colors support without writing a
+  rule, the focus outline included (`outline-hidden`, above): it travels with the component, not with a
+  stylesheet.
   (`badge.ts`/`card.ts` share one small map, `packages/ui/src/tone-forced-colors.ts`, since they key off
   the same 5-value `tone` union. The same map also carries the identical cues under Tailwind's built-in
   `print:` variant, written as full literal classes so Tailwind's scanner emits them; no
@@ -810,16 +887,11 @@ StateBloom has two component shapes, and each carries its forced-colors rules di
 - **Headless primitives that ship zero CSS by design** (virtual-list's `data-selected`/`data-cursor`
   rows, and the compound controls `radio-group.ts`/`toggle-group.ts`/`accordion.ts`, which have no
   baked class strings at all) get their forced-colors rules where their normal-mode reference styling
-  lives: `index.css`'s `@media (forced-colors: active)` block for virtual-list (alongside that file's
-  `[role='row'][data-selected]` rule, the reference styled layer for a headless primitive, not the only
-  correct answer), and `gallery.html`'s `data-[disabled]`/`data-[checked]`/`data-[state=on]` classes
-  for the compound controls (where their disabled-text treatment lives). A standalone adopter of the
-  bare headless primitive writes the equivalent rule against their own tokens, as they do for the
-  normal look.
+  lives. In this repository that is the gallery's own stylesheet; an adopter of the bare headless
+  primitive writes the equivalent rule against their own tokens, as they do for the normal look.
 - **Tabs is a hybrid**: `tabs.ts` itself bakes in no default class at all
-  (`TabsConfiguration.tabClass` is fully consumer-supplied), so its forced-colors treatment lives at
-  its two call sites, the host app's gallery `mountTabs`/
-  `mountTabsOrientation` — the reference demo, not the package.
+  (`TabsConfiguration.tabClass` is fully consumer-supplied), so its forced-colors treatment is in the
+  classes the adopter supplies.
 
 ### `forced-color-adjust` (AC5) — used nowhere, on purpose
 

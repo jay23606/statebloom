@@ -46,8 +46,8 @@
       "patterns": 0
     },
     "guides/design_system_tokens.md": {
-      "emDashes": 44,
-      "per1000": 6.96,
+      "emDashes": 41,
+      "per1000": 6.05,
       "patterns": 1
     },
     "guides/one_spectrum_tutorial.md": {
@@ -127,7 +127,7 @@
     },
     "packages/view/README.md": {
       "emDashes": 7,
-      "per1000": 0.86,
+      "per1000": 0.85,
       "patterns": 0
     },
     "packages/vite-hmr/README.md": {
@@ -206,8 +206,8 @@
       "patterns": 0
     },
     "site/src/pages/editor-support.astro": {
-      "emDashes": 12,
-      "per1000": 8.98,
+      "emDashes": 11,
+      "per1000": 7.94,
       "patterns": 1
     },
     "site/src/pages/getting-started.astro": {
