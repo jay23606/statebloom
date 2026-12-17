@@ -1976,7 +1976,7 @@ picker component, moved through `defineView` → `defineView` + a controller →
   story in `statebloom_debugging.md`.
 - **Data layer** ("where's my Redux/Zustand store, and its DevTools time-travel?"): StateBloom's data layer
   is a **gradient**, not a single framework you buy into up front: (1) local `signal` state (`defineView`),
-  (2) an in-memory **intent-log store** (`createLocalStore()` from `@statebloom/local-first`) that gives you
+  (2) an in-memory **intent-log store** (`createLocalStore({ signalFactory: signal })` from `@statebloom/local-first`) that gives you
   `project()` reconciliation + time-travel with **zero infrastructure**, (3) the full **synced projection**
   (kernel + the sync layer). Each step up is **additive**; the same intents ride from tier 2 into tier 3, you add
   transport rather than rewriting. Start at whichever rung the screen needs. See the gradient and the

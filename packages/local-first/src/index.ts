@@ -214,6 +214,7 @@ export { logAtStep, projectionAtStep, stepCount } from './time-travel.js';
 // data-layer gradient. Entity-agnostic, with no reconciliation logic of its own; see local-store.ts.
 export {
   createLocalStore,
+  plainSignalFactory,
   type LocalStore,
   type LocalStoreOptions,
   type LocalStoreUpdateMeta,

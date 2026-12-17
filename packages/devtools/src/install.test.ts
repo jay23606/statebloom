@@ -6,7 +6,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineElement, resetRenderStats, tag } from '@statebloom/view';
-import { createLocalStore, type StoreHandle } from '@statebloom/local-first';
+import { createLocalStore, plainSignalFactory, type StoreHandle } from '@statebloom/local-first';
 import { installStatebloomDevtools } from './install.js';
 import { resetRuntimeProfilers } from './install.test.support.js';
 import { storeSourceFromHandle } from './store-source.js';
@@ -121,8 +121,12 @@ describe('installStatebloomDevtools — multi-root isolation', () => {
     const rootB = document.createElement('div');
     document.body.append(rootA, rootB);
 
-    const logA = localStoreIntentLogSource(createLocalStore({ base: {} }));
-    const logB = localStoreIntentLogSource(createLocalStore({ base: {} }));
+    const logA = localStoreIntentLogSource(
+      createLocalStore({ base: {}, signalFactory: plainSignalFactory })
+    );
+    const logB = localStoreIntentLogSource(
+      createLocalStore({ base: {}, signalFactory: plainSignalFactory })
+    );
     installStatebloomDevtools({ target: rootA, timeTravel: logA });
     installStatebloomDevtools({ target: rootB, timeTravel: logB });
 
@@ -213,12 +217,16 @@ describe('installStatebloomDevtools — multi-root isolation', () => {
     installStatebloomDevtools({
       target: rootA,
       label: 'Root A',
-      timeTravel: localStoreIntentLogSource(createLocalStore({ base: {} })),
+      timeTravel: localStoreIntentLogSource(
+        createLocalStore({ base: {}, signalFactory: plainSignalFactory })
+      ),
     });
     installStatebloomDevtools({
       target: rootB,
       label: 'Root B',
-      timeTravel: localStoreIntentLogSource(createLocalStore({ base: {} })),
+      timeTravel: localStoreIntentLogSource(
+        createLocalStore({ base: {}, signalFactory: plainSignalFactory })
+      ),
     });
 
     const inspectorA = rootA.querySelector(INSPECTOR_TAG) as InspectorElement;

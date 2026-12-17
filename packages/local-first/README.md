@@ -40,6 +40,31 @@ The kernel's external runtime dependencies match `package.json`:
 
 Sibling workspace dependencies (`@statebloom/core`, `@statebloom/observe`, `@statebloom/boundaries`) supply common types, observability hooks, and boundary contracts.
 
+## In-memory store: `createLocalStore`
+
+`createLocalStore<V>(options)` keeps an intent log in memory, with no worker, database or sync, and
+reconciles it with `project(entityId)`. It keeps the log in a reactive cell that `signalFactory`
+creates, and `signalFactory` is required. This package does not depend on `@statebloom/view`, so it
+cannot create the signal itself:
+
+```ts
+import { createLocalStore } from '@statebloom/local-first';
+import { computed, signal } from '@statebloom/view';
+
+const store = createLocalStore<Todo>({ signalFactory: signal });
+const title = computed(() => store.project(id)?.value.title);
+store.update(id, { title: 'Write the docs' }); // `title` and any template reading it re-run
+```
+
+With `signal`, a `computed`, an `effect` or a `defineView` template that reads `project()`,
+`projectionAt()` or `log` re-runs after each write. Without signals, pass `plainSignalFactory`,
+which this package exports: it holds the log without tracking reads, so read the store through
+`subscribe(listener)`, which every store has. A `computed` over a `plainSignalFactory` store never
+re-runs. `createLocalStore` throws a `TypeError` when `signalFactory` is missing.
+
+Other options: `base` seeds authoritative rows, and `historyLimit` caps the time-travel history
+(`stepCount()`, `logAt()`, `projectionAt()`).
+
 ## Tracing across the worker boundary
 
 `createStore({ …, trace: {} })` traces the boundaries the page crosses with `traced()` from
