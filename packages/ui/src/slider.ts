@@ -44,6 +44,7 @@ import {
   tag as resolveTag,
   visuallyHiddenClass,
 } from '@statebloom/view/view';
+import { cn } from './cn.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_CLASS } from './target-size.js';
@@ -62,7 +63,11 @@ interface SliderSharedConfiguration {
   /** Passthrough accessible name, for a caller wiring its own external `<label>` by id (preferred
    * when a visible label already exists). */
   readonly ariaLabelledby?: string;
-  /** Escape-hatch extra classes on the track, appended after the primitive's own. */
+  /**
+   * Escape-hatch extra classes on the track: the override contract (§2/§9). Merged last through
+   * `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility deterministically
+   * beats the primitive's own default (`class: 'h-3'` drops `h-2`).
+   */
   readonly class?: string;
   readonly disabled?: boolean;
   /** Visually hides the self-owned `label` (`sr-only`); see `combobox`'s `hideLabel`. Only
@@ -627,7 +632,7 @@ export class SliderElement extends HTMLElementBase {
     return html`
       ${this.#labelTemplate(config, labelId)}
       <div
-        class=${cx(trackBase, config.class)}
+        class=${cn(trackBase, config.class)}
         data-slider-track
         ?data-disabled=${disabled}
         @pointercancel=${this.#onPointerUp}
@@ -694,7 +699,7 @@ export class SliderElement extends HTMLElementBase {
     return html`
       ${this.#labelTemplate(config, labelId)}
       <div
-        class=${cx(trackBase, config.class)}
+        class=${cn(trackBase, config.class)}
         data-slider-track
         ?data-disabled=${disabled}
         @pointercancel=${this.#onRangePointerUp}

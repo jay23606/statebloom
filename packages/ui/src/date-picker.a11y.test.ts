@@ -679,3 +679,20 @@ describe('DatePickerElement Escape from dialog controls', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+// The override contract (§2/§9): the consumer `class` goes through `cn`, so with the merge entry
+// loaded (`test-setup.ts` loads it, as a host does at boot) a conflicting utility replaces the
+// trigger's own instead of both landing on the element.
+describe('DatePickerElement class override', () => {
+  it('a conflicting consumer class replaces the trigger default', () => {
+    const { trigger } = mount({ class: 'min-h-12' });
+    expect(trigger.classList.contains('min-h-12')).toBe(true);
+    expect(trigger.classList.contains('min-h-10')).toBe(false);
+  });
+
+  it('a conflicting consumer class replaces the text-entry trigger default', () => {
+    const { trigger } = mount({ class: 'min-h-12', textEntry: true });
+    expect(trigger.classList.contains('min-h-12')).toBe(true);
+    expect(trigger.classList.contains('min-h-10')).toBe(false);
+  });
+});

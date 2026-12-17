@@ -10,8 +10,8 @@
  * (`styles.css`), never for a consumer to import directly.
  */
 /*
- * Why the two custom-property sources carry `layer(theme)` and the utilities do not
- * ---------------------------------------------------------------------------------
+ * Why the two custom-property sources carry `layer(theme)`
+ * --------------------------------------------------------
  * A consumer running their own Tailwind v4 build emits everything inside `@layer theme, base,
  * components, utilities` (`tailwindcss/index.css`'s first line), and cascade layer is compared
  * before specificity, so an unlayered declaration beats every layered one however specific either
@@ -41,24 +41,36 @@
  * anchor stops matching, because `ui-styles-drift-check` only proves the checked-in file
  * matches whatever that script currently produces, not that the script still does anything.
  *
- * The utilities stay unlayered. Same probe, host page declaring `button { padding: 0 }` (unlayered,
- * specificity 0-0-1) against the island's `.px-3`:
+ * Why the utilities sit in `@layer statebloom.components`
+ * -------------------------------------------------------
+ * The island has no `class` merge an adopter can lean on for anything outside this closed set of
+ * generated classes, so its override path is plain CSS against the stable hooks the components
+ * render (element names, `data-*` attributes, `:state()`, and the adopter's own class passed
+ * through `class`). Unlayered utilities made that path depend on load order: an adopter rule of
+ * the same specificity won only when it came later, and a state-keyed utility such as
+ * `data-[state=checked]:bg-…` (0-2-0) beat a plain-class adopter rule (0-1-0) in every order.
+ * Layered, every unlayered adopter rule wins over every island utility, whatever its specificity
+ * and whatever the load order, because the cascade compares layers before specificity and order.
+ * `src/override-cascade.browser.test.ts` measures this in Chromium.
  *
- *   island utilities      | host rule loaded 1st | island loaded 1st
- *   ----------------------|----------------------|-------------------
- *   unlayered (shipped)   | 12px  (correct)      | 12px  (correct)
- *   `@layer utilities`    | 0px   (broken)       | 0px   (broken)
+ * The cost is the same mechanism in the other direction: an adopter's unlayered element rule
+ * (`button { padding: 0 }`, a site-wide `label { display: block }`) now also beats the island's
+ * utilities. An adopter whose page CSS fights the components puts that CSS in a layer ordered
+ * before StateBloom's, as the README's "Overriding the island with plain CSS" shows.
  *
- * Layering them loses to a bare element selector in both orders, because layer beats specificity in
- * that direction too. The reset-free island is embedded in pages that already have element-level
- * CSS by definition, so layering the utilities would trade a token-override bug for a
- * component-styling regression on every adopter. The `box-sizing` rule further down is unlayered
- * for the same measured reason.
+ * The order statement below names the island's layers, so an adopter can extend it: a statement
+ * the adopter places before this stylesheet (`@layer reset, theme, statebloom, overrides;`) wins,
+ * because a layer's position is fixed where its name first appears. The `theme` layer stays the
+ * Tailwind name, not a `statebloom.*` one: an adopter's own Tailwind `@layer theme` must keep
+ * sharing it (the matrix above), and a `statebloom.tokens` layer would sit after the adopter's
+ * `theme` and override their tokens whenever their stylesheet loaded first. The `box-sizing` rule
+ * further down is in `statebloom.base`, before the components.
  */
+@layer theme, statebloom.base, statebloom.components;
 @import 'tailwindcss/theme.css' layer(theme); /* Tailwind's default scale: spacing, font-size,
    radius, etc. tokens.css below defines only StateBloom's own colour tokens; generic utilities like
    `px-3`/`rounded-lg`/`text-sm` need this file's scale to resolve. */
-@import 'tailwindcss/utilities.css'; /* Not layered; see the header above. */
+@import 'tailwindcss/utilities.css' layer(statebloom.components); /* See the header above. */
 @import './variants.css'; /* :state() variants (ADR-0008) */
 @import './tokens.css' layer(theme); /* StateBloom's own colour tokens. Layered for the same reason
    as the Tailwind scale above: an adopter overriding `--accent-strong` in their own `:root` must
@@ -93,11 +105,14 @@
    rule reinstated here: unlike preflight's margin/heading/list-style/native-form-control resets (the
    ones the file-header comment names as the reason to stay reset-free), a box-sizing change alone
    has no visible effect on content that does not set both an explicit width and padding/border, so
-   it does not zero out anything the adopter's own page already has. */
-*,
-::before,
-::after {
-  box-sizing: border-box;
+   it does not zero out anything the adopter's own page already has. Layered in `statebloom.base`
+   like the utilities (see the file header), so an adopter's own `box-sizing` rule wins. */
+@layer statebloom.base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
 }
 
 /* Content sources: Tailwind v4 declares these in CSS, not via a CLI flag (v3's --content has no

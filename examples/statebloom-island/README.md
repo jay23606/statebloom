@@ -12,6 +12,13 @@ Laravel, Go templates, HTMX) that wants one dynamic element without adopting a b
 - **Real styling with one `<link>`.** `@statebloom/ui/styles.css` (see the package's own README
   for how it is built) ships every utility class this element needs, pre-resolved, so the
   consumer needs no Tailwind pipeline.
+- **A plain-CSS override.** The page's own `<style>` colours the field's label with
+  `sb-input label { color: var(--accent-strong); }`. It sits before the stylesheet `<link>` and
+  still wins: `styles.css` puts its utilities in `@layer statebloom.components`, and a rule outside
+  any layer beats every layered rule. The island has no class merge to rely on (the page does not
+  load `@statebloom/ui/merge`, and `styles.css` holds only the classes the primitives use), so plain
+  CSS against the components' hooks is how a page restyles them; `packages/ui/README.md`,
+  "Overriding the island with plain CSS", lists the hooks.
 - **The real a11y validity channel.** Leaving the field empty and blurring it flips
   `data-invalid`/`aria-invalid` and the visible border/error-message state, driven by the
   `invalid`/`errorMessage` fields on `<sb-input>`'s `.configuration`.

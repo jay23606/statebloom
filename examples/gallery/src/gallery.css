@@ -5,7 +5,10 @@
  *
  * Sections may use the layout helpers at the end of this file (README.md, "Adding a section").
  * Nothing here styles a primitive: the primitives look exactly as an install of the package renders
- * them.
+ * them. That needs care, because styles.css puts its utilities in a cascade layer and every rule
+ * here is unlayered, so a rule here wins over a primitive's own utility whatever its specificity.
+ * The heading and code rules below therefore name the page's own headings and code, not the
+ * elements: a bare `h2` rule would reach a dialog title, which renders outside any demo.
  */
 
 html {
@@ -19,13 +22,14 @@ body {
   line-height: 1.5;
 }
 
-h1,
-h2,
-h3 {
+.gallery-header h1,
+.gallery-toc :is(h2, h3),
+.gallery-section > h2,
+.gallery-label {
   line-height: 1.25;
 }
 
-code {
+:where(.gallery-header, .gallery-module) code {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 0.875em;
   overflow-wrap: anywhere;

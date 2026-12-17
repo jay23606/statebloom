@@ -690,3 +690,15 @@ describe('SliderElement coincident range thumbs', () => {
     expect(d.onChange).not.toHaveBeenCalled();
   });
 });
+
+// The override contract (§2/§9): the consumer `class` goes through `cn`, so with the merge entry
+// loaded (`test-setup.ts` loads it, as a host does at boot) a conflicting utility replaces the
+// track's own instead of both landing on the element.
+describe('SliderElement class override', () => {
+  it('a conflicting consumer class replaces the track default, single and range', () => {
+    for (const { track } of [mount({ class: 'h-3' }), mountRange({ class: 'h-3' })]) {
+      expect(track.classList.contains('h-3')).toBe(true);
+      expect(track.classList.contains('h-2')).toBe(false);
+    }
+  });
+});

@@ -3,6 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <title>StateBloom island — no-build</title>
+    <!--
+      A plain-CSS override of the field's label colour. It is written before the StateBloom
+      stylesheet on purpose: styles.css puts its utilities in `@layer statebloom.components`, and a
+      rule outside any layer beats every layered rule whatever the load order and the specificity,
+      so this two-element selector beats the label's own `.text-app-fg` class. The hooks to select
+      on are listed in packages/ui/README.md, "Overriding the island with plain CSS".
+    -->
+    <style>
+      sb-input label {
+        color: var(--accent-strong);
+      }
+    </style>
     <link rel="stylesheet" href="https://esm.sh/@statebloom/ui@0.1.0/styles.css" />
     <!--
       This import map is the entire toolchain: no bundler, no framework. The page imports only

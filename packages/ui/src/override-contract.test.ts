@@ -1,10 +1,12 @@
 // The primitive override contract. Each generic primitive accepts a `class` passthrough merged last
-// through `tailwind-merge` (via `./cn.js`), so a conflicting consumer utility deterministically beats
-// the primitive's own default, with no `!important` and no reliance on generated-CSS source order.
-// This file covers the package-standalone part: the class-string merge result and a structural
-// assertion that the primitives ship no `!important`. The design-token guardrail is
-// `pnpm run check:design-tokens`; the cascade-`@layer` order of a consumer's stylesheet is the
-// consumer's to verify.
+// through `tailwind-merge` (via `./cn.js`), so a conflicting consumer utility replaces the
+// primitive's own default, with no `!important` and no reliance on generated-CSS source order.
+// This file covers the class-string half: the merge result with the merge entry loaded, and a
+// structural assertion that the primitives ship no `!important`. The cascade half is
+// `override-cascade.browser.test.ts`: the island stylesheet's utilities sit in
+// `@layer statebloom.components`, so an unlayered adopter rule beats them in either load order. The
+// package ships no other layer order (the host app's `tokens, base, primitives, app, overrides` is
+// that app's own), and the design-token guardrail is `pnpm run check:design-tokens`.
 // `cn` merges Tailwind conflicts only once the merge entry is loaded (a host does so at boot).
 import './merge.js';
 import { readFileSync } from 'node:fs';
@@ -62,9 +64,7 @@ describe('override contract — a consumer utility deterministically beats a pri
   });
 
   it('errorState: p-2 replaces the page default p-8', () => {
-    expect(has(errorStateClass({ message: 'x', layout: 'page', class: 'p-2' }), 'p-8')).toBe(
-      false
-    );
+    expect(has(errorStateClass({ message: 'x', layout: 'page', class: 'p-2' }), 'p-8')).toBe(false);
   });
 
   it('custom theme tokens merge: text-xs beats text-2xs, duration-200 beats duration-fast', () => {
@@ -123,7 +123,7 @@ describe('override contract — a consumer utility deterministically beats a pri
     expect(cls).not.toContain('rounded-full');
   });
 
-  it('no primitive reaches for `!important` — the merge and @layer order do the work', () => {
+  it('no primitive reaches for `!important` — the merge and the island layer do the work', () => {
     for (const file of ['button.ts', 'card.ts', 'badge.ts', 'input.ts']) {
       expect(readSrc(file)).not.toContain('!important');
     }

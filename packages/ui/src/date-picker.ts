@@ -51,6 +51,7 @@ import {
   visuallyHiddenClass,
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
+import { cn } from './cn.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
@@ -73,7 +74,11 @@ export interface DatePickerPreset {
 
 /** Fields shared by both the single-date and range configurations. */
 interface DatePickerSharedConfiguration {
-  /** Escape-hatch extra classes on the trigger `<button>`, appended after the primitive's own. */
+  /**
+   * Escape-hatch extra classes on the trigger `<button>`: the override contract (§2/§9). Merged last
+   * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
+   * deterministically beats the primitive's own default (`class: 'min-h-12'` drops `min-h-10`).
+   */
   readonly class?: string;
   /** Override for the in-dialog "Clear" control's text. Default `'Clear'`. */
   readonly clearLabel?: string;
@@ -538,8 +543,9 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 }
 
 // `data-[invalid]:border-destructive` gives the invalid state its destructive border without a
-// conflicting plain `border-*` class: this file's `cx` is a plain join, so two border-color
-// utilities would race on source order. The attribute variant's higher specificity wins
+// conflicting plain `border-*` class: the trigger's own classes are one string, and without the
+// merge entry `cn` is a plain join, so two border-color utilities would race on source order. The
+// attribute variant's higher specificity wins
 // deterministically when `data-invalid` is present, and the base border applies otherwise.
 // `forced-colors:data-[invalid]:border-dashed`: `border-destructive` is color-only and collapses
 // under forced colors (the same reasoning as `input.ts`'s `border-dashed`).
@@ -1556,7 +1562,7 @@ export class DatePickerElement extends HTMLElementBase {
           aria-expanded=${this.#open ? 'true' : 'false'}
           aria-haspopup="dialog"
           aria-label=${config.openLabel ?? 'Choose date'}
-          class=${cx(entryTriggerBase, config.class)}
+          class=${cn(entryTriggerBase, config.class)}
           data-dp-trigger
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
@@ -1695,7 +1701,7 @@ export class DatePickerElement extends HTMLElementBase {
             aria-expanded=${this.#open ? 'true' : 'false'}
             aria-haspopup="dialog"
             aria-label=${config.openLabel ?? 'Choose date'}
-            class=${cx(entryTriggerBase, config.class)}
+            class=${cn(entryTriggerBase, config.class)}
             data-dp-trigger
             data-testid=${config.testId ?? nothing}
             ?disabled=${disabled}
@@ -1750,7 +1756,7 @@ export class DatePickerElement extends HTMLElementBase {
         aria-haspopup="dialog"
         aria-invalid=${ifDefined(invalid ? 'true' : undefined)}
         aria-labelledby=${`${labelId} ${valueId}`}
-        class=${cx(triggerBase, config.class)}
+        class=${cn(triggerBase, config.class)}
         data-dp-trigger
         ?data-invalid=${invalid}
         data-testid=${config.testId ?? nothing}
