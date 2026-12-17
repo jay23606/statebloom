@@ -155,6 +155,49 @@ model (`guides/design_system_authoring.md`):
 - A consumer themes via those tokens **and** via the `class` passthrough, which **wins on
   conflict** (see "Class-merge" below). No new contract is invented here.
 
+### Styling hooks
+
+What a stylesheet can target on each custom element this package registers. The table is generated
+from the element sources (`node scripts/check-statebloom-generated.mjs --write`), and
+`custom-elements.json` carries the same `:state()` names (`cssStates`) and custom properties
+(`cssProperties`) for tools that read the manifest.
+
+<!-- generated:ui-styling-hooks -->
+| Tag                   | `:state()` | `data-*`                                                                                                                                                                                                                                                                                                                                                                                                                      | Custom properties read                | `size`         |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- |
+| `sb-avatar`           | none       | none                                                                                                                                                                                                                                                                                                                                                                                                                          | none                                  | `sm` `md` `lg` |
+| `sb-checkbox`         | none       | `data-invalid` `data-disabled` `data-state`                                                                                                                                                                                                                                                                                                                                                                                   | `--accent-strong` `--accent-contrast` | none           |
+| `sb-date-picker`      | none       | `data-dp-dialog` `data-dp-trigger` `data-dp-input` `data-invalid` `data-dp-day` `data-dp-input-start` `data-dp-input-end` `data-dp-hint` `data-dp-error` `data-dp-error-field` `data-dp-group` `data-state` `data-dp-prev-month` `data-dp-next-month` `data-date` `data-disabled` `data-in-range` `data-outside` `data-selected` `data-today` `data-dp-clear` `data-dp-range-announcement` `data-dp-presets` `data-dp-preset` | `--accent-strong` `--accent-contrast` | none           |
+| `sb-declarative-form` | none       | none                                                                                                                                                                                                                                                                                                                                                                                                                          | `--border` `--surface-muted`          | none           |
+| `sb-input`            | none       | `data-invalid`                                                                                                                                                                                                                                                                                                                                                                                                                | none                                  | `sm` `md` `lg` |
+| `sb-input-otp`        | none       | `data-invalid` `data-otp-active` `data-otp-index`                                                                                                                                                                                                                                                                                                                                                                             | none                                  | none           |
+| `sb-slider`           | none       | `data-slider-thumb` `data-slider-track` `data-slider-marks` `data-slider-mark` `data-value` `data-slider-mark-label` `data-disabled` `data-dragging` `data-name` `data-thumb-index`                                                                                                                                                                                                                                           | `--surface-muted` `--accent-strong`   | none           |
+| `sb-switch`           | none       | `data-invalid` `data-state` `data-disabled`                                                                                                                                                                                                                                                                                                                                                                                   | `--accent-strong`                     | none           |
+| `sb-tabs`             | none       | `data-tab-value` `data-disabled` `data-selected`                                                                                                                                                                                                                                                                                                                                                                              | none                                  | none           |
+| `sb-textarea`         | none       | `data-invalid`                                                                                                                                                                                                                                                                                                                                                                                                                | none                                  | `sm` `md` `lg` |
+<!-- /generated:ui-styling-hooks -->
+
+- `data-*` lists every `data-` attribute the element's module writes or selects on, on the host or on
+  a node it renders; the gallery's rendered markup shows which. `data-testid` is for tests and is not
+  a styling hook, so it is left out.
+- "Custom properties read" lists the `var(--…)` reads in the element's own module. Colours that
+  arrive through utility classes (`bg-accent-strong`) are tokens from `tokens.css` and are not listed
+  here.
+- `size` lists the values of the `size` option in the element's configuration.
+- The compound elements these primitives compose (`sb-radio`, `sb-toggle`, the accordion and select
+  parts, `sb-overlay`) belong to `@statebloom/view`. Their `:state()` names and events are in that
+  package's `custom-elements.json`.
+- There is no `::part()` and no `part` attribute: the elements render into the light DOM, so a
+  descendant selector reaches everything.
+- `configureTagPrefix()` renames the tags. A selector that names one (`sb-input[data-invalid]`) stops
+  matching under another prefix, so select on the attribute or state alone (`[data-invalid]`,
+  `:state(open)`) or use the Tailwind variant (`data-[invalid]:`).
+
+**Stability.** The default tags, the `:state()` names and the `data-*` names in the table are part of
+the package's public surface, in the same sense as a token name. A rename or removal is listed as
+breaking in the changeset and the changelog; before 1.0 it can ship in a minor release. A `data-`
+attribute that is not in the table is an internal detail.
+
 ### `variants.css` — required for `:state()` styling
 
 Tailwind 4 ships no built-in `state-*` variant, so **import `variants.css` alongside your Tailwind

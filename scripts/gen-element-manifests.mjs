@@ -5,6 +5,8 @@
 // source, so it cannot drift from the elements it describes:
 //   - packages/{view,ui}/custom-elements.json  a Custom Elements Manifest (schema 2.1.0)
 //   - packages/{view,ui}/web-types.json        JetBrains web-types, derived from that manifest
+//   - the `<!-- generated:ui-styling-hooks -->` region of packages/ui/README.md, the per-element
+//     table of tag, `:state()`, `data-*`, tokens and sizes
 // `node scripts/check-statebloom-generated.mjs --write` runs this; without `--write` it regenerates
 // and fails when a committed file differs, so CI rejects a change to an element that left its
 // metadata behind.
@@ -34,21 +36,41 @@
 //   - `var(--name)` in any string or template literal of the module: `cssProperties`. This is
 //     module-wide, because a module's styles are shared by its classes; a property read only inside
 //     a utility class name (`bg-accent`) is not seen.
+//   - `data-*` names in string and template literals of the module, and the `size` values of the
+//     element's configuration interface: the README table only. They are not in the manifest, which
+//     has no field for an attribute the element writes but never reads.
 // Descriptions come from the first paragraph of the member's own JSDoc; a member without one has
 // none. Slots and parts are empty on purpose (light DOM, no `part` attribute).
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntryPoint } from './lib/entry-point.mjs';
+import { stampRegions } from './lib/statebloom-generated.mjs';
 
 /** Packages whose elements are described, and the manifests written next to their package.json. */
 export const ELEMENT_PACKAGES = ['view', 'ui'];
+/** The README regions stamped with a per-element table. */
+const README_TABLES = [
+  {
+    path: 'packages/ui/README.md',
+    region: 'ui-styling-hooks',
+    pkg: 'ui',
+    options: { sizes: true },
+  },
+  {
+    path: 'packages/view/README.md',
+    region: 'view-element-hooks',
+    pkg: 'view',
+    options: { events: true },
+  },
+];
 /** The committed files this generator writes, relative to the repository root. */
 export const ELEMENT_MANIFEST_ARTIFACTS = [
   ...ELEMENT_PACKAGES.flatMap((pkg) => [
     `packages/${pkg}/custom-elements.json`,
     `packages/${pkg}/web-types.json`,
   ]),
+  ...README_TABLES.map(({ path }) => path),
 ];
 
 /** The tag prefix `resolveTag()` yields before `configureTagPrefix()` runs. */
@@ -84,7 +106,9 @@ export function readPackageSources(root, pkg) {
       const full = join(dir, entry);
       if (statSync(full).isDirectory()) walk(full);
       else if (entry.endsWith('.ts')) {
-        const path = relative(join(root, 'packages', pkg), full).split(sep).join('/');
+        const path = relative(join(root, 'packages', pkg), full)
+          .split(sep)
+          .join('/');
         if (!TEST_FILE.test(path)) out.push({ path, text: readFileSync(full, 'utf8') });
       }
     }
@@ -93,7 +117,7 @@ export function readPackageSources(root, pkg) {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-const squash = (text) => text.replace(/\s+/g, ' ').trim();
+const squash = (text) => text.replaceAll(/\s+/g, ' ').trim();
 
 /**
  * The first paragraph of the JSDoc immediately before `node`, as plain text (`{@link X}` becomes
@@ -118,7 +142,7 @@ function docOf(ts, sf, node) {
     }
     paragraph.push(line);
   }
-  const summary = squash(paragraph.join(' ')).replace(
+  const summary = squash(paragraph.join(' ')).replaceAll(
     /\{@link\s+([^}|\s]+)(?:\s*\|?\s*[^}]*)?\}/g,
     (_m, target) => `\`${target}\``
   );
@@ -128,7 +152,8 @@ function docOf(ts, sf, node) {
 const hasModifier = (ts, node, kind) => (node.modifiers ?? []).some((m) => m.kind === kind);
 
 function stringLiteralValue(ts, node) {
-  return node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+  return node !== undefined &&
+    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
     ? node.text
     : undefined;
 }
@@ -184,7 +209,9 @@ function evaluateTag(ts, expression, fn, path) {
   if (ts.isTemplateExpression(expression)) {
     let text = expression.head.text;
     for (const span of expression.templateSpans) {
-      const prefixParameter = ts.isIdentifier(span.expression) ? parameter(span.expression.text) : undefined;
+      const prefixParameter = ts.isIdentifier(span.expression)
+        ? parameter(span.expression.text)
+        : undefined;
       if (prefixParameter === undefined) fail('a template placeholder is not a parameter');
       text += DEFAULT_PREFIX + span.literal.text;
     }
@@ -232,9 +259,9 @@ function classChain(ts, classes, cls) {
   let current = cls;
   while (current !== undefined && !chain.includes(current)) {
     chain.push(current);
-    const base = current.heritageClauses
-      ?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
-      ?.types[0]?.expression;
+    const base = current.heritageClauses?.find(
+      (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword
+    )?.types[0]?.expression;
     current = base !== undefined && ts.isIdentifier(base) ? classes.get(base.text) : undefined;
   }
   return chain;
@@ -247,7 +274,8 @@ function superclassOf(ts, cls) {
 
 function stringArray(ts, node) {
   if (node === undefined) return undefined;
-  const target = ts.isAsExpression(node) || ts.isSatisfiesExpression?.(node) ? node.expression : node;
+  const target =
+    ts.isAsExpression(node) || ts.isSatisfiesExpression?.(node) ? node.expression : node;
   if (!ts.isArrayLiteralExpression(target)) return undefined;
   const values = target.elements.map((e) => stringLiteralValue(ts, e));
   return values.every((v) => v !== undefined) ? values : undefined;
@@ -398,9 +426,9 @@ function moduleLiterals(ts, sf) {
   const all = texts.join('\n');
   return {
     cssProperties: unique([...all.matchAll(/var\((--[a-z][a-z0-9-]*)/g)].map((m) => m[1])),
-    dataHooks: unique([...all.matchAll(/\bdata-([a-z][a-z0-9-]*)/g)].map((m) => `data-${m[1]}`)).filter(
-      (name) => name !== 'data-testid'
-    ),
+    dataHooks: unique(
+      [...all.matchAll(/\bdata-([a-z][a-z0-9-]*)/g)].map((m) => `data-${m[1]}`)
+    ).filter((name) => name !== 'data-testid'),
   };
 }
 
@@ -487,7 +515,9 @@ export function scanElements(ts, sources) {
     const literals = moduleLiterals(ts, sf);
     const elements = registrations.map(({ fnName, tag, className }) => {
       if (seenTags.has(tag)) {
-        throw new Error(`gen-element-manifests: tag ${tag} is registered in ${seenTags.get(tag)} and ${path}.`);
+        throw new Error(
+          `gen-element-manifests: tag ${tag} is registered in ${seenTags.get(tag)} and ${path}.`
+        );
       }
       seenTags.set(tag, path);
       const cls = classes.get(className);
@@ -606,27 +636,72 @@ export function buildWebTypes(manifest, { name, version }) {
   };
 }
 
+const code = (names, wrap = (n) => n) =>
+  names.length === 0 ? 'none' : names.map((name) => `\`${wrap(name)}\``).join(' ');
+
+/**
+ * The Markdown table stamped into a README: one row per element. `columns` picks the optional
+ * ones: `events` for the dispatched event names, `sizes` for the `size` option values.
+ */
+export function buildStylingHooksTable(modules, { events = false, sizes = false } = {}) {
+  const header = ['Tag', '`:state()`'];
+  if (events) header.push('Events');
+  header.push('`data-*`', 'Custom properties read');
+  if (sizes) header.push('`size`');
+  const rows = modules
+    .flatMap((module) => module.elements)
+    .sort((a, b) => (a.tagName < b.tagName ? -1 : 1))
+    .map((element) => {
+      const row = [`\`${element.tagName}\``, code(element.cssStates, (n) => `:state(${n})`)];
+      if (events) row.push(code(element.events.map((event) => event.name)));
+      row.push(code(element.dataHooks), code(element.cssProperties));
+      if (sizes) row.push(code(element.sizes));
+      return row;
+    });
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const line = (cells) => `| ${cells.map((c, i) => c.padEnd(widths[i])).join(' | ')} |`;
+  // Blank lines around the table, as the formatter writes them next to an HTML comment.
+  return [
+    '',
+    '',
+    line(header),
+    `| ${widths.map((w) => '-'.repeat(w)).join(' | ')} |`,
+    ...rows.map(line),
+    '',
+    '',
+  ].join('\n');
+}
+
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Every generated file's new text: `Map<repo-relative path, text>`. Pure apart from reading. */
 export async function renderElementManifests({ root }) {
   const ts = await loadTypeScript();
   const out = new Map();
+  const tables = new Map();
   for (const pkg of ELEMENT_PACKAGES) {
     const modules = scanElements(ts, readPackageSources(root, pkg));
+    tables.set(pkg, modules);
     out.set(`packages/${pkg}/custom-elements.json`, json(buildManifest(modules)));
     const webTypesPath = `packages/${pkg}/web-types.json`;
     const previous = JSON.parse(readFileSync(join(root, webTypesPath), 'utf8'));
     const manifest = JSON.parse(readFileSync(join(root, `packages/${pkg}/package.json`), 'utf8'));
     out.set(
       webTypesPath,
-      json(buildWebTypes(buildManifest(modules), { name: manifest.name, version: previous.version }))
+      json(
+        buildWebTypes(buildManifest(modules), { name: manifest.name, version: previous.version })
+      )
     );
+  }
+  for (const { path, region, pkg, options } of README_TABLES) {
+    const readme = readFileSync(join(root, path), 'utf8');
+    const table = buildStylingHooksTable(tables.get(pkg), options);
+    out.set(path, stampRegions(readme, { [region]: table }, path));
   }
   return out;
 }
 
-/** Write the manifests; the `check:generated` step compares the result. */
+/** Write the manifests and the README table; the `check:generated` step compares the result. */
 export async function generateElementManifests({ root }) {
   for (const [path, text] of await renderElementManifests({ root })) {
     writeFileSync(join(root, path), text);
@@ -636,5 +711,5 @@ export async function generateElementManifests({ root }) {
 if (isEntryPoint(import.meta.url)) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   await generateElementManifests({ root });
-  console.log('gen-element-manifests: wrote the element manifests');
+  console.log('gen-element-manifests: wrote the element manifests and the ui styling-hooks table');
 }

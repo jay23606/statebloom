@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildManifest,
+  buildStylingHooksTable,
   buildWebTypes,
   loadTypeScript,
   renderElementManifests,
@@ -151,8 +152,27 @@ describe('outputs', () => {
     const webTypes = buildWebTypes(manifest, { name: '@x/y', version: '1.2.3' });
     const box = webTypes.contributions.html.elements[0];
     expect(webTypes.version).toBe('1.2.3');
-    expect(box.attributes).toEqual([{ name: 'disabled', value: { kind: 'plain', type: 'string' } }]);
+    expect(box.attributes).toEqual([
+      { name: 'disabled', value: { kind: 'plain', type: 'string' } },
+    ]);
     expect(box.js.events[0].name).toBe('box-change');
+  });
+
+  it('renders one table row per element', () => {
+    const table = buildStylingHooksTable(modules);
+    expect(table).toContain('`sb-box`');
+    expect(table).toContain('`:state(open)`');
+    expect(table).toContain('`data-box-lid`');
+    expect(table).not.toContain('data-testid');
+  });
+
+  it('adds the events column and the size column only when asked', () => {
+    const plain = buildStylingHooksTable(modules).split('\n')[2];
+    expect(plain).not.toContain('Events');
+    expect(plain).not.toContain('`size`');
+    expect(buildStylingHooksTable(modules, { events: true }).split('\n')[2]).toContain('Events');
+    expect(buildStylingHooksTable(modules, { sizes: true }).split('\n')[2]).toContain('`size`');
+    expect(buildStylingHooksTable(modules, { events: true })).toContain('`box-change`');
   });
 });
 
@@ -168,8 +188,8 @@ describe('the committed manifests', () => {
   it('give every ui element that observes `name` that attribute', () => {
     const ui = JSON.parse(readFileSync(resolve(ROOT, 'packages/ui/custom-elements.json'), 'utf8'));
     const input = ui.modules
-      .flatMap((m: { declarations: Array<{ tagName: string; attributes: unknown[] }> }) =>
-        m.declarations
+      .flatMap(
+        (m: { declarations: Array<{ attributes: unknown[]; tagName: string }> }) => m.declarations
       )
       .find((d: { tagName: string }) => d.tagName === 'sb-input');
     expect(input.attributes).toEqual([{ name: 'name', type: { text: 'string' } }]);

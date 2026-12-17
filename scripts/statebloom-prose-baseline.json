@@ -17,7 +17,7 @@
     },
     "adrs/0008-headless-state-exposure-styling-contract.md": {
       "emDashes": 58,
-      "per1000": 16.4,
+      "per1000": 16.34,
       "patterns": 1
     },
     "adrs/0010-compound-parts.md": {
@@ -92,7 +92,7 @@
     },
     "packages/router/README.md": {
       "emDashes": 20,
-      "per1000": 10.06,
+      "per1000": 9.49,
       "patterns": 1
     },
     "packages/statebloom-lint-preset/README.md": {
@@ -187,7 +187,7 @@
     },
     "site/src/pages/concepts.astro": {
       "emDashes": 78,
-      "per1000": 23.48,
+      "per1000": 22.25,
       "patterns": 0
     },
     "site/src/pages/content-projection.astro": {
