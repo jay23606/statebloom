@@ -46,6 +46,7 @@ import {
 } from '@statebloom/view/view';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
 /** A single tick mark rendered along the track at `value` (as a percentage of `min..max`), with an
  * optional visual `label` beneath it. Purely decorative; see the file header's `marks` note. */
@@ -165,15 +166,26 @@ const percentOf = (value: number, min: number, max: number): number =>
 const rangeThumbName = (
   ariaLabel: string | undefined,
   labelledby: string | undefined,
-  thumbId: string,
+  thumbId: string, // parse-once-exempt: DOM element id (aria-labelledby target), not a domain identifier.
   thumbLabel: string
 ): { readonly ariaLabel: string; readonly ariaLabelledby: string | undefined } =>
   labelledby
     ? { ariaLabel: thumbLabel, ariaLabelledby: `${labelledby} ${thumbId}` }
-    : { ariaLabel: ariaLabel ? `${ariaLabel} ${thumbLabel}` : thumbLabel, ariaLabelledby: undefined };
+    : {
+        ariaLabel: ariaLabel ? `${ariaLabel} ${thumbLabel}` : thumbLabel,
+        ariaLabelledby: undefined,
+      };
 
+// `touch-pan-y`: a finger drag along the track is the slider's own gesture, but a vertical swipe that
+// starts on it still scrolls the page, so a page of sliders stays scrollable by touch. Without a
+// `touch-action` the browser claims a drifting touch as a pan and fires `pointercancel`, which ends
+// the drag. `touch-action` is the intersection of an element and its ancestors up to the scroller, so
+// the thumbs, children of the track, are covered by this one declaration.
+// `before:`: a transparent 24px-high band centred on the 8px track (SC 2.5.8), still part of the
+// track for pointer events. `before:-inset-y-2` adds 8px above and below; the label's own `mb-2`
+// keeps the band off the label.
 const trackBase =
-  'relative flex h-2 w-full cursor-pointer items-center rounded-full bg-[color:var(--surface-muted)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+  "relative flex h-2 w-full cursor-pointer touch-pan-y items-center rounded-full bg-[color:var(--surface-muted)] before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]';
 // `forced-colors:data-[dragging]:…`: `data-dragging`'s other visual signal is `cursor-grabbing`, a
 // real channel (cursor shape is never color-adjusted), but a mid-drag pointer is often occluded by
@@ -191,13 +203,12 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // on these three boxes, unlike `switch.ts`'s thumb, which does not use this idiom because its
 // `group-data-[state=on]:translate-x-*` would be a rival. See the header for why this is
 // `:dir(rtl)` and not Tailwind's `rtl:`.
-const thumbBase =
-  'absolute h-4 w-4 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]';
+const thumbBase = `absolute h-6 w-6 ${TARGET_SIZE_MIN_CLASS} -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]`;
 // `-translate-y-1/2` stays physical and unpaired: the BLOCK axis is not mirrored by `direction`.
 const markBase =
   'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';
 const markLabelBase =
-  'absolute top-3 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
+  'absolute top-4 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
 
 let sliderSeq = 0;
 
@@ -633,9 +644,10 @@ export class SliderElement extends HTMLElementBase {
           aria-valuemax=${max}
           aria-valuemin=${min}
           aria-valuenow=${value}
-          aria-valuetext=${(typeof config.valueText === 'function'
-            ? config.valueText(value)
-            : config.valueText) ?? nothing}
+          aria-valuetext=${
+            (typeof config.valueText === 'function' ? config.valueText(value) : config.valueText) ??
+            nothing
+          }
           class=${thumbBase}
           data-slider-thumb
           data-testid=${config.testId ?? nothing}

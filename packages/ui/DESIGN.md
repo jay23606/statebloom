@@ -784,6 +784,15 @@ A `dir` option would let a consumer fork the direction posture, so there is none
 Pressing the track jumps to that value and captures the pointer for dragging, as the native range
 input does; in range mode the thumb nearest in value moves, per the APG multi-thumb example.
 
+Touch: `preventDefault()` on `pointerdown` does not stop a browser from claiming a touch as a pan, which
+fires `pointercancel` and ends the drag, so the track sets `touch-action: pan-y`. A drag along the track
+stays the slider's, and a vertical swipe that starts on it still scrolls the page; `touch-none` would
+trap a finger on every slider in a long form. The thumbs are children of the track and share its
+`touch-action`. The pointer target is 24px or more: each thumb is 24px square (`TARGET_SIZE_MIN_CLASS`,
+SC 2.5.8) and the 8px track has a transparent `::before` band that makes it 24px high, so a press just
+above or below the visible bar still counts as a press on the track. The track keeps its own pointer
+handlers, so the band needs no extra wiring.
+
 `data-dragging` exists because no CSS pseudo-class reports a drag. `data-disabled` mirrors
 `aria-disabled` because a `div` has no native `disabled` or `:disabled` for Tailwind's `disabled:` to
 key off, the same dual channel as `input.ts`'s `aria-invalid`/`data-invalid`. There is no
