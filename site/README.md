@@ -18,7 +18,7 @@ npm run gen:designer-docs  # src/pages/tokens.md and src/pages/override-contract
 npm run gen:components     # src/pages/components/<id>.md, one page per gallery section
 npx astro build            # -> dist/
 npx pagefind --site dist   # the search index -> dist/pagefind/ (after astro build; `npm run build` runs both)
-npm run gen:md-mirrors     # -> dist/<slug>.md siblings (needs dist/ to exist)
+npm run gen:md-mirrors     # -> a dist/<slug>.md sibling for every page (needs dist/ to exist)
 npm run gen:llms-full      # -> dist/llms-full.txt: the text of every page llms.txt lists (after gen:md-mirrors)
 npx astro preview          # serve dist/ locally
 ```
@@ -89,6 +89,33 @@ Both pages render data modules, so their entries live in one place:
   `pnpm run test:guards` (`scripts/link-check.test.mjs`) when an entry links a page or anchor that does
   not exist, naming the entry. It resolves against the sources (`src/pages/`, and the repository for
   example files), not `dist/`.
+
+## Markdown copies
+
+Every built HTML page has a Markdown copy next to it: `/concepts/` is also at `/concepts.md`, the
+home page at `/index.md`. `npm run gen:md-mirrors` (`scripts/gen-markdown-mirrors.mjs`) writes them
+after `astro build`, in two passes:
+
+- A page authored as Markdown (the tutorial, the token reference, the override contract and the
+  generated `api/**` pages) is copied as written, with its frontmatter replaced by a `title`, `url`
+  and `description` block.
+- Any other page, the hand-written `.astro` ones, has its built `<main>` converted by
+  [`turndown`](https://github.com/mixmark-io/turndown) with its GFM plugin
+  (`scripts/lib/html-to-markdown.mjs`), and gets the same block, taken from the page's `<title>`
+  and description. `pnpm run test:site` tests the conversion. Tables stay tables (a cell is one
+  line, with `|` escaped), code blocks are fenced, and a link to a path on the site, or to a
+  heading of the page, is written as an absolute URL. The sidebar, "On this page", edit link and previous/next links are outside `<main>`, so they
+  are not in the copy. A page needs no extra wiring.
+
+`404.html` and `gallery/` (the component gallery's own app) have no copy. `src/layouts/DocsLayout.astro`
+adds `<link rel="alternate" type="text/markdown">` to every page in `src/nav.mjs` and every route
+under `SECTIONS`, and `npm run gen:llms-full` reads the copies to write `dist/llms-full.txt`.
+`check:docs-site-build-output` fails when an HTML page in `dist/` has no copy. Pagefind indexes only
+HTML, so the `.md` files are not in the search index. `/agents/` tells readers about all of this.
+
+`turndown` and `turndown-plugin-gfm` are `devDependencies` pinned to exact versions, like the other
+site dependencies; each locked version is past the 7-day release-age cooldown that
+`pnpm-workspace.yaml` sets for the workspace.
 
 ## Component gallery
 

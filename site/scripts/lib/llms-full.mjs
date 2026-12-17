@@ -46,66 +46,6 @@ export function unsourcedPages(text, siteUrl, sourceExists) {
     .filter((slug) => !hasPageSource(slug, sourceExists));
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-
-function decodeEntities(text) {
-  return text.replaceAll(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
-    if (name[0] === '#') {
-      const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
-}
-
-const stripTags = (html) => html.replaceAll(/<[^>]*>/g, '');
-
-/** Inline code: a delimiter longer than any backtick run inside, padded when the text edges are backticks. */
-function codeSpan(text) {
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = '`'.repeat(longestRun + 1);
-  return longestRun > 0 && /^`|`$/.test(text) ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
-}
-
-/** The text of a built page's `<main>` as Markdown. Covers the constructs the docs pages use. */
-export function htmlToMarkdown(html, siteUrl) {
-  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
-  let text = main ? main[1] : html;
-  text = text
-    .replaceAll(/<!--[\s\S]*?-->/g, '')
-    .replaceAll(/<(script|style|button|svg|template)\b[\s\S]*?<\/\1>/gi, '');
-
-  const blocks = [];
-  text = text.replaceAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner) => {
-    blocks.push(`\n\n\`\`\`\n${decodeEntities(stripTags(inner)).replace(/\n+$/, '')}\n\`\`\`\n\n`);
-    return `\u0000${blocks.length - 1}\u0000`;
-  });
-
-  text = text
-    .replaceAll(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => codeSpan(stripTags(inner)))
-    .replaceAll(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, inner) => {
-      const url = href.startsWith('/') ? `${siteUrl}${href}` : href;
-      return `[${stripTags(inner).trim()}](${url})`;
-    })
-    .replaceAll(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
-    .replaceAll(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
-    .replaceAll(
-      /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
-      (_, level, inner) => `\n\n${'#'.repeat(Number(level))} ${stripTags(inner).replaceAll(/\s+/g, ' ').trim()}\n\n`
-    )
-    .replaceAll(/<li\b[^>]*>/gi, '\n- ')
-    .replaceAll(/<\/t[dh]>/gi, ' | ')
-    .replaceAll(/<\/?(p|div|aside|section|article|ul|ol|table|thead|tbody|tr|blockquote|details|summary|figure|dl|dt|dd)\b[^>]*>|<br\s*\/?>/gi, '\n\n');
-
-  text = decodeEntities(stripTags(text))
-    .split('\n')
-    .map((line) => line.replaceAll(/[ \t]+/g, ' ').trim())
-    .join('\n')
-    .replaceAll(/\n{3,}/g, '\n\n')
-    .replaceAll(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
-  return text.replaceAll(/\n{3,}/g, '\n\n').trim();
-}
-
 /** Drops a leading `---` frontmatter block from a Markdown mirror. */
 export function stripFrontmatter(markdown) {
   return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
@@ -113,17 +53,13 @@ export function stripFrontmatter(markdown) {
 
 /**
  * The full file: llms.txt's title and summary, then each listed page's text under its title and URL.
- * `readPage(slug)` returns `{ markdown }` or `{ html }` for a listed page and throws when it is missing.
+ * `readPage(slug)` returns the page's Markdown mirror (with its frontmatter) and throws when it is missing.
  */
 export function buildLlmsFull(llmsText, siteUrl, readPage) {
   const head = llmsText.split(/^## /m)[0].trim();
-  const sections = listedPages(llmsText, siteUrl).map(({ slug, title }) => {
-    const page = readPage(slug);
-    const body =
-      page.markdown === undefined
-        ? htmlToMarkdown(page.html, siteUrl)
-        : stripFrontmatter(page.markdown);
-    return `---\n\n<!-- page: ${title} -->\nSource: ${siteUrl}/${slug ? `${slug}/` : ''}\n\n${body}`;
-  });
+  const sections = listedPages(llmsText, siteUrl).map(
+    ({ slug, title }) =>
+      `---\n\n<!-- page: ${title} -->\nSource: ${siteUrl}/${slug ? `${slug}/` : ''}\n\n${stripFrontmatter(readPage(slug))}`
+  );
   return `${head}\n\nThis file holds the text of every page llms.txt lists, in that order, generated from the site build.\n\n${sections.join('\n\n')}\n`;
 }

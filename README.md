@@ -158,10 +158,10 @@ reasons for each.
   [Angular](https://docs.statebloom.dev/coming-from-angular/) or
   [Solid](https://docs.statebloom.dev/coming-from-solid/).
   [Where's context?](https://docs.statebloom.dev/context/) answers the question most of them raise.
-- **Using a coding agent:** Getting Started has
-  [a starter prompt](https://docs.statebloom.dev/getting-started/#agent-prompt) to paste into the
-  agent, and [Diagnostics](https://docs.statebloom.dev/diagnostics/) lists the coded errors it will
-  meet, each with its rewrite.
+- **Using a coding agent:** [StateBloom for coding agents](https://docs.statebloom.dev/agents/)
+  lists what ships for an agent, shows the feedback loop and has a starter prompt to paste into it.
+  [Diagnostics](https://docs.statebloom.dev/diagnostics/) lists the coded errors it will meet, each
+  with its rewrite.
 
 ## A reading order
 

@@ -469,6 +469,9 @@ describe('element-registration', () => {
 
 describe('docs-site-build-output', () => {
   const MIRRORS = [
+    'index',
+    'agents',
+    'concepts',
     'tutorial',
     'tokens',
     'override-contract',
@@ -518,6 +521,8 @@ describe('docs-site-build-output', () => {
           ['site/dist/404.html', page('Not found')],
           ['site/dist/pagefind/pagefind.js', 'export {};\n'],
           ['site/dist/pagefind/fragment/en_a.pf_fragment', 'fragment'],
+          // The mirror of the page `withPage` and the page tests add at a/index.html.
+          ['site/dist/a.md', 'content\n'],
         ])
     );
   const withPage = (html: string, headers = headersFile()) => ({
@@ -705,6 +710,50 @@ describe('docs-site-build-output', () => {
     ]);
     expect(blocked.status).toBe(1);
     expect(blocked.out).toContain("'wasm-unsafe-eval'");
+  });
+
+  describe('Markdown mirrors', () => {
+    const run = (files: Record<string, string>) =>
+      guard('docs-site-build-output', ['--root', fixture(files)]);
+    const without = (files: Record<string, string>, ...paths: string[]) =>
+      Object.fromEntries(Object.entries(files).filter(([path]) => !paths.includes(path)));
+
+    it('fails a built page whose .md sibling was deleted, naming the page and the mirror', () => {
+      expect(run(withPage('<p>x</p>')).status).toBe(0);
+      const result = run(without(withPage('<p>x</p>'), 'site/dist/a.md'));
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: no Markdown mirror at a.md');
+    });
+
+    it('fails a page whose mirror is empty', () => {
+      const result = run({ ...withPage('<p>x</p>'), 'site/dist/a.md': '' });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: no Markdown mirror at a.md');
+    });
+
+    it('finds the mirror of the home page and of a nested page', () => {
+      const files = {
+        ...built(),
+        'site/dist/index.html': page('home'),
+        'site/dist/b/c/index.html': page('nested'),
+        'site/dist/b/c.md': 'content\n',
+      };
+      expect(run(files).status).toBe(0);
+      const home = run(without(files, 'site/dist/index.md'));
+      expect(home.status).toBe(1);
+      expect(home.out).toContain('index.html: no Markdown mirror at index.md');
+      const nested = run(without(files, 'site/dist/b/c.md'));
+      expect(nested.out).toContain('b/c/index.html: no Markdown mirror at b/c.md');
+    });
+
+    it('does not ask for a mirror of 404.html or of the gallery app', () => {
+      const files = {
+        ...built(),
+        'site/dist/gallery/index.html': '<body><main>x</main></body>',
+        'site/dist/gallery/deep/index.html': '<body><main>x</main></body>',
+      };
+      expect(run(files).status).toBe(0);
+    });
   });
 
   it('fails on a missing or empty agent-readiness file', () => {

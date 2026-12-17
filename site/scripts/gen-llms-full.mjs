@@ -2,9 +2,9 @@
 // gen-llms-full.mjs
 //
 // Post-build step: writes dist/llms-full.txt, the text of every page site/public/llms.txt lists
-// (the llmstxt.org "full" companion). A page authored as Markdown is taken from its mirror
-// (dist/<slug>.md, so run after gen-markdown-mirrors.mjs); an `.astro` page from its built HTML.
-// The file is build output only: nothing is committed, so nothing can drift.
+// (the llmstxt.org "full" companion). Every page's text is its Markdown mirror, dist/<slug>.md
+// (dist/index.md for the home page), which gen-markdown-mirrors.mjs writes for every page, so run
+// after it. The file is build output only: nothing is committed, so nothing can drift.
 //
 // Usage: run after `npx astro build` and `npm run gen:md-mirrors`; see the `gen:llms-full` npm script.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,11 +22,11 @@ if (!existsSync(DIST_DIR)) {
 }
 
 function readPage(slug) {
-  const markdown = join(DIST_DIR, `${slug}.md`);
-  if (slug && existsSync(markdown)) return { markdown: readFileSync(markdown, 'utf8') };
-  const html = join(DIST_DIR, slug, 'index.html');
-  if (existsSync(html)) return { html: readFileSync(html, 'utf8') };
-  throw new Error(`gen-llms-full: llms.txt lists "${slug}", which has no built page in dist/`);
+  const markdown = join(DIST_DIR, `${slug === '' ? 'index' : slug}.md`);
+  if (existsSync(markdown)) return readFileSync(markdown, 'utf8');
+  throw new Error(
+    `gen-llms-full: llms.txt lists "${slug}", which has no Markdown mirror in dist/ (run gen:md-mirrors after the build)`
+  );
 }
 
 const llmsText = readFileSync(join(SITE_ROOT, 'public', 'llms.txt'), 'utf8');

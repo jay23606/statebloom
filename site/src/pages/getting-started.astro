@@ -14,9 +14,6 @@ import helloViewSource from '../../../examples/devtools-demo/src/hello-counter.t
 // so this page's copy cannot drift from it.
 // @ts-expect-error — same `?raw` suffix-import caveat as helloViewSource above.
 import noBuildSource from '../../../packages/create-statebloom/template/no-build.html?raw';
-// The starter prompt below: one source (site/scripts/lib/agent-prompt.mjs), rendered into the static
-// HTML so it reads without scripts; the inline script at the end of the section only adds copying.
-import { AGENT_PROMPT } from '../../scripts/lib/agent-prompt.mjs';
 // The opener's first sentence is the one-sentence definition of StateBloom, from
 // site/scripts/lib/intro.mjs.
 import { DEFINITION } from '../../scripts/lib/intro.mjs';
@@ -57,19 +54,19 @@ import {
 
   <ul>
     <li>
-      <strong>Scaffold a project</strong> — about 2 minutes, most of it the one-time install and
+      <strong>Scaffold a project</strong>: about 2 minutes, most of it the one-time install and
       build of the checkout. You get a counter, a small local store, tests and
       <code>npm run verify</code>. Run it from a checkout today, or with <code>npm create</code>
       after the first release.
     </li>
     <li>
-      <strong>Add one element to an existing app</strong> — about 5 minutes once the packages are
+      <strong>Add one element to an existing app</strong>: about 5 minutes once the packages are
       on npm: install <code>@statebloom/view</code>, then write the component shown under "A minimal
       <code>defineView</code> component" below. It needs the registry, so it cannot be done before
       the first release.
     </li>
     <li>
-      <strong>Open the no-build page</strong> — under a minute after the first release. It is one
+      <strong>Open the no-build page</strong>: under a minute after the first release. It is one
       HTML file with no toolchain: <code>packages/create-statebloom/template/no-build.html</code>
       in a checkout, shown in full under "No build step?" below. Its import map
       loads <code>@statebloom/view</code> from esm.sh, which has nothing to serve until then. From
@@ -674,52 +671,13 @@ export default defineConfig({
 
   <h2 id="agents">Setting up a coding agent</h2>
 
-  <p>
-    Using a coding agent? Once <code>@statebloom/view</code> is installed (same "not yet
-    published" caveat applies), it carries an authoring guide matching the installed version at
-    <code>node_modules/@statebloom/view/AGENT_GUIDE.md</code>. Add this line to your own
-    <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
-    <code
-      >Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code
-    >
-    Projects created with <code>create-statebloom</code> already carry these rules in their root
-    <code>AGENTS.md</code>.
+  <p id="agent-prompt">
+    A project made with <code>create-statebloom</code> already carries the rules a coding agent
+    needs. <a href="/agents/">StateBloom for coding agents</a> lists what ships with the packages
+    and the scaffold, the order in which an agent meets feedback, the line to add to your own
+    <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and
+    <a href="/agents/#agent-prompt">a starter prompt</a> to paste into the agent.
   </p>
-
-  <h3 id="agent-prompt">A starter prompt for your agent</h3>
-
-  <p>
-    Paste this into a coding agent to point it at the StateBloom skill and at <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
-  </p>
-
-  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
-
-  <p hidden>
-    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
-      Copy starter prompt
-    </button>
-    <span id="agent-prompt-status" role="status"></span>
-  </p>
-
-  <script>
-    (() => {
-      const prompt = document.getElementById('agent-prompt-text');
-      const button = document.getElementById('agent-prompt-copy');
-      const status = document.getElementById('agent-prompt-status');
-      if (!prompt || !button || !status || !navigator.clipboard) return;
-      button.parentElement.hidden = false;
-      button.addEventListener('click', () => {
-        navigator.clipboard.writeText(prompt.textContent).then(
-          () => {
-            status.textContent = 'Starter prompt copied.';
-          },
-          () => {
-            status.textContent = 'Could not copy. Select the prompt above and copy it.';
-          }
-        );
-      });
-    })();
-  </script>
 
   <style>
     .notice {
