@@ -148,6 +148,31 @@ describe('InspectorElement a11y', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('closes on Escape when focus has left the dialog, and returns focus to the opener', async () => {
+    const { handle } = fakeStore();
+    const trigger = document.createElement('button');
+    const elsewhere = document.createElement('button');
+    document.body.append(trigger, elsewhere);
+    trigger.focus();
+    const el = await mountOpen(handle);
+    elsewhere.focus();
+    expect(el.contains(document.activeElement)).toBe(false);
+
+    elsewhere.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('makes the scrolling tabpanel keyboard-focusable', async () => {
+    const { handle } = fakeStore();
+    const el = await mountOpen(handle);
+    const panel = el.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    expect(panel).toHaveAttribute('tabindex', '0');
+    expect(panel).toHaveAttribute('aria-labelledby', 'sb-tab-intents');
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+  });
+
   it('switches tabs with ArrowRight, moving selection AND DOM focus (roving tabindex)', async () => {
     const { handle } = fakeStore();
     const el = await mountOpen(handle);

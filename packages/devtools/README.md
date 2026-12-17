@@ -85,6 +85,17 @@ which exist only in development builds: a production build never creates the reg
 the nodes cost one `!== undefined` check at creation and nothing on a read or a write
 (`signal-graph-inspect.prod-bundle.test.ts` in `@statebloom/view` checks this).
 
+## Keyboard
+
+The inspector (⌥⇧I), the signal graph (⌥⇧G) and the time-travel panel (⌥⇧T) move focus into
+themselves when they open and return it to the element that had it when they close. Escape closes the
+panel that was opened last, wherever focus is on the page, because the panels are not modal and focus
+can leave one while it stays open. An Escape that another handler already used (`preventDefault()`)
+is left alone. The scrolling areas, the inspector's tab panel and the bodies of the signal graph,
+time-travel panel and render HUD, are in the Tab order, so the arrow and Page keys scroll them. The
+render HUD only reports numbers: it takes no focus on open and Escape does not close it; toggle it
+with ⌥⇧P.
+
 ## Ordering
 
 `defineView` reads the profiler hooks when an element is **constructed**. Views constructed before

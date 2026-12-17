@@ -29,6 +29,7 @@ import { InspectionSnapshot, StoreHandle, TraceEvent } from '@statebloom/local-f
 import { resourceUsage } from '@statebloom/observe';
 import type { StoreSource } from './store-source.js';
 import { createInspectionStore, type InspectionStore } from './createInspectionStore.js';
+import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureInspectorStyles } from './styles.js';
 
 type Tab = 'intents' | 'traces' | 'resources' | 'subs' | 'components';
@@ -45,7 +46,8 @@ const REPLAYABLE = new Set(['abandoned', 'rejected', 'superseded']);
 /**
  * Owned dev inspector element (registered under `tag('inspector')`, `sb-inspector` by default).
  * Owns the global ⌥⇧I toggle, a
- * roving-tabindex tablist, focus trap entry + restore, and Escape-to-close — all framework-free. The
+ * roving-tabindex tablist, focus entry + restore, and Escape-to-close from anywhere on the page while
+ * it is open (`open-panels.ts`) — all framework-free. The
  * inspection poll runs only while the dialog is open.
  */
 export class InspectorElement extends HTMLElementBase {
@@ -84,7 +86,10 @@ export class InspectorElement extends HTMLElementBase {
     this.storeUnsub = this.storeSource?.subscribe(this.onStoreChange) ?? null;
     this.store = this.storeSource?.getStore() ?? null;
     // An overlay open when its host was moved resumes its feed; a closed one holds none.
-    if (this.isOpen) this.startInspection();
+    if (this.isOpen) {
+      this.startInspection();
+      pushOpenPanel(this);
+    }
     this.componentsUnsub = subscribeInspectable((components) => {
       this.components = components;
       this.requestRender();
@@ -103,6 +108,7 @@ export class InspectorElement extends HTMLElementBase {
     this.componentsUnsub?.();
     this.componentsUnsub = null;
     this.stopInspection();
+    removeOpenPanel(this);
   }
 
   /** Open or close the dialog. Exposed for the ⌥⇧I hotkey and for tests. */
@@ -118,6 +124,7 @@ export class InspectorElement extends HTMLElementBase {
     if (this.isOpen) return;
     this.isOpen = true;
     this.previousFocus = document.activeElement as HTMLElement | null;
+    pushOpenPanel(this);
     this.startInspection();
     this.requestRender();
     this.querySelector<HTMLElement>('[role="dialog"]')?.focus();
@@ -126,6 +133,7 @@ export class InspectorElement extends HTMLElementBase {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    removeOpenPanel(this);
     this.stopInspection();
     this.requestRender();
     this.previousFocus?.focus?.();
@@ -167,12 +175,6 @@ export class InspectorElement extends HTMLElementBase {
 
   private readonly requestRender = (): void => {
     render(this.template(), this);
-  };
-
-  private readonly onDialogKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      this.close();
-    }
   };
 
   // WAI-ARIA tabs (roving tabindex): Arrow keys move the selection and DOM focus to the new tab;
@@ -224,7 +226,6 @@ export class InspectorElement extends HTMLElementBase {
         class="sb-inspector"
         role="dialog"
         tabindex="-1"
-        @keydown=${this.onDialogKeyDown}
       >
         ${
           this.label
@@ -255,7 +256,12 @@ export class InspectorElement extends HTMLElementBase {
             `
           )}
         </div>
-        <div aria-labelledby=${`sb-tab-${this.tab}`} class="sb-inspector__body" role="tabpanel">
+        <div
+          aria-labelledby=${`sb-tab-${this.tab}`}
+          class="sb-inspector__body"
+          role="tabpanel"
+          tabindex="0"
+        >
           ${this.tabBody()}
         </div>
       </div>
