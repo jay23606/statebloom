@@ -73,7 +73,10 @@ run the test in a DOM environment (happy-dom, jsdom).
   referenced from exactly one file, `anchor-controller.ts`. Every floating primitive
   (popover/tooltip/menu/combobox) built on `AnchorController` never imports floating-ui directly.
 - **motion**: animation engine for transitions and micro-interactions, referenced behind
-  `AnimationController` (`animation-controller.ts`).
+  `AnimationController` (`animation-controller.ts`). The keyframe, transition and gesture types
+  `AnimationController` takes (`DOMKeyframesDefinition`, `AnimationOptions`, `OnPressStartEvent`, …)
+  are this package's own, not re-exports of Motion's, so this package's `.d.ts` files never import
+  Motion's.
 
 `@statebloom/boundaries`'s boundary types (`ProjectionDelta`, `ProjectionSource`) are consumed as **type-only**
 imports, but the published `.d.ts` files import them, so `@statebloom/boundaries` is a regular `dependency` (a
@@ -82,21 +85,10 @@ under `skipLibCheck`). Nothing from it ships in this package's runtime output. T
 `ProjectionDelta` as a type, so typing a delta for `VirtualList.apply` or `DeltaSink.apply`
 needs no direct dependency on `@statebloom/boundaries`.
 
-### `skipLibCheck: true` is required for the root entry
+### TypeScript settings
 
-The root barrel re-exports Motion's types (`AnimationPlaybackControls`, `DOMKeyframesDefinition`
-and others) for `AnimationController`, so a project importing `@statebloom/view` type-checks
-Motion's own `.d.ts` files. Those reference `HTMLWebViewElement`, which TypeScript's `DOM` lib does
-not declare. With `skipLibCheck: false` the import fails inside a dependency, not in your code
-(TypeScript 7.0.2, `lib` ES2023 + DOM):
-
-```text
-framer-motion/dist/dom.d.ts(298,14): error TS2552: Cannot find name 'HTMLWebViewElement'.
-```
-
-Set `"skipLibCheck": true` (the `create-statebloom` scaffold and TypeScript's own `tsc --init`
-default do). If you must keep it `false`, import from `@statebloom/view/view`, whose type graph
-never reaches Motion. The root barrel keeps these re-exports.
+Every entry point type-checks with TypeScript's default `"skipLibCheck": false`.
+`src/lib-check.test.ts` type-checks a consumer that imports all six with that setting.
 
 ## Supported environments
 

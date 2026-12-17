@@ -3,8 +3,9 @@
 // `AnimatePresence`-equivalent (`animate-presence-controller.ts`) imports `motion` directly, the
 // same rule `anchor-controller.ts` applies to `@floating-ui/dom`. When the animation engine is
 // swapped (WAAPI directly, a different library, or CSS-only), the change happens inside this file
-// and no consumer changes. The `motion` type surface consumers need (`DOMKeyframesDefinition`,
-// `AnimationOptions`) is re-exported from here too, so callers never `import … from 'motion'`.
+// and no consumer changes. The keyframe, transition and playback types consumers need
+// (`DOMKeyframesDefinition`, `AnimationOptions`, …) are StateBloom's own, declared below, so callers
+// never `import … from 'motion'` and this package's `.d.ts` files never import Motion's.
 //
 // It is a `ReactiveController` per ADR-0006 (member names match Lit's for structural interop): attach
 // it to a `ReactiveControllerHost` and its `hostDisconnected` cancels every in-flight animation and
@@ -24,24 +25,85 @@ import { animate, hover, press } from 'motion';
 import { prefersReducedMotion } from './environment.js';
 import type { ReactiveController, ReactiveControllerHost } from './reactive-controller.js';
 
-// Re-exported so consumers describe keyframes/transitions without importing `motion` themselves:
-// the single-import-site rule applies to the type surface too (as it does for `Placement` in
-// `anchor-controller.ts`).
-export type {
-  AnimationOptions,
-  AnimationPlaybackControls,
-  DOMKeyframesDefinition,
-  OnHoverStartEvent,
-  OnPressStartEvent,
-} from 'motion';
+// The type surface: StateBloom's own subset of Motion's option, keyframe and playback types, not a
+// re-export of Motion's. A re-export makes every importer of the root barrel type-check Motion's
+// `.d.ts` files, which reference `HTMLWebViewElement` (absent from TypeScript's `DOM` lib), so the
+// import failed under `skipLibCheck: false` (`lib-check.test.ts`). Each type below is assignable to
+// Motion's type of the same name; `defaultAnimationEngine` passing them straight to Motion's
+// functions is what checks that.
 
-import type {
-  AnimationOptions,
-  AnimationPlaybackControls,
-  DOMKeyframesDefinition,
-  OnHoverStartEvent,
-  OnPressStartEvent,
-} from 'motion';
+/** One keyframe value: a number, or a string such as `'10px'`, `'50%'` or `'red'`. */
+export type AnimationKeyframeValue = number | string;
+
+/** One property's keyframes: a target value, or a list of keyframes where `null` means "the
+ * current value". */
+export type AnimationValueKeyframes = AnimationKeyframeValue | Array<AnimationKeyframeValue | null>;
+
+/** Keyframes for an element, keyed by camelCase CSS property (`opacity`, `backgroundColor`), Motion's
+ * transform shorthands (`x`, `y`, `scale`, `rotate`, …) or a CSS custom property (`'--offset'`). */
+export interface DOMKeyframesDefinition {
+  [property: string]: AnimationValueKeyframes;
+}
+
+/** A cubic bezier as four control-point numbers. */
+export type AnimationBezier = readonly [number, number, number, number];
+
+/** An easing: a cubic bezier, one of Motion's named easings, or a function from progress (0 to 1) to
+ * eased progress. */
+export type AnimationEasing =
+  | AnimationBezier
+  | 'linear'
+  | 'easeIn'
+  | 'easeOut'
+  | 'easeInOut'
+  | 'circIn'
+  | 'circOut'
+  | 'circInOut'
+  | 'backIn'
+  | 'backOut'
+  | 'backInOut'
+  | 'anticipate'
+  | ((progress: number) => number);
+
+/** A transition for {@link AnimationController.animate}: Motion's options for a tween or a spring.
+ * Times are in seconds. */
+export interface AnimationOptions {
+  /** Spring: 0 for no overshoot, 1 for a lot. */
+  bounce?: number;
+  damping?: number;
+  delay?: number;
+  duration?: number;
+  ease?: AnimationEasing | AnimationEasing[];
+  mass?: number;
+  repeat?: number;
+  repeatDelay?: number;
+  repeatType?: 'loop' | 'reverse' | 'mirror';
+  restDelta?: number;
+  restSpeed?: number;
+  stiffness?: number;
+  /** The offset (0 to 1) of each keyframe, when they are not evenly spaced. */
+  times?: number[];
+  /** `'tween'` (the default) runs over `duration` with `ease`; `'spring'` uses the spring fields. */
+  type?: 'tween' | 'spring';
+  velocity?: number;
+  /** Spring: the time the spring takes to visually reach its target, in seconds. */
+  visualDuration?: number;
+}
+
+/** The part of a running animation the controller uses: `stop()` and the `finished` promise. */
+export interface AnimationPlaybackControls {
+  readonly finished: Promise<unknown>;
+  stop(): void;
+}
+
+/** Called when a press ends: `info.success` is false when the pointer left the element first. */
+export type OnPressEndEvent = (event: PointerEvent, info: { success: boolean }) => void;
+/** Called when a press starts; may return the handler for its end. */
+export type OnPressStartEvent = (element: Element, event: PointerEvent) => OnPressEndEvent | void;
+/** Called when a hover ends. */
+export type OnHoverEndEvent = (event: PointerEvent) => void;
+/** Called when a hover starts; may return the handler for its end. */
+export type OnHoverStartEvent = (element: Element, event: PointerEvent) => OnHoverEndEvent | void;
 
 // The motion tokens live in the dependency-free `motion-tokens.ts`, so a module that needs only the
 // timing does not load this file and `motion`; re-exported here for this module's consumers.
@@ -64,9 +126,13 @@ export const DEFAULT_SPRING_BOUNCE = 0.2;
  * because the single-import-site rule keeps Motion One an implementation detail of this file.
  */
 export interface AnimationEngine {
-  animate: typeof animate;
-  hover: typeof hover;
-  press: typeof press;
+  animate(
+    element: Element,
+    keyframes: DOMKeyframesDefinition,
+    options: AnimationOptions
+  ): AnimationPlaybackControls;
+  hover(element: Element, onHoverStart: OnHoverStartEvent): () => void;
+  press(element: Element, onPressStart: OnPressStartEvent): () => void;
 }
 
 /** The real engine: the only place Motion One's `animate`/`press`/`hover` are referenced. */
