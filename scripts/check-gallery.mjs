@@ -16,6 +16,11 @@
 //     trigger's `data-gallery-close` names a button inside the overlay by its accessible name; the
 //     check clicks that button instead of pressing Escape, and the overlay must close.
 // In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
+// Once per run (when the light theme is checked) it loads the page again with forced colors
+// emulated (`forcedColors: 'active'`, what Windows High Contrast turns on) and presses Tab from the
+// top of the page to the end: every control focused in a checked section must draw a computed
+// focus outline (`outline-style` other than `none`, `outline-width` above 0). Forced colors remove
+// `box-shadow`, so a `ring-*` focus ring alone does not count.
 //
 // scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
 // `{ rule, section, themes?, target?, reason }`. A match is reported as excepted and does not
@@ -65,12 +70,38 @@ const THEMES = [
 const DARK_THEMES = new Set(['dark', 'frappe', 'macchiato', 'mocha']);
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE_SECTION = '(page)';
+/** Upper bound on Tab presses in one walk; the gallery has a few hundred stops. */
+const MAX_TAB_STOPS = 1000;
+/** Upper bound on Tab presses inside one open overlay. */
+const MAX_LAYER_STOPS = 50;
 
 /** How a trigger is operated, by its `data-gallery-open` value. */
 const OPEN_ACTIONS = new Map([
   ['', (trigger) => trigger.click({ timeout: 5000 })],
   ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
   ['contextmenu', (trigger) => trigger.click({ button: 'right', timeout: 5000 })],
+]);
+
+/**
+ * The same, from the keyboard: focus the trigger, then press the key its pattern opens with. A
+ * tooltip opens on focus.
+ */
+const KEY_OPEN_ACTIONS = new Map([
+  [
+    '',
+    async (trigger, page) => {
+      await trigger.focus({ timeout: 5000 });
+      await page.keyboard.press('Enter');
+    },
+  ],
+  ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
+  [
+    'contextmenu',
+    async (trigger, page) => {
+      await trigger.focus({ timeout: 5000 });
+      await page.keyboard.press('Shift+F10');
+    },
+  ],
 ]);
 
 /** What an opened overlay looks like: dialogs, menus, listboxes, tooltips, popovers, toasts. */
@@ -227,6 +258,28 @@ const inPage = {
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }),
+  /**
+   * The focused element (through shadow roots) and its computed outline, or null when focus is on
+   * <body>. `repeat` is true when the element was already a stop of this walk.
+   */
+  forcedColorsFocus: () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    if (window.__galleryStops.includes(el)) return { repeat: true };
+    window.__galleryStops.push(el);
+    const style = getComputedStyle(el);
+    const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ');
+    return {
+      repeat: false,
+      section: el.closest('section[data-testid^="gallery.section."]')?.id ?? null,
+      label: `${el.localName}${el.id ? `#${el.id}` : ''} "${name.slice(0, 40)}"`,
+      inLayer: window.__galleryOverlay?.contains(el) ?? false,
+      outline: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+    };
+  },
 };
 /* oxlint-enable no-undef */
 
@@ -399,50 +452,15 @@ async function checkTheme(browser, baseUrl, theme, options) {
     // `html-lang-valid`, `meta-viewport`, `aria-hidden-body`…) fall outside this scope and do not run;
     // opening an overlay changes none of what they test.
     let overlays = 0;
-    for (const id of selected) {
-      const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
-      const count = await triggers.count();
-      for (let index = 0; index < count; index += 1) {
-        const trigger = triggers.nth(index);
-        const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
-        const label = `${id} trigger ${index + 1} ("${(name ?? '').trim().slice(0, 40)}")`;
-        overlays += 1;
-        try {
-          const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
-          const open = OPEN_ACTIONS.get(mode);
-          if (!open) {
-            const known = [...OPEN_ACTIONS.keys()].map((key) => `"${key}"`).join(', ');
-            throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
-          }
-          const closeButton = await trigger.getAttribute('data-gallery-close');
-          await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
-          await open(trigger);
-          await page
-            .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
-            .catch(() => {
-              throw new Error('opened no overlay');
-            });
-          const overlay = await page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
-          await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
-          if (closeButton === null) {
-            await page.keyboard.press('Escape');
-          } else {
-            await page
-              .locator(overlay.primary)
-              .getByRole('button', { name: closeButton, exact: true })
-              .click({ timeout: 3000 });
-          }
-          await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
-            throw new Error(
-              closeButton === null
-                ? 'did not close on Escape'
-                : `did not close on its "${closeButton}" button`
-            );
-          });
-        } catch (error) {
-          failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-          await page.keyboard.press('Escape').catch(() => {});
-        }
+    for (const { id, trigger, label } of await galleryTriggers(page, selected)) {
+      overlays += 1;
+      try {
+        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
+        await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
+        await closeOverlay(page, trigger, overlay);
+      } catch (error) {
+        failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
       }
     }
 
@@ -466,6 +484,157 @@ async function checkTheme(browser, baseUrl, theme, options) {
       failures.push(`requests to another origin:\n      ${foreignRequests.join('\n      ')}`);
     }
     return { failures, violations: state.violations, excepted: state.excepted, overlays };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Every `data-gallery-open` trigger in `sections`, as `{ id, trigger, label }`. */
+async function galleryTriggers(page, sections) {
+  const found = [];
+  for (const id of sections) {
+    const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
+    const count = await triggers.count();
+    for (let index = 0; index < count; index += 1) {
+      const trigger = triggers.nth(index);
+      const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
+      found.push({
+        id,
+        trigger,
+        label: `${id} trigger ${index + 1} ("${(name ?? '').trim().slice(0, 40)}")`,
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * Operates `trigger` with the action `actions` holds for its `data-gallery-open` value and waits
+ * for a new overlay. Returns `inPage.overlaySelectors`' result; throws when nothing opened.
+ */
+async function openOverlay(page, trigger, actions) {
+  const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
+  const open = actions.get(mode);
+  if (!open) {
+    const known = [...actions.keys()].map((key) => `"${key}"`).join(', ');
+    throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
+  }
+  await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
+  await open(trigger, page);
+  await page
+    .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
+    .catch(() => {
+      throw new Error('opened no overlay');
+    });
+  return page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
+}
+
+/** Closes the open overlay with Escape, or with the button the trigger's `data-gallery-close` names. */
+async function closeOverlay(page, trigger, overlay) {
+  const closeButton = await trigger.getAttribute('data-gallery-close');
+  if (closeButton === null) {
+    await page.keyboard.press('Escape');
+  } else {
+    await page
+      .locator(overlay.primary)
+      .getByRole('button', { name: closeButton, exact: true })
+      .click({ timeout: 3000 });
+  }
+  await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
+    throw new Error(
+      closeButton === null
+        ? 'did not close on Escape'
+        : `did not close on its "${closeButton}" button`
+    );
+  });
+}
+
+/**
+ * Presses Tab from the top of a freshly loaded page until focus has passed the last control, and
+ * hands each focused element to `inspect` (an in-page function returning `{ section, label, ... }`).
+ * Ends when focus comes back to the first stop, falls to <body> twice in a row, or after
+ * `MAX_TAB_STOPS` presses. Returns the stops in order, and whether the walk came to an end.
+ */
+async function walkTabStops(page, inspect) {
+  const stops = [];
+  await page.evaluate(() => {
+    window.__galleryStops = [];
+  });
+  let onBody = 0;
+  for (let press = 0; press < MAX_TAB_STOPS; press += 1) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate(inspect);
+    if (stop === null) {
+      onBody += 1;
+      if (onBody === 2) break;
+      continue;
+    }
+    onBody = 0;
+    if (stop.repeat) return { stops, ended: true };
+    stops.push(stop);
+  }
+  return { stops, ended: onBody === 2 };
+}
+
+/**
+ * Forced colors: every control reached with Tab draws a focus outline. `checked(section)` says
+ * whether a stop's section (null for the page frame) is in this run.
+ */
+async function checkForcedColorsFocus(browser, baseUrl, checked) {
+  const failures = [];
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    forcedColors: 'active',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${baseUrl}/index.html?theme=light`, { waitUntil: 'load' });
+    await page.waitForSelector('section[data-testid^="gallery.section."]', { timeout: 10_000 });
+    const { stops, ended } = await walkTabStops(page, inPage.forcedColorsFocus);
+    if (stops.length === 0) failures.push('forced colors: Tab reached no control');
+    if (!ended) failures.push(`forced colors: Tab did not reach the end of the page in ${MAX_TAB_STOPS} presses`);
+    const report = (stop, where) => {
+      if (stop.outline) return;
+      failures.push(
+        `forced colors: ${where}: ${stop.label} has no focus outline (outline ${stop.outlineStyle} ${stop.outlineWidth})`
+      );
+    };
+    for (const stop of stops) {
+      if (checked(stop.section)) report(stop, stop.section ?? PAGE_SECTION);
+    }
+
+    // The controls inside each overlay: open it from the keyboard, then check the element that
+    // has focus and every stop Tab reaches while focus stays inside the overlay.
+    let layerStops = 0;
+    const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
+    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
+      try {
+        const overlay = await openOverlay(page, trigger, KEY_OPEN_ACTIONS);
+        await page.evaluate(() => {
+          window.__galleryStops = [];
+        });
+        for (let press = 0; press <= MAX_LAYER_STOPS; press += 1) {
+          if (press > 0) await page.keyboard.press('Tab');
+          const stop = await page.evaluate(inPage.forcedColorsFocus);
+          if (stop === null || stop.repeat || !stop.inLayer) break;
+          layerStops += 1;
+          report(stop, `${label} overlay`);
+        }
+        // Tab may have left an overlay that stays open; close it from inside, where Escape works.
+        if (!(await page.evaluate(inPage.overlayGone))) {
+          await page.evaluate(() =>
+            window.__galleryStops.findLast((el) => window.__galleryOverlay?.contains(el))?.focus()
+          );
+          await closeOverlay(page, trigger, overlay);
+        }
+      } catch (error) {
+        failures.push(`forced colors: ${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+    return { failures, stops: stops.length + layerStops };
   } finally {
     await context.close();
   }
@@ -559,6 +728,19 @@ async function main() {
       throw new SetupError(
         `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
       );
+    }
+
+    if (themes.includes('light')) {
+      const full = sections.length === allSections.length;
+      const checked = (section) => (section === null ? full : sections.includes(section));
+      const forced = await checkForcedColorsFocus(browser, baseUrl, checked);
+      if (forced.failures.length === 0) {
+        console.log(`ok   forced colors: ${forced.stops} Tab stop(s), each with a focus outline`);
+      } else {
+        failed = true;
+        console.error(`FAIL forced colors: ${forced.failures.length} problem(s)`);
+        for (const failure of forced.failures) console.error(`    ${failure}`);
+      }
     }
 
     const lightBg = await readLightBackground(browser, baseUrl);

@@ -90,7 +90,7 @@ interface CheckboxDraft {
 type CheckboxState = 'checked' | 'indeterminate' | 'unchecked';
 
 const boxBase =
-  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border transition-colors duration-fast ease-standard focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
+  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
 
 // Rotated two-border square → checkmark stroke; see the file header on indicator glyphs.
 // RTL posture (design_system_authoring.md §5j): `border-b-2 border-r-2` is a deliberate physical

@@ -309,7 +309,7 @@ export class InputOtpElement extends FormAssociatedElement<
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="one-time-code"
-          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-transparent caret-transparent focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed"
+          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-transparent caret-transparent focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed"
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           id=${this.#otpId}

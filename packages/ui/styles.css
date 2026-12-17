@@ -1556,9 +1556,13 @@
 .focus\:ring-focus-ring:focus {
   --tw-ring-color: var(--focus-ring);
 }
-.focus\:outline-none:focus {
+.focus\:outline-hidden:focus {
   --tw-outline-style: none;
   outline-style: none;
+  @media (forced-colors: active) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
 }
 .focus-visible\:ring-2:focus-visible {
   --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width))
@@ -1584,9 +1588,13 @@
 .focus-visible\:ring-offset-surface:focus-visible {
   --tw-ring-offset-color: var(--surface);
 }
-.focus-visible\:outline-none:focus-visible {
+.focus-visible\:outline-hidden:focus-visible {
   --tw-outline-style: none;
   outline-style: none;
+  @media (forced-colors: active) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
 }
 .focus-visible\:ring-inset:focus-visible {
   --tw-ring-inset: inset;

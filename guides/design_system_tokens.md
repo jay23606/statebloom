@@ -898,11 +898,18 @@ properties forced-colors overrides, so a rule or a test asserting on them is a f
 
 Most focus styling in this codebase is `focus-visible:ring-2 focus-visible:ring-focus-ring`
 (Tailwind's `ring-*`, a `box-shadow`), exactly the property forced-colors suppresses, so those rings
-vanish under forced-colors rather than degrading to a system color. The host app's
-`index.css` `@media (forced-colors: active)` block adds a global `:focus-visible { outline: 2px
-solid Highlight; outline-offset: 2px; }` — `outline` is a different CSS property, so it is never
-cancelled by an author's `outline-none`/`ring-*` classes, and `Highlight` guarantees it is visible
-on any forced-colors palette a user has configured.
+vanish under forced-colors rather than degrading to a system color. Every focusable control in
+`@statebloom/ui` and `@statebloom/view` therefore pairs its ring with `focus:outline-hidden` or
+`focus-visible:outline-hidden`, never `outline-none`. Tailwind v4's `outline-hidden` sets
+`outline-style: none` in normal rendering and, inside `@media (forced-colors: active)`,
+`outline: 2px solid transparent; outline-offset: 2px`. Forced colors repaint that transparent
+outline in a system color, so the focused control keeps a visible outline with no stylesheet from
+the host app. `outline-none` sets `outline-style: none` in forced colors too, which leaves a
+ring-only control with no focus indicator at all.
+
+`pnpm check:gallery` checks this in Chromium with forced colors emulated: it presses Tab through
+the gallery page and through every overlay a `data-gallery-open` trigger opens, and fails on any
+focused control whose computed `outline-style` is `none` or whose `outline-width` is 0.
 
 ### Where the rules live (and why)
 
@@ -913,7 +920,8 @@ StateBloom has two component shapes, and each carries its forced-colors rules di
   `toaster-element.ts`) carry their `forced-colors:` Tailwind classes **inline, in the same class
   string as the state they extend** — co-located with the normal-mode styling, and shipped in the
   package's own `dist/*.js` output. An external adopter who doesn't use the host app's `index.css` therefore
-  still gets forced-colors support: it travels with the component, not with this app's stylesheet.
+  still gets forced-colors support, the focus outline included (`outline-hidden`, above): it travels
+  with the component, not with this app's stylesheet.
   (`badge.ts`/`card.ts` share one small map, `packages/ui/src/tone-forced-colors.ts`, since they key off
   the same 5-value `tone` union. The same map also carries the identical cues under Tailwind's built-in
   `print:` variant, written as full literal classes so Tailwind's scanner emits them; no

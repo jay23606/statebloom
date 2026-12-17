@@ -67,7 +67,7 @@ const crumbItemClass = 'flex items-center gap-1';
 // `button.ts`'s own `focus-visible:ring-*` recipe verbatim so the ring reads identically everywhere
 // in the system.
 const crumbLinkClass =
-  'rounded-[var(--radius-md)] text-text-muted transition-colors hover:text-app-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+  'rounded-[var(--radius-md)] text-text-muted transition-colors hover:text-app-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 const crumbCurrentClass = 'font-medium text-app-fg';
 // `select-none`: a decorative glyph should not be selectable/copyable as if it were trail content.
 const separatorClass = 'text-text-soft select-none';

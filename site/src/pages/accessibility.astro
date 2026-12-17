@@ -285,9 +285,10 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     rendering. Those need a real browser. In this repository, <code>pnpm check:gallery</code> runs
     axe (WCAG 2.0, 2.1 and 2.2 levels A and AA, contrast included) on the component gallery in each
     of its eight themes and again with each overlay open, and checks that the page does not scroll
-    horizontally at 320 CSS pixels in the light theme. It does not measure target size, forced-colors
-    rendering or text spacing. Those are covered only by unit tests of the class names a primitive
-    emits: "carries a focus-visible ring and the 24px block floor" in
+    horizontally at 320 CSS pixels in the light theme. With forced colors emulated, it presses Tab
+    through the gallery and its overlays and checks that every focused control draws a focus
+    outline. It does not measure target size or text spacing. Those are covered only by unit tests
+    of the class names a primitive emits: "carries a focus-visible ring and the 24px block floor" in
     <code>packages/ui/src/accordion.test.ts</code>, "gives every tone a forced-colors border-style
     class, and no two tones share the same combination" in
     <code>packages/ui/src/badge.a11y.test.ts</code>, and "uses a min-h utility (a floor), never a
