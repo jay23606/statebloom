@@ -4,8 +4,14 @@
 // first and last control instead of leaving it open over the page, and Escape closes it wherever
 // focus is, including on `<body>` after a click on the dialog's own text. Driven with real key
 // presses, since jsdom has no sequential focus navigation and no real focus model. The date-picker
-// source is bundled by Vite and served from a loopback origin. WebKit is left out: its Tab skips
-// buttons unless the platform's full keyboard access is on.
+// source is bundled by Vite and served from a loopback origin. WebKit is left out of the keyboard
+// cases: its Tab skips buttons unless the platform's full keyboard access is on.
+//
+// The mouse cases serve the picker inside `<main tabindex="-1">` (`/in-main`) and run in WebKit too.
+// A click on something inside that takes no focus moves focus to that focusable ancestor: the
+// dialog's text in every engine, and in Safari the month and Clear buttons, since macOS WebKit does
+// not focus a clicked button. The cases reproduce that with the heading, and with `main.focus()` for
+// a button, because Playwright's WebKit on Linux focuses a clicked button as Chromium does.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -15,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import {
   chromium,
   firefox,
+  webkit,
   type Browser,
   type BrowserContext,
   type BrowserType,
@@ -52,6 +59,10 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>date-picker focus f
 <button id="after">After</button>
 <script type="module" src="/bundle.js"></script>`;
 
+const fixtureInMain = fixture
+  .replace('<button id="before">', '<main id="main" tabindex="-1">\n<button id="before">')
+  .replace('<script type="module"', '</main>\n<script type="module"');
+
 async function bundle(): Promise<string> {
   const entryFile = join(mkdtempSync(join(tmpdir(), 'sb-date-picker-')), 'entry.ts');
   writeFileSync(entryFile, entry);
@@ -86,7 +97,7 @@ beforeAll(async () => {
       res.end(code);
     } else {
       res.setHeader('content-type', 'text/html');
-      res.end(fixture);
+      res.end(req.url === '/in-main' ? fixtureInMain : fixture);
     }
   });
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
@@ -200,3 +211,64 @@ describe.each(engines)('sb-date-picker dialog focus in %s', (_name, type) => {
     expect(await where(page)).toBe('after');
   });
 });
+
+describe.each([...engines, ['webkit', webkit] as const])(
+  'sb-date-picker inside a focusable ancestor, with the mouse, in %s',
+  (_name, type) => {
+    let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
+    let page: Page;
+
+    beforeAll(async () => {
+      browser = await type.launch();
+      context = await browser.newContext();
+    }, scaled(60_000));
+
+    afterAll(async () => {
+      await context?.close().catch(() => undefined);
+      await browser?.close().catch(() => undefined);
+    }, scaled(30_000));
+
+    // A fresh page with the calendar opened by a click on its trigger.
+    beforeEach(async () => {
+      page = await context!.newPage();
+      const { port } = server.address() as AddressInfo;
+      await page.goto(`http://127.0.0.1:${port}/in-main`);
+      await page.waitForFunction(() => (globalThis as { ready?: boolean }).ready === true);
+      await page.click('#picker [data-dp-trigger]');
+      await page.waitForSelector('[data-dp-dialog]');
+    });
+
+    afterEach(async () => {
+      await page?.close().catch(() => undefined);
+    });
+
+    it('stays open when a press on Next month hands focus to the ancestor, and the month changes', async () => {
+      const heading = page.locator('[data-dp-dialog] h2');
+      const before = await heading.textContent();
+      // What Safari does on a mousedown on "Next month".
+      await page.evaluate(() => document.getElementById('main')!.focus());
+      expect(await where(page)).toBe('main');
+      expect(await isOpen(page)).toBe(true);
+      await page.click('[data-dp-dialog] [aria-label="Next month"]');
+      expect(await isOpen(page)).toBe(true);
+      expect(await heading.textContent()).not.toBe(before);
+    });
+
+    it('stays open after a click on the dialog text, and Escape then closes it', async () => {
+      await page.click('[data-dp-dialog] h2');
+      expect(await where(page)).toBe('main');
+      expect(await isOpen(page)).toBe(true);
+      await page.keyboard.press('Escape');
+      expect(await isOpen(page)).toBe(false);
+      expect(
+        await page.evaluate(() => document.activeElement?.hasAttribute('data-dp-trigger'))
+      ).toBe(true);
+    });
+
+    it('closes on a click outside it', async () => {
+      await page.click('#after');
+      expect(await isOpen(page)).toBe(false);
+    });
+  }
+);

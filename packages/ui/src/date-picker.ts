@@ -1547,12 +1547,15 @@ export class DatePickerElement extends HTMLElementBase {
   };
 
   /** Focus reaching an element outside the picker (a `focusout` whose `relatedTarget` is outside)
-   * closes the dialog without moving focus: it is already where the user sent it. A `focusout` with
-   * no `relatedTarget` (the focused control was re-rendered away, or the window lost focus) keeps it
-   * open, as the outside-press listener covers a press elsewhere. */
+   * closes the dialog without moving focus: it is already where the user sent it. A `focusout` to
+   * nothing (the focused control was re-rendered away, or the window lost focus) or to an element
+   * that contains the picker keeps it open, as the outside-press listener covers a press elsewhere.
+   * Focus reaches an ancestor when a click lands on something inside that takes no focus (the
+   * dialog's text, or in Safari the month and Clear buttons): the browser hands focus to the
+   * nearest focusable ancestor, such as a `<main tabindex="-1">`. Tab never lands on an ancestor. */
   readonly #onFocusout = (event: FocusEvent): void => {
     const next = event.relatedTarget as Node | null;
-    if (!this.#open || next === null || this.contains(next)) return;
+    if (!this.#open || next === null || next.contains(this) || this.contains(next)) return;
     this.#closeDialog(false);
   };
 
@@ -1562,12 +1565,13 @@ export class DatePickerElement extends HTMLElementBase {
    * enclosing `<dialog>` does not also cancel and an outer layer does not handle it twice; a key an
    * inner layer already claimed is left alone, and so is one pressed while focus is on an unrelated
    * control outside the picker (a modal dialog above it keeps its Escape). Tab wraps at the first and
-   * last control, and a Tab pressed with nothing focused enters the dialog rather than the page.
+   * last control, and a Tab pressed with nothing focused (focus on `<body>` or another element that
+   * contains the picker) enters the dialog rather than the page.
    */
   readonly #onDocumentKeydown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) return;
     const active = document.activeElement;
-    const unfocused = active === null || active === document.body;
+    const unfocused = active === null || active.contains(this);
     if (event.key === 'Escape') {
       if (!unfocused && !this.contains(active)) return;
       event.preventDefault();

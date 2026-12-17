@@ -195,31 +195,34 @@ export class PopoverElement extends HTMLElementBase {
 
   // Focus moving from the trigger or the content to anything outside both closes the panel, so a
   // keyboard user who tabs past it does not leave it open over the controls they move to (the same
-  // rule as `select.ts`). A `focusout` with no `relatedTarget` (a click on the content's own text,
-  // which focuses nothing, or the window losing focus) keeps it open: the outside-press listener
-  // covers a press elsewhere on the page. Focus is not moved: it is already where the user sent it.
+  // rule as `select.ts`). Focus moving to nothing, or to an element that contains this one, keeps it
+  // open: that is a click on something inside that takes no focus (the content's text, or in Safari
+  // any button or link), which hands focus to the nearest focusable ancestor (a `<main
+  // tabindex="-1">`, a `<dialog>`) or to nowhere, or the window losing focus. Tab never lands on an
+  // ancestor. The outside-press listener covers a press elsewhere on the page. Focus is not moved:
+  // it is already where the user sent it.
   private readonly onFocusout = (event: FocusEvent): void => {
     const { content, trigger } = this;
     const next = event.relatedTarget as Node | null;
-    if (!this.open || !content || !trigger || next === null) return;
+    if (!this.open || !content || !trigger || next === null || next.contains(this)) return;
     if (content.contains(next) || trigger.contains(next)) return;
     this.setOpen(false);
   };
 
   // APG: Escape closes the topmost layer only. The listener is on `document`, so it also sees
   // Escapes meant for other layers: skip any already `defaultPrevented` by an inner layer, and act
-  // only while focus is on the trigger, inside the content, or on nothing (`<body>`: a click on the
-  // content's text, or a browser that does not focus a clicked button), so a modal dialog on top,
-  // or an unrelated field (clearing a search box), keeps its Escape. Claiming the key with
-  // `preventDefault()` keeps outer layers from double-handling it. Focus returns to the trigger
-  // unless it is already there.
+  // only while focus is on the trigger, inside the content, or on nothing (`<body>` or another
+  // element that contains this one: a click on the content's text, or a browser that does not focus
+  // a clicked button), so a modal dialog on top, or an unrelated field (clearing a search box),
+  // keeps its Escape. Claiming the key with `preventDefault()` keeps outer layers from
+  // double-handling it. Focus returns to the trigger unless it is already there.
   private readonly onKeydown = (event: KeyboardEvent): void => {
     const { content, trigger } = this;
     if (event.key !== 'Escape' || event.defaultPrevented || !content || !trigger) {
       return;
     }
     const active = document.activeElement;
-    const unfocused = active === null || active === document.body;
+    const unfocused = active === null || active.contains(this);
     if (!unfocused && active !== trigger && !content.contains(active)) {
       return;
     }
