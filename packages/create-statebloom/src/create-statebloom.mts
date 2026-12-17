@@ -14,6 +14,62 @@ import { isNonEmptyDirectory, rewritePackageJsonName, sanitizeProjectName } from
 
 const DEFAULT_PROJECT_NAME = 'sb-app';
 
+const USAGE = `Usage: create-statebloom [options] [directory]
+
+Scaffold a StateBloom app into [directory]. Without a directory, a terminal session asks for one
+(default: ${DEFAULT_PROJECT_NAME}); with no terminal the command stops and prints this usage.
+
+Options:
+  -h, --help     Print this help and exit.
+  -v, --version  Print the version and exit.
+`;
+
+type ParsedArgs =
+  | { kind: 'help' }
+  | { kind: 'version' }
+  | { kind: 'error'; message: string }
+  | { directory: string | undefined; kind: 'scaffold' };
+
+/** Reads the command line: `--help`/`-h` and `--version`/`-v` win over everything else, any other
+ *  `-`-prefixed argument is an error (it would otherwise become a directory named `--foo`), and at
+ *  most one directory is accepted. `--` ends option parsing, so `-- -odd-name` scaffolds `-odd-name`. */
+function parseArgs(argv: readonly string[]): ParsedArgs {
+  const directories: string[] = [];
+  let help = false;
+  let version = false;
+  let firstError: string | undefined;
+  let optionsEnded = false;
+  for (const arg of argv) {
+    if (optionsEnded || !arg.startsWith('-') || arg === '') {
+      directories.push(arg);
+    } else if (arg === '--') {
+      optionsEnded = true;
+    } else if (arg === '--help' || arg === '-h') {
+      help = true;
+    } else if (arg === '--version' || arg === '-v') {
+      version = true;
+    } else {
+      firstError ??= `unknown option "${arg}".`;
+    }
+  }
+  if (help) return { kind: 'help' };
+  if (version) return { kind: 'version' };
+  if (firstError !== undefined) return { kind: 'error', message: firstError };
+  const given = directories.filter((directory) => directory.trim().length > 0);
+  if (given.length > 1) {
+    return { kind: 'error', message: `expected one directory, got ${given.length}.` };
+  }
+  return { kind: 'scaffold', directory: given[0] };
+}
+
+async function readVersion(): Promise<string> {
+  // `../package.json` resolves from both `src/` and the compiled `bin/`.
+  const manifest = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8')
+  ) as { version: string };
+  return manifest.version;
+}
+
 async function promptForTargetDir(): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -39,15 +95,44 @@ export function nextSteps(cdTarget: string, userAgent: string | undefined): stri
   const pm = detectPackageManager(userAgent);
   // `yarn dev` / `pnpm dev` / `bun run dev`: npm alone needs `run` for a custom script.
   const dev = pm === 'npm' || pm === 'bun' ? `${pm} run dev` : `${pm} dev`;
-  return ['', 'Next steps:', `  cd ${cdTarget}`, `  ${pm} install`, `  ${dev}`, ''];
+  // A path with whitespace must be quoted to be pasted into a shell as one argument.
+  const cd = /\s/.test(cdTarget) ? `"${cdTarget}"` : cdTarget;
+  return ['', 'Next steps:', `  cd ${cd}`, `  ${pm} install`, `  ${dev}`, ''];
 }
 
-export async function run(argv: readonly string[]): Promise<number> {
-  const positional = argv[0];
-  const rawTargetDir =
-    positional !== undefined && positional.trim().length > 0
-      ? positional
-      : await promptForTargetDir();
+export interface RunOptions {
+  /** Whether a person can answer the directory prompt. Defaults to whether stdin is a terminal. */
+  readonly interactive?: boolean;
+}
+
+/** Runs the CLI for `argv` (the arguments after the script name) and returns the exit code. */
+export async function run(argv: readonly string[], options: RunOptions = {}): Promise<number> {
+  const parsed = parseArgs(argv);
+  if (parsed.kind === 'help') {
+    console.log(USAGE);
+    return 0;
+  }
+  if (parsed.kind === 'version') {
+    console.log(await readVersion());
+    return 0;
+  }
+  if (parsed.kind === 'error') {
+    console.error(`create-statebloom: ${parsed.message}\n\n${USAGE}`);
+    return 1;
+  }
+
+  let rawTargetDir = parsed.directory;
+  if (rawTargetDir === undefined) {
+    // Without a terminal the prompt would wait on a stream nobody answers (or end at EOF and exit
+    // 0 having scaffolded nothing), so stop with the usage instead.
+    if (!(options.interactive ?? process.stdin.isTTY === true)) {
+      console.error(
+        `create-statebloom: no directory given and stdin is not a terminal, so there is nothing to ask.\n\n${USAGE}`
+      );
+      return 1;
+    }
+    rawTargetDir = await promptForTargetDir();
+  }
 
   const targetDir = resolve(process.cwd(), rawTargetDir);
 
