@@ -25,6 +25,19 @@ export const section: GallerySection = {
   module: '@statebloom/view/overlays',
   summary:
     'A text field that filters a list of options as you type and commits the chosen value; the element renders and styles its own field and list.',
+  keys: [
+    { keys: 'Type', action: 'Filter the options by what you typed.' },
+    {
+      keys: 'Arrow Down',
+      action: 'Open the list on the first option, or move to the next option.',
+    },
+    {
+      keys: 'Arrow Up',
+      action: 'Open the list on the last option, or move to the previous option.',
+    },
+    { keys: 'Enter', action: 'Choose the active option.' },
+    { keys: 'Escape', action: 'Close the list.' },
+  ],
   render: () => {
     defineCombobox(); // registers <sb-combobox>
     const city = signal('ber');

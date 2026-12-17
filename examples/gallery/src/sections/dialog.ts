@@ -12,6 +12,14 @@ export const section: GallerySection = {
   module: '@statebloom/ui/dialog',
   summary:
     'A modal dialog and its interrupting alert variant, opened imperatively with a body and footer actions.',
+  keys: [
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Move within the dialog and wrap at its ends; the page behind it is out of reach.',
+    },
+    { keys: 'Enter or Space', action: 'Activate the focused button.' },
+    { keys: 'Escape', action: 'Close the dialog and return focus to the button that opened it.' },
+  ],
   render: () => {
     defineInput(); // registers <sb-input>
     const projectName = signal('Quarterly report');

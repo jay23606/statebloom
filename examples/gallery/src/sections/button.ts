@@ -33,6 +33,10 @@ export const section: GallerySection = {
   module: '@statebloom/ui/button',
   summary:
     'A native button in four variants, three sizes and five tones, with disabled and loading states.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous button.' },
+    { keys: 'Enter or Space', action: 'Activate the focused button.' },
+  ],
   render: () =>
     html`<div class="gallery-stack">
       <div class="gallery-stack">

@@ -14,6 +14,15 @@ export const section: GallerySection = {
   module: '@statebloom/ui/input-otp',
   summary:
     'A one-time code field: one real input shown as a row of digit boxes, with paste support.',
+  keys: [
+    { keys: 'Type a digit', action: 'Fill the next box; focus stays in the one field.' },
+    { keys: 'Backspace', action: 'Delete the last digit.' },
+    {
+      keys: 'Ctrl/Cmd+V',
+      action: 'Paste a whole code; spaces and dashes are dropped and extra digits are cut.',
+    },
+    { keys: 'Tab / Shift+Tab', action: 'Move in and out of the field, which is one tab stop.' },
+  ],
   render: () => {
     defineInputOtp(); // registers <sb-input-otp>
     const code = signal('');

@@ -56,6 +56,37 @@ export const section: GallerySection = {
   module: '@statebloom/ui/select',
   summary:
     'Class strings for the headless sb-select: a field-like trigger that opens a listbox of options, for one value or several.',
+  keys: [
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Open the list; with it open, move to the next or previous option.',
+    },
+    {
+      keys: 'Page Down / Page Up',
+      action: 'With the list open, move ten options, stopping at the ends.',
+    },
+    { keys: 'Home / End', action: 'With the list open, move to the first or last option.' },
+    {
+      keys: 'Type',
+      action:
+        'Move to the option whose label starts with what you typed; on a closed single select it chooses that option.',
+    },
+    {
+      keys: 'Enter or Space',
+      action:
+        'Open the list; with it open, choose the highlighted option (toggle it, in a multiple select).',
+    },
+    {
+      keys: 'Alt+Arrow Up',
+      action: 'With the list open, close it, choosing the highlighted option in a single select.',
+    },
+    { keys: 'Escape', action: 'Close the list without choosing.' },
+    {
+      keys: 'Tab',
+      action:
+        'Choose the highlighted option, close the list and move on; a multiple select only closes.',
+    },
+  ],
   render: () => {
     // Registers <sb-select>, <sb-select-trigger>, <sb-select-content>, <sb-select-item>.
     defineSelect();

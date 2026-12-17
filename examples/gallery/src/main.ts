@@ -11,6 +11,7 @@ import './gallery.css';
 import { html, render } from '@statebloom/view/view';
 import { GALLERY_GROUPS, orderSections, sectionModules } from './catalog.js';
 import { registerGalleryIcons } from './icons.js';
+import { DEMO_CLASS, sectionFrame } from './frame.js';
 import type { GallerySection } from './section.js';
 
 // Before any section renders: `icon()` looks a name up when the template is built.
@@ -31,21 +32,6 @@ function tableOfContents(): unknown {
   });
 }
 
-function sectionFrame(section: GallerySection): unknown {
-  const headingId = `${section.id}-title`;
-  return html`<section
-    id=${section.id}
-    class="gallery-section"
-    data-testid=${`gallery.section.${section.id}`}
-    aria-labelledby=${headingId}
-  >
-    <h2 id=${headingId}>${section.title}</h2>
-    <p class="gallery-summary">${section.summary}</p>
-    <p class="gallery-module"><code>${section.module}</code></p>
-    <div class="gallery-demo"></div>
-  </section>`;
-}
-
 /**
  * Renders one demo into `host`. A section that throws gets a short message in place of its demo and
  * an error in the console (which the browser check fails on); the rest of the page still renders.
@@ -60,7 +46,7 @@ function renderDemo(section: GallerySection, host: HTMLElement): void {
     message.textContent = `This section failed to render: ${error instanceof Error ? error.message : String(error)}`;
     // A fresh container: a render that threw part-way may have left markup and lit state behind.
     const fallback = document.createElement('div');
-    fallback.className = 'gallery-demo';
+    fallback.className = DEMO_CLASS;
     fallback.append(message);
     host.replaceWith(fallback);
   }
@@ -72,5 +58,5 @@ if (!toc || !main) throw new Error('gallery: index.html lacks #gallery-toc or #g
 
 render(tableOfContents(), toc);
 render(sections.map(sectionFrame), main);
-const hosts = main.querySelectorAll<HTMLElement>('.gallery-demo');
+const hosts = main.querySelectorAll<HTMLElement>(`.${DEMO_CLASS}`);
 sections.forEach((section, index) => renderDemo(section, hosts.item(index)));

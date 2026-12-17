@@ -28,6 +28,13 @@ export const section: GallerySection = {
   module: '@statebloom/ui/checkbox-group',
   summary:
     'A fieldset of checkboxes with a "select all" box that shows the mixed state when some are checked.',
+  keys: [
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Move to the next or previous checkbox; each is a tab stop.',
+    },
+    { keys: 'Space', action: 'Toggle the focused checkbox, including the select-all box.' },
+  ],
   render: () => {
     const items = signal<readonly CheckboxGroupItem[]>(ITEMS);
     const handle = checkboxGroup({

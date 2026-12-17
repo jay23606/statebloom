@@ -44,6 +44,14 @@ export const section: GallerySection = {
   module: '@statebloom/ui/popover',
   summary:
     'Class strings for the headless sb-popover: a button that opens a non-modal panel next to it, closed by Escape, a press outside or a control inside.',
+  keys: [
+    {
+      keys: 'Enter or Space',
+      action: 'Open the popover from its button; focus moves to its first control.',
+    },
+    { keys: 'Escape', action: 'Close the popover and return focus to its button.' },
+    { keys: 'Tab', action: 'Move through the popover; leaving it closes it.' },
+  ],
   render: () => {
     definePopover(); // registers <sb-popover>
     const last = signal('none');

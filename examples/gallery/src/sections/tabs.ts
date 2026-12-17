@@ -86,6 +86,24 @@ export const section: GallerySection = {
   module: '@statebloom/ui/tabs',
   summary:
     'A tab strip with roving focus and automatic activation. The strip has no built-in look and the caller renders the panels.',
+  keys: [
+    {
+      keys: 'Arrow Right / Arrow Left',
+      action:
+        'Select and focus the next or previous tab, wrapping and skipping disabled tabs. Swapped in right-to-left.',
+    },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action:
+        'In the vertical tab strip, select and focus the next or previous tab; the same in both directions.',
+    },
+    { keys: 'Home / End', action: 'Select and focus the first or last enabled tab.' },
+    { keys: 'Enter or Space', action: 'Select the focused tab.' },
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Move into the tab strip on the selected tab, and out of it.',
+    },
+  ],
   render: () =>
     html`<div class="gallery-stack">
       <div class="gallery-stack">

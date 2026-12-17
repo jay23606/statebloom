@@ -39,6 +39,13 @@ export const section: GallerySection = {
   module: '@statebloom/ui/reject-notice',
   summary:
     'Every change the server refused or never answered, in your own words, each with Retry and Discard.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous button.' },
+    {
+      keys: 'Enter or Space',
+      action: 'Retry or discard the change the focused button belongs to.',
+    },
+  ],
   render: () => {
     const rejects = signal<readonly TaskReject[]>(examples);
     const calls = signal<readonly string[]>([]);

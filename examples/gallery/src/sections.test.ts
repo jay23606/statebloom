@@ -52,3 +52,41 @@ describe('orderSections', () => {
     expect(ordered.map((section) => section.id)).toEqual(['button', 'checkbox', 'input', 'tabs']);
   });
 });
+
+describe('section keys', () => {
+  const withKeys = entries.filter(([, module]) => module.section.keys !== undefined);
+
+  it.each(withKeys)('%s lists keys with a key and an action in each row', (_path, module) => {
+    const keys = module.section.keys ?? [];
+    expect(keys.length).toBeGreaterThan(0);
+    for (const entry of keys) {
+      expect(entry.keys.trim()).not.toBe('');
+      expect(entry.action.trim()).not.toBe('');
+      expect(entry.action).toMatch(/[.]$/);
+    }
+    expect(new Set(keys.map((entry) => entry.keys)).size).toBe(keys.length);
+  });
+
+  it('gives every interactive primitive section a table', () => {
+    // Sections whose demo has nothing to focus, or only plain buttons the section does not teach.
+    const display = new Set([
+      'avatar',
+      'badge',
+      'card',
+      'data-list',
+      'empty-state',
+      'error-state',
+      'item',
+      'progress',
+      'skeleton',
+      'sparkline',
+      'spinner',
+      'sync-status',
+    ]);
+    const missing = entries
+      .map(([, module]) => module.section)
+      .filter((section) => section.keys === undefined && !display.has(section.id))
+      .map((section) => section.id);
+    expect(missing).toEqual([]);
+  });
+});

@@ -32,6 +32,10 @@ export const section: GallerySection = {
   group: 'Forms',
   module: '@statebloom/ui/switch',
   summary: 'A form-associated on/off switch with a required label, toggled by Space or Enter.',
+  keys: [
+    { keys: 'Space or Enter', action: 'Turn the focused switch on or off.' },
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous switch.' },
+  ],
   render: () => {
     defineSwitch(); // registers <sb-switch>
     const enabled = signal(true);

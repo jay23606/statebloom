@@ -16,6 +16,15 @@ export const section: GallerySection = {
   module: '@statebloom/view/overlays',
   summary:
     'A search field over a list of commands, filtered as you type and run with Enter or a click; the element renders and styles its own field and rows.',
+  keys: [
+    { keys: 'Type', action: 'Filter the commands by what you typed.' },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'Move to the next or previous command, stopping at the ends.',
+    },
+    { keys: 'Enter', action: 'Run the active command.' },
+    { keys: 'Tab / Shift+Tab', action: 'Move to or from the field; the rows are not tab stops.' },
+  ],
   render: () => {
     defineCommand(); // registers <sb-command>
     const lastRun = signal('');

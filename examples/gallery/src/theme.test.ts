@@ -17,14 +17,15 @@ const THEME_IDS = [
   'mocha',
 ];
 
-function themeFor(search: string): string | undefined {
+function run(search: string): { dataset: Record<string, string>; dir: string } {
   const dataset: Record<string, string> = {};
-  runInNewContext(SCRIPT, {
-    URLSearchParams,
-    location: { search },
-    document: { documentElement: { dataset } },
-  });
-  return dataset.theme;
+  const documentElement = { dataset, dir: '' };
+  runInNewContext(SCRIPT, { URLSearchParams, location: { search }, document: { documentElement } });
+  return { dataset, dir: documentElement.dir };
+}
+
+function themeFor(search: string): string | undefined {
+  return run(search).dataset.theme;
 }
 
 describe('theme.js', () => {
@@ -36,6 +37,21 @@ describe('theme.js', () => {
     'falls back to system for %j',
     (search) => {
       expect(themeFor(search)).toBe('system');
+    }
+  );
+});
+
+describe('theme.js, right-to-left switch', () => {
+  it('sets dir=rtl on <html> for ?dir=rtl, beside the theme', () => {
+    const { dataset, dir } = run('?theme=dark&dir=rtl');
+    expect(dir).toBe('rtl');
+    expect(dataset.theme).toBe('dark');
+  });
+
+  it.each(['', '?theme=dark', '?dir=', '?dir=ltr', '?dir=RTL', '?dir=auto'])(
+    'leaves the direction alone for %j',
+    (search) => {
+      expect(run(search).dir).toBe('');
     }
   );
 });

@@ -75,6 +75,23 @@ export const section: GallerySection = {
   module: '@statebloom/ui/resizable',
   summary:
     'Class strings for the headless sb-resizable split pane: two panes with a draggable, keyboard-operable separator and step buttons.',
+  keys: [
+    {
+      keys: 'Arrow Right / Arrow Left',
+      action:
+        'On a vertical separator, grow or shrink the first pane by one step. Swapped in right-to-left.',
+    },
+    {
+      keys: 'Arrow Down / Arrow Up',
+      action: 'On a horizontal separator, grow or shrink the first pane by one step.',
+    },
+    { keys: 'Home / End', action: 'Set the first pane to its smallest or largest size.' },
+    {
+      keys: 'Enter',
+      action: 'Collapse the first pane to its smallest size; press it again to restore the size.',
+    },
+    { keys: 'Tab / Shift+Tab', action: 'Move between the separator and its step buttons.' },
+  ],
   render: () => {
     // Registers <sb-resizable>.
     defineResizable();

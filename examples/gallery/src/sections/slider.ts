@@ -45,6 +45,23 @@ export const section: GallerySection = {
   module: '@statebloom/ui/slider',
   summary:
     'A single-thumb or range slider with keyboard support, optional marks and form participation.',
+  keys: [
+    {
+      keys: 'Arrow Right / Arrow Up',
+      action: 'Increase the value by one step. Arrow Right decreases it in right-to-left.',
+    },
+    {
+      keys: 'Arrow Left / Arrow Down',
+      action: 'Decrease the value by one step. Arrow Left increases it in right-to-left.',
+    },
+    { keys: 'Shift+Arrow key', action: 'Change the value by the large step.' },
+    { keys: 'Page Up / Page Down', action: 'Increase or decrease the value by the large step.' },
+    {
+      keys: 'Home / End',
+      action: 'Set the minimum or the maximum; in a range, the limit of the focused thumb.',
+    },
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous thumb.' },
+  ],
   render: () => {
     defineSlider(); // registers <sb-slider>
     const range = signal<readonly [number, number]>([20, 70]);

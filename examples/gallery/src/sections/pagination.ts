@@ -17,6 +17,13 @@ export const section: GallerySection = {
   module: '@statebloom/ui/pagination',
   summary:
     'Previous, numbered pages and Next for a caller-owned page, which switches to "Page N of M" in a narrow container.',
+  keys: [
+    {
+      keys: 'Tab / Shift+Tab',
+      action: 'Move to the next or previous page button; each is a tab stop.',
+    },
+    { keys: 'Enter or Space', action: 'Go to the focused page, or to the previous or next page.' },
+  ],
   render: () =>
     html`<div class="gallery-stack">
       <div class="gallery-stack">

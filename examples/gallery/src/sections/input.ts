@@ -161,6 +161,10 @@ export const section: GallerySection = {
   module: '@statebloom/ui/input',
   summary:
     'A labelled single-line text field, form-associated, with hint text and an error message wired to the control.',
+  keys: [
+    { keys: 'Tab / Shift+Tab', action: 'Move to the next or previous field.' },
+    { keys: 'Enter', action: 'Submit the form the field is in, when it has one.' },
+  ],
   render: () => {
     // Registers <sb-input>. Idempotent, so another section may call it too.
     defineInput();
