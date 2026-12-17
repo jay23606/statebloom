@@ -199,7 +199,7 @@ through a real consumer.
 ```diff
 --- member-picker-stage2.ts
 +++ member-picker-stage3.ts
-@@ -1,59 +1,125 @@
+@@ -1,59 +1,135 @@
 -// Stage 2 of the "one spectrum" tutorial ...
 -import { defineView, html, RovingTabindexController, signal } from '@statebloom/view';
 -import { filterMembers, MEMBERS } from './member-data';
@@ -256,6 +256,7 @@ through a real consumer.
 +    new RovingTabindexController(this.host, {
 +      container: () => this.querySelector('[data-list]'),
 +      items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
++      onActivate: (index) => this.select(index),
 +    });
 +  }
 +
@@ -265,9 +266,17 @@ through a real consumer.
 +    this.host.disconnect();
 +  }
 +
++  private visibleMembers(): readonly Member[] {
++    return this.config === undefined ? [] : filterMembers(this.config.members, this.query());
++  }
++
++  private select(index: number): void {
++    const member = this.visibleMembers()[index];
++    if (member) this.config?.onSelect(member);
++  }
++
 +  private readonly requestRender = (): void => {
-+    const config = this.config;
-+    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
++    const filtered = this.visibleMembers();
 +    render(
 +      html`
          <div data-testid="member-picker">
@@ -282,12 +291,14 @@ through a real consumer.
            />
            <ul data-list data-testid="member-picker-list">
              ${filtered.map(
-               (member) =>
+-              (member) =>
 -                html`<li data-option data-testid="member-picker-option">${member.name}</li>`
++              (member, index) =>
 +                html`<li
 +                  data-option
 +                  data-testid="member-picker-option"
-+                  @click=${() => config?.onSelect(member)}
++                  role="option"
++                  @click=${() => this.select(index)}
 +                >
 +                  ${member.name}
 +                </li>`
@@ -347,6 +358,7 @@ export class MemberPickerElement extends HTMLElement {
     new RovingTabindexController(this.host, {
       container: () => this.querySelector('[data-list]'),
       items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
+      onActivate: (index) => this.select(index),
     });
   }
 
@@ -356,9 +368,17 @@ export class MemberPickerElement extends HTMLElement {
     this.host.disconnect();
   }
 
+  private visibleMembers(): readonly Member[] {
+    return this.config === undefined ? [] : filterMembers(this.config.members, this.query());
+  }
+
+  private select(index: number): void {
+    const member = this.visibleMembers()[index];
+    if (member) this.config?.onSelect(member);
+  }
+
   private readonly requestRender = (): void => {
-    const config = this.config;
-    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
+    const filtered = this.visibleMembers();
     render(
       html`
         <div data-testid="member-picker">
@@ -371,11 +391,12 @@ export class MemberPickerElement extends HTMLElement {
           />
           <ul data-list data-testid="member-picker-list">
             ${filtered.map(
-              (member) =>
+              (member, index) =>
                 html`<li
                   data-option
                   data-testid="member-picker-option"
-                  @click=${() => config?.onSelect(member)}
+                  role="option"
+                  @click=${() => this.select(index)}
                 >
                   ${member.name}
                 </li>`
@@ -408,7 +429,7 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
 - `signal('')` — the exact same reactive primitive, still the write API for the query text.
 - The `` html`...` `` template body: the `<input>`/`<ul>`/`<li>` markup and its `.value`/`@input`
   bindings are unchanged from stage 2 (only `query()` becomes `this.query()`, and each option gains an
-  `@click` for the audited `onSelect`).
+  `@click` for the audited `onSelect` and a static `role="option"`; see "What's genuinely new").
 - `render(...)` targeting `this` — the light-DOM, no-shadow-root rendering model is identical.
 - `effect(() => this.requestRender())` — the same "read a signal inside a re-render callback"
   subscription idiom `defineView`'s own internals use, hand-written here instead of generated.
@@ -416,12 +437,12 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
   items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')] })`** — byte-identical
   `container`/`items` accessors to stage 2's (`host.querySelector(...)` there is now
   `this.querySelector(...)` here, because `this` — the element — plays the same structural role
-  `host` did in stage 2's `state()`). Nothing about the controller itself, or how it is configured,
-  changed.
+  `host` did in stage 2's `state()`). The controller itself is unchanged; stage 3 passes it one more
+  option, `onActivate`, described below.
 
 ### What's genuinely new (the honest part)
 
-Stage 3 adds two things that were not choices in stages 1-2. Both are real costs of the audited
+Stage 3 adds three things that were not choices in stages 1-2. All three are real costs of the audited
 boundary:
 
 1. **The configuration handshake (Unit 3).** `defineView`'s internal-state path has no input
@@ -441,12 +462,21 @@ boundary:
    own `effect`, matching `defineView`'s internal render effect. This is the one piece of lifecycle
    wiring the spectrum's low-ceremony end hides and its audited end must show; it reuses `MountHost`
    rather than reinventing it.
+3. **Selecting an option.** Stages 1-2 have nothing to select; stage 3 reports a choice through
+   `onSelect`. A click on an `<li>` alone would leave keyboard users, whom the picker's arrow-key
+   navigation serves, unable to choose. The controller's `onActivate` option calls the same
+   `select(index)` on Enter and Space. `select` reads the filtered list, so the member chosen is the one
+   shown at that position, not the one at that index in the full member list. The `<li>` also carries
+   `role="option"` in the template (the controller sets the same role at runtime): the
+   `click-on-non-interactive` lint rule reads only the template, and it reports a `@click` on a bare
+   `<li>`.
 
 **Test** (`member-picker.test.ts`, "stage 3" describe block): the same render/filter assertions as
 stages 1-2, the same `role="listbox"`/`role="option"`/`tabindex` assertions as stage 2
 (`RovingTabindexController` behaves identically through the composed `MountHost`), a click-driven
 assertion that `onSelect` fires with the clicked `Member` (the configuration handshake carries data
-across the boundary), and a teardown case asserting that `mountMemberPicker`'s returned disposer
+across the boundary), keyboard cases that Enter and Space on the focused option call `onSelect` with the
+member shown there, in the filtered list and once per press, and a teardown case asserting that `mountMemberPicker`'s returned disposer
 removes the element.
 
 ---

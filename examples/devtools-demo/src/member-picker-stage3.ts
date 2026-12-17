@@ -5,7 +5,13 @@
 //
 // `signal`, `html`, `render`, `effect`, and `RovingTabindexController`, with the same `container`/
 // `items` accessors as `member-picker-stage2.ts`, carry over verbatim; that identity is the point
-// of the stage. The one thing stage 2 got for free that this class must supply by hand:
+// of the stage. The one addition is `onActivate`: Enter and Space on the focused option select it, so
+// the `@click` that stage 3 adds for `onSelect` has a keyboard path. The option also carries
+// `role="option"` in the template, which the controller sets at runtime too: the
+// `click-on-non-interactive` lint rule cannot see what a controller adds, so without it the `<li>`
+// reads as a bare static element with a click handler.
+//
+// The one thing stage 2 got for free that this class must supply by hand:
 // `RovingTabindexController`'s constructor requires a real `ReactiveControllerHost` (it calls
 // `host.addController(this)` unconditionally), and a plain `HTMLElement` subclass is not one.
 // `defineView` generates a `ReactiveControllerHost` implementation as part of the element it
@@ -69,6 +75,9 @@ export class MemberPickerElement extends HTMLElement {
     new RovingTabindexController(this.host, {
       container: () => this.querySelector('[data-list]'),
       items: () => [...this.querySelectorAll<HTMLElement>('[data-option]')],
+      // Enter and Space on the focused option select it, the keyboard counterpart of the click
+      // handler in the template; both go through `select`.
+      onActivate: (index) => this.select(index),
     });
   }
 
@@ -78,9 +87,19 @@ export class MemberPickerElement extends HTMLElement {
     this.host.disconnect();
   }
 
+  /** The members the list currently shows, in order. */
+  private visibleMembers(): readonly Member[] {
+    return this.config === undefined ? [] : filterMembers(this.config.members, this.query());
+  }
+
+  /** Report the member at `index` of the visible list as selected. */
+  private select(index: number): void {
+    const member = this.visibleMembers()[index];
+    if (member) this.config?.onSelect(member);
+  }
+
   private readonly requestRender = (): void => {
-    const config = this.config;
-    const filtered = config === undefined ? [] : filterMembers(config.members, this.query());
+    const filtered = this.visibleMembers();
     render(
       html`
         <div data-testid="member-picker">
@@ -93,11 +112,12 @@ export class MemberPickerElement extends HTMLElement {
           />
           <ul data-list data-testid="member-picker-list">
             ${filtered.map(
-              (member) =>
+              (member, index) =>
                 html`<li
                   data-option
                   data-testid="member-picker-option"
-                  @click=${() => config?.onSelect(member)}
+                  role="option"
+                  @click=${() => this.select(index)}
                 >
                   ${member.name}
                 </li>`

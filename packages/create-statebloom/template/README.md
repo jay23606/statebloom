@@ -252,9 +252,11 @@ provides the binary). They catch mistakes that otherwise show only in the browse
 - `as any` on data read from a store (SB501, error),
 - an exported `mount*` function that composes no `MountHost`, in a file that imports `MountHost` or
   `ReactiveController` from `@statebloom/view` (SB106, error); other files are not checked,
-- a bare `customElements.define('x-tag', …)` instead of `defineElement` (error).
+- a bare `customElements.define('x-tag', …)` instead of `defineElement` (error),
+- a `@click` on an element a keyboard cannot reach: not a `<button>`, `<a href>` or other native control,
+  and with no `role`, `tabindex` or key handler in the tag (warning).
 
-Each message names the fix and links its section of the StateBloom diagnostics page. An error fails
+Each message names the fix and links the StateBloom docs page that explains it. An error fails
 the scan; a warning is advice. To keep a line a rule flags on purpose, put
 `// ast-grep-ignore: <rule-id>` on the line above it. With pnpm, `pnpm-workspace.yaml` allows
 `@ast-grep/cli`'s install script, which pnpm 11 otherwise refuses.

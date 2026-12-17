@@ -306,3 +306,81 @@ describe('RovingTabindexController — replaced container', () => {
     expect(tabindexes(old.items)).toEqual(['0', '-1', '-1']);
   });
 });
+
+describe('RovingTabindexController — onActivate (Enter and Space)', () => {
+  function mountActivatable(n: number) {
+    const s = scaffold(n);
+    const host = new MountHost(() => {});
+    const onActivate = vi.fn();
+    new RovingTabindexController(host, {
+      container: () => s.container,
+      items: () => s.items,
+      onActivate,
+    });
+    host.connect();
+    return { ...s, host, onActivate };
+  }
+  const press = (target: HTMLElement, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key: k,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it.each(['Enter', ' '])('%j on an item calls onActivate with that item and its index', (k) => {
+    const { items, onActivate } = mountActivatable(3);
+    const event = press(items[2]!, k);
+    expect(onActivate).toHaveBeenCalledOnce();
+    expect(onActivate).toHaveBeenCalledWith(2, items[2]);
+    expect(event.defaultPrevented).toBe(true); // Space must not scroll the page
+  });
+
+  it('activates the item the key was pressed on, after arrow navigation', () => {
+    const { items, onActivate } = mountActivatable(3);
+    press(items[0]!, 'ArrowDown');
+    press(items[1]!, 'Enter');
+    expect(onActivate).toHaveBeenCalledWith(1, items[1]);
+  });
+
+  it('does not fire again on key repeat, but still cancels the default', () => {
+    const { items, onActivate } = mountActivatable(2);
+    press(items[0]!, ' ');
+    const repeat = press(items[0]!, ' ', { repeat: true });
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(repeat.defaultPrevented).toBe(true);
+  });
+
+  it('leaves a key pressed in a control nested in an item, or on the container, alone', () => {
+    const { container, items, onActivate } = mountActivatable(2);
+    const inner = document.createElement('button');
+    items[0]!.append(inner);
+    expect(press(inner, 'Enter').defaultPrevented).toBe(false);
+    expect(press(container, ' ').defaultPrevented).toBe(false);
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('ignores Enter with a Ctrl, Meta or Alt modifier', () => {
+    const { items, onActivate } = mountActivatable(2);
+    press(items[0]!, 'Enter', { ctrlKey: true });
+    press(items[0]!, 'Enter', { metaKey: true });
+    press(items[0]!, 'Enter', { altKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('leaves Enter and Space untouched when no onActivate is given', () => {
+    const { items } = mount(2);
+    expect(press(items[0]!, 'Enter').defaultPrevented).toBe(false);
+    expect(press(items[0]!, ' ').defaultPrevented).toBe(false);
+  });
+
+  it('stops activating after hostDisconnected', () => {
+    const { items, host, onActivate } = mountActivatable(2);
+    host.disconnect();
+    press(items[0]!, 'Enter');
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+});

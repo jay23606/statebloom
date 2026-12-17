@@ -1,0 +1,86 @@
+# positive (invalid) and negative (valid) cases for rules/click-on-non-interactive.yml.
+id: click-on-non-interactive
+valid:
+  # Natively interactive elements.
+  - |
+    html`<button type="button" @click=${save}>Save</button>`;
+  - |
+    html`<a href="/docs" @click=${track}>Docs</a>`;
+  - |
+    html`<input @click=${select} /><select @click=${open}></select><textarea @click=${f}></textarea>`;
+  - |
+    html`<details><summary @click=${toggle}>More</summary></details>`;
+  - |
+    html`<label @click=${f}>Name <input name="n" /></label>`;
+  # A role, a tabindex or a key handler in the same tag, before or after the @click.
+  - |
+    html`<div role="button" tabindex="0" @click=${run} @keydown=${onKey}>Run</div>`;
+  - |
+    html`<div @click=${run} role="button">Run</div>`;
+  - |
+    html`<div tabindex="0" @click=${run}>Run</div>`;
+  - |
+    html`<li @click=${pick} @keydown=${onKey}>a</li>`;
+  - |
+    html`<span @keyup=${onKey} @click=${run}>a</span>`;
+  # The same, with an interpolation between the tag name and the @click, or between the @click and
+  # the attribute.
+  - |
+    html`<div class=${cls} role="button" @click=${run}>Run</div>`;
+  - |
+    html`<div role="button" class=${cls} @click=${run}>Run</div>`;
+  - |
+    html`<div class=${cls} id=${id} tabindex=${tab} @click=${run}>Run</div>`;
+  - |
+    html`<div class=${cls} @click=${run} @keydown=${onKey}>Run</div>`;
+  - |
+    html`<div @click=${run} class=${cls} role=${role}>Run</div>`;
+  # A property binding for the role counts too.
+  - |
+    html`<div .role=${role} @click=${run}>Run</div>`;
+  # A custom element may be focusable on its own.
+  - |
+    html`<sb-card @click=${open}>x</sb-card>`;
+  # Another event, and no handler at all.
+  - |
+    html`<div @mouseenter=${hover} @input=${f}>x</div>`;
+  - |
+    html`<div class="card">x</div>`;
+  # An attribute of an earlier or a later tag does not belong to this one: the button is the one with
+  # the @click.
+  - |
+    html`<div role="list"><button @click=${run}>Run</button></div>`;
+  # Not an html``/raw`` template.
+  - |
+    const s = '<div @click=${run}>x</div>';
+  - |
+    el.addEventListener('click', run);
+invalid:
+  - |
+    html`<div @click=${run}>x</div>`;
+  - |
+    html`<li data-option @click=${() => select(member)}>${member.name}</li>`;
+  - |
+    html`<article @click=${() => onSelect()(user().name)}>${user().name}</article>`;
+  # An anchor without an href is not a link.
+  - |
+    html`<a class="card" @click=${go}>Go</a>`;
+  # An interpolation before the @click.
+  - |
+    html`<div class=${cls} @click=${run}>x</div>`;
+  - |
+    html`<span class="a" id=${id} data-x=${x} @click=${run}>x</span>`;
+  # Attributes that do not make it keyboard-operable, before and after.
+  - |
+    html`<div class="row" aria-label="Row" @click=${run} data-x=${x} title="t">x</div>`;
+  # A role or tabindex on a different tag does not help this one.
+  - |
+    html`<ul role="listbox"><li @click=${run}>x</li></ul>`;
+  - |
+    html`<div tabindex="0"></div><div @click=${run}>x</div>`;
+  # A second element in the same template is flagged on its own.
+  - |
+    html`<button @click=${a}>ok</button><div @click=${b}>no</div>`;
+  # raw``.
+  - |
+    raw`<td @click=${run}>x</td>`;
