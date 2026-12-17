@@ -159,9 +159,10 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   <p>
     Each diagnostic also has a short code such as <code>SB201</code>, printed in brackets before the
     message. Codes and section ids are stable: a code is never renumbered, reused or removed, so a
-    message copied from a log or an issue keeps resolving. The hundreds digit names the area: 1xx
-    elements and registration, 2xx reactivity and templates, 3xx component inputs, 4xx widgets, 5xx
-    local-first data, 6xx performance gates.
+    message copied from a log or an issue keeps resolving. The hundreds digit names the area, and the
+    sections below follow it: 1xx registration and hosts, 2xx signals and templates, 3xx component
+    inputs and events, 4xx widgets, 5xx store data, 6xx performance gates. Each section has two
+    anchors, its code (<code>#SB201</code>) and its name (<code>#bare-signal-read</code>).
   </p>
 
   <table>
@@ -200,7 +201,35 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>@statebloom/view</code>, not a package of its own.
   </p>
 
-  <h2 id="custom-element-registration-safety">Custom-element registration safety <code class="diag-code">{codeOf('custom-element-registration-safety')}</code></h2>
+  <h2 id="registration-and-hosts">Registration and hosts</h2>
+
+  <h3 id="unregistered-custom-element"><span id="SB101"></span>Unregistered custom element in the DOM <code class="diag-code">{codeOf('unregistered-custom-element')}</code></h3>
+
+  <p>
+    StateBloom never registers an element as a side effect of importing it. You call
+    <code>defineElement()</code> or <code>defineView()</code> yourself. If you forget that call, or
+    forget to pass a <code>tag</code>, the browser treats the tag as an unknown element: you see an
+    empty box and no error. This catches many people coming from React or Vue, where importing a
+    component is enough.
+  </p>
+  <p>
+    <code>installUnregisteredElementCheck()</code> finds these elements. Call it once at startup in
+    development builds:
+  </p>
+  <pre><code>{unregistered}</code></pre>
+  <p>
+    It scans the page for elements with your tag prefix that have no registered definition, and logs
+    one warning per tag. Before warning it waits to see whether the tag gets registered later, so
+    registering an element after it is already in the DOM does not trigger a false warning. Behind a
+    development-only guard, the check and its message are removed from production bundles.
+  </p>
+  <p>
+    <strong>Fix:</strong> call the component's <code>defineElement()</code>/<code>defineView()</code>
+    (with its <code>tag</code>) before or after the element appears, and make sure the module doing so
+    is actually imported.
+  </p>
+
+  <h3 id="custom-element-registration-safety"><span id="SB102"></span>Custom-element registration safety <code class="diag-code">{codeOf('custom-element-registration-safety')}</code></h3>
 
   <p>
     <code>defineElement()</code> and <code>defineView()</code> register a custom element under a tag
@@ -232,33 +261,95 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   </p>
   <pre><code>{typeOnlyImport}</code></pre>
 
-  <h2 id="unregistered-custom-element">Unregistered custom element in the DOM <code class="diag-code">{codeOf('unregistered-custom-element')}</code></h2>
+  <h3 id="duplicate-runtime-copies"><span id="SB103"></span>Duplicate runtime copies <code class="diag-code">{codeOf('duplicate-runtime-copies')}</code></h3>
 
   <p>
-    StateBloom never registers an element as a side effect of importing it. You call
-    <code>defineElement()</code> or <code>defineView()</code> yourself. If you forget that call, or
-    forget to pass a <code>tag</code>, the browser treats the tag as an unknown element: you see an
-    empty box and no error. This catches many people coming from React or Vue, where importing a
-    component is enough.
+    <code>@statebloom/view</code> is a singleton: the signal graph, the icon registry
+    (<code>registerIcons</code>), the tag prefix and the latency-budget mode are module-level state.
+    Two installed copies are two independent frameworks. A signal from your app's copy, read inside an
+    element rendered by another copy (for example one from <code>@statebloom/ui</code>), is never
+    tracked: the element renders once, never updates, and no error appears.
   </p>
   <p>
-    <code>installUnregisteredElementCheck()</code> finds these elements. Call it once at startup in
-    development builds:
-  </p>
-  <pre><code>{unregistered}</code></pre>
-  <p>
-    It scans the page for elements with your tag prefix that have no registered definition, and logs
-    one warning per tag. Before warning it waits to see whether the tag gets registered later, so
-    registering an element after it is already in the DOM does not trigger a false warning. Behind a
-    development-only guard, the check and its message are removed from production bundles.
+    <code>@statebloom/ui</code>, <code>@statebloom/router</code>, <code>@statebloom/devtools</code> and
+    <code>@statebloom/vite-hmr</code> declare <code>@statebloom/view</code> as a peer dependency, so
+    your app installs it once and the package manager reports a version outside the peer range at
+    install time. In development builds, when a second copy loads on the same page, StateBloom logs one
+    warning naming both versions. The warning is absent from production bundles.
   </p>
   <p>
-    <strong>Fix:</strong> call the component's <code>defineElement()</code>/<code>defineView()</code>
-    (with its <code>tag</code>) before or after the element appears, and make sure the module doing so
-    is actually imported.
+    <strong>Fix:</strong> make sure your lockfile holds a single <code>@statebloom/view</code>. Find
+    where the copies come from:
+  </p>
+  <pre><code>{dedupe}</code></pre>
+  <p>
+    Then pick a version range that satisfies every peer, or add a package-manager override that pins
+    one version.
   </p>
 
-  <h2 id="bare-signal-read">Bare signal read in a template interpolation <code class="diag-code">{codeOf('bare-signal-read')}</code></h2>
+  <h3 id="mount-host-flush-loop"><span id="SB104"></span><code>MountHost</code> update loop <code class="diag-code">{codeOf('mount-host-flush-loop')}</code></h3>
+
+  <p>
+    A <code>MountHost</code> renders a template into a container and drives reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
+    controller that requests another update there is drained in the same turn. When that drain
+    still has not settled after the iteration cap, StateBloom throws a <code>MountHostFlushLoopError</code> from the
+    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
+    loudly instead of freezing the tab. The cause is almost always a controller that calls
+    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
+  </p>
+  <pre><code>{flushLoop}</code></pre>
+  <p>
+    <strong>Fix:</strong> request an update only when something actually changed, for example by
+    comparing the new value with the one you last rendered, or move the work into a signal and let the
+    template read it. The error is thrown in every build, production included.
+  </p>
+
+  <h3 id="define-view-flush-loop"><span id="SB105"></span><code>defineView</code> update loop <code class="diag-code">{codeOf('define-view-flush-loop')}</code></h3>
+
+  <p>
+    A <code>defineView</code> element re-renders when its signals change and drives its reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
+    controller that requests another update there is drained in the same turn. When that drain
+    still has not settled after the iteration cap, StateBloom throws a <code>DefineViewFlushLoopError</code> from the
+    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
+    loudly instead of freezing the tab. The cause is almost always a controller that calls
+    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
+  </p>
+  <pre><code>{flushLoop}</code></pre>
+  <p>
+    <strong>Fix:</strong> request an update only when something actually changed, for example by
+    comparing the new value with the one you last rendered, or move the work into a signal and let the
+    template read it. The error is thrown in every build, production included.
+  </p>
+
+  <h3 id="mount-host-compose"><span id="SB106"></span><code>mount*</code> function without a <code>MountHost</code> <code class="diag-code">{codeOf('mount-host-compose')}</code></h3>
+
+  <p>
+    An exported <code>mount&lt;Name&gt;(...)</code> function is the entry point a caller uses to put a
+    stateful view on the page. It must not hand-roll its own subscribe, render and teardown lifecycle:
+    the lifecycle belongs to a <code>MountHost</code>, which coalesces re-renders and connects and
+    disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) checks only a file
+    that imports <code>MountHost</code> or <code>ReactiveController</code> from
+    <code>@statebloom/view</code>; a file without either import is not checked. In such a file it reports an
+    exported <code>mount*</code> function whose body never mentions <code>MountHost</code>. A function
+    that only creates a custom element with <code>document.createElement()</code>, configures it and
+    appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
+    its <code>MountHost</code>.
+  </p>
+  <pre><code>{mountCompose}</code></pre>
+  <p>
+    <strong>Fix:</strong> when the view is an element, make the class own its
+    <code>MountHost</code> and have the function create, configure and append that element, returning
+    a disposer that removes it. Otherwise build a real <code>new MountHost(render)</code> whose
+    callback does the painting, and call <code>host.connect()</code> and
+    <code>host.disconnect()</code> from the mount and its disposer. A host built with an empty
+    callback inside the mount function, <code>new MountHost(() => {'{}'})</code>, silences the rule
+    without composing anything: a no-op host is for an element class that needs a controller host
+    (see <a href="/content-projection/">content projection</a>), not for the mount function.
+  </p>
+
+  <h2 id="signals-and-templates">Signals and templates</h2>
+
+  <h3 id="bare-signal-read"><span id="SB201"></span>Bare signal read in a template interpolation <code class="diag-code">{codeOf('bare-signal-read')}</code></h3>
 
   <p>
     A StateBloom signal is a callable reactive cell: <code>count()</code> reads its value (and
@@ -286,7 +377,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     the template any other way is left to the runtime check.
   </p>
 
-  <h2 id="inert-key-attribute">Inert <code>key=</code> attribute in an <code>html</code> template <code class="diag-code">{codeOf('inert-key-attribute')}</code></h2>
+  <h3 id="inert-key-attribute"><span id="SB202"></span>Inert <code>key=</code> attribute in an <code>html</code> template <code class="diag-code">{codeOf('inert-key-attribute')}</code></h3>
 
   <p>
     In JSX, <code>key=</code> on a list item tells React to match items by identity. In lit-html
@@ -307,33 +398,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     template.
   </p>
 
-  <h2 id="duplicate-runtime-copies">Duplicate runtime copies <code class="diag-code">{codeOf('duplicate-runtime-copies')}</code></h2>
-
-  <p>
-    <code>@statebloom/view</code> is a singleton: the signal graph, the icon registry
-    (<code>registerIcons</code>), the tag prefix and the latency-budget mode are module-level state.
-    Two installed copies are two independent frameworks. A signal from your app's copy, read inside an
-    element rendered by another copy (for example one from <code>@statebloom/ui</code>), is never
-    tracked: the element renders once, never updates, and no error appears.
-  </p>
-  <p>
-    <code>@statebloom/ui</code>, <code>@statebloom/router</code>, <code>@statebloom/devtools</code> and
-    <code>@statebloom/vite-hmr</code> declare <code>@statebloom/view</code> as a peer dependency, so
-    your app installs it once and the package manager reports a version outside the peer range at
-    install time. In development builds, when a second copy loads on the same page, StateBloom logs one
-    warning naming both versions. The warning is absent from production bundles.
-  </p>
-  <p>
-    <strong>Fix:</strong> make sure your lockfile holds a single <code>@statebloom/view</code>. Find
-    where the copies come from:
-  </p>
-  <pre><code>{dedupe}</code></pre>
-  <p>
-    Then pick a version range that satisfies every peer, or add a package-manager override that pins
-    one version.
-  </p>
-
-  <h2 id="top-level-signal-read">Signal read at the top level of <code>state()</code> <code class="diag-code">{codeOf('top-level-signal-read')}</code></h2>
+  <h3 id="top-level-signal-read"><span id="SB203"></span>Signal read at the top level of <code>state()</code> <code class="diag-code">{codeOf('top-level-signal-read')}</code></h3>
 
   <p>
     A <code>defineView</code> <code>state()</code> function runs once per element. A signal or prop
@@ -349,7 +414,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>untrack()</code> or <code>.peek()</code>, which silences the warning.
   </p>
 
-  <h2 id="signal-polling">Polling a signal with <code>setInterval</code> <code class="diag-code">{codeOf('signal-polling')}</code></h2>
+  <h3 id="signal-polling"><span id="SB204"></span>Polling a signal with <code>setInterval</code> <code class="diag-code">{codeOf('signal-polling')}</code></h3>
 
   <p>
     A signal reports its own changes, so there is nothing to poll. A <code>setInterval</code> that
@@ -367,7 +432,29 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>clearInterval</code> in its cleanup; put <code>// ast-grep-ignore</code> above it.
   </p>
 
-  <h2 id="callback-prop-intercepted">Callback prop taken for an event listener <code class="diag-code">{codeOf('callback-prop-intercepted')}</code></h2>
+  <h3 id="reactive-cycle"><span id="SB205"></span>Reactive cycle <code class="diag-code">{codeOf('reactive-cycle')}</code></h3>
+
+  <p>
+    Signals, computeds and effects form a graph that StateBloom settles in order. A
+    <code>ReactiveCycleError</code> means a reaction touched itself while it was running: an
+    <code>effect()</code> that writes a signal it also reads, a <code>computed()</code> that reads
+    itself (directly, or through other computeds), a <code>reducerSignal</code> whose reducer
+    dispatches from inside its own <code>apply()</code>, or two effects that keep writing each other's
+    inputs so the graph is still unsettled after 10,000 rounds. The graph has no defined result for any
+    of these, so it throws instead of running once silently or overflowing the stack. The error is
+    thrown in every build.
+  </p>
+  <pre><code>{reactiveCycle}</code></pre>
+  <p>
+    <strong>Fix:</strong> break the loop. Read the value you only need as a snapshot with
+    <code>.peek()</code> or <code>untrack()</code>, derive it with <code>computed()</code> instead of
+    writing it from an effect, or write to a signal the effect does not read. The message names the
+    signal when it has a debug name.
+  </p>
+
+  <h2 id="inputs-and-events">Component inputs and events</h2>
+
+  <h3 id="callback-prop-intercepted"><span id="SB301"></span>Callback prop taken for an event listener <code class="diag-code">{codeOf('callback-prop-intercepted')}</code></h3>
 
   <p>
     A callback property such as <code>onToggle</code> is a plain DOM property. Some host frameworks
@@ -383,7 +470,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     (shown above), or listen for a declared event instead.
   </p>
 
-  <h2 id="invalid-attribute-value">Invalid attribute value <code class="diag-code">{codeOf('invalid-attribute-value')}</code></h2>
+  <h3 id="invalid-attribute-value"><span id="SB302"></span>Invalid attribute value <code class="diag-code">{codeOf('invalid-attribute-value')}</code></h3>
 
   <p>
     An attribute-backed prop converts its attribute with the declaration's <code>parse</code> (or the
@@ -398,7 +485,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     declared default.
   </p>
 
-  <h2 id="undeclared-event">Emitting an undeclared event <code class="diag-code">{codeOf('undeclared-event')}</code></h2>
+  <h3 id="undeclared-event"><span id="SB303"></span>Emitting an undeclared event <code class="diag-code">{codeOf('undeclared-event')}</code></h3>
 
   <p>
     <code>host.emit(name, detail)</code> builds the event from the declaration in the definition's
@@ -411,7 +498,9 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <strong>Fix:</strong> add the event to <code>events</code>, or emit a name that is declared.
   </p>
 
-  <h2 id="virtual-list-row-identity">Virtual list without a row identity <code class="diag-code">{codeOf('virtual-list-row-identity')}</code></h2>
+  <h2 id="widgets">Widgets</h2>
+
+  <h3 id="virtual-list-row-identity"><span id="SB401"></span>Virtual list without a row identity <code class="diag-code">{codeOf('virtual-list-row-identity')}</code></h3>
 
   <p>
     Without <code>rowId</code>, <code>createVirtualList</code> keys selection and an open editor by
@@ -424,7 +513,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <strong>Fix:</strong> pass <code>rowId: (row) =&gt; row.id</code> (any stable string per row).
   </p>
 
-  <h2 id="unregistered-icon">Unregistered icon name <code class="diag-code">{codeOf('unregistered-icon')}</code></h2>
+  <h3 id="unregistered-icon"><span id="SB402"></span>Unregistered icon name <code class="diag-code">{codeOf('unregistered-icon')}</code></h3>
 
   <p>
     <code>icon(name)</code> looks the name up in the catalog registered with
@@ -436,7 +525,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <strong>Fix:</strong> register the icon at boot, or correct the name.
   </p>
 
-  <h2 id="hand-built-overlay">Hand-built overlay <code class="diag-code">{codeOf('hand-built-overlay')}</code></h2>
+  <h3 id="hand-built-overlay"><span id="SB403"></span>Hand-built overlay <code class="diag-code">{codeOf('hand-built-overlay')}</code></h3>
 
   <p>
     A dialog, menu, popover or tooltip owes its users focus trapping and return, Escape and
@@ -457,7 +546,9 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     express, build it and put <code>// ast-grep-ignore</code> above the line.
   </p>
 
-  <h2 id="store-data-any-cast"><code>any</code> on store data <code class="diag-code">{codeOf('store-data-any-cast')}</code></h2>
+  <h2 id="store-data">Store data</h2>
+
+  <h3 id="store-data-any-cast"><span id="SB501"></span><code>any</code> on store data <code class="diag-code">{codeOf('store-data-any-cast')}</code></h3>
 
   <p>
     A <code>@statebloom/local-first</code> store is generic over its value type, so
@@ -474,87 +565,9 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     boundary.
   </p>
 
-  <h2 id="mount-host-flush-loop"><code>MountHost</code> update loop <code class="diag-code">{codeOf('mount-host-flush-loop')}</code></h2>
+  <h2 id="performance-gates">Performance gates</h2>
 
-  <p>
-    A <code>MountHost</code> renders a template into a container and drives reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
-    controller that requests another update there is drained in the same turn. When that drain
-    still has not settled after the iteration cap, StateBloom throws a <code>MountHostFlushLoopError</code> from the
-    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
-    loudly instead of freezing the tab. The cause is almost always a controller that calls
-    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
-  </p>
-  <pre><code>{flushLoop}</code></pre>
-  <p>
-    <strong>Fix:</strong> request an update only when something actually changed, for example by
-    comparing the new value with the one you last rendered, or move the work into a signal and let the
-    template read it. The error is thrown in every build, production included.
-  </p>
-
-  <h2 id="define-view-flush-loop"><code>defineView</code> update loop <code class="diag-code">{codeOf('define-view-flush-loop')}</code></h2>
-
-  <p>
-    A <code>defineView</code> element re-renders when its signals change and drives its reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
-    controller that requests another update there is drained in the same turn. When that drain
-    still has not settled after the iteration cap, StateBloom throws a <code>DefineViewFlushLoopError</code> from the
-    update: there is no defined way to recover from a synchronous loop that never stops, so it fails
-    loudly instead of freezing the tab. The cause is almost always a controller that calls
-    <code>requestUpdate()</code> unconditionally, so every update causes the next one.
-  </p>
-  <pre><code>{flushLoop}</code></pre>
-  <p>
-    <strong>Fix:</strong> request an update only when something actually changed, for example by
-    comparing the new value with the one you last rendered, or move the work into a signal and let the
-    template read it. The error is thrown in every build, production included.
-  </p>
-
-  <h2 id="mount-host-compose"><code>mount*</code> function without a <code>MountHost</code> <code class="diag-code">{codeOf('mount-host-compose')}</code></h2>
-
-  <p>
-    An exported <code>mount&lt;Name&gt;(...)</code> function is the entry point a caller uses to put a
-    stateful view on the page. It must not hand-roll its own subscribe, render and teardown lifecycle:
-    the lifecycle belongs to a <code>MountHost</code>, which coalesces re-renders and connects and
-    disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) checks only a file
-    that imports <code>MountHost</code> or <code>ReactiveController</code> from
-    <code>@statebloom/view</code>; a file without either import is not checked. In such a file it reports an
-    exported <code>mount*</code> function whose body never mentions <code>MountHost</code>. A function
-    that only creates a custom element with <code>document.createElement()</code>, configures it and
-    appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
-    its <code>MountHost</code>.
-  </p>
-  <pre><code>{mountCompose}</code></pre>
-  <p>
-    <strong>Fix:</strong> when the view is an element, make the class own its
-    <code>MountHost</code> and have the function create, configure and append that element, returning
-    a disposer that removes it. Otherwise build a real <code>new MountHost(render)</code> whose
-    callback does the painting, and call <code>host.connect()</code> and
-    <code>host.disconnect()</code> from the mount and its disposer. A host built with an empty
-    callback inside the mount function, <code>new MountHost(() => {'{}'})</code>, silences the rule
-    without composing anything: a no-op host is for an element class that needs a controller host
-    (see <a href="/content-projection/">content projection</a>), not for the mount function.
-  </p>
-
-  <h2 id="reactive-cycle">Reactive cycle <code class="diag-code">{codeOf('reactive-cycle')}</code></h2>
-
-  <p>
-    Signals, computeds and effects form a graph that StateBloom settles in order. A
-    <code>ReactiveCycleError</code> means a reaction touched itself while it was running: an
-    <code>effect()</code> that writes a signal it also reads, a <code>computed()</code> that reads
-    itself (directly, or through other computeds), a <code>reducerSignal</code> whose reducer
-    dispatches from inside its own <code>apply()</code>, or two effects that keep writing each other's
-    inputs so the graph is still unsettled after 10,000 rounds. The graph has no defined result for any
-    of these, so it throws instead of running once silently or overflowing the stack. The error is
-    thrown in every build.
-  </p>
-  <pre><code>{reactiveCycle}</code></pre>
-  <p>
-    <strong>Fix:</strong> break the loop. Read the value you only need as a snapshot with
-    <code>.peek()</code> or <code>untrack()</code>, derive it with <code>computed()</code> instead of
-    writing it from an effect, or write to a signal the effect does not read. The message names the
-    signal when it has a debug name.
-  </p>
-
-  <h2 id="latency-budget-exceeded">Latency budget exceeded <code class="diag-code">{codeOf('latency-budget-exceeded')}</code></h2>
+  <h3 id="latency-budget-exceeded"><span id="SB601"></span>Latency budget exceeded <code class="diag-code">{codeOf('latency-budget-exceeded')}</code></h3>
 
   <p>
     A latency budget is a time limit you put on a piece of work with
