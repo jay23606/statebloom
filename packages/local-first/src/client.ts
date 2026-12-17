@@ -37,6 +37,7 @@ import {
   type TraceSettings,
 } from './trace.js';
 import type { BootTiming } from './boot.js';
+import { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
 import { STORE_OWNER_FAILURE, StoreOwnerError, WIPE_FAILURE } from './store-owner.js';
 
 export interface WorkerLike {
@@ -554,10 +555,11 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
           }
         }
         clearTimeout(bootTimer);
-        const error =
-          event.context?.['failure'] === STORE_OWNER_FAILURE
-            ? new StoreOwnerError()
-            : new Error(event.message);
+        const failure = event.context?.['failure'];
+        let error: Error;
+        if (failure === STORE_OWNER_FAILURE) error = new StoreOwnerError();
+        else if (failure === SCHEMA_DOWNGRADE_FAILURE) error = new SchemaDowngradeError();
+        else error = new Error(event.message);
         booted?.reject(error);
         reject(error);
       }

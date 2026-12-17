@@ -109,17 +109,18 @@ holds one user's copy of one workspace: name it after both.
   for the store and sends nothing from it. The application chooses what follows: open a different
   `dataDir`, or take the store over. Taking over is an explicit call: `createStore` with
   `takeOver: true` and a new worker (the refused one serves nothing more), or `bootCoordinator`
-  with `takeOver: true` and `schema`. The boot then deletes the other user's tables, unsent writes
-  and owner stamp in the same transaction that adopts the store, so nothing of theirs is loaded or
-  sent, and an interrupted takeover leaves their store as it was (`schema-loader.test.ts`, "takeOver
-  drops the other user's store in the boot transaction: nothing of theirs is loaded or sent" and
-  "an interrupted takeOver leaves the other user's store, its owner and its writes as they were";
-  `examples/reference-consumer`, "B, refused, takes the store over: it boots empty and A's unsent
-  write is never sent"). With tabs of the previous user attached, their leader wipes the store as
-  for `wipe()`, those tabs receive `'store-wiped'` and close, and the taking-over tab then leads
-  and boots the empty store (`multitab/runtime.owner.test.ts`, "B takes over the store of A with
-  tabs of A attached: they close, B boots it empty, nothing of A is sent"). A store core passes
-  the `boot` request's `takeOver` to `bootCoordinator`.
+  with `takeOver: true` and `schema`. The boot then deletes the other user's tables, unsent writes,
+  intent quarantine and owner stamp in the same transaction that adopts the store, so nothing of
+  theirs is loaded or sent, and an interrupted takeover leaves their store as it was
+  (`schema-loader.test.ts`, "takeOver drops the other user's store in the boot transaction: nothing
+  of theirs is loaded or sent" and "an interrupted takeOver leaves the other user's store, its
+  owner and its writes as they were"; `examples/reference-consumer`, "B, refused, takes the store
+  over: it boots empty and A's unsent write is never sent"). With tabs of the previous user
+  attached, their leader wipes the store as for `wipe()`, those tabs receive `'store-wiped'` and
+  close, and the taking-over tab then leads and boots the empty store
+  (`multitab/runtime.owner.test.ts`, "B takes over the store of A with tabs of A attached: they
+  close, B boots it empty, nothing of A is sent"). A store core passes the `boot` request's
+  `takeOver` to `bootCoordinator`.
 - **No owner yet.** A store created before the owner stamp existed, or whose schema the caller
   loaded without `bootCoordinator`'s `schema` option, is adopted by the first boot with a `userId`
   (`schema-loader.test.ts`, "a store with no owner stamp is adopted by the first user that boots
@@ -130,12 +131,13 @@ holds one user's copy of one workspace: name it after both.
   (`schema-loader.test.ts`, "a stale-schema discard keeps the owner stamp: a bumped version does
   not let another user in").
 - **Sign-out.** `wipe()` on the store handle deletes every table of the schema, the intent log with
-  its unsent writes, and the owner stamp, then closes the store as `destroy()` does; the next boot,
-  by any user, starts empty. A flush waiting on a submit abandons its batch, so no write is sent or
-  written after the wipe starts; a write already on the wire may still reach the server
-  (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the `wipe` request by
-  running `wipeStore` with its coordinator, then closing its engine and acknowledging `closed`; a
-  failed deletion is an `error` with `context.failure` `'wipe'`, on which `wipe()` rejects.
+  its unsent writes, the intent quarantine and the owner stamp, then closes the store as
+  `destroy()` does; the next boot, by any user, starts empty. A flush waiting on a submit abandons
+  its batch, so no write is sent or written after the wipe starts; a write already on the wire may
+  still reach the server (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the
+  `wipe` request by running `wipeStore` with its coordinator, then closing its engine and
+  acknowledging `closed`; a failed deletion is an `error` with `context.failure` `'wipe'`, on which
+  `wipe()` rejects.
 - **Credentials.** `setAuth` must name the store's user. The tab that runs the store core refuses
   another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen through
   `onWorkerError`), and the core keeps the credentials it had. `flush` does not wait for
@@ -171,6 +173,14 @@ With several tabs on one `dataDir`:
   error, stops leading and gives up the lock, so a tab of the store's user takes over and answers
   the waiting tabs ("B promoted before any leader judged it: its boot is refused, it steps down and
   A leads").
+- A promoted tab on an older bundle than the one that wrote the store is refused the same way: its
+  boot fails with `SchemaDowngradeError` and drops nothing, its `createStore` rejects with it, and
+  it stops leading, so a tab on the newer bundle leads and answers the waiting tabs ("an old-bundle
+  tab promoted first is refused for the downgrade, steps down, and a newer tab leads"). When every
+  tab is on an older bundle, each is refused in turn and none is left waiting ("with every tab on
+  an old bundle, each is refused for the downgrade and none is left waiting"). A follower's boot is
+  not checked against the schema version: the schema lives in the leader's store core, so a
+  follower on an older bundle is served by the leader's.
 - A follower's `setAuth` is not forwarded: every tab's writes are sent with the leader tab's
   credentials, which are for the store's user.
 - `wipe()` is never skipped for another attached tab. Every other tab receives an `error` with
@@ -322,30 +332,64 @@ The client schema is a DDL string plus a version number, both owned by the appli
 so it never alters an existing table. It stamps the version and a hash of the DDL in
 `statebloom_meta`.
 
-- `discardStaleSchema` compares the stamped version and DDL hash with the current ones. On a
-  mismatch of either it drops every table the DDL defines and the version stamp (the owner stamp
-  stays, see "Users and sign-out"), and the application reloads the schema and re-syncs from
-  the server. It does not migrate rows. A fresh database or one at the current version is left alone
+- `discardStaleSchema` compares the stamped version and DDL hash with the current ones. When the
+  stamped version is lower, or the same with a different hash, it drops every table the DDL defines
+  and the version stamp, and the application reloads the schema and re-syncs from the server. It
+  does not migrate rows. The owner stamp (see "Users and sign-out") and the intent quarantine
+  (below) stay. A fresh database or one at the current version is left alone
   (`schema-loader.test.ts`, "leaves a fresh DB and a same-version DB untouched"). A changed DDL
   under an unchanged version is stale too (`schema-loader.test.ts`, "drops the tables and keeps the
   intents when only the DDL changed"); comment and whitespace changes are not, and a database
-  stamped before the hash existed is judged on its version alone.
+  stamped before the hash existed is judged on its version alone. The result says why it discarded
+  (`reason`: `'version'` or `'ddl-hash'`).
+- A schema version only goes up. A store stamped with a higher version than the booting schema's
+  was written by a newer version of the application: `discardStaleSchema` and `bootCoordinator`
+  throw `SchemaDowngradeError` before anything is dropped, loaded or sent, and the store stays as
+  the newer version left it (`schema-loader.test.ts`, "refuses a boot with an older schema version
+  than the stored one, and changes nothing"). A store core reports it as an `error` event whose
+  `context.failure` is `'schema-downgrade'`, on which `createStore` rejects with
+  `SchemaDowngradeError`. The application asks the user to reload, so the newer bundle boots
+  (`examples/reference-consumer`, "a store a newer version of the app wrote is refused with a
+  notice and kept as it was").
 - Before the drop it reads the intent log, the only copy of writes the server has not seen, and
-  returns the rows on `preservedIntents` with `intentCount`. The application re-inserts them after
-  `loadSchema`; they then replay (`schema-loader.test.ts`, "returns the queued intents and their
-  count; they replay after loadSchema").
+  returns the rows that parse as intents on `preservedIntents`, with the log's size on
+  `intentCount`. The application re-inserts them after `loadSchema`; they then replay
+  (`schema-loader.test.ts`, "returns the queued intents and their count; they replay after
+  loadSchema").
+- A row that does not parse as an intent (a column missing from an old-shape table, or a `status`
+  that is not one of the six this version knows, which a newer build can write under an unchanged
+  version with a changed DDL) is not dropped with the table. It is copied whole, as jsonb, to the
+  intent quarantine, `statebloom_intent_quarantine`, a table the library creates as it does
+  `statebloom_meta`; the application's DDL does not declare it. Each entry holds the original row,
+  the columns that failed and how (never their values), the schema version stamped when the row was
+  in the log, and when it was quarantined. `quarantined` on the result counts them
+  (`schema-loader.test.ts`, "a discard keeps the good intents, quarantines an unparseable row whole
+  and reports both"). The same happens to a row that fails when the log is rehydrated on boot: it is
+  moved from `intents` to the quarantine in one transaction, so the SQL overlay stops showing a
+  write that can never be sent (`intent/bindings.test.ts`, "moves it from intents to the
+  quarantine: the overlay stops showing it and the boot reports it"). Nothing in the quarantine is
+  sent.
+- `readQuarantinedIntents` returns the quarantine's entries, `countQuarantinedIntents` their number
+  and `deleteQuarantinedIntents` removes entries by id, so an application can show "N changes could
+  not be restored" and let the user export or dismiss them. A later discard keeps the quarantine;
+  `wipe()` and a takeover delete it (`schema-loader.test.ts`, "survives a later discard; a takeover
+  and a wipe remove it").
 - `bootCoordinator` takes an optional `schema`. With it, boot checks the store's owner, discards a
   stale schema, loads the schema, re-inserts the preserved intents and stamps the new version in one
-  transaction, then
-  rehydrates the log and starts a `flush` of the queued writes without awaiting it
-  (`schema-loader.test.ts`, "discards a stale schema, replays the preserved intents and flushes
+  transaction, then rehydrates the log and starts a `flush` of the queued writes without awaiting
+  it (`schema-loader.test.ts`, "discards a stale schema, replays the preserved intents and flushes
   them", and the suite "bootCoordinator schema upgrade is one atomic unit"). A boot that stops or
-  fails inside the transaction leaves the
-  previous schema and its intent log, and the next boot retries the upgrade
-  (`schema-loader.test.ts`, "bootCoordinator keeps the preserved intents when the boot dies after
-  the drop"). A preserved conflict keeps its `conflict_snapshot` (`schema-loader.test.ts`, "a
-  preserved conflict keeps its conflict_snapshot across a schema-upgrade boot"). Without
-  `schema`, calling `discardStaleSchema` and restoring the intents is the application's job.
+  fails inside the transaction leaves the previous schema, its intent log and the quarantine as
+  they were, and the next boot retries the upgrade (`schema-loader.test.ts`, "bootCoordinator keeps
+  the preserved intents when the boot dies after the drop" and "an interrupted discard leaves the
+  intents and the quarantine as they were"). A preserved conflict keeps its `conflict_snapshot`
+  (`schema-loader.test.ts`, "a preserved conflict keeps its conflict_snapshot across a
+  schema-upgrade boot"). Without `schema`, calling `discardStaleSchema` and restoring the intents is
+  the application's job.
+- `bootCoordinator`'s `onBootReport` receives what the boot did: the stale-schema check (whether it
+  discarded, why, the preserved intents and the rows quarantined at the discard) and the rows
+  quarantined when the log was rehydrated. It is called before the coordinator is built and before
+  anything is flushed. The library logs nothing about these rows.
 
 ### Offline behaviour
 
@@ -367,8 +411,9 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   (`intent/coordinator.ts`, retry notes on `IntentRetrying`).
 - Leaving a workspace (`evictWorkspace`) deletes its intents and rows, including unsent writes
   (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
-- Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, and its
-  owner, so the next user starts empty (`schema-loader.test.ts`, suite "wipeStore").
+- Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
+  intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
+  "wipeStore").
 
 ### Open limitations
 

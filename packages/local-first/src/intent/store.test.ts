@@ -4,7 +4,7 @@
 // pure functions directly with plain row objects; no engine needed.
 
 import { describe, expect, it } from 'vitest';
-import { intentFromRow, conflictFromRow, rejectFromRow } from './store.js';
+import { intentFromRow, conflictFromRow, loadIntents, rejectFromRow } from './store.js';
 
 const ENTITY = '11111111-1111-4111-8111-111111111111';
 const ID1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -170,19 +170,27 @@ describe('rejectFromRow', () => {
 
 describe('loadIntents rehydration', () => {
   const ULID_AS_UUID = '01563e3a-b5d3-d676-4c61-efb99302bd5b';
-  it('accepts non-RFC ids and skips (logs) a bad row without failing the load', async () => {
-    const { vi } = await import('vitest');
-    const { loadIntents } = await import('./store.js');
+  it('accepts non-RFC ids and quarantines a bad row without failing the load', async () => {
     const rows = [
       validRow({ id: ULID_AS_UUID, entity_id: ULID_AS_UUID }),
       validRow({ id: '', ts: 2 }),
       validRow({ id: ID1, ts: 3 }),
     ];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const engine = { query: async () => ({ rows }) } as never;
+    // The ids the quarantine transaction deleted from `intents`.
+    const moved: unknown[] = [];
+    const tx = {
+      exec: async () => {},
+      query: async (sql: string, params?: ReadonlyArray<unknown>) => {
+        if (sql.startsWith('DELETE FROM intents')) moved.push(params?.[0]);
+        return { rows: [] };
+      },
+    };
+    const engine = {
+      query: async () => ({ rows }),
+      transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
+    } as never;
     const loaded = await loadIntents(engine, '22222222-2222-4222-8222-222222222222' as never);
     expect(loaded.map((i) => i.id)).toEqual([ULID_AS_UUID, ID1]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+    expect(moved).toEqual(['']);
   });
 });

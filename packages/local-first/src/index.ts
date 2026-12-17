@@ -56,6 +56,8 @@ export type { EvictReason, WireNewIntent } from './protocol.js';
 // One store belongs to one user: the error a boot by another user fails with, and the
 // `context.failure` values an `error` event carries for it and for a wipe made in another tab.
 export { STORE_OWNER_FAILURE, STORE_WIPED_FAILURE, StoreOwnerError } from './store-owner.js';
+// A store written by a newer schema version than the booting code's is refused, not discarded.
+export { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
 
 // ── Projection registry + source factories ──────────────────────────────────
 export {
@@ -119,6 +121,13 @@ export {
   type ConflictServerRow,
   type IntentPersistence,
 } from './intent/store.js';
+// Intent rows a schema discard or a boot could not restore into the log, kept for the application.
+export {
+  countQuarantinedIntents,
+  deleteQuarantinedIntents,
+  readQuarantinedIntents,
+  type QuarantinedIntent,
+} from './intent/quarantine.js';
 
 // ── Write-path coordinator + submit port ─────────────────────────────────────
 export {
@@ -140,6 +149,7 @@ export {
   createSyncBackSinks,
   wipeStore,
   type BootCoordinatorOptions,
+  type BootReport,
   type EntityMutationAdapter,
   type HttpSubmitPortOptions,
   type MutationResponse,
@@ -167,6 +177,7 @@ export {
   stampSchema,
   wipeSchema,
   type ClientSchema,
+  type SchemaDiscardReason,
   type StaleSchemaCheck,
 } from './schema-loader.js';
 

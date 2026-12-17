@@ -29,8 +29,11 @@ than the stored revision is ignored, and a delete or reset removes rows. `create
 hands the same batch to the coordinator, so the table and the coordinator's base agree.
 
 The store is booted for the signed-in user (`userId`). A store of another user refuses the boot
-with `StoreOwnerError`, which the app turns into a notice (`bootFailureNotice`), and the facade's
-`wipe()` (`wipeStore`) clears the store on sign-out so the next user starts empty.
+with `StoreOwnerError`, and a store a newer version of the app wrote refuses it with
+`SchemaDowngradeError`; the app turns both into a notice (`bootFailureNotice`). The boot's
+`onBootReport` says how many stored changes could not be restored and went to the kernel's intent
+quarantine (`unrestoredNotice`). The facade's `wipe()` (`wipeStore`) clears the store on sign-out
+so the next user starts empty.
 
 ## The two boundaries
 

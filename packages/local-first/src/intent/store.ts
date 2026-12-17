@@ -9,6 +9,7 @@ import { asEntityId, asIntentId, type IntentId, type WorkspaceId } from '@stateb
 import type { Intent, IntentStatus } from '@statebloom/boundaries';
 import type { PgliteEngine } from '../engine.js';
 import type { IntentConflict, IntentReject } from './machine.js';
+import { describeRowFailure, moveLogRowsToQuarantine, type QuarantineEntry } from './quarantine.js';
 
 /**
  * Kernel-owned Zod contract for a durable `intents` row. The intent log is a kernel concept, so its
@@ -208,24 +209,61 @@ export function rejectFromRow<V extends object>(raw: Record<string, unknown>): I
  */
 const LOG_ORDER = 'ORDER BY ts, (expected_revision = 0) DESC, id';
 
+/** A row that failed the parse boundary, with the fixed-terms reason (`describeRowFailure`). */
+export interface UnparseableRow<R> {
+  readonly raw: R;
+  readonly reason: string;
+}
+
 /**
- * Map rehydrated rows, skipping (and logging) a row that fails the parse boundary instead of
- * failing the whole load: one malformed row must not make every other persisted intent
- * unreachable.
+ * Map rehydrated rows, setting aside a row that fails the parse boundary instead of failing the
+ * whole load: one malformed row must not make every other persisted intent unreachable. The caller
+ * quarantines the rows set aside. A row is checked against the row contract only when `map` threw,
+ * and an error `map` threw for a row that passes the contract is thrown on.
  */
-export function mapRows<T>(
+export function mapRows<R extends Record<string, unknown>, T>(
+  rows: ReadonlyArray<R>,
+  map: (raw: R) => T
+): { parsed: ReadonlyArray<T>; unparseable: ReadonlyArray<UnparseableRow<R>> } {
+  const parsed: Array<T> = [];
+  const unparseable: Array<UnparseableRow<R>> = [];
+  for (const raw of rows) {
+    try {
+      parsed.push(map(raw));
+    } catch (error) {
+      const check = IntentRowSchema.safeParse(raw);
+      if (check.success) throw error;
+      unparseable.push({ raw, reason: describeRowFailure(check.error) });
+    }
+  }
+  return { parsed, unparseable };
+}
+
+/** A load's parsed rows and how many rows it moved to the quarantine. */
+interface Loaded<T> {
+  readonly parsed: ReadonlyArray<T>;
+  readonly quarantined: number;
+}
+
+/**
+ * Map the rows a load read and move the ones that fail the parse boundary from `intents` to the
+ * quarantine (`quarantine.ts`), in one transaction, so the overlay stops showing a write that can
+ * never be sent. Every load selects `id`, the key the move deletes by.
+ */
+async function mapAndQuarantine<T>(
+  engine: PgliteEngine,
   rows: ReadonlyArray<Record<string, unknown>>,
   map: (raw: Record<string, unknown>) => T
-): ReadonlyArray<T> {
-  const out: Array<T> = [];
-  rows.forEach((raw, index) => {
-    try {
-      out.push(map(raw));
-    } catch (error) {
-      console.warn(`[intents] skipped unparseable row #${index} (id ${String(raw['id'])}):`, error);
-    }
-  });
-  return out;
+): Promise<Loaded<T>> {
+  const { parsed, unparseable } = mapRows(rows, map);
+  if (unparseable.length > 0) {
+    const entries: Array<QuarantineEntry<unknown>> = unparseable.map(({ raw, reason }) => ({
+      key: raw['id'],
+      reason,
+    }));
+    await moveLogRowsToQuarantine(engine, entries);
+  }
+  return { parsed, quarantined: unparseable.length };
 }
 
 /**
@@ -237,11 +275,22 @@ export function mapRows<T>(
  * Scoped to `workspaceId`, as are `loadConflicts`/`loadRejects`. In the ordinary case every row
  * already belongs to it, but this `WHERE` guarantees a row that outlived an eviction cannot
  * rehydrate into another workspace's session.
+ *
+ * A row that fails the parse boundary (for example one whose `status` is not one of the six this
+ * version knows) is moved from `intents` to the quarantine in one transaction, as are those of
+ * `loadConflicts` and `loadRejects`; see `readQuarantinedIntents`.
  */
 export async function loadIntents<V extends object>(
   engine: PgliteEngine,
   workspaceId: WorkspaceId
 ): Promise<ReadonlyArray<Intent<Partial<V>>>> {
+  return (await loadIntentRows<V>(engine, workspaceId)).parsed;
+}
+
+async function loadIntentRows<V extends object>(
+  engine: PgliteEngine,
+  workspaceId: WorkspaceId
+): Promise<Loaded<Intent<Partial<V>>>> {
   const res = await engine.query<Record<string, unknown>>(
     // conflict_snapshot is selected even though intentFromRow does not read it: the
     // IntentRowSchema.parse it shares with conflictFromRow/rejectFromRow requires the key to be
@@ -250,7 +299,7 @@ export async function loadIntents<V extends object>(
        FROM intents WHERE workspace_id = $1 ${LOG_ORDER}`,
     [workspaceId]
   );
-  return mapRows(res.rows, (raw) => intentFromRow<V>(raw));
+  return mapAndQuarantine(engine, res.rows, (raw) => intentFromRow<V>(raw));
 }
 
 /**
@@ -263,12 +312,19 @@ export async function loadConflicts<V extends object>(
   engine: PgliteEngine,
   workspaceId: WorkspaceId
 ): Promise<ReadonlyArray<IntentConflict<V>>> {
+  return (await loadConflictRows<V>(engine, workspaceId)).parsed;
+}
+
+async function loadConflictRows<V extends object>(
+  engine: PgliteEngine,
+  workspaceId: WorkspaceId
+): Promise<Loaded<IntentConflict<V>>> {
   const res = await engine.query<Record<string, unknown>>(
     `SELECT id, entity_id, workspace_id, change, expected_revision, audit_label, status, server_revision, conflict_snapshot, ts
        FROM intents WHERE workspace_id = $1 AND status = 'rejected' AND conflict_snapshot IS NOT NULL ${LOG_ORDER}`,
     [workspaceId]
   );
-  return mapRows(res.rows, (raw) => conflictFromRow<V>(raw));
+  return mapAndQuarantine(engine, res.rows, (raw) => conflictFromRow<V>(raw));
 }
 
 /**
@@ -282,10 +338,45 @@ export async function loadRejects<V extends object>(
   engine: PgliteEngine,
   workspaceId: WorkspaceId
 ): Promise<ReadonlyArray<IntentReject<V>>> {
+  return (await loadRejectRows<V>(engine, workspaceId)).parsed;
+}
+
+async function loadRejectRows<V extends object>(
+  engine: PgliteEngine,
+  workspaceId: WorkspaceId
+): Promise<Loaded<IntentReject<V>>> {
   const res = await engine.query<Record<string, unknown>>(
     `SELECT id, entity_id, workspace_id, change, expected_revision, audit_label, status, server_revision, conflict_snapshot, ts
        FROM intents WHERE workspace_id = $1 AND status = 'rejected' AND conflict_snapshot IS NULL ${LOG_ORDER}`,
     [workspaceId]
   );
-  return mapRows(res.rows, (raw) => rejectFromRow<V>(raw));
+  return mapAndQuarantine(engine, res.rows, (raw) => rejectFromRow<V>(raw));
+}
+
+/** The durable log `rehydrateLog` read, and how many unparseable rows it quarantined. */
+export interface RehydratedLog<V extends object> {
+  readonly conflicts: ReadonlyArray<IntentConflict<V>>;
+  readonly intents: ReadonlyArray<Intent<Partial<V>>>;
+  readonly quarantined: number;
+  readonly rejects: ReadonlyArray<IntentReject<V>>;
+}
+
+/**
+ * `loadIntents`, `loadConflicts` and `loadRejects` in that order, with the number of rows the three
+ * moved to the quarantine. `loadIntents` reads every row of the workspace first, so the later two
+ * find no unparseable row left. What `bootCoordinator` rehydrates from.
+ */
+export async function rehydrateLog<V extends object>(
+  engine: PgliteEngine,
+  workspaceId: WorkspaceId
+): Promise<RehydratedLog<V>> {
+  const intents = await loadIntentRows<V>(engine, workspaceId);
+  const conflicts = await loadConflictRows<V>(engine, workspaceId);
+  const rejects = await loadRejectRows<V>(engine, workspaceId);
+  return {
+    intents: intents.parsed,
+    conflicts: conflicts.parsed,
+    rejects: rejects.parsed,
+    quarantined: intents.quarantined + conflicts.quarantined + rejects.quarantined,
+  };
 }

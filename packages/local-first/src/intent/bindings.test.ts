@@ -5,7 +5,13 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { asEntityId, asIntentId, asWorkspaceId } from '@statebloom/core';
+import { createQueryBuilder } from '../client-db.js';
 import { openEngine, type PgliteEngine } from '../engine.js';
+import {
+  optimisticEntity,
+  type EntityOverlayDescriptor,
+  type OverlayIntentsTable,
+} from '../projection/entity-overlay.js';
 import type { SyncSink } from '../sync/sync-source.js';
 import {
   createWritePathCoordinator,
@@ -18,11 +24,13 @@ import {
   createSyncBackSink,
   createSyncBackSinks,
   toServerResult,
+  type BootReport,
   type EntityMutationAdapter,
   type MutationResponse,
   type MutationSender,
 } from './bindings.js';
 import { createLog, type ServerResult, type SyncBaseEntry } from './machine.js';
+import { readQuarantinedIntents } from './quarantine.js';
 import type { IntentPersistence } from './store.js';
 import { createPgliteIntentPersistence, loadConflicts, loadRejects } from './store.js';
 
@@ -867,6 +875,76 @@ describe('bootCoordinator rehydrates the intent log in ts order', () => {
     const rejects = await loadRejects<Task>(engine, WS);
 
     expect(rejects.map((r) => r.intentId)).toEqual(REJECT_ORDER);
+  });
+});
+
+// A row the log cannot hold is never sent. Left in `intents`, the SQL overlay would keep showing it
+// with nothing able to clear it; the boot moves it to the quarantine instead.
+describe('bootCoordinator and an unparseable intent row', () => {
+  const NOTE = '66666666-6666-1666-8666-666666666666';
+  const BROKEN = 'cccccccc-1111-4111-8111-111111111111';
+  const noteOverlay: EntityOverlayDescriptor<never> = {
+    baseTable: 'notes',
+    scopeColumns: [{ name: 'workspace_id', pgType: 'uuid' }],
+    createAuditLabel: 'note.create',
+    passthroughTypes: {} as Record<never, never>,
+  };
+
+  /** The entity ids the SQL overlay of `notes` returns. */
+  async function overlaidIds(engine: PgliteEngine): Promise<string[]> {
+    const qb = createQueryBuilder<{ intents: OverlayIntentsTable }>();
+    const compiled = qb
+      .selectFrom(optimisticEntity(qb, noteOverlay, ['title']).$castTo<{ id: string }>().as('t'))
+      .select('t.id as id')
+      .compile();
+    const { rows } = await engine.query<{ id: string }>(compiled.sql, compiled.parameters);
+    return rows.map((row) => row.id);
+  }
+
+  it('moves it from intents to the quarantine: the overlay stops showing it and the boot reports it', async () => {
+    const engine = await intentsEngine();
+    await engine.exec(`CREATE TABLE notes (
+      id uuid PRIMARY KEY,
+      workspace_id uuid NOT NULL,
+      title text,
+      revision integer NOT NULL DEFAULT 0,
+      deleted_at timestamptz
+    );`);
+    // A queued create whose `ts` is past Number.MAX_SAFE_INTEGER: PGlite reads it as a bigint, which
+    // the row contract refuses.
+    await engine.query(
+      `INSERT INTO intents (id, entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+       VALUES ($1, $2, $3, $4::jsonb, 0, 'note.create', 'queued', 9007199254740993)`,
+      [BROKEN, NOTE, WS, JSON.stringify({ title: 'never sent', workspace_id: WS })]
+    );
+    expect(await overlaidIds(engine)).toEqual([NOTE]);
+
+    const reports: BootReport[] = [];
+    const submit = vi.fn(async () => ({
+      type: 'ack' as const,
+      rebaseSiblings: false,
+      serverRevision: 1,
+    }));
+    const coordinator = await bootCoordinator<Task>({
+      engine,
+      onBootReport: (report) => reports.push(report),
+      submit: { submit },
+      userId: 'user-1',
+      workspaceId: WS,
+    });
+
+    expect(coordinator.snapshot().intents).toEqual([]);
+    expect(reports).toEqual([{ schema: null, quarantinedAtLoad: 1 }]);
+    expect(await overlaidIds(engine)).toEqual([]);
+    const quarantined = await readQuarantinedIntents(engine);
+    expect(quarantined).toHaveLength(1);
+    expect(quarantined[0]).toMatchObject({
+      intent: { id: BROKEN, audit_label: 'note.create', status: 'queued' },
+      reason: 'ts (invalid_type)',
+      schemaVersion: null,
+    });
+    await coordinator.flush();
+    expect(submit).not.toHaveBeenCalled();
   });
 });
 

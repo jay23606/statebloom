@@ -7,9 +7,19 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asEntityId, asIntentId } from '@statebloom/core';
-import { createSyncBackSink, StoreOwnerError } from '@statebloom/local-first';
+import {
+  createSyncBackSink,
+  SchemaDowngradeError,
+  StoreOwnerError,
+  type BootReport,
+} from '@statebloom/local-first';
 import { openEngine, type PgliteEngine } from '@statebloom/local-first/internal';
-import { bootFailureNotice, createBookmarkIntent, renameBookmarkIntent } from './bookmark-app';
+import {
+  bootFailureNotice,
+  createBookmarkIntent,
+  renameBookmarkIntent,
+  unrestoredNotice,
+} from './bookmark-app';
 import { createReferenceConsumer, type ReferenceConsumer } from './bookmark-host';
 import { createFakeBookmarkServer, type FakeBookmarkServer } from './fake-server';
 
@@ -579,5 +589,30 @@ describe('reference consumer: one store per user', () => {
     expect(next.coordinator.snapshot().intents).toEqual([]);
     expect((await next.queryBookmarks({ workspaceId: WS, folderId: FOLDER })).rows).toEqual([]);
     expect(server.head(B1)).toBeUndefined();
+  });
+
+  it('a store a newer version of the app wrote is refused with a notice and kept as it was', async () => {
+    const store = await dataDir();
+    const server = createFakeBookmarkServer();
+    const reports: BootReport[] = [];
+    const boot = () =>
+      createReferenceConsumer({
+        engine: store,
+        onBootReport: (report) => reports.push(report),
+        send: server.send,
+        userId: USER,
+        workspaceId: WS,
+      });
+    await (await boot()).coordinator.emit(createIntent);
+    expect(reports.map(unrestoredNotice)).toEqual([undefined]);
+    // What a later release leaves behind: the same store stamped with its higher schema version.
+    await store.exec("UPDATE statebloom_meta SET value = '2' WHERE key = 'schema_version';");
+
+    const error: unknown = await boot().catch((e) => e);
+    expect(error).toBeInstanceOf(SchemaDowngradeError);
+    expect(bootFailureNotice(error)).toMatch(/newer version/);
+    expect(server.head(B1)).toBeUndefined(); // the refused boot sent nothing
+    const kept = await store.query<{ id: string }>('SELECT id::text AS id FROM intents');
+    expect(kept.rows.map((row) => row.id)).toEqual([createIntent.id]);
   });
 });

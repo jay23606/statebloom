@@ -10,6 +10,8 @@ import { bootCoordinator, wipeStore } from '../intent/bindings.js';
 import type { WritePathCoordinator } from '../intent/coordinator.js';
 import { loadIntents } from '../intent/store.js';
 import type { StoreCore, StoreEvent, StoreRequest } from '../protocol.js';
+import { SchemaDowngradeError } from '../schema-downgrade.js';
+import { readSchemaVersion } from '../schema-loader.js';
 import { StoreOwnerError } from '../store-owner.js';
 import { createFollower } from './follower.js';
 import { createLeader } from './leader.js';
@@ -266,7 +268,10 @@ CREATE TABLE notes (
   version: 1,
 };
 
-function storeCore(engine: PgliteEngine, handled: string[], sent: string[]) {
+// The same schema as a later release of the application ships it.
+const NEWER_SCHEMA = { ...SCHEMA, version: 2 };
+
+function storeCore(engine: PgliteEngine, handled: string[], sent: string[], schema = SCHEMA) {
   return (emit: (event: StoreEvent) => void): StoreCore => {
     let coordinator: WritePathCoordinator<{ title: string }> | undefined;
     return {
@@ -276,7 +281,7 @@ function storeCore(engine: PgliteEngine, handled: string[], sent: string[]) {
           try {
             coordinator = await bootCoordinator<{ title: string }>({
               engine,
-              schema: SCHEMA,
+              schema,
               // Records each write sent, and never answers, so a sent write stays visible here.
               submit: {
                 submit: (intent) => {
@@ -290,7 +295,9 @@ function storeCore(engine: PgliteEngine, handled: string[], sent: string[]) {
             });
             emit(READY);
           } catch (error) {
-            if (!(error instanceof StoreOwnerError)) throw error;
+            if (!(error instanceof StoreOwnerError || error instanceof SchemaDowngradeError)) {
+              throw error;
+            }
             emit({ kind: 'error', message: error.message, context: { failure: error.failure } });
           }
         } else if (req.kind === 'emit' && coordinator) {
@@ -300,7 +307,7 @@ function storeCore(engine: PgliteEngine, handled: string[], sent: string[]) {
             entityId: asEntityId(req.spec.entityId),
           });
         } else if (req.kind === 'wipe' && coordinator) {
-          await wipeStore({ coordinator, engine, schema: SCHEMA, workspaceId: WS });
+          await wipeStore({ coordinator, engine, schema, workspaceId: WS });
           emit({ kind: 'closed' });
         } else if (req.kind === 'dispose') {
           emit({ kind: 'closed' }); // the engine is shared by every tab here, so it stays open
@@ -328,7 +335,8 @@ describe('createMultiTabRuntime with tabs of different users', () => {
     return {
       engine: shared,
       sent,
-      open(clientId: string, channel: ChannelLike = bus.open()) {
+      /** Opens a tab whose store core boots `schema`: the bundle that tab runs. */
+      open(clientId: string, channel: ChannelLike = bus.open(), schema = SCHEMA) {
         const events: StoreEvent[] = [];
         const handled: string[] = [];
         // The tab's worker as `createStore` sees it: requests go to the runtime, events come back.
@@ -340,7 +348,7 @@ describe('createMultiTabRuntime with tabs of different users', () => {
         const runtime: MultiTabRuntime = createMultiTabRuntime({
           channel,
           clientId,
-          createCore: storeCore(shared, handled, sent),
+          createCore: storeCore(shared, handled, sent, schema),
           dataDir: 'idb://notes',
           emitToTab: (e) => {
             events.push(e);
@@ -426,6 +434,68 @@ describe('createMultiTabRuntime with tabs of different users', () => {
       'c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91',
     ]);
     await a2.runtime.dispose();
+  });
+
+  it('an old-bundle tab promoted first is refused for the downgrade, steps down, and a newer tab leads', async () => {
+    const t = await tabs();
+    const newer = t.open('tab-new', undefined, NEWER_SCHEMA);
+    newer.runtime.handleTabRequest(bootAs('user-a'));
+    await waitFor(() => newer.events.some((e) => e.kind === 'ready'));
+    newer.runtime.handleTabRequest(emitNote('c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91'));
+    await waitFor(() => newer.handled.includes('emit'));
+    newer.channel.close(); // the leader goes silent before the old tab's boot reaches it
+
+    const old = t.open('tab-old');
+    const schedule = (fn: () => void): void => fn();
+    const watchdog = { startTimer: () => () => {} };
+    const base = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const oldBoot = createStore({ ...base, worker: old.worker }).catch((e: unknown) => e);
+    const newer2 = t.open('tab-new2', undefined, NEWER_SCHEMA);
+    newer2.runtime.handleTabRequest(bootAs('user-a'));
+    await waitFor(() => false, 3);
+
+    await newer.runtime.dispose(); // frees the lock: the old tab is next in line, then the newer one
+    expect(await oldBoot).toBeInstanceOf(SchemaDowngradeError);
+    await waitFor(() => newer2.isLeader());
+    await waitFor(() => newer2.events.some((e) => e.kind === 'ready'));
+    error.mockRestore();
+
+    expect(old.events.filter((e) => e.kind === 'ready')).toEqual([]);
+    await waitFor(() => old.handled.includes('dispose'));
+    expect(old.handled).toEqual(['boot', 'dispose']);
+    expect(newer2.events.filter((e) => e.kind === 'error')).toEqual([]);
+    expect(newer2.handled).toEqual(['boot']);
+    // The refused boot dropped nothing: the store is at the newer version with its unsent write.
+    expect(await readSchemaVersion(t.engine)).toBe(2);
+    expect((await loadIntents(t.engine, WS)).map((it) => it.id)).toEqual([
+      'c0a8012e-7f3d-4b21-9e55-0d6f2a4b8c91',
+    ]);
+    await newer2.runtime.dispose();
+  });
+
+  it('with every tab on an old bundle, each is refused for the downgrade and none is left waiting', async () => {
+    const t = await tabs();
+    const newer = t.open('tab-new', undefined, NEWER_SCHEMA);
+    newer.runtime.handleTabRequest(bootAs('user-a'));
+    await waitFor(() => newer.events.some((e) => e.kind === 'ready'));
+    await newer.runtime.dispose();
+
+    const schedule = (fn: () => void): void => fn();
+    const watchdog = { startTimer: () => () => {} };
+    const base = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const olds = [t.open('tab-old1'), t.open('tab-old2')];
+    const boots = olds.map((tab) =>
+      createStore({ ...base, worker: tab.worker }).catch((e: unknown) => e)
+    );
+    for (const boot of boots) expect(await boot).toBeInstanceOf(SchemaDowngradeError);
+    error.mockRestore();
+
+    // Each refused tab stops serving: its core is disposed once the refused boot has returned.
+    await waitFor(() => olds.every((tab) => tab.handled.includes('dispose')));
+    for (const tab of olds) expect(tab.handled).toEqual(['boot', 'dispose']);
+    expect(await readSchemaVersion(t.engine)).toBe(2);
   });
 
   it('a wipe from a follower is not skipped, closes the other tab and lets the next user in', async () => {
