@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
-// a11y coverage for the generic Spinner primitive. A spinner's whole a11y contract is the
-// `role="status"` live-region announcement plus an accessible name; this asserts both are always
-// present.
+// a11y coverage for the generic Spinner primitive. A spinner's whole a11y contract is a
+// `role="status"` live region whose content is its label: a live region announces content, not an
+// `aria-label` on an empty node, so the label is hidden text inside the node (#49).
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from '@statebloom/view';
 import { spinner, spinnerClass } from './spinner.js';
@@ -20,15 +20,19 @@ afterEach(() => {
 });
 
 describe('spinner — semantics', () => {
-  it('renders role="status" with a default accessible name', () => {
+  it('renders role="status" holding the default label as visually hidden text', () => {
     const el = mount(spinner());
     expect(el.getAttribute('role')).toBe('status');
-    expect(el.getAttribute('aria-label')).toBe('Loading');
+    expect(el.textContent?.trim()).toBe('Loading');
+    const text = el.querySelector('span');
+    expect(text?.className).toContain('sr-only');
+    // The name lives in the content, so there is no second, competing `aria-label`.
+    expect(el.hasAttribute('aria-label')).toBe(false);
   });
 
   it('accepts a caller-supplied (i18n-ready) label', () => {
     const el = mount(spinner({ label: 'Loading portfolios...' }));
-    expect(el.getAttribute('aria-label')).toBe('Loading portfolios...');
+    expect(el.textContent?.trim()).toBe('Loading portfolios...');
   });
 
   it('applies data-testid passthrough, and omits it when absent', () => {

@@ -182,6 +182,83 @@ describe('ComboboxElement a11y', () => {
     expect(input.hasAttribute('aria-activedescendant')).toBe(false);
   });
 
+  describe('result count live region (#49)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const status = (el: ComboboxElement): HTMLElement => {
+      const node = el.querySelector<HTMLElement>('[data-combobox-status]');
+      if (!node) throw new Error('status region not rendered');
+      return node;
+    };
+    const typeText = (input: HTMLInputElement, value: string): void => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    it('renders a polite status region before anything is typed, empty, and names the listbox', () => {
+      const { el, input } = mount();
+      expect(status(el).getAttribute('role')).toBe('status');
+      expect(status(el).getAttribute('aria-live')).toBe('polite');
+      expect(status(el).className).toContain('sr-only');
+      expect(status(el).textContent?.trim()).toBe('');
+      key(input, 'ArrowDown');
+      expect(listbox(el)!.getAttribute('aria-label')).toBe('Assignee');
+    });
+
+    it('speaks the count once after typing pauses, not on every keystroke', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      typeText(input, 'a');
+      typeText(input, 'al');
+      typeText(input, 'ala');
+      vi.advanceTimersByTime(300);
+      expect(status(el).textContent?.trim()).toBe('');
+      vi.advanceTimersByTime(200);
+      expect(status(el).textContent?.trim()).toBe('1 result');
+    });
+
+    it('speaks the count when the list opens from the keyboard', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      key(input, 'ArrowDown');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('3 results');
+    });
+
+    it('speaks the no-match label for zero, and honours resultsLabel', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount({ noMatchLabel: 'Nobody here' });
+      typeText(input, 'zzz');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('Nobody here');
+    });
+
+    it('uses resultsLabel for the copy', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount({ resultsLabel: (n) => `${n} Treffer` });
+      typeText(input, 'gr');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('1 Treffer');
+    });
+
+    it('clears when the list closes and does not speak a stale count afterwards', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { el, input } = mount();
+      typeText(input, 'gr');
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('1 result');
+      key(input, 'Escape');
+      expect(status(el).textContent?.trim()).toBe('');
+
+      typeText(input, 'gr');
+      key(input, 'Escape'); // closed before the debounce fires
+      vi.advanceTimersByTime(500);
+      expect(status(el).textContent?.trim()).toBe('');
+    });
+  });
+
   it('shows a no-match row when nothing matches', () => {
     const { el, input } = mount({ noMatchLabel: 'Nobody here' });
     input.value = 'zzz';

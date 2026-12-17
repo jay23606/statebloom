@@ -760,6 +760,12 @@ is empty.
 `textEntry: true`, `config.id` lands on the **start** field (the control an error-summary anchor
 should focus). Form naming belongs to the picker itself; see the next section.
 
+**A committed range is announced.** Every route that commits a range (two calendar clicks, a preset,
+typed entry) speaks "Selected range: Saturday, June 20, 2026 to Wednesday, June 24, 2026" through
+the shared announcer, because the dialog's own live region leaves the page when the dialog closes.
+Pass `rangeSelectedMessage: (start, end) => string` for another language or wording; it receives the
+endpoints already formatted for `locale`.
+
 ## `date-picker` and `slider`: native form participation
 
 Both elements are form-associated (`static formAssociated = true`): the host element submits the

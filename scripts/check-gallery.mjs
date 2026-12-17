@@ -435,6 +435,25 @@ const inPage = {
         // `checkVisibility()` is true for an element whose own content is skipped (a collapsed
         // accordion panel is `hidden="until-found"`, `content-visibility: hidden`).
         if (el.closest('[hidden]')) continue;
+        // Visually hidden text (`sr-only`: an absolute 1px box clipped to nothing) is there for
+        // assistive technology and is never seen, so it can neither be cut off nor overlap anything.
+        // Under 2px rather than 1px: inside a rotating spinner the 1px box's bounding box is 1.41px.
+        let hiddenBox = false;
+        for (let box = el; box && box !== section.parentElement; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (
+            style.position !== 'absolute' ||
+            (style.clipPath === 'none' && style.clip === 'auto')
+          ) {
+            continue;
+          }
+          const size = box.getBoundingClientRect();
+          if (size.width < 2 && size.height < 2) {
+            hiddenBox = true;
+            break;
+          }
+        }
+        if (hiddenBox) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);

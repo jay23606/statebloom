@@ -859,6 +859,13 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 A `multiple` select keeps the list open on Enter and Space, and Tab and Alt + Arrow Up only close it:
 leaving the control never adds or removes a value.
 
+The combobox and the command palette each have a visually hidden `role="status"` region that speaks
+the match count, and the combobox's listbox is named by its `label`. The combobox waits 400 ms after
+the last keystroke (or after the list opens) before it speaks, so typing a word is one announcement;
+the command palette speaks on every change, and a host that wants a pause debounces its own
+`onQueryChange`. Set `resultsLabel` on either configuration to change the wording. A combobox says
+"No matches" (or its `noMatchLabel`) for zero results.
+
 ## Grid column layout needs no stylesheet
 
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header

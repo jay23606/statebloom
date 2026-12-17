@@ -52,6 +52,9 @@ export interface ComboboxConfiguration {
   readonly onChange?: (value: string) => void;
   readonly options: readonly ComboboxOption[];
   readonly placeholder?: string;
+  /** Live-region copy for the match count, spoken a moment after the user stops typing or the list
+   * opens. Default: `No matches` (or `noMatchLabel`) for zero, otherwise `1 result` / `N results`. */
+  readonly resultsLabel?: (count: number) => string;
   readonly testId?: string;
   /** The currently-selected option value (controlled). */
   readonly value?: string;
@@ -86,6 +89,10 @@ const optionBase =
 //   [9] `aria-autocomplete="list"` (manual selection) is deliberate. Typing filters and highlights the
 //       first match but never auto-commits until the user explicitly selects.
 
+/** How long the match count waits after the last keystroke or open before it is spoken, so typing
+ * `berlin` is one announcement and not six. */
+const RESULTS_ANNOUNCE_DELAY_MS = 400;
+
 let comboboxSeq = 0;
 
 /** The combobox element: a text input filtering a listbox of `ComboboxConfiguration.options`, which
@@ -99,6 +106,9 @@ export class ComboboxElement extends HTMLElementBase {
   /** Index into the *filtered* option list; -1 when nothing is active. */
   #activeIndex = -1;
   #value = '';
+  /** The text of the live region: empty until the debounce settles, and again once the list closes. */
+  #status = '';
+  #statusTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly #anchor = new AnchorController(null, {
     floating: () => this.querySelector<HTMLElement>('[data-combobox-listbox]'),
@@ -144,9 +154,35 @@ export class ComboboxElement extends HTMLElementBase {
     // could no longer be dismissed by an outside press. `connectedCallback` re-renders closed.
     this.#open = false;
     this.#activeIndex = -1;
+    this.#cancelStatus();
     this.#disposeOutside?.();
     this.#disposeOutside = null;
     this.#anchor.stop();
+  }
+
+  /** Speak the match count once the user pauses: the live region is always in the DOM, and only its
+   * text changes, which is what a screen reader announces (SC 4.1.3). Reset on every call so a burst
+   * of keystrokes is one announcement of the final count. */
+  #scheduleStatus(): void {
+    this.#cancelStatus();
+    this.#statusTimer = setTimeout(() => {
+      this.#statusTimer = null;
+      const config = this.#config;
+      if (!config || !this.#open) return;
+      const count = this.#filtered().length;
+      this.#status =
+        config.resultsLabel?.(count) ??
+        (count === 0
+          ? (config.noMatchLabel ?? 'No matches')
+          : `${count} ${count === 1 ? 'result' : 'results'}`);
+      this.#renderView();
+    }, RESULTS_ANNOUNCE_DELAY_MS);
+  }
+
+  #cancelStatus(): void {
+    if (this.#statusTimer !== null) clearTimeout(this.#statusTimer);
+    this.#statusTimer = null;
+    this.#status = '';
   }
 
   /** Options whose label contains the current query (case-insensitive). An empty query shows all. */
@@ -168,6 +204,7 @@ export class ComboboxElement extends HTMLElementBase {
       );
       // Subscribe positioning once per closed→open transition, not on every highlight move.
       this.#activeIndex = activeIndex;
+      this.#scheduleStatus();
       this.#renderView();
       // Out of flow before the first measurement, with no stylesheet needed: measured in flow, the
       // listbox is as wide as its container and the first placement is computed from that width.
@@ -199,6 +236,7 @@ export class ComboboxElement extends HTMLElementBase {
     if (!this.#open) return;
     this.#open = false;
     this.#activeIndex = -1;
+    this.#cancelStatus();
     this.#disposeOutside?.();
     this.#disposeOutside = null;
     this.#anchor.stop();
@@ -241,6 +279,7 @@ export class ComboboxElement extends HTMLElementBase {
     // Typing (re)opens the list; highlight the first match, or nothing when there are none.
     const hasMatches = this.#filtered().length > 0;
     this.#openList(hasMatches ? 0 : -1);
+    this.#scheduleStatus();
   };
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
@@ -323,6 +362,9 @@ export class ComboboxElement extends HTMLElementBase {
         @input=${this.#onInput}
         @keydown=${this.#onKeydown}
       />
+      <div aria-live="polite" class=${visuallyHiddenClass()} data-combobox-status role="status">
+        ${this.#status}
+      </div>
       ${
         config.name === undefined
           ? nothing
@@ -345,6 +387,7 @@ export class ComboboxElement extends HTMLElementBase {
             // `mousedown` (not `pointerdown`) because its default action is what moves focus, and
             // preventing it here doesn't interfere with touch-scrolling a long listbox.
             html`<ul
+              aria-label=${config.label}
               class=${listboxBase}
               data-combobox-listbox
               data-state="open"
