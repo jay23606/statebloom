@@ -48,28 +48,36 @@ export function moveActiveColumn<Row>(s: VListState<Row>, step: -1 | 1): boolean
   return true;
 }
 
-/** Close the editor and return focus to the grid so roving navigation resumes. */
-export function endEdit<Row>(s: VListState<Row>): void {
+/**
+ * Close the editor. With `refocus` (the default) focus returns to the grid so roving navigation
+ * resumes; the editor's blur passes false when focus is already moving to another element (Tab, or
+ * a click on another control), which must keep it.
+ */
+export function endEdit<Row>(s: VListState<Row>, refocus = true): void {
   if (s.editing.peek() === null) return;
   s.editDraft = null;
   s.editing.set(null);
-  s.container.focus();
+  if (refocus) s.container.focus();
 }
 
 export function cancelEdit<Row>(s: VListState<Row>): void {
   endEdit(s);
 }
 
-/** Commit `value` for an edited cell; emits onEditCommit only when the value actually changed. */
+/**
+ * Commit `value` for an edited cell; emits onEditCommit only when the value actually changed.
+ * `refocus` is passed to {@link endEdit}.
+ */
 export function commitEdit<Row>(
   s: VListState<Row>,
   rank: number,
   row: Row,
   col: Column<Row>,
-  value: string
+  value: string,
+  refocus = true
 ): void {
   const changed = col.edit ? col.edit.value(row) !== value : false;
-  endEdit(s);
+  endEdit(s, refocus);
   if (changed) s.options.onEditCommit?.({ columnKey: col.key, rank, row, value });
 }
 

@@ -805,6 +805,15 @@ an id and the `data-active-cell` attribute for styling, and Up/Down keep the sam
 with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
 on the handle opens a given column's editor.
 
+The grid leaves other keys alone. A key from a focused element inside a row (a field, button or
+link in a cell, or a control with a `role` or `tabindex` such as `sb-toggle`) belongs to that
+element, as does a key an earlier handler already called `preventDefault()` on. Alt chords and every
+Ctrl/Cmd chord other than the ones in the table (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
+Left/Right, any chord with Shift) go to the browser and the system. Focus entering the grid sets
+`aria-activedescendant` to the cursor row and announces it. The inline editor is labelled with its
+column's `header`, else its `key`. Enter and Escape in the editor return focus to the grid; Tab or a
+click on another control commits the edit and leaves focus where it went.
+
 ## Grid column layout needs no stylesheet
 
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header

@@ -56,7 +56,11 @@ function editorTemplate<Row>(
   };
   const onBlur = (e: FocusEvent): void => {
     if (!isActiveEdit()) return;
-    commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value);
+    // Focus leaving for another element (Tab, or a click on another control) commits and lets it
+    // go there; only a blur to nowhere, or to the grid itself, hands focus back to the grid.
+    const to = e.relatedTarget;
+    const refocus = to === null || to === s.container;
+    commitEdit(s, rank, row, c, (e.target as HTMLSelectElement).value, refocus);
   };
   const onEditorKeydown = (e: KeyboardEvent): void => {
     // The editor owns its keys; stop them reaching the grid (no roving/selection while editing).
@@ -75,7 +79,13 @@ function editorTemplate<Row>(
     ${styleProperties(CELL_STYLE)}
     aria-readonly="false"
     aria-colindex=${colIndex + 1}
-    ><select class="cell-editor" .value=${current} @blur=${onBlur} @keydown=${onEditorKeydown}>
+    ><select
+      class="cell-editor"
+      aria-label=${c.header ?? c.key}
+      .value=${current}
+      @blur=${onBlur}
+      @keydown=${onEditorKeydown}
+    >
       ${editor.options.map(
         (o) => html`<option value=${o.value} ?selected=${o.value === current}>${o.label}</option>`
       )}

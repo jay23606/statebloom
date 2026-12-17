@@ -264,3 +264,123 @@ describe('VirtualList keyboard: active cell among editable columns', () => {
     expect(activeDescendant()).toBe(container.querySelector('[data-rowindex="1"]'));
   });
 });
+
+describe('VirtualList keyboard: keys the grid does not own', () => {
+  /** A cell holding a custom-element control with a role and a tabindex, like `sb-toggle`. */
+  const toggleColumns: Column<Row>[] = [
+    { key: 'title', cell: (r) => r.title },
+    {
+      key: 'done',
+      cell: () => {
+        const toggle = document.createElement('x-cell-toggle');
+        toggle.setAttribute('role', 'switch');
+        toggle.tabIndex = 0;
+        return toggle;
+      },
+    },
+  ];
+
+  it('leaves Space, Enter and arrows on a role/tabindex control in a cell to that control', () => {
+    const onActivate = vi.fn();
+    const onSelectionChange = vi.fn();
+    const list = mount({ columns: toggleColumns, onActivate, onSelectionChange });
+    list.apply(reset(mkRows(4)));
+    list.selectIndex(1);
+    const toggle = container.querySelector('[data-rowindex="1"] x-cell-toggle');
+    if (!toggle) throw new Error('no cell control rendered');
+    for (const k of [' ', 'Enter', 'ArrowDown', 'End']) {
+      const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+      toggle.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(list.selectedRank).toBe(1);
+  });
+
+  it('ignores a key a handler before it already prevented', () => {
+    const list = mount();
+    list.apply(reset(mkRows(4)));
+    const takeKey = (e: Event): void => e.preventDefault();
+    document.addEventListener('keydown', takeKey, { capture: true });
+    try {
+      key('ArrowDown');
+      key(' ');
+    } finally {
+      document.removeEventListener('keydown', takeKey, { capture: true });
+    }
+    expect(list.selectedRank).toBe(0);
+    expect(list.selectedRanks).toEqual([]);
+  });
+
+  it.each([
+    ['ArrowDown', { altKey: true }],
+    ['ArrowUp', { altKey: true }],
+    ['PageDown', { ctrlKey: true }],
+    ['PageUp', { ctrlKey: true }],
+    ['ArrowLeft', { metaKey: true }],
+    ['Home', { ctrlKey: true }],
+    ['End', { metaKey: true }],
+    ['Enter', { ctrlKey: true }],
+    ['Enter', { metaKey: true }],
+    ['F2', { ctrlKey: true }],
+    ['ArrowDown', { ctrlKey: true, shiftKey: true }],
+    ['a', { ctrlKey: true, shiftKey: true }],
+  ] as const)('leaves %s with %o to the browser', (k, mods) => {
+    const onActivate = vi.fn();
+    const list = mount({ columns: editableColumns, onActivate });
+    list.apply(reset(mkRows(20)));
+    list.selectIndex(5);
+    expect(key(k, mods).defaultPrevented).toBe(false);
+    expect(list.selectedRank).toBe(5);
+    expect(list.selectedRanks).toEqual([]);
+    expect(list.editing).toBeNull();
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('still takes the chords it maps: Ctrl/Cmd+A, Ctrl/Cmd+Space, Ctrl/Cmd+Arrow Up/Down', () => {
+    const list = mount();
+    list.apply(reset(mkRows(4)));
+    expect(key('ArrowDown', { metaKey: true }).defaultPrevented).toBe(true);
+    expect(key(' ', { metaKey: true }).defaultPrevented).toBe(true);
+    expect(key('a', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(list.selectedRanks).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('VirtualList: focus and the editor name', () => {
+  it('names and announces the cursor row when focus enters the grid', () => {
+    const list = mount({ announce: (rank, count) => `${rank + 1}/${count}` });
+    list.apply(reset(mkRows(4)));
+    expect(container.hasAttribute('aria-activedescendant')).toBe(false);
+    container.focus();
+    expect(activeDescendant()).toBe(container.querySelector('[data-rowindex="0"]'));
+    const live = container.nextElementSibling;
+    expect(live?.getAttribute('aria-live')).toBe('polite');
+    expect(live?.textContent).toBe('1/4');
+  });
+
+  it('names nothing when focus enters an empty grid', () => {
+    mount();
+    container.focus();
+    expect(container.hasAttribute('aria-activedescendant')).toBe(false);
+  });
+
+  it('labels the inline editor with its column header, else its key', () => {
+    const columns: Column<Row>[] = [
+      { key: 'status', header: 'Status', cell: (r) => r.status, edit: editor('status') },
+      { key: 'priority', cell: (r) => r.priority, edit: editor('priority') },
+    ];
+    const list = mount({ columns });
+    list.apply(reset(mkRows(2)));
+    list.beginEdit('status');
+    expect(container.querySelector('select.cell-editor')?.getAttribute('aria-label')).toBe(
+      'Status'
+    );
+    list.cancelEdit();
+    list.beginEdit('priority');
+    expect(container.querySelector('select.cell-editor')?.getAttribute('aria-label')).toBe(
+      'priority'
+    );
+  });
+});

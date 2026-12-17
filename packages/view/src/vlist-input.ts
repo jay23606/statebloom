@@ -12,35 +12,74 @@ import {
   selectRange,
   toggleSelection,
 } from './vlist-selection.js';
-import { rowAt, viewportHeight, type VListState } from './vlist-state.js';
+import { announce, rowAt, viewportHeight, type VListState } from './vlist-state.js';
 
 /** Editable controls a cell may render (`Column.cell` returns any lit-html result), plus the
  * grid's own inline `<select>` editor. */
 const ROW_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-/** Everything whose keys (Space, Enter, arrows, Ctrl+A) belong to the control, not the grid. */
-const ROW_CONTROL = `${ROW_FIELD}, button, a[href]`;
 
 /**
- * True when `e` comes from a control inside a row host. The container-level handlers would
- * otherwise treat it as a grid gesture: Space would toggle the row instead of typing a space, and a
- * click on the open editor would open the row's detail.
+ * True when a pointer press lands on a field inside a row host. The container-level handler would
+ * otherwise treat it as a grid gesture: a click on the open editor would open the row's detail.
  */
-function fromRowControl(e: Event, selector: string): boolean {
+function fromRowField(e: Event): boolean {
   const target = e.target as Element | null;
   if (target === null || target.nodeType !== Node.ELEMENT_NODE) return false;
   const host = target.closest('[data-rowindex]');
-  const control = target.closest(selector);
+  const control = target.closest(ROW_FIELD);
   return host !== null && control !== null && host.contains(control);
 }
 
+/**
+ * True when a key comes from an element inside a row host. A keydown targets the focused element,
+ * and the grid keeps focus on its own container, so a target inside a row is a control in a cell: a
+ * native field, button or link, an element with a `role` or `tabindex` (such as the `sb-toggle`,
+ * `sb-radio` or `sb-select-trigger` hosts), or a custom element whose shadow root holds the focus.
+ * Its keys (Space, Enter, arrows, Ctrl+A) belong to it: otherwise Space on a toggle in a cell would
+ * also toggle the row's selection.
+ */
+function fromRowControl(e: KeyboardEvent): boolean {
+  const target = e.target as Element | null;
+  if (target === null || target.nodeType !== Node.ELEMENT_NODE) return false;
+  const host = target.closest('[data-rowindex]');
+  return host !== null && host !== target;
+}
+
+/**
+ * The keys of the Ctrl/Cmd chords the grid maps: Ctrl/Cmd+A, Ctrl/Cmd+Space and Ctrl/Cmd+Arrow
+ * Up/Down. Every other chord (Ctrl+PageUp/PageDown, Cmd+Arrow Left/Right, Ctrl/Cmd+Enter, and any
+ * with Shift) is left to the browser and the operating system.
+ */
+const GRID_CHORD_KEYS: Readonly<Record<string, true>> = {
+  ' ': true,
+  a: true,
+  A: true,
+  ArrowUp: true,
+  ArrowDown: true,
+};
+
+/**
+ * Focus entering the grid names the cursor row (or its active cell) and announces it, so a screen
+ * reader hears where it is before the first arrow key.
+ */
+export function handleFocus<Row>(s: VListState<Row>, e: FocusEvent): void {
+  if (e.target !== s.container || s.count === 0) return;
+  announce(s, s.selected.peek());
+}
+
 export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
-  if (fromRowControl(e, ROW_CONTROL)) return;
+  // A handler before this one (a cell control, or the application) already took the key.
+  if (e.defaultPrevented) return;
+  if (fromRowControl(e)) return;
   // Keys on a header control (the sort button, or anything a consumer puts in `Column.header`)
   // stay with it; they are not row gestures.
   if ((e.target as Element | null)?.closest?.('[role="columnheader"]')) return;
   // While a cell editor is open it owns all keys (commit/cancel live on the <select>); the grid
   // stays inert so arrows/Space don't rove or select underneath the editor.
   if (s.editing.peek() !== null) return;
+  // Alt chords and the Ctrl/Cmd chords the grid does not map are browser and system shortcuts.
+  if (e.altKey) return;
+  if ((e.ctrlKey || e.metaKey) && (e.shiftKey || GRID_CHORD_KEYS[e.key] !== true)) return;
   // Budget: performance_budget.md's "Keypress / typing feedback" row (≤16/33/50ms) rather than
   // "Reorder / drag interaction" — this handler moves the roving cursor/selection from the
   // keyboard, not a pointer-drag reorder. Both rows share the same numbers, so the choice only
@@ -212,7 +251,7 @@ export function createPointerInput<Row>(s: VListState<Row>, container: HTMLEleme
     // row; only the primary button (0) does.
     if (e.button !== 0) return;
     // A press on a cell's field or the open inline editor belongs to that control.
-    if (fromRowControl(e, ROW_FIELD)) return;
+    if (fromRowField(e)) return;
     // A click must land on an actual pooled data row host to select/activate. `[data-rowindex]`
     // (not `[role="row"]`, which the header also carries) excludes the header and empty space below
     // the last row (or, on platforms with overlay-less scrollbars, the scrollbar itself), which
