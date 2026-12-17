@@ -289,7 +289,8 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   every field it wrote does not replace it), and no flush sends it until the user chooses: `retryUnanswered` sends it again with its attempts reset, `discardUnanswered` drops
   it and reverts its overlay. `acknowledgeReject` does not drop it. In a worker, the store handle's
   `retryUnanswered` and `discardUnanswered` send requests of those kinds, which the store core
-  passes to its coordinator. The unanswered state is kept in memory only: its row stays `pending`, so after a reload the
+  passes to its coordinator, and the handle's `subscribeSyncState` lists the write (see "Showing it
+  to the user"). The unanswered state is kept in memory only: its row stays `pending`, so after a reload the
   write is queued again, sent by the next flush, and listed again if it reaches the cap again
   (`intent/coordinator.test.ts`, suite "a write that keeps failing").
 - Between two queued local writes to one entity, a later write replaces an earlier one only when it
@@ -510,6 +511,35 @@ plain data and callbacks and do not import `@statebloom/local-first`; the write-
 the worker store handle and `createLocalStore` fit their `store` option as they are. The
 `@statebloom/ui` README, "`rejectNotice` and `syncStatus`", has the details.
 
+Both render from one read, the coordinator's `syncState()`: `pending`, the number of writes the
+server has not confirmed (queued or sent, unanswered ones included), `rejects` (`listRejects()`)
+and `retrying` (`listRetrying()`). The coordinator's `subscribeSyncState(listener)` calls the
+listener with the new state after each change, once per turn of the event loop, and not again for
+an equal state.
+
+On the worker tier the page holds the store handle, not the coordinator. The handle's
+`subscribeSyncState(listener)` delivers the same state: once the store core answers, then after
+each change, including the changes of a flush nobody asked for (the coordinator's own delayed
+retry). A listener added while another is subscribed receives the latest state at once, and the
+listeners of one handle share one subscription. `syncState()` reads it once, after the requests
+posted before it. In a follower tab the state comes from the leader's store core, and a new leader
+sends its own: an unanswered write is held in the old leader's memory only, so the new leader lists
+it as a write not confirmed yet, and sends it again. Delivery stops when the listener is
+unsubscribed and when the store closes (`destroy`, `wipe`, another tab's wipe), and a waiting
+`syncState()` then rejects (`client.sync-state.test.ts`).
+
+The store core answers these reads with `createSyncStateFeed` from
+`@statebloom/local-first/internal`:
+
+```ts
+// Once `bootCoordinator` has returned `coordinator`:
+const feed = createSyncStateFeed(coordinator, emit);
+// In `handle(req)`:
+if (req.kind === 'subscribeSyncState' || req.kind === 'unsubscribeSyncState') feed.handle(req);
+// On `dispose` and `wipe`, before the engine closes:
+feed.close();
+```
+
 - `rejectNotice` lists every write on `listRejects` (or a local store's `log.rejects`), in the
   application's words from `describe`; the `auditLabel` is not shown. Each has Retry and Discard
   buttons. For a refused write, Retry writes `reject.change` again through the application's
@@ -519,10 +549,10 @@ the worker store handle and `createLocalStore` fit their `store` option as they 
   one is resolved (`packages/ui/src/reject-notice.a11y.test.ts`, `reject-notice.browser.test.ts`).
 - `syncStatus` is one line: empty when every write is saved, otherwise the number of writes being
   saved, offline with the writes waiting, a retry in progress, or the writes not sent after the
-  retry cap. `syncStatusState` counts them from an intent log, `listRetrying` and `listRejects`. A
-  change into or out of offline, retrying or not sent is announced politely
-  (`packages/ui/src/sync-status.a11y.test.ts`). The application supplies `online`, since the package
-  does not detect connectivity.
+  retry cap. `syncStatusState` counts them from an intent log, `listRetrying` and `listRejects`, or
+  from a sync state (`syncStatusState({ online, ...state })`). A change into or out of offline,
+  retrying or not sent is announced politely (`packages/ui/src/sync-status.a11y.test.ts`). The
+  application supplies `online`, since the package does not detect connectivity.
 - `examples/react-kernel-demo` uses both over `createLocalStore`: a forced reject is listed as
   "Marking 'Write the docs' as done was not saved.", and Retry makes the write pending again.
 

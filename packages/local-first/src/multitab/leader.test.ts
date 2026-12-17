@@ -165,6 +165,54 @@ describe('createLeader sync acknowledgement routing', () => {
   });
 });
 
+// A `syncState` event follows a change in the coordinator, not a request, so it is routed by its
+// subscription id like a delta; a tab that leaves has its sync-state subscriptions ended in the core.
+describe('createLeader sync-state subscriptions', () => {
+  it('routes each state to the tab that subscribed, and ends the subscriptions of a tab that leaves', async () => {
+    let coreEmit: (event: StoreEvent) => void = () => {};
+    const handled: StoreRequest[] = [];
+    const createCore = (emit: (event: StoreEvent) => void): StoreCore => {
+      coreEmit = emit;
+      return {
+        handle: async (req) => {
+          handled.push(req);
+        },
+        dispose: async () => {},
+      };
+    };
+    const posted: ChannelMessage[] = [];
+    const ownTab: StoreEvent[] = [];
+    const leader = createLeader({
+      channel: { close() {}, onmessage: null, postMessage: (m) => posted.push(m) },
+      clientId: 'tab-a',
+      createCore,
+      emitToTab: (e) => ownTab.push(e),
+    });
+    const subscribe: StoreRequest = { kind: 'subscribeSyncState', subscriptionId: 'sub-1' };
+    leader.onChannelMessage({ clientId: 'tab-b', req: subscribe, type: 'req' });
+    leader.handleTabRequest(subscribe);
+    await waitFor(() => handled.length === 2);
+
+    // Emitted after both requests were handled, while the leader's own is the last one in flight.
+    const state = { pending: 1, rejects: [], retrying: [] };
+    for (const req of handled) {
+      if (req.kind === 'subscribeSyncState') {
+        coreEmit({ kind: 'syncState', state, subscriptionId: req.subscriptionId });
+      }
+    }
+
+    const toTab = { kind: 'syncState', state, subscriptionId: 'sub-1' };
+    expect(posted.filter((m) => m.type === 'event')).toEqual([
+      { clientId: 'tab-b', event: toTab, type: 'event' },
+    ]);
+    expect(ownTab).toEqual([toTab]);
+
+    leader.onChannelMessage({ clientId: 'tab-b', type: 'gone' });
+    await waitFor(() => handled.length === 3);
+    expect(handled[2]).toEqual({ kind: 'unsubscribeSyncState', subscriptionId: 'tab-b sub-1' });
+  });
+});
+
 describe('createLeader emit acknowledgement', () => {
   it('acks a follower emit only once its core has handled it, and never its own', async () => {
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();

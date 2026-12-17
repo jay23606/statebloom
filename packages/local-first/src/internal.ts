@@ -41,6 +41,8 @@ export { buildInspectionSnapshot, type SubscriptionInfo } from './inspect.js';
 export type { StoreCore, StoreEvent, StoreRequest, TraceCarrier } from './protocol.js';
 // The `context.failure` a store core reports a failed `wipe` with.
 export { WIPE_FAILURE } from './store-owner.js';
+// The store core's answers to a tab's sync-state read (`StoreHandle.subscribeSyncState`).
+export { createSyncStateFeed, type SyncStateFeed, type SyncStateSource } from './sync-state.js';
 
 // Boundary tracing for a composition root: wrap the store core's factory so every request is a span
 // under the context it carries, opened when the core begins the request (`BeginRequest`), and

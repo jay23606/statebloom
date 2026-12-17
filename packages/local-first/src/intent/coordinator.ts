@@ -77,6 +77,19 @@ export interface SurfacedReject<V> extends IntentReject<V> {
 }
 
 /**
+ * Where the writes made on this device stand, as {@link WritePathCoordinator.syncState} returns it:
+ * enough for a notice of the writes that did not go through and a one-line sync status.
+ */
+export interface SyncState<V> {
+  /** The writes the server has not confirmed yet: `queued` or `pending` intents, unanswered ones included. */
+  readonly pending: number;
+  /** {@link WritePathCoordinator.listRejects}. */
+  readonly rejects: ReadonlyArray<SurfacedReject<V>>;
+  /** {@link WritePathCoordinator.listRetrying}. */
+  readonly retrying: ReadonlyArray<IntentRetrying<V>>;
+}
+
+/**
  * How many failed attempts at one intent the coordinator makes before it surfaces the intent as
  * unanswered: `retry` verdicts, and submits that threw while the server answered other writes.
  */
@@ -223,6 +236,16 @@ export interface WritePathCoordinator<V extends object> {
   retryUnanswered(intentId: IntentId): void;
   /** The current reconciliation state (for inspection/tests). */
   snapshot(): IntentLog<V>;
+  /**
+   * Call `listener` with the new {@link syncState} each time it changes: a write is made, sent,
+   * answered, retried, surfaced, acknowledged, discarded or evicted. Changes made in one turn of the
+   * event loop are told once, in a microtask, and a state equal to the last one told is not told
+   * again. The listener is not called with the state at subscription: read {@link syncState} for
+   * that. Returns the function that stops it.
+   */
+  subscribeSyncState(listener: (state: SyncState<V>) => void): () => void;
+  /** The writes not confirmed yet, {@link listRejects} and {@link listRetrying}, read together. */
+  syncState(): SyncState<V>;
 }
 
 export interface CoordinatorOptions<V extends object> {
@@ -354,6 +377,29 @@ export function createWritePathCoordinator<V extends object>(
       spanOptions(tracing, parent, queued?.queuedAt)
     );
   }
+  // `subscribeSyncState` listeners, whether a microtask is already due to tell them, and the state
+  // they were last told (or read when the first of them subscribed), so an equal one is not told.
+  const syncStateListeners = new Set<(state: SyncState<V>) => void>();
+  let syncStateDue = false;
+  let toldSyncState: SyncState<V> | undefined;
+  function syncStateChanged(): void {
+    if (syncStateListeners.size === 0 || syncStateDue) return;
+    syncStateDue = true;
+    queueMicrotask(() => {
+      syncStateDue = false;
+      if (syncStateListeners.size === 0) return;
+      const state = coordinator.syncState();
+      if (toldSyncState !== undefined && sameSyncState(toldSyncState, state)) return;
+      toldSyncState = state;
+      for (const listener of [...syncStateListeners]) listener(state);
+    });
+  }
+  // After a transition that may have changed the intents' statuses: sample the backlog and tell
+  // the sync-state listeners.
+  function transitioned(): void {
+    sampleQueued();
+    syncStateChanged();
+  }
   // The last `intent`/`queued` gauge sample: a sample is recorded only when the count changes.
   let queuedSampled = 0;
   // Samples the backlog after a transition that may have changed it; a scan of the log, so only
@@ -425,7 +471,7 @@ export function createWritePathCoordinator<V extends object>(
     if (entries.length === 0) return;
     const before = log.intents;
     log = syncBaseInto(log, writableBase(), entries);
-    sampleQueued();
+    transitioned();
     const survivingIds = new Set(log.intents.map((it) => it.id));
     const collected = before.filter((it) => !survivingIds.has(it.id)).map((it) => it.id);
     forgetIntents(collected);
@@ -506,6 +552,7 @@ export function createWritePathCoordinator<V extends object>(
       change: it.change,
       auditLabel: it.auditLabel,
     };
+    syncStateChanged();
     if (attempt >= retryAttemptCap) {
       retrying.delete(it.id);
       unanswered.set(it.id, { ...record, reason: 'unanswered' });
@@ -582,7 +629,7 @@ export function createWritePathCoordinator<V extends object>(
       // in this stale snapshot is gone too.
       const generation = evictionGeneration;
       log = submit(log, it.id);
-      sampleQueued();
+      transitioned();
       heldWrites.delete(it.id);
       try {
         // On the emit chain: a failed emit that just requeued this intent in memory may
@@ -594,7 +641,7 @@ export function createWritePathCoordinator<V extends object>(
         // entity behind it. The port never saw it, so it is not marked sent. Rethrown, so the
         // caller still sees the persistence failure.
         log = unsubmit(log, it.id);
-        sampleQueued();
+        transitioned();
         throw error;
       }
       if (evictionGeneration !== generation) return;
@@ -620,7 +667,7 @@ export function createWritePathCoordinator<V extends object>(
         // once the flush knows whether the server answered anything.
         log = requeue(log, it.id);
         requeued(it.id);
-        sampleQueued();
+        transitioned();
         // Reported, not swallowed: the coordinator cannot tell offline from a port that
         // throws for this intent every time, so it hands the adopter the error to tell apart.
         options.onSubmitError?.(it.id, error);
@@ -641,7 +688,7 @@ export function createWritePathCoordinator<V extends object>(
         // goes on with the other entities' writes.
         log = applyServerResult(log, it.id, result);
         requeued(it.id);
-        sampleQueued();
+        transitioned();
         countFailedAttempt(it, result.retryAfterMs);
         continue;
       }
@@ -650,7 +697,7 @@ export function createWritePathCoordinator<V extends object>(
       retrying.delete(it.id);
       const before = log;
       log = applyServerResult(log, it.id, result);
-      sampleQueued();
+      transitioned();
       // The persistence awaits below yield to overlapping flushes, which settle other intents in
       // the live `log`; the stranded-status loop must only see this settle's transitions.
       const applied = log;
@@ -754,11 +801,32 @@ export function createWritePathCoordinator<V extends object>(
       log = acknowledgeReject(log, intentId);
       // Same shape as resolveConflict: only when the pure ack actually removed a reject is the
       // durable rejected row deleted, so it does not rehydrate on boot and a redundant ack issues no DELETE.
-      if (log !== before) await persistence.remove([intentId]);
+      if (log === before) return;
+      syncStateChanged();
+      await persistence.remove([intentId]);
     },
 
     retryUnanswered(intentId) {
-      if (forgetUnanswered(intentId)) retryAttempts.delete(intentId);
+      if (!forgetUnanswered(intentId)) return;
+      retryAttempts.delete(intentId);
+      syncStateChanged();
+    },
+
+    syncState() {
+      let pending = 0;
+      for (const it of log.intents) {
+        if (it.status === 'queued' || it.status === 'pending') pending += 1;
+      }
+      return { pending, rejects: coordinator.listRejects(), retrying: coordinator.listRetrying() };
+    },
+
+    subscribeSyncState(listener) {
+      if (syncStateListeners.size === 0) toldSyncState = coordinator.syncState();
+      syncStateListeners.add(listener);
+      return () => {
+        syncStateListeners.delete(listener);
+        if (syncStateListeners.size === 0) toldSyncState = undefined;
+      };
     },
 
     async discardUnanswered(intentId) {
@@ -771,7 +839,7 @@ export function createWritePathCoordinator<V extends object>(
         conflicts: log.conflicts,
         rejects: log.rejects,
       };
-      sampleQueued();
+      transitioned();
       await persistence.remove([intentId]);
     },
 
@@ -793,7 +861,7 @@ export function createWritePathCoordinator<V extends object>(
       );
       const superseded = log.intents.filter((it) => supersededIds.has(it.id));
       log = createIntent(log, spec);
-      sampleQueued();
+      transitioned();
       // Captured here, in the same synchronous turn as `createIntent`: an `emit` that appends while
       // this one's persistence is parked must not change which intent this call inserts.
       const created = log.intents.at(-1);
@@ -824,7 +892,7 @@ export function createWritePathCoordinator<V extends object>(
             // the next emit's durable half runs behind this one.
             const before = log;
             log = rollbackEmit(log, created.id, supersededIds);
-            sampleQueued();
+            transitioned();
             intentTraces.delete(created.id);
             const restored = superseded.filter(
               (it) => before.intents.find((prior) => prior.id === it.id)?.status === 'superseded'
@@ -872,7 +940,7 @@ export function createWritePathCoordinator<V extends object>(
         conflicts: log.conflicts.filter((conflict) => !evicted.has(conflict.entityId)),
         rejects: log.rejects.filter((reject) => !evicted.has(reject.entityId)),
       };
-      sampleQueued();
+      transitioned();
       for (const id of dropped) {
         retryAttempts.delete(id);
         intentTraces.delete(id);
@@ -891,7 +959,7 @@ export function createWritePathCoordinator<V extends object>(
       // through eviction would leave the revoked workspace's content readable in memory. Eviction
       // is decoupled from store teardown, so it cannot rely on teardown to collect it.
       log = { base: new Map(), intents: [], conflicts: [], rejects: [] };
-      sampleQueued();
+      transitioned();
       retryAttempts.clear();
       intentTraces.clear();
       retrying.clear();
@@ -924,6 +992,24 @@ export function createWritePathCoordinator<V extends object>(
  */
 export function removeSyncedRows(coordinator: object): void {
   syncedRowRemovers.get(coordinator)?.();
+}
+
+// Whether two sync states list the same writes. A listed write's fields never change while it stays
+// listed, except a retried write's `attempt`, so ids, reasons and attempts are enough.
+function sameSyncState<V>(a: SyncState<V>, b: SyncState<V>): boolean {
+  return (
+    a.pending === b.pending &&
+    a.rejects.length === b.rejects.length &&
+    a.rejects.every(
+      (reject, i) =>
+        reject.intentId === b.rejects[i]?.intentId && reject.reason === b.rejects[i]?.reason
+    ) &&
+    a.retrying.length === b.retrying.length &&
+    a.retrying.every(
+      (entry, i) =>
+        entry.intentId === b.retrying[i]?.intentId && entry.attempt === b.retrying[i]?.attempt
+    )
+  );
 }
 
 /**

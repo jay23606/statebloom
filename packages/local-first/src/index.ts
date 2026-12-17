@@ -143,6 +143,7 @@ export {
   type IntentSubmitPort,
   type RejectReason,
   type SurfacedReject,
+  type SyncState,
   type WritePathCoordinator,
 } from './intent/coordinator.js';
 

@@ -6,14 +6,15 @@
 // Each message type is inferred from its Zod schema, so a receiver that parses with the schema and
 // a sender that builds against the type share one definition. Every field is checked except
 // subscription params, which are opaque, and the nested payloads (a delta, a sync's changes, an
-// intent's change overlay, a boot timing, an inspection snapshot): those are checked to be an
-// object or an array and passed on as they are, so a parse neither walks nor copies a large batch
-// row by row.
+// intent's change overlay, a boot timing, an inspection snapshot, a sync state's lists): those are
+// checked to be an object or an array and passed on as they are, so a parse neither walks nor
+// copies a large batch row by row.
 import { z } from 'zod';
 import { asProjectId, asWorkspaceId } from '@statebloom/core';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import type { BootTiming } from './boot.js';
 import type { InspectionSnapshot } from './inspect.js';
+import type { IntentRetrying, SurfacedReject } from './intent/coordinator.js';
 import type { RowChange } from './sync/sync-source.js';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -150,6 +151,13 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   // coordinator's `retryUnanswered` or `discardUnanswered`.
   traced({ intentId: z.string(), kind: z.literal('retryUnanswered') }),
   traced({ intentId: z.string(), kind: z.literal('discardUnanswered') }),
+  // A tab's read of where the writes stand (the coordinator's `syncState`). The core answers with a
+  // `syncState` event naming `subscriptionId` at once, then again after each change (the
+  // coordinator's `subscribeSyncState`), until `unsubscribeSyncState` names it. The multi-tab
+  // leader namespaces `subscriptionId` per tab as for `subscribe`, and a follower sends its
+  // subscriptions to each new leader, which answers them from its own coordinator.
+  traced({ kind: z.literal('subscribeSyncState'), subscriptionId: z.string() }),
+  traced({ kind: z.literal('unsubscribeSyncState'), subscriptionId: z.string() }),
   // Dev inspection: pull a redacted snapshot; replay re-emits an intent worker-side.
   traced({ kind: z.literal('inspect') }),
   traced({ intentId: z.string(), kind: z.literal('replay') }),
@@ -176,7 +184,7 @@ export type StoreRequest = z.infer<typeof storeRequestSchema>;
  * `context.failure` of an `error` event: the store core rejected a request the tab sent, and did
  * not finish handling it. `context.request` is the request's kind; for an `emit`,
  * `context.intentId` is the intent's id (that write was not stored, and no tab replays it), and for
- * a `subscribe`, `context.subscriptionId` is the tab's subscription id.
+ * a `subscribe` or `subscribeSyncState`, `context.subscriptionId` is the tab's subscription id.
  */
 export const REQUEST_FAILURE = 'request';
 
@@ -189,6 +197,16 @@ export const storeEventSchema = z.discriminatedUnion('kind', [
     subscriptionId: z.string(),
   }),
   traced({ kind: z.literal('inspection'), snapshot: record<InspectionSnapshot>() }),
+  // Answer to a `subscribeSyncState`, at once and after each change: the coordinator's `syncState`.
+  traced({
+    kind: z.literal('syncState'),
+    state: z.object({
+      pending: z.number(),
+      rejects: z.custom<ReadonlyArray<SurfacedReject<unknown>>>(Array.isArray),
+      retrying: z.custom<ReadonlyArray<IntentRetrying<unknown>>>(Array.isArray),
+    }),
+    subscriptionId: z.string(),
+  }),
   // `context` attributes an error to the operation that produced it. Eviction uses it, because a
   // failed eviction leaves revoked rows readable, a security-relevant outcome that an anonymous
   // worker error would bury among ordinary faults. Optional and generic: any handler may attribute
@@ -247,13 +265,17 @@ export interface StoreCore {
    * An `emit` is answered with `{ kind: 'emitted', intentId }` once the coordinator's `emit`
    * resolved, before this call resolves: the tab's `StoreHandle.emit` waits for it.
    *
+   * A `subscribeSyncState` is answered with a `syncState` event at once and after each change, until
+   * the `unsubscribeSyncState` of its id: `createSyncStateFeed` (`@statebloom/local-first/internal`)
+   * does both from the core's coordinator.
+   *
    * It may reject, for example when the coordinator's `emit` rejects because the write could not be
    * persisted. The leader then goes on with the next request, and tells the tab that sent this one
    * with an `error` event of fixed text, never the rejection's own message: `context.failure` is
    * `'request'` and `context.request` the request's kind, with `context.intentId` for an `emit` and
-   * `context.subscriptionId` for a `subscribe`; the tab's `emit()`, `query()` or `inspect()` waiting
-   * on it rejects. A worker that hands requests to a core without the multi-tab runtime reports a
-   * rejection to its tab the same way.
+   * `context.subscriptionId` for a `subscribe` or `subscribeSyncState`; the tab's `emit()`,
+   * `query()`, `syncState()` or `inspect()` waiting on it rejects. A worker that hands requests to a
+   * core without the multi-tab runtime reports a rejection to its tab the same way.
    * A rejected `boot` is answered with `'[store] the store core failed to boot'` instead, which
    * also answers the tabs waiting on that boot, and a rejected `wipe` with an `error` whose
    * `context.failure` is `'wipe'`, followed by a `dispose`. A `sync` with a `syncId` gets a `synced`

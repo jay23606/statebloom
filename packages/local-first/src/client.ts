@@ -13,6 +13,7 @@ import type {
   Unsubscribe,
 } from '@statebloom/boundaries';
 import type { InspectionSnapshot } from './inspect.js';
+import type { SyncState } from './intent/coordinator.js';
 import type { SyncSink } from './sync/sync-source.js';
 import {
   REQUEST_FAILURE,
@@ -186,9 +187,9 @@ export interface WritePath {
    * Ask the worker's coordinator to submit every queued intent to the application's server. It
    * does not wait for `setAuth`: the core's submit port decides what a submit without credentials
    * does, and one that throws leaves the intent queued for the next flush. It returns nothing: the
-   * outcome is per write (the coordinator's `listRejects`, `listRetrying` and `onSubmitError`),
-   * and a flush the store core could not run is reported through {@link StoreAdmin.onWorkerError}
-   * with `context.request` `'flush'`.
+   * outcome is per write ({@link subscribeSyncState} delivers the rejects and retried writes, and
+   * the core's `onSubmitError` gets each submit's error), and a flush the store core could not run
+   * is reported through {@link StoreAdmin.onWorkerError} with `context.request` `'flush'`.
    */
   flush(): void;
   /** Clear a surfaced conflict by its intent id once the user has decided. */
@@ -198,6 +199,22 @@ export interface WritePath {
    * (`WritePathCoordinator.retryUnanswered`); the next {@link flush} sends it.
    */
   retryUnanswered(intentId: string): void; // parse-once-exempt: postMessage wire boundary
+  /**
+   * Where the writes stand, as the store core's coordinator reports it (`syncState`): the number
+   * not confirmed yet, the writes that did not go through (`listRejects`) and the ones being
+   * retried (`listRetrying`). `listener` receives the current state once the store core answers,
+   * then the new state after each change; a listener added while another is subscribed receives
+   * the latest state at once. With several tabs, a follower's state comes from the leader, and a
+   * new leader sends its own. Delivery stops when the returned function is called, and when the
+   * store closes (`destroy`, `wipe`, another tab's wipe). `V` is the coordinator's row type; it is
+   * not checked.
+   */
+  subscribeSyncState<V = unknown>(listener: (state: SyncState<V>) => void): Unsubscribe;
+  /**
+   * The current {@link subscribeSyncState} state, read once, after the requests posted before it.
+   * Rejects when the store closes first, or when the store core could not answer.
+   */
+  syncState<V = unknown>(): Promise<SyncState<V>>;
 }
 
 /** Admin/lifecycle role: worker teardown, eviction, leadership/liveness seams, and auth. */
@@ -369,6 +386,17 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
   // One-shot `query()` reads still waiting for their first reset, by subscription id: rejected on
   // teardown, or when the core rejects their subscribe.
   const pendingQueries = new Map<string, (error: Error) => void>();
+  // `subscribeSyncState` listeners. They share one worker subscription, `syncStateSubId`, open while
+  // any of them is subscribed; `latestSyncState` is the last state it delivered.
+  const syncStateListeners = new Set<(state: SyncState<unknown>) => void>();
+  let syncStateSubId: string | null = null; // parse-once-exempt: worker-protocol sub id
+  let latestSyncState: SyncState<unknown> | undefined;
+  // One-shot `syncState()` reads still waiting for their first state, by subscription id: rejected
+  // on teardown, or when the core rejects their subscribe.
+  const pendingSyncStateReads = new Map<
+    string,
+    { reject: (error: Error) => void; resolve: (state: SyncState<unknown>) => void }
+  >();
   // `emit()` calls waiting for the core's answer, by intent id: `emitted` resolves one, the
   // `'request'` error naming it rejects it, and `closed`, teardown or a watchdog miss reject all.
   const pendingEmits = new Map<
@@ -563,6 +591,32 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     for (const rejectQuery of pendingQueries.values()) rejectQuery(error);
     pendingQueries.clear();
     for (const waiter of inspectResolvers.splice(0)) waiter.reject(error);
+    for (const read of pendingSyncStateReads.values()) read.reject(error);
+    pendingSyncStateReads.clear();
+  }
+
+  // A `syncState` event: the answer to a one-shot read, which then unsubscribes, or a state for the
+  // listeners. One for a subscription this handle has closed is dropped.
+  function deliverSyncState(
+    subscriptionId: string, // parse-once-exempt: worker-protocol sub id
+    state: SyncState<unknown>
+  ): void {
+    const read = pendingSyncStateReads.get(subscriptionId);
+    if (read !== undefined) {
+      pendingSyncStateReads.delete(subscriptionId);
+      worker.postMessage({ kind: 'unsubscribeSyncState', subscriptionId });
+      read.resolve(state);
+    } else if (subscriptionId === syncStateSubId) {
+      latestSyncState = state;
+      for (const listener of [...syncStateListeners]) listener(state);
+    }
+  }
+
+  // The store closed: no state will be delivered, and there is no subscription left to end.
+  function stopSyncState(): void {
+    syncStateListeners.clear();
+    syncStateSubId = null;
+    latestSyncState = undefined;
   }
 
   function settleEmit(
@@ -595,6 +649,12 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       channels.delete(subscriptionId);
       worker.postMessage({ kind: 'unsubscribe', subscriptionId });
       rejectQuery(new Error('[store] the store core failed to answer the read'));
+    } else if (request === 'subscribeSyncState' && typeof subscriptionId === 'string') {
+      const read = pendingSyncStateReads.get(subscriptionId);
+      if (read === undefined) return;
+      pendingSyncStateReads.delete(subscriptionId);
+      worker.postMessage({ kind: 'unsubscribeSyncState', subscriptionId });
+      read.reject(new Error('[store] the store core failed to answer the read'));
     }
   }
 
@@ -636,6 +696,8 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         );
       } else if (event.kind === 'inspection') {
         inspectResolvers.shift()?.resolve(event.snapshot);
+      } else if (event.kind === 'syncState') {
+        deliverSyncState(event.subscriptionId, event.state);
       } else if (event.kind === 'synced') {
         reply(event, 'sync', 'ack', () => settleSync(event.syncId, event.error));
       } else if (event.kind === 'emitted') {
@@ -646,6 +708,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         rejectPendingSyncs('[store] the worker closed before the batch was applied');
         rejectPendingReads('[store] the worker closed before the read was answered');
         rejectPendingEmits('closed');
+        stopSyncState();
       } else if (event.kind === 'role') {
         isLeader = event.isLeader;
         for (const fn of roleListeners) fn(event.isLeader);
@@ -883,6 +946,36 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       discardUnanswered(intentId) {
         send('store', { kind: 'discardUnanswered', intentId });
       },
+      subscribeSyncState<V>(listener: (state: SyncState<V>) => void): Unsubscribe {
+        if (destroyed) return () => {};
+        // Type-erased seam, as for a source's rows: the state crosses the worker boundary untyped.
+        const untyped = listener as (state: SyncState<unknown>) => void;
+        syncStateListeners.add(untyped);
+        if (syncStateSubId === null) {
+          syncStateSubId = `sub-${nextId++}`;
+          send('store', { kind: 'subscribeSyncState', subscriptionId: syncStateSubId });
+        } else if (latestSyncState !== undefined) {
+          untyped(latestSyncState);
+        }
+        return () => {
+          if (!syncStateListeners.delete(untyped) || syncStateListeners.size > 0) return;
+          if (syncStateSubId === null) return;
+          worker.postMessage({ kind: 'unsubscribeSyncState', subscriptionId: syncStateSubId });
+          syncStateSubId = null;
+          latestSyncState = undefined;
+        };
+      },
+      syncState<V>(): Promise<SyncState<V>> {
+        if (destroyed) return Promise.reject(new Error('[store] syncState called after destroy'));
+        const { promise, reject, resolve } = Promise.withResolvers<SyncState<V>>();
+        const subscriptionId = `sub-${nextId++}`;
+        pendingSyncStateReads.set(subscriptionId, {
+          reject,
+          resolve: (state) => resolve(state as SyncState<V>),
+        });
+        send('store', { kind: 'subscribeSyncState', subscriptionId });
+        return promise;
+      },
       setAuth(auth) {
         send('store', { kind: 'setAuth', ...auth });
       },
@@ -918,6 +1011,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     // will be read, so the watchdog must not keep counting them as misses.
     stopWatchdog();
     channels.clear();
+    stopSyncState();
     // `channels` is gone, so no pending read can be answered now.
     rejectPendingReads('[store] destroyed before the read was answered');
     // Graceful teardown: ask the worker to close its PGlite engine and wait for the `closed` ack
