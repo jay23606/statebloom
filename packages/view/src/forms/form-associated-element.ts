@@ -354,7 +354,7 @@ function attachFormInternals(host: HTMLElement): FormInternalsPort {
 // uses `min-h-10`; that file's comment records the clip a fixed height causes there.
 export const formClasses = {
   button:
-    'inline-flex items-center justify-center rounded-[var(--radius-md)] px-4 py-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex items-center justify-center rounded-[var(--radius-md)] px-4 py-2 font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] disabled:pointer-events-none disabled:opacity-50',
   buttonGhost: 'bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface-muted)]',
   buttonOutline:
     'border border-[color:var(--border-strong)] bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface-muted)]',
@@ -373,7 +373,7 @@ export const formClasses = {
     'rounded-[var(--radius-md)] border border-[color:var(--danger-strong)] bg-[color:var(--danger-soft)] p-3 text-sm text-[color:var(--danger-soft-text)]',
   help: 'text-xs text-[color:var(--text-muted)]',
   input:
-    'flex h-10 w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   invalid: 'border-[color:var(--danger-strong)]',
   // The same visual treatment as `.invalid` above, but selector-gated rather than JS-toggled:
   // static in the class string, painted only while the browser's own `:user-invalid` matches
@@ -389,9 +389,9 @@ export const formClasses = {
   invalidText: 'text-xs font-medium text-[color:var(--danger-soft-text)]',
   label: 'text-sm font-semibold text-[color:var(--app-fg)]',
   select:
-    'flex h-10 w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus:outline-none focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   textarea:
-    'flex min-h-[110px] w-full resize-y rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex min-h-[110px] w-full resize-y rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
 } as const;
 
 /**

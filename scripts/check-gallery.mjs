@@ -17,11 +17,40 @@
 //     check clicks that button instead of pressing Escape, and the overlay must close.
 // In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
 //
+// Once per run (when the light theme is checked) it runs these checks, each on a fresh page:
+//   - forced-colors-focus: with forced colors emulated (`forcedColors: 'active'`, what Windows
+//     High Contrast turns on) it presses Tab from the top of the page to the end, then opens each
+//     `data-gallery-open` trigger from the keyboard and presses Tab while focus stays in the
+//     overlay. Every focused control must draw a computed focus outline (`outline-style` other
+//     than `none`, `outline-width` above 0). Forced colors remove `box-shadow`, so a `ring-*`
+//     focus ring alone does not count (WCAG 2.4.7).
+//   - target-size: every visible, enabled interactive element on the page and in each open
+//     overlay must measure at least 24 by 24 CSS px, or have a `<label>` that does (WCAG 2.5.8).
+//   - text-spacing: WCAG 1.4.12's line, letter, word and paragraph spacing is applied over the
+//     page's styles; no text may be cut off by an `overflow: hidden` or `clip` box, or overlap
+//     another element's text, where it was not before the override.
+//   - keyboard: `tabWalk` from `@statebloom/testing` presses Tab from the top of the page to the
+//     end (no stop without a visible focus indicator, outside the viewport or second inside one
+//     composite widget; no focus on <body> before the end; no trap). Each `data-gallery-open`
+//     trigger is then opened with its pattern's key (Enter, ArrowDown for a combobox, Shift+F10
+//     for a context menu, Tab for a tooltip): focus must land in the overlay (or stay on the
+//     trigger for one that takes no focus), Tab must cycle inside a modal one
+//     (`expectFocusContained`), Escape must return focus to the trigger, and a non-modal one must
+//     close once Tab moves focus out of it. See `checkKeyboard`.
+// The two Tab walks import the helpers from packages/testing/dist, which the build step builds.
+//
 // scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
 // `{ rule, section, themes?, target?, reason }`. A match is reported as excepted and does not
 // fail. In a full run (all themes, all sections) an entry that matched nothing fails the check, so
 // the list cannot go stale. `section` is a section id, or `(page)` for the frame around the demos.
 // `target` is a substring of the axe selector.
+//
+// scripts/gallery-check-exceptions.json does the same for the checks above, as
+// `{ check, section, target?, issue | wcag, reason }`. `target` is a substring of the problem's
+// element label (`tag#id[role=…] "name"`). An entry names either `issue`, the open issue that owns
+// the failure (the entry goes stale, and so fails, once that fix lands), or, for target-size only,
+// `wcag`, the SC 2.5.8 exception that applies: `spacing` (verified: it covers only a target whose
+// 24 CSS px circle meets no other target), `inline`, `user-agent`, `essential` or `equivalent`.
 //
 // Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
 //   --theme       themes to check; default all eight
@@ -42,7 +71,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { constants as osConstants } from 'node:os';
 import { dirname, extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCliArgsOrExit } from './lib/cli-args.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,6 +79,23 @@ const GALLERY_DIR = join(repoRoot, 'examples/gallery');
 const DIST_DIR = join(GALLERY_DIR, 'dist');
 const SECTIONS_DIR = join(GALLERY_DIR, 'src/sections');
 const EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-axe-exceptions.json');
+const CHECK_EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-check-exceptions.json');
+/** The checks besides axe, by the name scripts/gallery-check-exceptions.json uses. */
+const CHECKS = ['forced-colors-focus', 'target-size', 'text-spacing', 'keyboard'];
+/**
+ * SC 2.5.8's exceptions a target-size entry may name instead of an issue. `spacing` is verified:
+ * the entry covers only an undersized target whose 24 CSS px circle meets no other target.
+ */
+const TARGET_SIZE_WCAG_EXCEPTIONS = ['spacing', 'inline', 'user-agent', 'essential', 'equivalent'];
+/** The minimum target size, in CSS px (WCAG 2.2 SC 2.5.8). */
+const MIN_TARGET = 24;
+/** WCAG 1.4.12's text-spacing values, applied over the page's own styles. */
+const TEXT_SPACING_CSS = `*, *::before, *::after {
+  line-height: 1.5 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+p { margin-bottom: 2em !important; }`;
 
 const THEMES = [
   'system',
@@ -65,12 +111,66 @@ const THEMES = [
 const DARK_THEMES = new Set(['dark', 'frappe', 'macchiato', 'mocha']);
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE_SECTION = '(page)';
+const SECTION_SELECTOR = 'section[data-testid^="gallery.section."]';
+const TESTING_DIST = join(repoRoot, 'packages/testing/dist/index.js');
+/** Upper bound on Tab presses in one walk; the gallery has a few hundred stops. */
+const MAX_TAB_STOPS = 1000;
+/** Upper bound on Tab presses inside one open overlay. */
+const MAX_LAYER_STOPS = 50;
+/** What the target-size check measures: everything a pointer can operate. */
+const TARGET_SELECTOR = [
+  'a[href]',
+  'button',
+  'input:not([type="hidden"])',
+  'select',
+  'textarea',
+  'summary',
+  '[tabindex]:not([tabindex="-1"])',
+  ...[
+    'button',
+    'link',
+    'checkbox',
+    'radio',
+    'switch',
+    'tab',
+    'slider',
+    'option',
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'combobox',
+    'gridcell',
+    'treeitem',
+  ].map((role) => `[role="${role}"]`),
+].join(', ');
 
 /** How a trigger is operated, by its `data-gallery-open` value. */
 const OPEN_ACTIONS = new Map([
   ['', (trigger) => trigger.click({ timeout: 5000 })],
   ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
   ['contextmenu', (trigger) => trigger.click({ button: 'right', timeout: 5000 })],
+]);
+
+/**
+ * The same, from the keyboard: focus the trigger, then press the key its pattern opens with. A
+ * tooltip opens on focus.
+ */
+const KEY_OPEN_ACTIONS = new Map([
+  [
+    '',
+    async (trigger, page) => {
+      await trigger.focus({ timeout: 5000 });
+      await page.keyboard.press('Enter');
+    },
+  ],
+  ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
+  [
+    'contextmenu',
+    async (trigger, page) => {
+      await trigger.focus({ timeout: 5000 });
+      await page.keyboard.press('Shift+F10');
+    },
+  ],
 ]);
 
 /** What an opened overlay looks like: dialogs, menus, listboxes, tooltips, popovers, toasts. */
@@ -215,6 +315,7 @@ const inPage = {
     );
     const added = [...new Set([primary, ...fresh])];
     const outermost = added.filter((el) => !added.some((o) => o !== el && o.contains(el)));
+    window.__galleryAdded = outermost;
     return { primary: path(primary), added: outermost.map(path) };
   },
   /** The section a violating element sits in, from its axe selector (outermost frame first). */
@@ -227,6 +328,230 @@ const inPage = {
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }),
+  /**
+   * Installs `window.__galleryDescribe(el)`, which returns `{ section, label, path }`: the id of
+   * the gallery section around `el` (null outside one), a readable label (`tag#id[role=…] "name"`)
+   * and a CSS path that selects `el` (from the nearest ancestor with an id).
+   */
+  installDescribe: () => {
+    const path = (el) => {
+      const parts = [];
+      for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+        if (node.id) {
+          parts.unshift(`#${CSS.escape(node.id)}`);
+          break;
+        }
+        const siblings = node.parentElement ? [...node.parentElement.children] : [node];
+        parts.unshift(`${node.localName}:nth-child(${siblings.indexOf(node) + 1})`);
+      }
+      return parts.join(' > ');
+    };
+    window.__galleryDescribe = (el) => {
+      const role = el.getAttribute('role');
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '')
+        .trim()
+        .replaceAll(/\s+/g, ' ');
+      return {
+        section: el.closest('section[data-testid^="gallery.section."]')?.id ?? null,
+        label: `${el.localName}${el.id ? `#${el.id}` : ''}${role ? `[role=${role}]` : ''} "${name.slice(0, 40)}"`,
+        path: path(el),
+      };
+    };
+  },
+  /**
+   * Every visible, enabled element matching `selector` in a gallery section (or, when `within`
+   * lists selectors, inside those elements) that is smaller than `min` CSS px in either dimension
+   * and has no `<label>` of at least `min` by `min`. `spaced` applies SC 2.5.8's spacing test: a
+   * circle of diameter `min` centred on the element meets no other target (its box or its labels'
+   * boxes) and no other undersized target's circle. `section` is null outside a section.
+   */
+  undersizedTargets: ({ selector, min, within }) => {
+    const roots = (within ?? []).map((css) => document.querySelector(css)).filter(Boolean);
+    const candidates = new Set([
+      ...document.querySelectorAll(`section[data-testid^="gallery.section."] :is(${selector})`),
+      ...roots.flatMap((root) => [
+        ...(root.matches(selector) ? [root] : []),
+        ...root.querySelectorAll(selector),
+      ]),
+    ]);
+    const targets = [...candidates].filter(
+      (el) => !el.matches(':disabled') && el.checkVisibility({ visibilityProperty: true })
+    );
+    const reported = (el) => within === null || roots.some((root) => root.contains(el));
+    const boxes = targets.map((el) => el.getBoundingClientRect());
+    const areas = targets.map((el, i) => [
+      boxes[i],
+      ...[...(el.labels ?? [])].map((label) => label.getBoundingClientRect()),
+    ]);
+    const fits = (box) => box.width >= min - 0.01 && box.height >= min - 0.01;
+    const centre = (box) => [box.left + box.width / 2, box.top + box.height / 2];
+    const undersized = [];
+    targets.forEach((el, i) => {
+      const box = boxes[i];
+      if (!reported(el) || box.width === 0 || box.height === 0 || areas[i].some(fits)) return;
+      const [cx, cy] = centre(box);
+      const spaced = targets.every((other, j) => {
+        if (j === i || other.contains(el) || el.contains(other)) return true;
+        const clear = areas[j].every((area) => {
+          if (area.width === 0 || area.height === 0) return true;
+          const dx = Math.max(area.left - cx, 0, cx - area.right);
+          const dy = Math.max(area.top - cy, 0, cy - area.bottom);
+          return Math.hypot(dx, dy) >= min / 2;
+        });
+        if (!clear) return false;
+        if (areas[j].some(fits)) return true;
+        const [ox, oy] = centre(boxes[j]);
+        return Math.hypot(ox - cx, oy - cy) >= min;
+      });
+      const { section, label } = window.__galleryDescribe(el);
+      undersized.push({
+        section,
+        label,
+        width: Math.round(box.width * 10) / 10,
+        height: Math.round(box.height * 10) / 10,
+        spaced,
+      });
+    });
+    return { count: targets.filter(reported).length, undersized };
+  },
+  /**
+   * Every visible text run (a non-blank text node) in the gallery sections, checked two ways.
+   * `clipped`: an ancestor up to the section whose `overflow` is `hidden` or `clip` cuts part of
+   * the run off. `overlaps`: the runs of two different elements in one section intersect by more
+   * than 1 CSS px each way. Each item has a `key` that is the same on a second call for the same
+   * finding, so a caller can compare two layouts of one page.
+   */
+  textLayout: () => {
+    const clipped = [];
+    const overlaps = [];
+    let runs = 0;
+    for (const section of document.querySelectorAll('section[data-testid^="gallery.section."]')) {
+      const inSection = [];
+      const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement;
+        if (!node.data.trim() || !el?.checkVisibility({ visibilityProperty: true })) continue;
+        // `checkVisibility()` is true for an element whose own content is skipped (a collapsed
+        // accordion panel is `hidden="until-found"`, `content-visibility: hidden`).
+        if (el.closest('[hidden]')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+        if (rects.length === 0) continue;
+        runs += 1;
+        const text = node.data.trim().replaceAll(/\s+/g, ' ').slice(0, 40);
+        const described = window.__galleryDescribe(el);
+        const run = { el, rects, text, ...described };
+        inSection.push(run);
+        for (let box = el; box && box !== section.parentElement; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          const clipX = style.overflowX === 'hidden' || style.overflowX === 'clip';
+          const clipY = style.overflowY === 'hidden' || style.overflowY === 'clip';
+          if (!clipX && !clipY) continue;
+          const outer = box.getBoundingClientRect();
+          const left = outer.left + box.clientLeft;
+          const top = outer.top + box.clientTop;
+          const cut = rects.some(
+            (r) =>
+              (clipX && (r.left < left - 1 || r.right > left + box.clientWidth + 1)) ||
+              (clipY && (r.top < top - 1 || r.bottom > top + box.clientHeight + 1))
+          );
+          if (!cut) continue;
+          const by = box === el ? 'itself' : window.__galleryDescribe(box).label;
+          clipped.push({
+            key: `clip ${run.path} ${text}`,
+            section: section.id,
+            target: `${run.label} "${text}"`,
+            message: `text "${text}" in ${run.label} is cut off by ${by}`,
+          });
+          break;
+        }
+      }
+      for (let i = 0; i < inSection.length; i += 1) {
+        for (let j = i + 1; j < inSection.length; j += 1) {
+          const a = inSection[i];
+          const b = inSection[j];
+          if (a.el === b.el) continue;
+          const meets = a.rects.some((ra) =>
+            b.rects.some(
+              (rb) =>
+                Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 &&
+                Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1
+            )
+          );
+          if (!meets) continue;
+          overlaps.push({
+            key: `overlap ${a.path} ${a.text} ${b.path} ${b.text}`,
+            section: section.id,
+            target: `${a.label} "${a.text}" / ${b.label} "${b.text}"`,
+            message: `text "${a.text}" in ${a.label} overlaps "${b.text}" in ${b.label}`,
+          });
+        }
+      }
+    }
+    return { clipped, overlaps, runs };
+  },
+  /**
+   * Where focus is relative to the open overlay (`__galleryOverlay`, and everything else it added)
+   * and its `trigger`, and what kind of overlay it is.
+   */
+  focusPlacement: (trigger) => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (el === document.body || el === document.documentElement) el = null;
+    const layer = window.__galleryOverlay;
+    const added = window.__galleryAdded ?? [layer];
+    const modalSelector = 'dialog:modal, [aria-modal="true"]';
+    return {
+      label: el ? window.__galleryDescribe(el).label : '<body>',
+      inLayer: el !== null && added.some((root) => root?.contains(el)),
+      onTrigger: el !== null && trigger.contains(el),
+      modal:
+        layer !== null &&
+        (layer.matches(modalSelector) ||
+          layer.closest(modalSelector) !== null ||
+          layer.querySelector(modalSelector) !== null),
+      role: layer?.getAttribute('role') ?? layer?.localName ?? null,
+      tabbable:
+        layer !== null &&
+        [...layer.querySelectorAll('*')].some(
+          (node) => node.tabIndex >= 0 && !node.matches(':disabled') && node.checkVisibility()
+        ),
+      activeDescendant:
+        trigger.hasAttribute('aria-activedescendant') ||
+        trigger.getAttribute('role') === 'combobox',
+    };
+  },
+  /** Moves focus into the open overlay (its first focusable element), so Escape reaches it. */
+  focusIntoOverlay: () => {
+    const layer = window.__galleryOverlay;
+    const target = [...(layer?.querySelectorAll('*') ?? [])].find(
+      (node) => node.tabIndex >= 0 && node.checkVisibility()
+    );
+    (target ?? layer)?.focus();
+  },
+  /**
+   * The focused element (through shadow roots) and its computed outline, or null when focus is on
+   * <body>. `repeat` is true when the element was already a stop of this walk.
+   */
+  forcedColorsFocus: () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    if (window.__galleryStops.includes(el)) return { repeat: true };
+    window.__galleryStops.push(el);
+    const style = getComputedStyle(el);
+    const { section, label } = window.__galleryDescribe(el);
+    return {
+      repeat: false,
+      section,
+      label,
+      inLayer: window.__galleryOverlay?.contains(el) ?? false,
+      outline: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+    };
+  },
 };
 /* oxlint-enable no-undef */
 
@@ -249,6 +574,59 @@ async function loadExceptions() {
     }
   }
   return entries.map((entry) => ({ ...entry, matched: 0 }));
+}
+
+async function loadCheckExceptions() {
+  const entries = JSON.parse(await readFile(CHECK_EXCEPTIONS_FILE, 'utf8'));
+  if (!Array.isArray(entries)) {
+    throw new SetupError(`${CHECK_EXCEPTIONS_FILE} must be a JSON array.`);
+  }
+  for (const [index, entry] of entries.entries()) {
+    const owned = Number.isInteger(entry?.issue) && entry.issue > 0;
+    const wcag = entry?.check === 'target-size' && TARGET_SIZE_WCAG_EXCEPTIONS.includes(entry.wcag);
+    const ok =
+      CHECKS.includes(entry?.check) &&
+      typeof entry.section === 'string' &&
+      (entry.target === undefined || typeof entry.target === 'string') &&
+      typeof entry.reason === 'string' &&
+      entry.reason !== '' &&
+      owned !== wcag &&
+      (entry.issue === undefined || owned) &&
+      (entry.wcag === undefined || wcag);
+    if (!ok) {
+      throw new SetupError(
+        `${CHECK_EXCEPTIONS_FILE} entry ${index} must be { check, section, target?, issue | wcag, reason }: ` +
+          `check one of ${CHECKS.join(', ')}; issue the number of the open issue that owns the failure, ` +
+          `or, for target-size only, wcag one of ${TARGET_SIZE_WCAG_EXCEPTIONS.join(', ')}; a non-empty reason.`
+      );
+    }
+  }
+  return entries.map((entry) => ({ ...entry, matched: 0 }));
+}
+
+/**
+ * Splits a check's problems (`{ section, target, message, spaced? }`) into the ones an entry of
+ * scripts/gallery-check-exceptions.json covers and the rest. Returns the failure lines.
+ */
+function applyCheckExceptions(check, problems, exceptions) {
+  const failing = [];
+  let excepted = 0;
+  for (const problem of problems) {
+    const entry = exceptions.find(
+      (candidate) =>
+        candidate.check === check &&
+        candidate.section === problem.section &&
+        (candidate.target === undefined || problem.target.includes(candidate.target)) &&
+        (candidate.wcag !== 'spacing' || problem.spaced === true)
+    );
+    if (entry) {
+      entry.matched += 1;
+      excepted += 1;
+    } else {
+      failing.push(`${problem.section}: ${problem.message}`);
+    }
+  }
+  return { failing, excepted };
 }
 
 function findException(exceptions, { rule, section, theme, target }) {
@@ -399,50 +777,15 @@ async function checkTheme(browser, baseUrl, theme, options) {
     // `html-lang-valid`, `meta-viewport`, `aria-hidden-body`…) fall outside this scope and do not run;
     // opening an overlay changes none of what they test.
     let overlays = 0;
-    for (const id of selected) {
-      const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
-      const count = await triggers.count();
-      for (let index = 0; index < count; index += 1) {
-        const trigger = triggers.nth(index);
-        const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
-        const label = `${id} trigger ${index + 1} ("${(name ?? '').trim().slice(0, 40)}")`;
-        overlays += 1;
-        try {
-          const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
-          const open = OPEN_ACTIONS.get(mode);
-          if (!open) {
-            const known = [...OPEN_ACTIONS.keys()].map((key) => `"${key}"`).join(', ');
-            throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
-          }
-          const closeButton = await trigger.getAttribute('data-gallery-close');
-          await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
-          await open(trigger);
-          await page
-            .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
-            .catch(() => {
-              throw new Error('opened no overlay');
-            });
-          const overlay = await page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
-          await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
-          if (closeButton === null) {
-            await page.keyboard.press('Escape');
-          } else {
-            await page
-              .locator(overlay.primary)
-              .getByRole('button', { name: closeButton, exact: true })
-              .click({ timeout: 3000 });
-          }
-          await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
-            throw new Error(
-              closeButton === null
-                ? 'did not close on Escape'
-                : `did not close on its "${closeButton}" button`
-            );
-          });
-        } catch (error) {
-          failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-          await page.keyboard.press('Escape').catch(() => {});
-        }
+    for (const { id, trigger, label } of await galleryTriggers(page, selected)) {
+      overlays += 1;
+      try {
+        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
+        await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
+        await closeOverlay(page, trigger, overlay);
+      } catch (error) {
+        failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
       }
     }
 
@@ -466,6 +809,440 @@ async function checkTheme(browser, baseUrl, theme, options) {
       failures.push(`requests to another origin:\n      ${foreignRequests.join('\n      ')}`);
     }
     return { failures, violations: state.violations, excepted: state.excepted, overlays };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Every `data-gallery-open` trigger in `sections`, as `{ id, trigger, label }`. */
+async function galleryTriggers(page, sections) {
+  const found = [];
+  for (const id of sections) {
+    const triggers = page.locator(`section[id="${id}"] [data-gallery-open]`);
+    const count = await triggers.count();
+    for (let index = 0; index < count; index += 1) {
+      const trigger = triggers.nth(index);
+      const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
+      found.push({
+        id,
+        trigger,
+        label: `${id} trigger ${index + 1} ("${(name ?? '').trim().slice(0, 40)}")`,
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * Operates `trigger` with the action `actions` holds for its `data-gallery-open` value and waits
+ * for a new overlay. Returns `inPage.overlaySelectors`' result; throws when nothing opened.
+ */
+async function openOverlay(page, trigger, actions) {
+  const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
+  const open = actions.get(mode);
+  if (!open) {
+    const known = [...actions.keys()].map((key) => `"${key}"`).join(', ');
+    throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
+  }
+  await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
+  await open(trigger, page);
+  await page
+    .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
+    .catch(() => {
+      throw new Error('opened no overlay');
+    });
+  return page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
+}
+
+/** Closes the open overlay with Escape, or with the button the trigger's `data-gallery-close` names. */
+async function closeOverlay(page, trigger, overlay) {
+  const closeButton = await trigger.getAttribute('data-gallery-close');
+  if (closeButton === null) {
+    await page.keyboard.press('Escape');
+  } else {
+    await page
+      .locator(overlay.primary)
+      .getByRole('button', { name: closeButton, exact: true })
+      .click({ timeout: 3000 });
+  }
+  await page.waitForFunction(inPage.overlayGone, undefined, { timeout: 3000 }).catch(() => {
+    throw new Error(
+      closeButton === null
+        ? 'did not close on Escape'
+        : `did not close on its "${closeButton}" button`
+    );
+  });
+}
+
+/**
+ * `tabWalk` and `expectFocusContained` from the built `@statebloom/testing`
+ * (packages/testing/dist), the helpers an adopter uses for the same checks.
+ */
+async function loadKeyboardHelpers() {
+  if (!existsSync(TESTING_DIST)) {
+    throw new SetupError(
+      'packages/testing/dist/index.js does not exist. Run without --skip-build, or: pnpm --filter @statebloom/testing run build'
+    );
+  }
+  return import(pathToFileURL(TESTING_DIST).href);
+}
+
+/** Loads a fresh light-theme page of the gallery in `context`; returns the page. */
+async function openGalleryPage(context, baseUrl) {
+  const page = await context.newPage();
+  await page.goto(`${baseUrl}/index.html?theme=light`, { waitUntil: 'load' });
+  await page.waitForSelector('section[data-testid^="gallery.section."]', { timeout: 10_000 });
+  await page.evaluate(inPage.installDescribe);
+  return page;
+}
+
+/**
+ * Forced colors: every control reached with Tab draws a focus outline. `checked(section)` says
+ * whether a stop's section (null for the page frame) is in this run. Returns `{ errors, problems,
+ * summary }`: `errors` cannot be excepted, `problems` are `{ section, target, message }`.
+ */
+async function checkForcedColorsFocus(browser, baseUrl, checked, { tabWalk }) {
+  const errors = [];
+  const problems = [];
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    forcedColors: 'active',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await openGalleryPage(context, baseUrl);
+    // The keyboard check reports the walk's other problems; this one is about the outline only.
+    const walk = await tabWalk(page, {
+      group: SECTION_SELECTOR,
+      indicator: 'outline',
+      maxStops: MAX_TAB_STOPS,
+    });
+    if (walk.stops.length === 0) errors.push('Tab reached no control');
+    for (const problem of walk.problems) {
+      if (problem.kind === 'limit') errors.push(problem.message);
+      if (problem.kind !== 'indicator' || !checked(problem.stop.group)) continue;
+      problems.push({
+        section: problem.stop.group ?? PAGE_SECTION,
+        target: problem.stop.label,
+        message: `${problem.stop.label} has no focus outline`,
+      });
+    }
+    const stops = walk.stops;
+    const report = (stop, section, where) => {
+      if (stop.outline) return;
+      problems.push({
+        section,
+        target: stop.label,
+        message: `${where}${stop.label} has no focus outline (outline ${stop.outlineStyle} ${stop.outlineWidth})`,
+      });
+    };
+
+    // The controls inside each overlay: open it from the keyboard, then check the element that
+    // has focus and every stop Tab reaches while focus stays inside the overlay.
+    let layerStops = 0;
+    const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
+    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
+      try {
+        const overlay = await openOverlay(page, trigger, KEY_OPEN_ACTIONS);
+        await page.evaluate(() => {
+          // oxlint-disable-next-line no-undef -- runs inside the page
+          window.__galleryStops = [];
+        });
+        for (let press = 0; press <= MAX_LAYER_STOPS; press += 1) {
+          if (press > 0) await page.keyboard.press('Tab');
+          const stop = await page.evaluate(inPage.forcedColorsFocus);
+          if (stop === null || stop.repeat || !stop.inLayer) break;
+          layerStops += 1;
+          report(stop, id, `${label} overlay: `);
+        }
+        // Tab may have left an overlay that stays open; close it from inside, where Escape works.
+        if (!(await page.evaluate(inPage.overlayGone))) {
+          await page.evaluate(() =>
+            // oxlint-disable-next-line no-undef -- runs inside the page
+            window.__galleryStops.findLast((el) => window.__galleryOverlay?.contains(el))?.focus()
+          );
+          await closeOverlay(page, trigger, overlay);
+        }
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+    return {
+      errors,
+      problems,
+      summary: `${stops.length + layerStops} Tab stop(s) on the page and in overlays`,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Target size (WCAG 2.2 SC 2.5.8) and text spacing (SC 1.4.12) on one light-theme page.
+ *
+ * Target size: every visible, enabled interactive element in a checked section must measure at
+ * least 24 by 24 CSS px, or have a `<label>` that does. A smaller one is a problem; its `spaced`
+ * says whether a 24 CSS px circle on its centre stays clear of every other target and of every
+ * other undersized target's circle (the SC's spacing exception), which a `wcag: "spacing"` entry
+ * in scripts/gallery-check-exceptions.json needs.
+ *
+ * Text spacing: the SC's values (line height 1.5, letter spacing 0.12em, word spacing 0.16em,
+ * 2em after a paragraph) are applied over every element, and each text run is compared with the
+ * same page before: a run that a `hidden` or `clip` overflow now cuts off, or that now overlaps
+ * another element's text, is a problem. A run already cut off or overlapping before is not.
+ */
+async function checkLayout(browser, baseUrl, checked) {
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await openGalleryPage(context, baseUrl);
+
+    const errors = [];
+    const targetProblems = [];
+    const measure = async (within, section, where) => {
+      const found = await page.evaluate(inPage.undersizedTargets, {
+        selector: TARGET_SELECTOR,
+        min: MIN_TARGET,
+        within,
+      });
+      for (const target of found.undersized) {
+        const inSection = section ?? target.section;
+        if (!checked(inSection)) continue;
+        targetProblems.push({
+          section: inSection ?? PAGE_SECTION,
+          target: target.label,
+          spaced: target.spaced,
+          message:
+            `${where}${target.label} is ${target.width}x${target.height} CSS px, under ${MIN_TARGET}x${MIN_TARGET}` +
+            (target.spaced ? '' : `, and its ${MIN_TARGET}px circle meets another target`),
+        });
+      }
+      return found.count;
+    };
+    let measured = await measure(null, null, '');
+    // The targets inside each overlay, measured while it is open (the rest of the page included
+    // for the spacing test). Their section is the trigger's.
+    const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
+    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
+      try {
+        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
+        measured += await measure(overlay.added, id, `${label} overlay: `);
+        await closeOverlay(page, trigger, overlay);
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+
+    const before = await page.evaluate(inPage.textLayout);
+    await page.addStyleTag({ content: TEXT_SPACING_CSS });
+    await page.evaluate(
+      // oxlint-disable-next-line no-undef -- runs inside the page
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
+    const after = await page.evaluate(inPage.textLayout);
+    const known = new Set([...before.clipped, ...before.overlaps].map((item) => item.key));
+    const textProblems = [...after.clipped, ...after.overlaps]
+      .filter((item) => !known.has(item.key) && checked(item.section))
+      .map((item) => ({ section: item.section, target: item.target, message: item.message }));
+
+    return {
+      'target-size': {
+        errors,
+        problems: targetProblems,
+        summary: `${measured} target(s) on the page and in overlays measured against ${MIN_TARGET}x${MIN_TARGET} CSS px`,
+      },
+      'text-spacing': {
+        errors: [],
+        problems: textProblems,
+        summary: `${after.runs} text run(s) with WCAG 1.4.12 spacing`,
+      },
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Roles of an overlay that does not take focus when it opens. */
+const PASSIVE_OVERLAY_ROLES = new Set(['status', 'alert', 'tooltip', 'listbox']);
+
+/**
+ * Keyboard operation, on one light-theme page:
+ *   - `tabWalk` from `@statebloom/testing` presses Tab from the top of the page to the end and
+ *     reports a stop with no visible focus indicator, a stop outside the viewport, a second Tab
+ *     stop inside one composite widget, focus falling to <body> before the end, and a trap;
+ *   - each `data-gallery-open` trigger is opened with its pattern's key (Enter; ArrowDown for a
+ *     combobox; Shift+F10 for a context menu; arriving with Tab for a tooltip). Focus must then be
+ *     inside the overlay, or stay on the trigger for an overlay that does not take focus (a status,
+ *     a tooltip, a listbox driven by aria-activedescendant, or one with nothing focusable);
+ *   - in a modal overlay, `expectFocusContained` presses Tab one full cycle and focus must stay in;
+ *   - Escape (or Enter on the `data-gallery-close` button) closes it; after Escape focus must be
+ *     back on the trigger, and after the button focus must not be on <body>;
+ *   - a non-modal overlay that is not a status is opened again and Tab is pressed until focus
+ *     leaves it: it must close then.
+ */
+async function checkKeyboard(browser, baseUrl, checked, { tabWalk, expectFocusContained }) {
+  const errors = [];
+  const problems = [];
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await openGalleryPage(context, baseUrl);
+    const walk = await tabWalk(page, { group: SECTION_SELECTOR, maxStops: MAX_TAB_STOPS });
+    if (walk.stops.length === 0) errors.push('Tab reached no control');
+    for (const problem of walk.problems) {
+      if (problem.kind === 'limit') {
+        errors.push(problem.message);
+        continue;
+      }
+      if (!checked(problem.stop.group)) continue;
+      problems.push({
+        section: problem.stop.group ?? PAGE_SECTION,
+        target: `${problem.kind}: ${problem.stop.label}`,
+        message: `Tab walk, ${problem.kind}: ${problem.stop.label}: ${problem.message}`,
+      });
+    }
+
+    let opened = 0;
+    const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
+    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
+      // `code` names the step, so an exception can match one step: open, placement, contain,
+      // close, return or tab-out.
+      const report = (code, message) =>
+        problems.push({
+          section: id,
+          target: `${code}: ${label}`,
+          message: `${label}: ${message}`,
+        });
+      const mode = (await trigger.getAttribute('data-gallery-open')) ?? '';
+      const key =
+        mode === 'contextmenu'
+          ? 'Shift+F10'
+          : (await trigger.getAttribute('role')) === 'combobox'
+            ? 'ArrowDown'
+            : 'Enter';
+      const how = mode === 'focus' ? 'Tab' : key;
+      const open = async () => {
+        // Leaving the previous step's control can leave its tooltip showing (Tab out of the last
+        // overlay lands on the next trigger); blur first, so that tooltip is not counted as before.
+        // oxlint-disable-next-line no-undef -- runs inside the page
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
+        await trigger.focus({ timeout: 5000 });
+        if (mode === 'focus') {
+          await page.keyboard.press('Shift+Tab');
+          await page.keyboard.press('Tab');
+        } else {
+          await page.keyboard.press(key);
+        }
+        const found = await page
+          .waitForFunction(inPage.findNewOverlay, OVERLAY_SELECTOR, { timeout: 3000 })
+          .then(
+            () => true,
+            () => false
+          );
+        return found ? page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR) : null;
+      };
+      const placement = () => trigger.evaluate(inPage.focusPlacement);
+      const gone = () =>
+        page.waitForFunction(inPage.overlayGone, undefined, { timeout: 1000 }).then(
+          () => true,
+          () => false
+        );
+      // Closes an overlay left open by a failed step, from inside it where Escape works.
+      const forceClose = async () => {
+        for (const step of [() => page.evaluate(inPage.focusIntoOverlay), () => trigger.focus()]) {
+          await step();
+          await page.keyboard.press('Escape');
+          if (await gone()) return;
+        }
+        throw new Error('the overlay could not be closed again with Escape');
+      };
+      try {
+        const overlay = await open();
+        if (overlay === null) {
+          report('open', `opened no overlay with ${how}`);
+          continue;
+        }
+        opened += 1;
+        const at = await placement();
+        const passive = PASSIVE_OVERLAY_ROLES.has(at.role) || at.activeDescendant || !at.tabbable;
+        if (!at.inLayer && !(at.onTrigger && !at.modal && at.role !== 'menu' && passive)) {
+          report(
+            'placement',
+            `after ${how} focus is on ${at.label}, not inside the ${at.role} it opened`
+          );
+        }
+        if (at.modal && at.inLayer) {
+          await expectFocusContained(page, overlay.primary).catch((error) =>
+            report('contain', `Tab leaves the modal ${at.role}: ${error.message}`)
+          );
+        }
+
+        const closeButton = await trigger.getAttribute('data-gallery-close');
+        if (closeButton === null) {
+          await page.keyboard.press('Escape');
+        } else {
+          await page
+            .locator(overlay.primary)
+            .getByRole('button', { name: closeButton, exact: true })
+            .focus({ timeout: 3000 });
+          await page.keyboard.press('Enter');
+        }
+        if (!(await gone())) {
+          report(
+            'close',
+            closeButton === null
+              ? 'does not close on Escape'
+              : `does not close on Enter on "${closeButton}"`
+          );
+          await forceClose();
+        } else {
+          const after = await placement();
+          if (closeButton === null && !after.onTrigger) {
+            report('return', `after Escape focus is on ${after.label}, not back on the trigger`);
+          } else if (closeButton !== null && after.label === '<body>') {
+            report('return', `after Enter on "${closeButton}" closes it, focus is on <body>`);
+          }
+        }
+
+        // Tab out of a non-modal overlay: it must close once focus has left it.
+        if (at.modal || at.role === 'status' || at.role === 'alert') continue;
+        if ((await open()) === null) {
+          report('open', `opened no overlay with ${how} the second time`);
+          continue;
+        }
+        let left = null;
+        for (let press = 0; press < MAX_LAYER_STOPS && left === null; press += 1) {
+          await page.keyboard.press('Tab');
+          const now = await placement();
+          if (!now.inLayer && !now.onTrigger) left = now;
+        }
+        if (left === null) {
+          report('tab-out', `Tab never moves focus out of the non-modal ${at.role}`);
+          await forceClose();
+        } else if (!(await gone())) {
+          report('tab-out', `stays open after Tab moves focus out of it, to ${left.label}`);
+          await forceClose();
+        }
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+    return {
+      errors,
+      problems,
+      summary: `${walk.stops.length} Tab stop(s), ${opened} overlay(s) opened from the keyboard`,
+    };
   } finally {
     await context.close();
   }
@@ -522,12 +1299,15 @@ async function main() {
   }
 
   if (!values['skip-build']) {
-    const build = spawnSync('pnpm', ['--filter', 'gallery...', 'run', 'build'], {
+    const filters = ['--filter', 'gallery...', '--filter', '@statebloom/testing'];
+    const build = spawnSync('pnpm', [...filters, 'run', 'build'], {
       cwd: repoRoot,
       stdio: 'inherit',
     });
     if (build.error || build.status !== 0) {
-      throw new SetupError('the gallery build failed (pnpm --filter gallery... run build).');
+      throw new SetupError(
+        'the build failed (pnpm --filter gallery... --filter @statebloom/testing run build).'
+      );
     }
   }
   if (!existsSync(join(DIST_DIR, 'index.html'))) {
@@ -536,6 +1316,8 @@ async function main() {
     );
   }
   const exceptions = await loadExceptions();
+  const checkExceptions = await loadCheckExceptions();
+  const keyboard = await loadKeyboardHelpers();
 
   let server = null;
   let browser = null;
@@ -559,6 +1341,29 @@ async function main() {
       throw new SetupError(
         `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
       );
+    }
+
+    // The checks that do not depend on the theme run once, with the light theme.
+    if (themes.includes('light')) {
+      const full = sections.length === allSections.length;
+      const checked = (section) => (section === null ? full : sections.includes(section));
+      const results = {
+        'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
+        ...(await checkLayout(browser, baseUrl, checked)),
+        keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard),
+      };
+      for (const [check, result] of Object.entries(results)) {
+        const { failing, excepted } = applyCheckExceptions(check, result.problems, checkExceptions);
+        const lines = [...result.errors, ...failing];
+        const tail = excepted > 0 ? `, ${excepted} excepted` : '';
+        if (lines.length === 0) {
+          console.log(`ok   ${check}: ${result.summary}${tail}`);
+          continue;
+        }
+        failed = true;
+        console.error(`FAIL ${check}: ${lines.length} problem(s)${tail}`);
+        for (const line of lines) console.error(`    ${line}`);
+      }
     }
 
     const lightBg = await readLightBackground(browser, baseUrl);
@@ -591,6 +1396,13 @@ async function main() {
         failed = true;
         console.error(
           `FAIL stale exception: ${JSON.stringify({ rule: entry.rule, section: entry.section, themes: entry.themes, target: entry.target })} matched nothing; remove it from scripts/gallery-axe-exceptions.json`
+        );
+      }
+      for (const entry of checkExceptions.filter((candidate) => candidate.matched === 0)) {
+        failed = true;
+        const owner = entry.issue === undefined ? `wcag ${entry.wcag}` : `issue #${entry.issue}`;
+        console.error(
+          `FAIL stale exception: ${JSON.stringify({ check: entry.check, section: entry.section, target: entry.target })} (${owner}) matched nothing; remove it from scripts/gallery-check-exceptions.json`
         );
       }
     }

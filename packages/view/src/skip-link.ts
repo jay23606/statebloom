@@ -28,7 +28,7 @@ import { visuallyHiddenClass } from './visually-hidden.js';
 /** The focus-indicator utilities every other StateBloom control uses (button/checkbox/switch/
  * date-picker), so a skip link has the same focus indicator. */
 const FOCUS_RING_CLASS =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 
 /** Options for {@link skipLink}. */
 export interface SkipLinkOptions {

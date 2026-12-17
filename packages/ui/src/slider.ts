@@ -168,7 +168,7 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // `group-data-[state=on]:translate-x-*` would be a rival. See the header for why this is
 // `:dir(rtl)` and not Tailwind's `rtl:`.
 const thumbBase =
-  'absolute h-4 w-4 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]';
+  'absolute h-4 w-4 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]';
 // `-translate-y-1/2` stays physical and unpaired: the BLOCK axis is not mirrored by `direction`.
 const markBase =
   'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';

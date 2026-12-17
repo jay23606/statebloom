@@ -112,7 +112,7 @@ export interface ButtonOptions {
 // size recipe, and an explicit `min-width` would replace the flex
 // `min-width: auto` content floor that keeps a squeezed button from cutting into its own label (see
 // target-size.ts's header for that distinction).
-const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
+const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors duration-fast ease-standard focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
 
 // The loading-state overlay's spinner: not `./spinner` (its `border-accent-strong` would be invisible
 // on a `primary` button's accent-colored fill) and not a new inline SVG element (banned by the

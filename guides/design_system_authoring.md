@@ -626,8 +626,9 @@ Two consequences worth knowing before you style or test one:
 - **A green axe run on a disabled control proves nothing about its contrast.** axe-core's
   `color-contrast` rule skips any element carrying `aria-disabled="true"` (and inherits it from
   ancestors), so emitting the attribute hides any contrast failure on that node from axe.
-  The readability floor needs its own deterministic assertion against _rendered_ computed colors: see
-  `gallery-usability.spec.ts`'s "disabled compound-control text readability floor" suite.
+  The readability floor needs its own deterministic assertion against _rendered_ computed colors.
+  This repository has no such check: `pnpm check:gallery` runs axe, which skips these nodes, and
+  no other browser check measures disabled text.
 
 Whether a disabled part stays tab-reachable is a **separate** decision from exposing `aria-disabled`.
 The rule for the whole family: disabled parts are **not** tab-reachable and are **skipped** (never
@@ -829,10 +830,9 @@ at most one toast renders at a time (`this.toasts[0]`), and additional toasts wa
 activating its timer/announcement only once it becomes the front toast, never while still queued. One
 exception: a persistent front never expires, so the first queued transient toast shows alongside it (at
 most one persistent + one transient) rather than starving behind it. This bounds the occludable
-footprint by construction rather than by a larger guessed number, and
-`gallery-usability.spec.ts`'s "the toast stack never renders more than one toast at a time,
-however many arrive" fires the critical-toast trigger repeatedly and asserts the rendered count and
-footprint never exceed the single-toast case.
+footprint by construction rather than by a larger guessed number. No browser check in this
+repository fires toasts repeatedly and measures the rendered stack; `pnpm check:gallery` opens each
+gallery toast once, scans it with axe and measures its targets.
 
 **What is tested, and the vacuity trap.** Three tests apply; the third closes a real hole:
 
@@ -927,11 +927,8 @@ two from occupying the same band, z-index only matters if a reserve is ever exce
 ordering (`sticky` < `overlay`) matches which surface most needs to stay operable if that ever
 happens.
 
-The rendered regression guard is `layout-bottom-edge.spec.ts` (the no-backend layout
-harness); geometry (pairwise rectangle non-overlap at 800×600), hit-testing (a 3×3
-`elementFromPoint` sweep per surface, the same grid and rationale as the sweep above, confirming no
-sampled point on one surface resolves to the other), and containment at 320px width for the sync
-indicator.
+These surfaces belong to the host app, and this repository has no rendered check of them: the
+layout harness that measured their non-overlap, hit-testing and 320px containment is not part of it.
 
 **Top edge, a third occluder.** The workspace-access notice (`mountWorkspaceAccessNotice.ts`) is a
 third occupant of the top edge. Uncoordinated, it paints directly over the sticky mobile header at
@@ -997,12 +994,8 @@ pattern the toast rule uses, in two parts, because the notice can be showing wit
 surfaces, not a re-derivation of `workspaceUnavailableNotice.ts`'s own `unavailable` branching, so
 the two cannot drift apart.
 
-The rendered regression guard is `layout-top-edge.spec.ts` (same harness as the
-bottom-edge spec); non-overlap (notice/header, notice/toast) and `elementFromPoint` hit-testing at
-320px, activation of the mobile menu control (`button.openSidebar`) with the notice present, wrap
-containment for the notice's real (not synthetic) i18n copy, the `scroll-padding-top` reserve with
-no toast present, and a desktop check that the header is absent and the notice's position is
-unchanged.
+The notice and header belong to the host app, and this repository has no rendered check of the top
+edge either.
 
 ---
 
@@ -1139,11 +1132,11 @@ the policy for which utility to use is:
   (`h-8 w-8`, a bare "✕" glyph, the target-size floor) are both documented this way at their
   definitions rather than converted.
 
-**Conformance suite**: `gallery-text-spacing.spec.ts`'s `gallery text-spacing conformance` describe
-block injects the four overrides via `page.addStyleTag` and measures
-`scrollWidth`/`scrollHeight` vs. `clientWidth`/`clientHeight` (the same clipping idiom the sibling
-320px reflow test uses) across representative gallery entries at 320/667/1024px,
-plus a same-shaped check that the 24px target-size floor survives the overrides.
+**Browser check**: `pnpm check:gallery`'s text-spacing pass injects the four overrides with
+`page.addStyleTag` on the whole gallery page at 1280 by 900 CSS px and compares every text run with
+the same page before the overrides. It fails on text that a `hidden` or `clip` overflow now cuts
+off, or that now overlaps another element's text. It runs at one viewport width, and does not
+re-measure target size under the overrides.
 
 ### Deliberate truncation: `line-clamp-*` / `truncate`
 
@@ -1248,20 +1241,14 @@ Options that do not work, and why. Under the four canonical overrides, a status 
   reveal mechanism at all.
 
 `--vlist-cols`, `grid-template-columns` and the cells' `overflow: hidden` are therefore load-bearing
-for column alignment and stay exactly as they are. This is recorded here rather than beside the CSS on purpose:
-`index.css` is watched by the `gallery-visual-drift` check, which is deliberately coarse and cannot
-tell a comment from a rule, so a comment-only edit there costs a companion baseline regeneration for
-provably zero pixel change.
+for column alignment and stay exactly as they are. This is recorded here rather than beside the
+CSS, in the host app's `index.css`.
 
-**Enforcement is split across two checks, because neither alone covers both surfaces:**
-
-- **Gallery/primitive side**: `findClippedTextBearingElements` in `gallery-usability.spec.ts` skips
-  any candidate under a `[data-text-clamp]` ancestor, so the `item` gallery entry can demo a
-  _clamped_ description faithful to its real call sites.
-- **App side**: the e2e detector only scans `[data-gallery-entry=…]` inside `gallery.html`, so
-  it cannot see the host app's source at all. The `text-clamp-markers` check covers the
-  app: it fails when a `line-clamp-*`/`truncate` utility appears in a web-app template without a
-  `data-text-clamp` marker on the same element.
+**Enforcement in this repository is partial.** `pnpm check:gallery`'s text-spacing pass compares each
+gallery text run with and without the SC 1.4.12 overrides, so a clamp that was already in place
+before the overrides is not reported and one that the overrides cause is. Nothing here reads the
+`[data-text-clamp]` marker, and there is no check of a host app's templates for a `line-clamp-*` or
+`truncate` utility without one.
 
 ---
 
@@ -1455,8 +1442,8 @@ correct opposite one". That holds for a glyph whose opposite is
 drawn differently, or that carries something a mirror must not reverse (text, digits, a clock, a
 checkmark, a logo). It does not hold for this catalog's arrows and chevrons: lucide draws each pair as
 reflections of each other across the vertical centre line, and a round cap or round join is itself
-mirror-symmetric, so the mirrored `ArrowLeft` has exactly `ArrowRight`'s geometry:
-`gallery-icon-rtl.spec.ts` measures the two equal. The CSS route is therefore restricted, not
+mirror-symmetric, so the mirrored `ArrowLeft` has exactly `ArrowRight`'s geometry (no rendered test in
+this repository measures that; it follows from lucide's drawings). The CSS route is therefore restricted, not
 general: **mark an entry `directional` only when its horizontal mirror is exactly the glyph a
 right-to-left reader expects.** Anything else stays a bare fragment, and a call site that needs a
 different glyph under RTL swaps names. Forced colors repaint strokes and leave transforms alone, so the
@@ -1490,41 +1477,13 @@ these icons; no selector can key on computed `direction`, and the posture above 
   bare-fragment entry with no mirror group, a directional one carrying the hook and the `:dir(rtl)`
   mirror group) and the host app pins which catalog entries are
   marked.
-- **Rendered**: the Component Gallery takes `?dir=rtl` (alongside `?theme=`/`?density=`), setting
-  `<html dir>` as a real RTL host would. The `gallery RTL mode` block of
-  `gallery-rtl.spec.ts` asserts: no page-level horizontal overflow when mirrored, the skip
-  link's box moves to the inline start of each direction, the toast stack anchors to the inline end
-  and stays inside the viewport in both directions at both ends of the width range, the switch
-  thumb's travel mirrors, horizontal tab arrows invert, and a vertical tablist does not. It also covers
-  the two cases jsdom cannot model; a mirrored grid's column order and real box geometry: a
-  click/drag on a mirrored slider yields the OPPOSITE value from the same physical gesture while the
-  thumb still lands under the pointer, and a mirrored calendar's `ArrowLeft` focuses the cell to the
-  visual left (a different DATE per direction, the same visual result) while `ArrowDown` still moves
-  down a row. The calendar's chevron assertion checks that each chevron's arrowhead points outward.
-- **Rendered, directional icons**: `gallery-icon-rtl.spec.ts` renders the app's real
-  catalog into fixture containers on the gallery page and compares points sampled along each shape,
-  carried through its rendered transform, against the same points unmirrored and reflected. It asserts
-  that `ArrowLeft`/`ArrowRight`/`ChevronRight` mirror under `<html dir="rtl">` and under an RTL ancestor
-  element while the asymmetric, unmarked `Pencil` does not; that a nested `dir="ltr"` island inside
-  either renders every one of them unmirrored; that a live `dir` flip mirrors an already-rendered icon;
-  and that the mirrored `ArrowLeft`'s rendered boxes equal `ArrowRight`'s. Swapping the mirror's
-  `[&:dir(rtl)]:` for Tailwind's `rtl:` fails the island case, which is why the utility reads the way it
-  does.
-- **Rendered, `dir="ltr"` islands**: `gallery-rtl-island.spec.ts` puts the gallery's
-  switch and slider entries in a `dir="ltr"` island on a `dir="rtl"` page. It asserts the switch thumbs
-  rest and travel as LTR inside the island and as RTL outside it, never leaving the track; that the
-  same click or drag gives the LTR value inside the island and the mirrored value outside, with the
-  thumb centred on its value to 1.5px; and that tick marks and their labels sit on their values in
-  both places. Putting `rtl:` back in place of `[&:dir(rtl)]:` on the two primitives fails all four
-  tests (rule 7).
-- **Deterministic navigation.** The RTL block goes through `e2e/helpers/gallery.ts`'s `gotoGallery`,
-  which defaults `?e2e=1` on and waits for the transition freeze to be genuinely in effect
-  before returning. Geometry reads are exactly the class of assertion that can otherwise catch an
-  in-flight transition.
-- **Deliberately NOT in `gallery-visual.spec.ts`.** An RTL variant of that screenshot matrix would mint
-  a large number of new baselines for a property ("does this mirror?") that a
-  `getBoundingClientRect` comparison answers exactly, and every one of those baselines would then churn
-  on unrelated visual changes. Measurement over pixels is the right tool here.
+- **Rendered: not checked in this repository.** `examples/gallery` has no `?dir=rtl` mode, and no
+  browser check renders a primitive right to left: not the page overflow, the skip link, the toast
+  stack's anchoring, the switch thumb's travel, tab arrow direction, slider and calendar geometry
+  under mirroring, the directional icons, or a `dir="ltr"` island inside an RTL page. What is pinned
+  is the markup and class contract above, in unit tests. When such a check is added, measure
+  geometry (`getBoundingClientRect`) rather than compare screenshots: "does this mirror?" has an
+  exact answer that a pixel baseline would only approximate.
 
 ---
 
@@ -1729,7 +1688,9 @@ and are deliberately _not_ exempt:
 - `checkbox`'s indicator box (`h-5 w-5`, 20px → 16px); under 24px at _both_ densities, so this is a
   target-size question, not a density one, and it is answered where target size is answered: the
   registered pointer target is the surrounding `checkbox-card` `<label>`, not the box
-  (`TARGET_SELECTORS` in `gallery-usability.spec.ts`).
+  (`pnpm check:gallery`'s target-size pass counts a control's `<label>` as its target; the plain
+  checkbox's 20px label row passes under SC 2.5.8's spacing exception, recorded in
+  `scripts/gallery-check-exceptions.json`).
 
 ### The mechanism: one re-pin, never a stack of floors
 
@@ -1775,17 +1736,15 @@ Two consequences worth stating, because they are choices and not accidents:
 
 ### How it is enforced
 
-"Exempt" has exactly one observable meaning (the control renders identically at both densities) so
-that is what is asserted, over the whole rendered geometry rather than a chosen dimension:
+"Exempt" has exactly one observable meaning (the control renders identically at both densities), so
+that is what a check has to assert, over the whole rendered geometry rather than a chosen dimension:
 
-- **Gated, portable**: `gallery-usability.spec.ts` → _"gallery density-exempt primitives
-  render identically at both densities"_, in the gallery conformance suite. Adding
-  a second exempt primitive means adding one row to its `DENSITY_EXEMPT_ENTRIES` and nothing else.
-  It carries a **positive control**; the `<label>` gutter, which must still differ, because every
-  other assertion in it is an equality across two page loads and would pass vacuously if
-  `?density=compact` silently stopped applying.
-- **Reference set**: `gallery-visual.spec.ts`'s `switch — compact` baseline, under that file's
-  admission criterion (c). macOS-only and hand-maintained, so it is a second witness, not the guard.
+- **Not gated in this repository.** No browser check loads the compact density, so nothing compares
+  the switch across densities, and there is no screenshot baseline for it. A density check would
+  need a positive control (the `<label>` gutter, which must still differ), because every other
+  assertion in it would be an equality across two page loads and would pass vacuously if
+  `?density=compact` silently stopped applying. At the default density, `pnpm check:gallery`'s
+  target-size pass measures the switch track against the 24 CSS px floor.
 - **The floor stays too.** `min-h-[24px]` is inert under the exemption and is deliberately kept:
   the exemption is the _mechanism_, the floor is the _guarantee_, and they fail independently.
   Removing the re-pin as tidy-up must not be able to silently reintroduce a 19.19px pointer target.
@@ -1827,8 +1786,8 @@ content. A flow that must print its dialog content renders it in the page, not i
 already existed, so no public class, attribute or export is added (ADR-0012). `print:hidden` sets
 `display: none` only under the print media query. The `<dialog>` surfaces use `print:open:hidden`
 instead: their `open:flex` (§5f) is a `:is([open], …)` selector with higher specificity than a bare
-`.print\:hidden`, which would lose. Computed style under print emulation is asserted by
-`gallery-print-layout.spec.ts`.
+`.print\:hidden`, which would lose. No check in this repository renders the gallery under print
+emulation; the classes are pinned by unit tests only.
 
 **Exception: the task detail panel prints, once, in flow.** `TaskDetailPanelElement`'s hand-rolled
 `<dialog data-testid="task.detail">` is task content, not interaction state: the product's records are
@@ -1841,7 +1800,8 @@ this is as close to in-flow as a modal gets). The app shell carries
 `print:[body:has(task-detail-panel_dialog[open])_&]:hidden`, so the page behind is not printed while the panel
 is open. The panel is mounted on `<body>`, a sibling of the shell, so nothing prints twice. Library overlays
 above stay hidden; this exception is app-level and adds no StateBloom surface (ADR-0012). Screen behaviour is
-untouched (print: variants only). Asserted by `task_detail_print.spec.ts`.
+untouched (print: variants only). The panel belongs to the host app; this repository has no test of
+it.
 
 ---
 

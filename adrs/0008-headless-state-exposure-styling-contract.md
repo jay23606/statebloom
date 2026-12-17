@@ -376,9 +376,12 @@ The testing split, which future work should follow:
   `data-checked` from consumer code must not change it, and `getAttributeNames()` must show no
   `data-*` state mirror crept back in.
 - **E2E (real Chromium):** assert `el.matches(':state(name))` and a computed style, inside the page —
-  the only place the engine's own behavior can be checked. See `gallery-usability.spec.ts`,
-  "custom states". Use `matches()` rather than a Playwright `:state()` locator so the check
-  exercises the browser's selector engine, not Playwright's CSS parser.
+  the only place the engine's own behavior can be checked. This repository has no such test yet:
+  `pnpm check:gallery` (`scripts/check-gallery.mjs`) renders the gallery in Chromium but asserts no
+  custom state. Write one as a `*.browser.test.ts` beside the element (see
+  `packages/ui/src/checkbox.browser.test.ts`), and use `matches()` rather than a Playwright
+  `:state()` locator so the check exercises the browser's selector engine, not Playwright's CSS
+  parser.
 
 ### Not affected
 
@@ -413,14 +416,15 @@ section says so. The measurement (2026-08-04) shows _why_, and that changes the 
 Playwright's role engine is a DOM-based ARIA reimplementation injected into the page, not a CDP
 accessibility-tree query. Chromium's own accessibility tree honours `ElementInternals` reflection
 perfectly; Playwright does not see it at all. **The blindness is Playwright's design, not a platform
-gap — so it will not close on a Baseline milestone.** The finding is pinned in
-`gallery-aria-reflection.spec.ts` (measured against Playwright 1.58.2 / Chromium
-145.0.7632.6) rather than left as prose, precisely so it cannot rot unnoticed.
+gap — so it will not close on a Baseline milestone.** The finding was measured against Playwright
+1.58.2 / Chromium 145.0.7632.6. It is recorded here as prose only: this repository has no test that
+pins it, so it can go stale unnoticed.
 
 Going further would therefore manufacture custom elements _for the express purpose of_ moving
 per-child state off a channel the verification stack can read and onto one it permanently cannot,
-blinding the gates the conformance work rests on: the rendered target-size gate across the
-density matrix, the rendered conformance floor, and `gallery-a11y`'s axe scans.
+blinding the checks the conformance work rests on: `pnpm check:gallery`'s axe scans and its
+rendered target-size, forced-colors focus and text-spacing passes, which find elements by their DOM
+role and attributes.
 
 The asymmetry with the `:state()` migration is the crux, not a detail: **its elements were already
 custom elements.** `:state()` cost nothing in verification terms there, because the dual channel keeps
@@ -447,6 +451,6 @@ Two things are explicitly **not** sufficient, named here so this is not reopened
 - **Baseline status changing.** `:state()` is already Baseline `newly` (2024-05-17); availability
   was never the blocker, and no further tier would make an internals-only state readable by the
   tools above.
-- **"Playwright might fix `getByRole()`."** The measurement shows this is not a platform gap, and
-  `gallery-aria-reflection.spec.ts` goes red if the behaviour ever changes — which forces a re-read
-  of this section rather than requiring anyone to watch for it.
+- **"Playwright might fix `getByRole()`."** The measurement shows this is not a platform gap. No test
+  in this repository would notice if the behaviour changed, so re-measure before relying on it
+  either way.

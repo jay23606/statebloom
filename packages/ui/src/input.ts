@@ -320,7 +320,7 @@ interface InputDraft {
 // vertically clip. This was checked by hand under the four SC 1.4.12 overrides at 320/667/1024px;
 // no automated check in this repository applies them.
 const inputBase =
-  'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 // The segmented-wrapper classes, used only on the addon path (see the safety property note above
 // `InputAddon`). Not derived from `inputBase` above: the wrapper owns the border/background/ring
@@ -360,7 +360,7 @@ const inputGroupWrapperBase =
 // opacity. The addons render at `text-text-muted`, which clears AA on `bg-surface` on every theme,
 // so they stay legible while the input itself dims.
 const inputGroupControlBase =
-  'flex h-10 min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * Id used for a `kind: 'text'` addon's `aria-describedby` entry (see the ordering note above

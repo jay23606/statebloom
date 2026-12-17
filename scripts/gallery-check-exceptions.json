@@ -1,0 +1,71 @@
+[
+  {
+    "check": "target-size",
+    "section": "checkbox",
+    "target": "[role=checkbox]",
+    "wcag": "spacing",
+    "reason": "The checkbox box is 20x20 CSS px (h-5 w-5) and its label row is 20px high. SC 2.5.8's spacing exception applies: the check confirms that a 24px circle on each box meets no other target. The card variant's label is the 24px target and passes on size."
+  },
+  {
+    "check": "target-size",
+    "section": "checkbox-group",
+    "target": "[role=checkbox]",
+    "wcag": "spacing",
+    "reason": "Same 20x20 checkbox box as the checkbox section, in a group; the spacing exception is verified per box."
+  },
+  {
+    "check": "target-size",
+    "section": "breadcrumb",
+    "wcag": "spacing",
+    "reason": "Breadcrumb links are text-sized (20px line height) and separated by the separator glyphs; the spacing exception is verified per link."
+  },
+  {
+    "check": "target-size",
+    "section": "slider",
+    "target": "[role=slider]",
+    "issue": 54,
+    "reason": "The slider thumb is 16x16 CSS px on an 8px track. #54 gives the thumb and track a 24px hit area; remove this entry when it lands."
+  },
+  {
+    "check": "target-size",
+    "section": "toast",
+    "target": "button \"Dismiss\"",
+    "issue": 61,
+    "reason": "A toast's dismiss button is about 22x17 CSS px. #61 adds padding and a 24px minimum; remove this entry when it lands."
+  },
+  {
+    "check": "target-size",
+    "section": "toast",
+    "target": "button \"Undo\"",
+    "issue": 61,
+    "reason": "A toast's action button is 17 CSS px high. #61 adds padding and a 24px minimum; remove this entry when it lands."
+  },
+  {
+    "check": "keyboard",
+    "section": "command",
+    "target": "composite: button#sb-command-1-cell-",
+    "issue": 115,
+    "reason": "The inline palette's result rows are Tab stops inside its grid; the input keeps focus through aria-activedescendant, so the rows should be tabindex=-1. Remove this entry when #115 lands."
+  },
+  {
+    "check": "keyboard",
+    "section": "date-picker",
+    "target": "tab-out: ",
+    "issue": 44,
+    "reason": "The calendar popup has no focus containment: Tab past its last control leaves it open over the page. Remove this entry when #44 lands."
+  },
+  {
+    "check": "keyboard",
+    "section": "popover",
+    "target": "tab-out: ",
+    "issue": 113,
+    "reason": "A popover stays open when Tab moves focus out of it. Remove this entry when #113 lands."
+  },
+  {
+    "check": "keyboard",
+    "section": "toast",
+    "target": "return: ",
+    "issue": 114,
+    "reason": "Dismissing or actioning a focused toast removes it and leaves focus on <body>. Remove this entry when #114 lands."
+  }
+]

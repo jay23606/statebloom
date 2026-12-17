@@ -69,7 +69,7 @@ describe('InputElement addons', () => {
       const el = mount();
       const input = inputOf(el);
       expect(input.getAttribute('class')).toBe(
-        'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 border-border-control'
+        'flex h-10 w-full rounded-[var(--radius-md)] border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 border-border-control'
       );
     });
 
