@@ -357,7 +357,8 @@ plain muted text that brightens on hover; the same low-emphasis-vs-emphasis lang
 duration value.** A call such as `toast.error(message, { duration: Infinity })` would force a reader of the
 call site to know the primitive's internals to decode what `Infinity` means. `ToastOptions.persistent?: boolean`
 (plus the `toast.critical()` sugar for the common "error + persistent" pairing) says what it means without
-decoding a number, and defaults to auto-dismiss.
+decoding a number, and defaults to auto-dismiss for a plain success toast. An `error` toast and a toast with an
+`action` stay until dismissed unless the call sets an explicit `duration`.
 
 The same policy generalizes: a persistent notification must (1) never start whatever timer the
 transient case uses (not even one with an enormous value), (2) always keep an accessible
@@ -839,8 +840,9 @@ neither macOS's notification banners nor toast libraries like Sonner let a trans
 unbounded on screen. `ToasterElement` (`packages/view/src/overlays/toaster-element.ts`) caps the stack:
 at most one toast renders at a time (`this.toasts[0]`), and additional toasts wait in FIFO order, each
 activating its timer/announcement only once it becomes the front toast, never while still queued. One
-exception: a persistent front never expires, so the first queued transient toast shows alongside it (at
-most one persistent + one transient) rather than starving behind it. This bounds the occludable
+exception: a front toast that stays until dismissed (persistent, an `error`, or one with an action, unless it has
+an explicit `duration`) never expires, so the first queued transient toast shows alongside it (at most one such
+toast + one transient) rather than starving behind it. This bounds the occludable
 footprint by construction rather than by a larger guessed number. No browser check in this
 repository fires toasts repeatedly and measures the rendered stack; `pnpm check:gallery` opens each
 gallery toast once, scans it with axe and measures its targets.
@@ -1291,7 +1293,8 @@ and if so, does it need an action.
   with a persistent toast supplementing it, not replacing it." A toast can announce the same failure a
   paired `errorState()` already shows (the announcer's de-dupe window prevents double-speaking it;
   see `overlays/toaster-element.ts`), but the toast itself is not where a retry action belongs: it
-  auto-dismisses (or, for `toast.critical()`, is dismissed independently of the underlying condition),
+  expires or is dismissed independently of the underlying condition (a success toast on a timer, an error
+  toast or `toast.critical()` by the user),
   so an action button on it would either disappear before it's used or outlive the failure it acted
   on.
 - **A page-level failure with no durable region to inline into** (e.g. the whole route failed to

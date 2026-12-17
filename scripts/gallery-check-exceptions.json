@@ -27,20 +27,6 @@
     "reason": "The slider thumb is 16x16 CSS px on an 8px track. #54 gives the thumb and track a 24px hit area; remove this entry when it lands."
   },
   {
-    "check": "target-size",
-    "section": "toast",
-    "target": "button \"Dismiss\"",
-    "issue": 61,
-    "reason": "A toast's dismiss button is about 22x17 CSS px. #61 adds padding and a 24px minimum; remove this entry when it lands."
-  },
-  {
-    "check": "target-size",
-    "section": "toast",
-    "target": "button \"Undo\"",
-    "issue": 61,
-    "reason": "A toast's action button is 17 CSS px high. #61 adds padding and a 24px minimum; remove this entry when it lands."
-  },
-  {
     "check": "keyboard",
     "section": "command",
     "target": "composite: button#sb-command-1-cell-",
@@ -53,12 +39,5 @@
     "target": "tab-out: ",
     "issue": 44,
     "reason": "The calendar popup has no focus containment: Tab past its last control leaves it open over the page. Remove this entry when #44 lands."
-  },
-  {
-    "check": "keyboard",
-    "section": "toast",
-    "target": "return: ",
-    "issue": 114,
-    "reason": "Dismissing or actioning a focused toast removes it and leaves focus on <body>. Remove this entry when #114 lands."
   }
 ]

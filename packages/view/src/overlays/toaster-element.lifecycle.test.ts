@@ -68,7 +68,7 @@ describe('ToasterElement — persistent head does not starve later toasts', () =
   it('a later toast.error shows alongside a persistent toast and then auto-dismisses', () => {
     const el = mount();
     toast.critical('Sync failed');
-    toast.error('Delete failed');
+    toast.error('Delete failed', { duration: 5000 });
     expect(texts(el)).toEqual(['Sync failed', 'Delete failed']);
     vi.advanceTimersByTime(5000);
     expect(texts(el)).toEqual(['Sync failed']);
@@ -77,7 +77,7 @@ describe('ToasterElement — persistent head does not starve later toasts', () =
   it('keeps at most one persistent + one transient visible; later transients wait', () => {
     const el = mount();
     toast.critical('Sync failed');
-    toast.error('First');
+    toast.error('First', { duration: 5000 });
     toast.success('Second');
     toast.critical('Another durable');
     expect(texts(el)).toEqual(['Sync failed', 'First']);

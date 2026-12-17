@@ -506,12 +506,16 @@ it('increments on click', async () => {
   <h3 id="notification-policy">Notification policy — transient toasts vs. persistent errors</h3>
 
   <p>
-    A toast (<code>toast.error()</code> / <code>toast.success()</code>) is for a
-    <strong>transient acknowledgement</strong>: it auto-dismisses on a default timer and is gone
-    whether or not the user saw it. That is the right shape for "Saved" or a low-stakes error the
-    user can simply retry. It is the <em>wrong</em> shape for a <strong>recovery-relevant
-    failure</strong> — one the user needs to actually read, understand, and act on — because the
-    same default timer can make it vanish before that happens.
+    A plain success toast (<code>toast.success()</code>) is for a
+    <strong>transient acknowledgement</strong>: it auto-dismisses after 5 seconds and is gone
+    whether or not the user saw it. That is the right shape for "Saved". An error toast
+    (<code>toast.error()</code>) and any toast with an action stay until the user dismisses them,
+    unless the call passes an explicit <code>duration</code>. Every toast can be reached from the
+    keyboard: F6 moves focus to the newest toast and F6 or Escape moves it back. Dismissing a toast
+    that has focus moves focus to the next toast, then back to where it was.
+    A toast is still the <em>wrong</em> shape for a <strong>recovery-relevant
+    failure</strong> — one the user needs to actually read, understand, and act on — because it
+    can be dismissed before the failure is fixed.
   </p>
 
   <p>
