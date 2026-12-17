@@ -26,7 +26,10 @@
 // Exit code: 0 pass, 1 check failures, 2 setup error (no site/dist/, or an engine is not installed:
 // `pnpm exec playwright install chromium firefox webkit`).
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `docs-site`), after `build:site`.
+// Runs in CI (`.github/workflows/ci.yml`): job `docs-site` after `build:site`, and job
+// `macos-webkit` against that build. Playwright's WebKit on Linux is the GTK/WPE port, which focuses
+// a clicked link as Chromium does, so only the macOS run (the Cocoa port Safari uses) reproduces
+// Safari for the click cases.
 import { chromium, firefox, webkit } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';

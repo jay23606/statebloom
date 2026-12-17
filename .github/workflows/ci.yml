@@ -1,6 +1,6 @@
 # Generated artifacts, the publish-integrity pack check, the prose check, StateBloom's guards, every
 # package's unit tests, the docs-site build and the real-browser conformance checks (native upgrade,
-# framework interop, island).
+# framework interop, island), and the gallery and docs search again in macOS WebKit.
 # Each runs with the repository's own scripts; nothing here needs a task runner, and none has a
 # prerequisite that is not in the command (the generated, pack and docs-site jobs regenerate their
 # docs and install site/'s dependencies themselves; the unit-tests job builds the packages and the
@@ -155,6 +155,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:site
       - run: pnpm run check:docs-site-build-output
+      # The built site and gallery, for the macos-webkit job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site-and-gallery
+          path: |
+            site/dist/
+            examples/gallery/dist/
+          if-no-files-found: error
+          retention-days: 1
       - run: pnpm run test:site
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm run check:docs-search
@@ -176,11 +185,12 @@ jobs:
     #     step) in Chromium against the built `@statebloom/view/view` entry and its workspace
     #     dependencies, checks the counter renders and increments, and checks the request graph
     #     reaches lit-html but never @floating-ui/dom or motion. lit-html comes from esm.sh.
-    #   - check:gallery builds examples/gallery, serves its dist/ and loads it in Chromium once per
-    #     theme (system, light, dark, high-contrast and the four Catppuccin flavors): it checks that the
-    #     theme applies, every section renders, the console and network are clean, and axe finds no
-    #     WCAG 2.0/2.1/2.2 A/AA violation on the page or in any overlay a `data-gallery-open` trigger
-    #     opens. Violations accepted for now are in scripts/gallery-axe-exceptions.json. With forced
+    #   - check:gallery builds examples/gallery, serves its dist/ and loads it in Chromium, Firefox
+    #     and WebKit, once per theme (system, light, dark, high-contrast and the four Catppuccin
+    #     flavors) in each: it checks that the theme applies, every section renders, the console
+    #     and network are clean, and axe finds no WCAG 2.0/2.1/2.2 A/AA violation on the page or in
+    #     any overlay a `data-gallery-open` trigger opens. Violations accepted for now are in
+    #     scripts/gallery-axe-exceptions.json. With forced
     #     colors emulated, every control Tab reaches, on the page and in each overlay, must draw a
     #     focus outline; every interactive element must measure at least 24x24 CSS px; and the WCAG
     #     1.4.12 text-spacing values must not cut off or overlap any text. A keyboard pass presses Tab
@@ -219,6 +229,37 @@ jobs:
       - run: pnpm run check:gallery
       - run: pnpm run check:size-budget
       - run: pnpm run smoke:create-statebloom
+
+  macos-webkit:
+    # Playwright's WebKit on Linux is the GTK/WPE port; on macOS it is the Cocoa port Safari uses,
+    # and the two differ: macOS WebKit does not focus a clicked button or link, and its Tab skips
+    # buttons and links unless the system's keyboard navigation setting is on. So the real-browser
+    # checks that matter for Safari run again here, in WebKit on `macos-latest` (free on a public
+    # repository), against the site and gallery the docs-site job built:
+    #   - check:gallery --browser webkit: every check the browser-conformance job runs.
+    #   - check:docs-search: the mouse-click cases are the ones only this run can fail.
+    # The docs-site job builds the gallery as part of the site, so neither is built again here;
+    # only @statebloom/testing, whose Tab-walk helpers check:gallery imports, is built.
+    name: Gallery and docs search in macOS WebKit
+    needs: docs-site
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site-and-gallery
+          path: .
+      - run: pnpm --filter @statebloom/testing... run build
+      - run: pnpm exec playwright install chromium firefox webkit
+      - run: pnpm run check:gallery --skip-build --browser webkit
+      - run: pnpm run check:docs-search
 
   smoke-minimum-node:
     # The `engines.node` floor in every manifest is `^22.18 || ^24 || >=26`: Vite 8 and Vitest 5 refuse

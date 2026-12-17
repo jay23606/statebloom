@@ -787,9 +787,10 @@ has no live experience to preserve motion for, so this is always on, not env-gat
 
 ### Testing (`pnpm check:gallery`)
 
-`scripts/check-gallery.mjs` (`pnpm check:gallery`, run in CI by the `browser-conformance` job) builds
-`examples/gallery`, serves its `dist/` and loads it in headless Chromium. Its header comment is the
-full description. It checks:
+`scripts/check-gallery.mjs` (`pnpm check:gallery`, run in CI by the `browser-conformance` job, and
+in WebKit on macOS by the `macos-webkit` job) builds `examples/gallery`, serves its `dist/` and
+loads it in headless Chromium, Firefox and WebKit. Every check below runs in each engine. Its header
+comment is the full description. It checks:
 
 - **Axe**, in each of the eight gallery themes, on the page and again with each overlay open that a
   `data-gallery-open` trigger opens: WCAG 2.0, 2.1 and 2.2 A and AA rules, `color-contrast` included.
@@ -824,7 +825,7 @@ Add one file, `examples/gallery/src/sections/<id>.ts`, as "Adding a section" in
 `examples/gallery/README.md` describes. Every file in that directory is rendered and checked; there
 is no list to update. Give each control that opens an overlay a `data-gallery-open` attribute (and
 `data-gallery-close` when Escape does not close the overlay) so that `pnpm check:gallery` opens it.
-To check one section quickly: `pnpm check:gallery --section <id> --theme light`.
+To check one section quickly: `pnpm check:gallery --browser chromium --section <id> --theme light`.
 <!-- /site:omit -->
 
 ## Forced-colors policy
@@ -877,9 +878,10 @@ outline in a system color, so the focused control keeps a visible outline with n
 your own. `outline-none` sets `outline-style: none` in forced colors too, which leaves a
 ring-only control with no focus indicator at all.
 
-`pnpm check:gallery` checks this in Chromium with forced colors emulated: it presses Tab through
-the gallery page and through every overlay a `data-gallery-open` trigger opens, and fails on any
-focused control whose computed `outline-style` is `none` or whose `outline-width` is 0.
+`pnpm check:gallery` checks this in Chromium, Firefox and WebKit with forced colors emulated: it
+presses Tab through the gallery page and through every overlay a `data-gallery-open` trigger opens,
+and fails on any focused control whose computed `outline-style` is `none` or whose `outline-width`
+is 0.
 
 ### Where the rules live (and why)
 

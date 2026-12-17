@@ -52,19 +52,26 @@
 // `wcag`, the SC 2.5.8 exception that applies: `spacing` (verified: it covers only a target whose
 // 24 CSS px circle meets no other target), `inline`, `user-agent`, `essential` or `equivalent`.
 //
-// Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+// Every check above runs once per engine, in Chromium, Firefox and WebKit by default. Playwright's
+// WebKit is the GTK/WPE port on Linux and the Cocoa port, the one Safari uses, on macOS; the two
+// differ (macOS WebKit does not focus a clicked button or link, for one), so CI runs WebKit on both.
+//
+// Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]]
+//                           [--section <id>[,<id>...]] [--skip-build]
+//   --browser     engines to check in: chromium, firefox, webkit; default all three
 //   --theme       themes to check; default all eight
 //   --section     sections to check and to scope axe to; default all
 //   --skip-build  serve the existing examples/gallery/dist without rebuilding it
-// To check one section quickly: pnpm check:gallery --section <id> --theme light
-// Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example Chromium is not
-// installed: `pnpm exec playwright install chromium`).
+// To check one section quickly: pnpm check:gallery --browser chromium --section <id> --theme light
+// Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example an engine is not
+// installed: `pnpm exec playwright install chromium firefox webkit`).
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`). Nothing is written to disk.
+// Runs in CI (`.github/workflows/ci.yml`): job `browser-conformance` in all three engines on Linux,
+// and job `macos-webkit` with `--browser webkit` on macOS. Nothing is written to disk.
 // The server and browser closed on every exit path (pass, fail, interrupt) are the exact handles
 // this script started, never a `pkill` pattern match.
 import AxeBuilder from '@axe-core/playwright';
-import { chromium } from '@playwright/test';
+import { chromium, firefox, webkit } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -199,7 +206,11 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const USAGE = `Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+/** The engines the checks run in, by the name `--browser` takes. */
+const ENGINES = { chromium, firefox, webkit };
+
+const USAGE = `Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+  browsers: ${Object.keys(ENGINES).join(', ')}
   themes: ${THEMES.join(', ')}`;
 
 class SetupError extends Error {}
@@ -1280,12 +1291,65 @@ async function readLightBackground(browser, baseUrl) {
   }
 }
 
-function printViolations(theme, violations) {
+/** Every check in one engine; prints a line per check and returns false when any failed. */
+async function checkEngine(browser, engine, baseUrl, options) {
+  const { themes, sections, allSections, exceptions, checkExceptions, keyboard } = options;
+  let passed = true;
+  // The checks that do not depend on the theme run once, with the light theme.
+  if (themes.includes('light')) {
+    const full = sections.length === allSections.length;
+    const checked = (section) => (section === null ? full : sections.includes(section));
+    const results = {
+      'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
+      ...(await checkLayout(browser, baseUrl, checked)),
+      keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard),
+    };
+    for (const [check, result] of Object.entries(results)) {
+      const { failing, excepted } = applyCheckExceptions(check, result.problems, checkExceptions);
+      const lines = [...result.errors, ...failing];
+      const tail = excepted > 0 ? `, ${excepted} excepted` : '';
+      if (lines.length === 0) {
+        console.log(`ok   ${engine} ${check}: ${result.summary}${tail}`);
+        continue;
+      }
+      passed = false;
+      console.error(`FAIL ${engine} ${check}: ${lines.length} problem(s)${tail}`);
+      for (const line of lines) console.error(`    ${line}`);
+    }
+  }
+
+  const lightBg = await readLightBackground(browser, baseUrl);
+  for (const theme of themes) {
+    const result = await checkTheme(browser, baseUrl, theme, {
+      sections,
+      allSections,
+      lightBg,
+      exceptions,
+    });
+    const problems = result.failures.length + result.violations.length;
+    if (problems === 0) {
+      console.log(
+        `ok   ${engine} ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
+          (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
+      );
+      continue;
+    }
+    passed = false;
+    console.error(
+      `FAIL ${engine} ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
+    );
+    for (const failure of result.failures) console.error(`    ${failure}`);
+    printViolations(`${engine} ${theme}`, result.violations);
+  }
+  return passed;
+}
+
+function printViolations(label, violations) {
   const bySection = Map.groupBy(violations, (violation) => violation.section);
   for (const [section, inSection] of bySection) {
     for (const [rule, byRule] of Map.groupBy(inSection, (violation) => violation.rule)) {
       const first = byRule[0];
-      console.error(`    [${theme}] ${section}: ${rule} (${first.impact}) ${first.description}`);
+      console.error(`    [${label}] ${section}: ${rule} (${first.impact}) ${first.description}`);
       for (const violation of byRule) {
         console.error(`        ${violation.target}`);
         if (violation.contrast) console.error(`          ${violation.contrast}`);
@@ -1298,6 +1362,7 @@ function printViolations(theme, violations) {
 async function main() {
   const { values } = parseCliArgsOrExit(
     {
+      browser: { type: 'string' },
       theme: { type: 'string' },
       section: { type: 'string' },
       'skip-build': { type: 'boolean' },
@@ -1307,11 +1372,13 @@ async function main() {
   const allSections = sectionFileIds();
   const themes = values.theme === undefined ? THEMES : splitList(values.theme);
   const sections = values.section === undefined ? allSections : splitList(values.section);
+  const engines = values.browser === undefined ? Object.keys(ENGINES) : splitList(values.browser);
   const unknown = [
+    ...engines.filter((name) => !Object.hasOwn(ENGINES, name)).map((name) => `browser "${name}"`),
     ...themes.filter((id) => !THEMES.includes(id)).map((id) => `theme "${id}"`),
     ...sections.filter((id) => !allSections.includes(id)).map((id) => `section "${id}"`),
   ];
-  if (unknown.length > 0 || themes.length === 0 || sections.length === 0) {
+  if (unknown.length > 0 || engines.length === 0 || themes.length === 0 || sections.length === 0) {
     console.error(
       `${unknown.length > 0 ? `Unknown ${unknown.join(', ')}.` : 'Empty list.'}\n${USAGE}\n  sections: ${allSections.join(', ')}`
     );
@@ -1355,62 +1422,26 @@ async function main() {
   try {
     server = await startStaticServer(DIST_DIR);
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    try {
-      browser = await chromium.launch();
-    } catch (error) {
-      throw new SetupError(
-        `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
-      );
-    }
-
-    // The checks that do not depend on the theme run once, with the light theme.
-    if (themes.includes('light')) {
-      const full = sections.length === allSections.length;
-      const checked = (section) => (section === null ? full : sections.includes(section));
-      const results = {
-        'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
-        ...(await checkLayout(browser, baseUrl, checked)),
-        keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard),
-      };
-      for (const [check, result] of Object.entries(results)) {
-        const { failing, excepted } = applyCheckExceptions(check, result.problems, checkExceptions);
-        const lines = [...result.errors, ...failing];
-        const tail = excepted > 0 ? `, ${excepted} excepted` : '';
-        if (lines.length === 0) {
-          console.log(`ok   ${check}: ${result.summary}${tail}`);
-          continue;
-        }
-        failed = true;
-        console.error(`FAIL ${check}: ${lines.length} problem(s)${tail}`);
-        for (const line of lines) console.error(`    ${line}`);
-      }
-    }
-
-    const lightBg = await readLightBackground(browser, baseUrl);
-    for (const theme of themes) {
-      const result = await checkTheme(browser, baseUrl, theme, {
-        sections,
-        allSections,
-        lightBg,
-        exceptions,
-      });
-      const problems = result.failures.length + result.violations.length;
-      if (problems === 0) {
-        console.log(
-          `ok   ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
-            (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
+    for (const engine of engines) {
+      try {
+        browser = await ENGINES[engine].launch();
+      } catch (error) {
+        throw new SetupError(
+          `could not start ${engine}: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install ${engine}`
         );
-        continue;
       }
-      failed = true;
-      console.error(
-        `FAIL ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
-      );
-      for (const failure of result.failures) console.error(`    ${failure}`);
-      printViolations(theme, result.violations);
+      const options = { themes, sections, allSections, exceptions, checkExceptions, keyboard };
+      if (!(await checkEngine(browser, engine, baseUrl, options))) failed = true;
+      await browser.close();
+      browser = null;
     }
 
-    if (values.theme === undefined && values.section === undefined) {
+    // An exception may match in one engine only, so staleness is judged on a full run in all three.
+    if (
+      values.browser === undefined &&
+      values.theme === undefined &&
+      values.section === undefined
+    ) {
       const stale = exceptions.filter((entry) => entry.matched === 0);
       for (const entry of stale) {
         failed = true;
