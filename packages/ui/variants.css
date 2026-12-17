@@ -1,5 +1,6 @@
 /*
- * @statebloom/ui — Tailwind custom variants for StateBloom's custom-state styling seam.
+ * @statebloom/ui — Tailwind custom variants for StateBloom's custom-state styling seam, plus a
+ * `dark` variant that follows `data-theme` (see its comment below).
  *
  * Hand-authored. Unlike its neighbour `tokens.css`, this file has no counterpart in `tokens.json`
  * (DTCG 2025.10), which describes the same tokens as `tokens.css`. A Tailwind variant is not a design token, so it has no
@@ -10,7 +11,7 @@
  * unforgeable state channel"), because an attribute is writable by anyone and a custom state is
  * not. The styling seam is therefore `:state(name)`, and Tailwind 4.2.1 ships no built-in `state-*`
  * variant, so every state name a primitive can set needs an `@custom-variant` declaration before a
- * utility like `state-open:ring-2` will compile.
+ * utility like `state-open:ring-focus` will compile.
  *
  * Why here and not only in the app. `tokens.css` is what a standalone adopter imports; the equivalent
  * for these variants is this file. Declaring them only in a consuming app's stylesheet would leave
@@ -31,8 +32,43 @@
  * then be absent at once.
  *
  * Keep in sync: one variant per state name any primitive passes to `CustomStates.set()`
- * (`packages/view/src/custom-states.ts`). The set below is exhaustive.
+ * (`packages/view/src/custom-states.ts`). The `state-*` set below is exhaustive.
  */
+
+/* `dark:` follows the theme, not only the OS. Tailwind's built-in `dark` variant reads
+   `prefers-color-scheme` alone, so `dark:` utilities stayed light on `<html data-theme="dark">`
+   and turned dark on `data-theme="light"` with a dark OS. This one matches an element inside a
+   dark theme pinned with `data-theme` (`dark`, `dark-high-contrast`, and the Catppuccin dark
+   flavors `frappe`, `macchiato`, `mocha`), and, when the OS asks for dark, an element under
+   `data-theme="system"` or under an `<html>` with no `data-theme`. A selector cannot tell which
+   `data-theme` ancestor is nearest, so inside a light subtree nested in a dark one `dark:` still
+   applies; the colour tokens always follow the nearest `data-theme`, so prefer them there. */
+@custom-variant dark {
+  &:where(
+    [data-theme='dark'],
+    [data-theme='dark'] *,
+    [data-theme='dark-high-contrast'],
+    [data-theme='dark-high-contrast'] *,
+    [data-theme='frappe'],
+    [data-theme='frappe'] *,
+    [data-theme='macchiato'],
+    [data-theme='macchiato'] *,
+    [data-theme='mocha'],
+    [data-theme='mocha'] *
+  ) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(
+      :root:not([data-theme]),
+      :root:not([data-theme]) *,
+      [data-theme='system'],
+      [data-theme='system'] *
+    ) {
+      @slot;
+    }
+  }
+}
 
 /* `AccordionItemElement` / `AccordionTriggerElement` / `AccordionPanelElement` (accordion.ts),
    `SelectTriggerElement` / `SelectContentElement` (overlays/select.ts). Absence = closed. */

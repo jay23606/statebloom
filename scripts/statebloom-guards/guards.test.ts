@@ -48,7 +48,12 @@ function guard(name: string, args: string[], env: NodeJS.ProcessEnv = process.en
 }
 
 describe('design-tokens', () => {
-  const ok = { 'packages/ui/src/a.ts': "export const c = 'bg-success-soft z-overlay ms-2';\n" };
+  // The shipped tokens.css: every named z-*/shadow-* utility is compiled against it.
+  const tokensCss = readFileSync(join(REPO_ROOT, 'packages/ui/tokens.css'), 'utf8');
+  const ok = {
+    'packages/ui/tokens.css': tokensCss,
+    'packages/ui/src/a.ts': "export const c = 'bg-success-soft z-overlay ms-2';\n",
+  };
 
   it('passes semantic utilities, comments that name a banned one, and the icon registry', () => {
     const root = fixture({
@@ -59,8 +64,71 @@ describe('design-tokens', () => {
     expect(guard('design-tokens', ['--root', root]).status).toBe(0);
   });
 
+  it('passes every layer tier and elevation token tokens.css defines, and Tailwind defaults', () => {
+    const root = fixture({
+      ...ok,
+      'packages/view/src/b.ts': [
+        "export const z = 'z-base z-raised z-sticky md:z-overlay z-toast z-dev z-auto';",
+        "export const s = 'shadow-raised shadow-sticky shadow-overlay shadow-toast';",
+        "export const t = 'hover:shadow-md shadow-none shadow-black/20 shadow-accent-strong';",
+        "export const css = 'z-index: 1; box-shadow: none';",
+        "export const f = 'drop-shadow-md inset-shadow-sm';",
+        '',
+      ].join('\n'),
+      // Test files do not ship and are not compiled into styles.css.
+      'packages/view/src/b.test.ts': "export const c = 'z-foo';\n",
+    });
+    const result = guard('design-tokens', ['--root', root]);
+    expect(result.out).toContain('OK design-tokens');
+    expect(result.status).toBe(0);
+  });
+
+  it.each([
+    ['a layer tier', 'z-foo'],
+    ['a layer tier behind a variant', 'md:z-foo'],
+    ['an elevation token', 'shadow-foo'],
+  ])('fails on %s with no theme key (%s)', (_, cls) => {
+    const rel = 'packages/view/src/x.ts';
+    const root = fixture({ ...ok, [rel]: `export const a = 1;\nexport const c = '${cls} p-2';\n` });
+    const result = guard('design-tokens', ['--root', root]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(`[design-token-theme-key] ${rel}:2`);
+    expect(result.out).toContain(`: ${cls}\n`);
+  });
+
+  it('refuses to report green with no tokens.css to compile a named z-*/shadow-* utility against', () => {
+    const root = fixture({ 'packages/ui/src/a.ts': "export const c = 'z-overlay';\n" });
+    expect(guard('design-tokens', ['--root', root]).status).toBe(2);
+  });
+
+  it('passes token focus widths, a coloured arbitrary ring and a non-focus outline width', () => {
+    const root = fixture({
+      ...ok,
+      'packages/view/src/b.ts':
+        "export const c = 'focus-visible:ring-focus focus:ring-[color:var(--focus-ring)] " +
+        'ring-offset-2 group-focus-within:outline-focus ' +
+        "forced-colors:aria-expanded:outline-2 bg-overlay';\n",
+    });
+    expect(guard('design-tokens', ['--root', root]).status).toBe(0);
+  });
+
   it.each([
     ['design-token-palette-color', 'packages/view/src/x.ts', "export const c = 'bg-red-500';\n"],
+    [
+      'design-token-palette-color',
+      'packages/view/src/x.ts',
+      "export const c = 'backdrop:bg-black/40';\n",
+    ],
+    [
+      'design-token-focus-ring-width',
+      'packages/ui/src/x.ts',
+      "export const c = 'focus-visible:ring-2 focus-visible:ring-focus-ring';\n",
+    ],
+    [
+      'design-token-focus-ring-width',
+      'packages/ui/src/x.ts',
+      "export const c = 'group-focus-within:outline-2';\n",
+    ],
     ['design-token-class-const', 'packages/view/src/x.ts', "export const BTN_PRIMARY = 'px-2';\n"],
     ['design-token-inline-svg', 'packages/ui/src/x.ts', 'export const s = `<svg>`;\n'],
     ['design-token-z-index', 'packages/ui/src/x.ts', "export const c = 'z-[100]';\n"],

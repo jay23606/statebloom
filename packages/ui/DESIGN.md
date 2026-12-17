@@ -223,6 +223,7 @@ width, where `<dt>` and `<dd>` take `col-start-1` and `col-start-2`. Grid auto-p
 explicitly columned item on the next open row, so several `<dd>`s for one `<dt>` stack in the value
 column. `26rem` is `pagination.ts`'s threshold: both answer whether there is room for the wider
 layout, and one shared threshold keeps reflow consistent instead of adding a breakpoint per primitive.
+Both use it as the `@sb-sm:` variant, the `--container-sb-sm` token in `tokens.json`.
 The query is on a wrapper's `@container`, not the viewport, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
@@ -444,9 +445,10 @@ area at a narrow viewport, which a viewport media query cannot express
 (`design_system_authoring.md` §2.4). The row therefore keys off `@container`. A container query never
 applies to the container that declares it (observed in Chromium and consistent with the CSSWG model,
 where queries apply to descendants), so the root carries `itemContainerClass` and a child carries
-`itemRowClass`. `48rem` equals Tailwind's `md:` threshold (768px), measured against the row's own box.
+`itemRowClass`. `48rem` equals Tailwind's `md:` threshold (768px), measured against the row's own box;
+it is the `@sb-lg:` variant, the `--container-sb-lg` token.
 The consequence is that the override contract's `class` reaches the root box but not the row's shape,
-as `pagination.ts`'s `@min-[26rem]:` list item classes are not reachable through its `class` either.
+as `pagination.ts`'s `@sb-sm:` list item classes are not reachable through its `class` either.
 
 `container-type: inline-size` is widely believed to create a containing block for `position: fixed`
 descendants (the original CSS Containment Level 1 text, still repeated in some docs), which would

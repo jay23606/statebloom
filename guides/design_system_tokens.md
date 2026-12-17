@@ -41,28 +41,63 @@ segment (`destructive.DEFAULT` → `--color-destructive`). Two tokens that would
 fail the generator.
 
 **Emission.** `tokens.css` has these blocks: the light block (every token with `rootVar !== false`
-and no `theme: true`, as a fully resolved literal); the dark and high-contrast colour values, each
-pinned by `data-theme` and again inside its `prefers-*` media query; `@theme inline` (colours with
-`bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, shadows and layer
-tiers, theme-independent literals, so not routed through a runtime swap); and `@media print`, which
-re-declares the light colours.
+and no `theme: true`, as a fully resolved literal, except `--focus-ring`, see below); the dark,
+high-contrast and dark-high-contrast colour values, each pinned by `data-theme` and again inside its
+`prefers-*` media query, written in that order so that dark plus `prefers-contrast: more` picks
+dark-high-contrast; `@theme inline` (colours with
+`bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, container
+breakpoints, shadows and layer tiers, theme-independent literals, so not routed through a runtime
+swap); and `@media print`, which re-declares the light colours.
 
-**One rule that looks like a tidy-up but is not.** Aliases resolve to **literals** in `:root`, not
-`var()`. `--focus-ring` aliases `{accent.strong}` and the two values are byte-identical, so
-emitting `--focus-ring: var(--accent-strong)` looks equivalent — it is not. It would mean an
-adopter overriding `--accent-strong` silently starts moving the focus ring too. The bridge is the
-opposite case: `--color-destructive: var(--danger-strong)` is correct, because `destructive` is
-`rootVar: false` and has no custom property of its own to point at. The generator's rule is "point
-at whichever `:root` variable actually exists".
+**Geometry tokens on `:root`.** `--focus-ring-width` (2px) and `--icon-stroke` (2) are `:root`
+custom properties, so a runtime override moves every focus ring and icon. The bridge gives them
+Tailwind keys: `--ring-width-focus` and `--outline-width-focus` (`ring-focus`, `outline-focus`) and
+`--stroke-width-icon` (`stroke-icon`). The guard fails a numeric ring or outline width under a focus
+variant (`focus-visible:ring-2`). The container breakpoints `--container-sb-sm/md/lg` (26, 40 and
+48rem; `@sb-sm:` and so on) cannot be custom properties, as container queries do not read them, so
+they are `@theme` literals.
+
+**Aliases on `:root` are literals, except two.** An alias with a `:root` custom property of its own
+is written as a copy of its target's value, so overriding the target does not move it. The
+exceptions carry `follow: true`: the deprecated `--accent-strong-fg` is
+`var(--accent-contrast)`, and `--focus-ring` is
+`--focus-ring: var(--accent-strong)` in every theme block, because a brand that re-points the
+accent wants the ring re-pointed with it, and a ring left on the shipped accent beside brand-coloured
+buttons and checkboxes reads as a different control. The ring stays legible because the accent's
+`-strong` fill already has to reach 3:1 against the surfaces (it is the primary button's boundary);
+the second generated table below checks the ring against `app-bg`, `surface` and `surface-muted` in
+every theme, and `packages/ui/tokens.test.ts` fails under 3:1. The bridge is a different case:
+`--color-destructive: var(--danger-strong)` points at `--danger-strong` because `destructive` is
+`rootVar: false` and has no custom property of its own.
+
+**Brand accent: which tokens per mode.** A brand re-points the six `--accent-*` properties
+(`-soft`, `-soft-border`, `-soft-text`, `-strong`, `-strong-hover`, `-contrast`) once per mode, in
+the selectors `tokens.css` uses, and leaves `--focus-ring` and the deprecated `--accent-strong-fg`
+alone (both follow an accent property):
+
+| Mode                 | Pinned selector                             | OS selector (on `:root:not([data-theme]), [data-theme='system']`)  |
+| -------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| `light`              | `:where(:root, [data-theme='light'], …)`    | none (the light block is the default)                              |
+| `dark`               | `:where([data-theme='dark'])`               | `@media (prefers-color-scheme: dark)`                              |
+| `high-contrast`      | `:where([data-theme='high-contrast'])`      | `@media (prefers-contrast: more)`                                  |
+| `dark-high-contrast` | `:where([data-theme='dark-high-contrast'])` | `@media (prefers-color-scheme: dark) and (prefers-contrast: more)` |
+
+Keep each mode's shipped lightness and change hue and chroma, then check the brand values against
+the pairs in the tables below. `packages/ui/README.md` § "A brand accent" has a complete stylesheet
+with values that pass in all four modes.
 
 **The dark lightness ladder.** In the package's `dark` theme every tone family (`accent`, `success`,
 `warning`, `danger`, `info`, `neutral`) sits on one OKLCH lightness ladder: `-soft` 0.254 (a tint
 just above `surface`), `-soft-border` 0.413, `-soft-text` 0.771, a light `-strong` fill (0.756 to
 0.92), `-strong-hover` 0.05 lighter than `-strong`, and a dark `-contrast` for text on the fill. Only
 hue and chroma differ between tones. `neutral` uses chroma 0.004 to 0.01 at hue 264 and `info` uses
-hue 245, as in the light and high-contrast themes. `packages/ui/tokens.test.ts` fails when a tone's
-`-soft` fill stops being a tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops
-below 3:1 against `surface`, in any of the three themes.
+hue 245, as in the light and high-contrast themes. The `dark-high-contrast` theme uses a wider
+ladder on near-black surfaces (`app-bg` 0.19, `surface` 0.16, `surface-muted` 0.13): `-soft` 0.25,
+`-soft-border` 0.62, `-soft-text` 0.93, `-strong` 0.87, `-strong-hover` 0.92 and `-contrast` 0.15,
+with each chroma capped to stay inside sRGB, and borders at 0.6, 0.7 and 0.78. Its text pairs
+measure 12:1 or more. `packages/ui/tokens.test.ts` fails when a tone's `-soft` fill stops being a
+tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops below 3:1 against `surface`,
+in any of the four themes.
 
 **Contrast of the pairs `button()` and `badge()` use.** WCAG 2 contrast ratios, computed from
 `tokens.json` (OKLCH to linear sRGB to relative luminance, the model axe-core's `color-contrast`
@@ -74,23 +109,37 @@ outline or ghost button is `-soft-text` on `surface`, except `neutral`, which us
 
 <!-- generated:ui-token-contrast -->
 
-| Theme           | Tone          | Primary button text | Primary button text, hovered | Primary button fill on `surface` | Badge and subtle button text | Outline and ghost button text on `surface` |
-| --------------- | ------------- | ------------------- | ---------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------ |
-| `light`         | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
-| `light`         | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
-| `light`         | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
-| `light`         | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
-| `light`         | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
-| `dark`          | `neutral`     | 9.14:1              | 10.84:1                      | 8.50:1                           | 7.66:1                       | 13.15:1                                    |
-| `dark`          | `info`        | 10.38:1             | 12.08:1                      | 11.19:1                          | 7.70:1                       | 8.55:1                                     |
-| `dark`          | `success`     | 12.79:1             | 14.93:1                      | 11.90:1                          | 7.84:1                       | 8.75:1                                     |
-| `dark`          | `warning`     | 14.95:1             | 17.32:1                      | 13.90:1                          | 7.68:1                       | 8.52:1                                     |
-| `dark`          | `destructive` | 7.09:1              | 8.43:1                       | 7.59:1                           | 7.39:1                       | 8.15:1                                     |
-| `high-contrast` | `neutral`     | 8.95:1              | 11.43:1                      | 9.21:1                           | 13.63:1                      | 19.12:1                                    |
-| `high-contrast` | `info`        | 8.89:1              | 11.36:1                      | 9.15:1                           | 13.59:1                      | 15.45:1                                    |
-| `high-contrast` | `success`     | 8.61:1              | 11.05:1                      | 8.86:1                           | 13.35:1                      | 15.10:1                                    |
-| `high-contrast` | `warning`     | 9.06:1              | 11.53:1                      | 9.32:1                           | 13.68:1                      | 15.62:1                                    |
-| `high-contrast` | `destructive` | 9.39:1              | 11.92:1                      | 9.66:1                           | 13.93:1                      | 16.09:1                                    |
+| Theme                | Tone          | Primary button text | Primary button text, hovered | Primary button fill on `surface` | Badge and subtle button text | Outline and ghost button text on `surface` |
+| -------------------- | ------------- | ------------------- | ---------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------ |
+| `light`              | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
+| `light`              | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
+| `light`              | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
+| `light`              | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
+| `light`              | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
+| `dark`               | `neutral`     | 9.14:1              | 10.84:1                      | 8.50:1                           | 7.66:1                       | 13.15:1                                    |
+| `dark`               | `info`        | 10.38:1             | 12.08:1                      | 11.19:1                          | 7.70:1                       | 8.55:1                                     |
+| `dark`               | `success`     | 12.79:1             | 14.93:1                      | 11.90:1                          | 7.84:1                       | 8.75:1                                     |
+| `dark`               | `warning`     | 14.95:1             | 17.32:1                      | 13.90:1                          | 7.68:1                       | 8.52:1                                     |
+| `dark`               | `destructive` | 7.09:1              | 8.43:1                       | 7.59:1                           | 7.39:1                       | 8.15:1                                     |
+| `high-contrast`      | `neutral`     | 8.95:1              | 11.43:1                      | 9.21:1                           | 13.63:1                      | 19.12:1                                    |
+| `high-contrast`      | `info`        | 8.89:1              | 11.36:1                      | 9.15:1                           | 13.59:1                      | 15.45:1                                    |
+| `high-contrast`      | `success`     | 8.61:1              | 11.05:1                      | 8.86:1                           | 13.35:1                      | 15.10:1                                    |
+| `high-contrast`      | `warning`     | 9.06:1              | 11.53:1                      | 9.32:1                           | 13.68:1                      | 15.62:1                                    |
+| `high-contrast`      | `destructive` | 9.39:1              | 11.92:1                      | 9.66:1                           | 13.93:1                      | 16.09:1                                    |
+| `dark-high-contrast` | `neutral`     | 13.27:1             | 15.53:1                      | 13.10:1                          | 13.02:1                      | 18.32:1                                    |
+| `dark-high-contrast` | `info`        | 13.37:1             | 15.60:1                      | 13.19:1                          | 13.04:1                      | 15.86:1                                    |
+| `dark-high-contrast` | `success`     | 13.72:1             | 15.93:1                      | 13.54:1                          | 13.11:1                      | 16.05:1                                    |
+| `dark-high-contrast` | `warning`     | 13.33:1             | 15.58:1                      | 13.15:1                          | 13.04:1                      | 15.83:1                                    |
+| `dark-high-contrast` | `destructive` | 12.90:1             | 15.29:1                      | 12.73:1                          | 12.98:1                      | 15.58:1                                    |
+
+The focus ring (`--focus-ring`) against the surfaces it is drawn on. It needs 3:1 (SC 1.4.11).
+
+| Theme                | Focus ring on `app-bg` | Focus ring on `surface` | Focus ring on `surface-muted` |
+| -------------------- | ---------------------- | ----------------------- | ----------------------------- |
+| `light`              | 6.97:1                 | 7.55:1                  | 6.55:1                        |
+| `dark`               | 7.78:1                 | 8.32:1                  | 8.89:1                        |
+| `high-contrast`      | 8.66:1                 | 8.91:1                  | 8.29:1                        |
+| `dark-high-contrast` | 12.46:1                | 13.10:1                 | 13.58:1                       |
 
 <!-- /generated:ui-token-contrast -->
 
@@ -445,7 +494,11 @@ consumes it (no other package is in scope). The published layer is scanned whole
 (`node scripts/statebloom-guards/design-tokens.mjs`) and carries no grandfathered violation. Where a host
 app's source is checked too, only its changed and untracked files are scanned. Its checks:
 
-- **Palette color** — raw Tailwind palette-color utilities, per rule 1 above.
+- **Palette color** — raw Tailwind palette-color utilities, per rule 1 above, including `black` and
+  `white` (`bg-black/40`; the modal scrim is `bg-overlay`).
+- **Focus-ring width** — a numeric `ring-*` or `outline-*` width under a focus variant
+  (`focus-visible:ring-2`); focus indicators use `ring-focus` / `outline-focus`
+  (`--focus-ring-width`). Test files are exempt.
 - **Class constants** — `BTN_*`/`CARD_*`/`BADGE_*` class constants (ad-hoc substitutes for the shared
   primitives). In a host app's changed files, a file that already carried one keeps it.
 - **Inline `<svg>`** — inline `<svg>` markup, with the same allowance for a host app's files; icons come from the
@@ -454,6 +507,11 @@ app's source is checked too, only its changed and untracked files are scanned. I
   polyline primitive `packages/ui/src/sparkline.ts`, and `*.test.ts` files (a11y/render tests assert against
   rendered `<svg>` output).
 - **z-index** — raw `z-*` / `z-[...]` utilities outside the six named layer tiers below.
+- **Theme key** — a named `z-<name>` or `shadow-<name>` class (with or without a variant) that
+  compiles to nothing. The guard compiles every such class in shipped source with Tailwind, against
+  Tailwind's default theme plus `packages/ui/tokens.css`, and fails when there is no rule, which
+  happens when no `--z-index-<name>` or `--shadow-<name>` key exists. `packages/ui/styles.test.ts`
+  checks the same classes against the compiled `styles.css`.
 - **Logical properties** — physical `ml-*`/`mr-*`/`pl-*`/`pr-*` utilities in the primitive layer
   (the host app's `ui` layer and `packages/ui/src`); use `ms-*`/`me-*`/`ps-*`/`pe-*`.
   `packages/view/src` is excluded: it is headless behaviour, not the styled primitive layer.
@@ -481,7 +539,8 @@ theme, so both are declared once in the same `@theme` block in `index.css`, righ
 
 ### Layer tiers (`--z-index-*` → `z-<name>`)
 
-Six named tiers, ascending, with a single clear total order:
+Six named tiers, ascending, with a single clear total order. `@statebloom/ui` defines all six in
+`packages/ui/tokens.json` (the `layer` group), so `tokens.css` and `styles.css` carry the same values:
 
 | Tier      | Value        | Role                                                                                        |
 | --------- | ------------ | ------------------------------------------------------------------------------------------- |
@@ -494,6 +553,15 @@ Six named tiers, ascending, with a single clear total order:
 
 `base < raised < sticky < overlay < toast < dev`.
 
+**Why these values.** `raised`, `overlay` and `toast` keep the values the primitives shipped with.
+`sticky` at 30 sits 20 from each neighbour, so a host can add a tier between `raised` and
+`sticky` or between `sticky` and `overlay` without renumbering. `dev` is 2147483000, 647 below the
+largest 32-bit z-index, because a debugging aid has to stay above host code that sets its own
+`z-[9999]` outside this scale; it is also the value `@statebloom/devtools` falls back to when
+`--z-index-dev` is not defined, so its panels stack the same with or without `tokens.css`. The
+devtools panels are plain CSS injected at runtime, not Tailwind classes, so they read
+`var(--z-index-dev, 2147483000)` rather than the `z-dev` utility.
+
 **Native `<dialog>` and the top layer.** `OverlayElement` (the owned modal primitive `TaskDetailPanelElement`,
 `CommandPaletteElement`, etc. build on) calls `.showModal()`, which renders the dialog in the browser's **top
 layer**, a distinct stacking structure defined by the HTML/CSS spec, entirely separate from the normal z-index
@@ -505,9 +573,9 @@ tier above `dev` that CSS does not name.
 
 ### Elevation (shadow) tokens (`--shadow-*` → `shadow-<name>`)
 
-Four tokens, named after the **same tiers** they conceptually pair with, and deliberately **not** `sm/md/lg/xl`,
-which would silently override Tailwind's own built-in shadow scale (`shadow-sm`/`shadow-md`/`shadow-lg`) that
-existing components use:
+Four tokens, all defined in `packages/ui/tokens.json` (the `shadow` group), named after the **same tiers** they
+conceptually pair with, and deliberately **not** `sm/md/lg/xl`, which would silently override Tailwind's own
+built-in shadow scale (`shadow-sm`/`shadow-md`/`shadow-lg`) that existing components use:
 
 | Token              | Pairs with tier | Reasoning                                                              |
 | ------------------ | --------------- | ---------------------------------------------------------------------- |
@@ -709,7 +777,7 @@ properties forced-colors overrides, so a rule or a test asserting on them is a f
 
 ### Focus indicators (AC4) — system-color-aware, not a theme token alone
 
-Most focus styling in this codebase is `focus-visible:ring-2 focus-visible:ring-focus-ring`
+Most focus styling in this codebase is `focus-visible:ring-focus focus-visible:ring-focus-ring`
 (Tailwind's `ring-*`, a `box-shadow`), exactly the property forced-colors suppresses, so those rings
 vanish under forced-colors rather than degrading to a system color. Every focusable control in
 `@statebloom/ui` and `@statebloom/view` therefore pairs its ring with `focus:outline-hidden` or

@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { blankComments } from '../../scripts/lib/blank-js-comments.mjs';
+import { hasRule, namedLayerUtilities } from '../../scripts/statebloom-guards/design-tokens.mjs';
 import { badgeClass, type BadgeTone } from './src/badge.js';
 import { buttonClass, type ButtonSize, type ButtonTone, type ButtonVariant } from './src/button.js';
 import { cardClass, type CardSize, type CardTone } from './src/card.js';
@@ -82,6 +85,28 @@ describe('styles.css (no-build island stylesheet)', () => {
     // The components' radii come from the bridged utilities instead.
     expect(css).toMatch(/\.rounded-control\s*\{\s*border-radius:\s*var\(--sb-radius-md\)/);
     expect(css).toMatch(/\.rounded-surface\s*\{\s*border-radius:\s*var\(--sb-radius-lg\)/);
+  });
+
+  it('has a rule for every named z-* and shadow-* utility in packages/ui/src and packages/view/src', () => {
+    // styles.css is Tailwind's compile of exactly these sources (styles.entry.css @source), so a
+    // `z-<name>` or `shadow-<name>` written in a component with no matching --z-index-<name> or
+    // --shadow-<name> theme key leaves no rule here. Test files are not @source'd.
+    const css = readFileSync(stylesPath, 'utf8');
+    const missing: string[] = [];
+    let found = 0;
+    for (const dir of ['./src', '../view/src']) {
+      const root = fileURLToPath(new URL(dir, import.meta.url));
+      for (const rel of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+        if (!rel.endsWith('.ts') || rel.endsWith('.test.ts')) continue;
+        const code = blankComments(readFileSync(join(root, rel), 'utf8'));
+        for (const { utility, line } of namedLayerUtilities(code)) {
+          found += 1;
+          if (!hasRule(css, utility)) missing.push(`${dir}/${rel}:${line} ${utility}`);
+        }
+      }
+    }
+    expect(found, 'the scan found the primitives’ z-overlay/shadow-raised uses').toBeGreaterThan(0);
+    expect(missing).toEqual([]);
   });
 
   it('has a rule for every class a slice factory can emit', () => {

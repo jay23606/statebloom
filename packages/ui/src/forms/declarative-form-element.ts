@@ -26,7 +26,7 @@
 // Tailwind's `sm:` viewport breakpoint, for the same reason as `packages/ui/src/item.ts`. Unlike
 // `item.ts`, there is no self-query problem: the `<form>` element is a distinct ancestor between this
 // element's own box and the action-row div, so `<form>` carries `@container` directly
-// (`container-type: inline-size`) and the action row, a descendant, carries the `@min-[40rem]:`
+// (`container-type: inline-size`) and the action row, a descendant, carries the `@sb-md:`
 // variants. `40rem` equals Tailwind's `sm:` viewport threshold (640px), measured against the form's
 // own box instead of the viewport.
 import {
@@ -505,7 +505,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       >
         ${this.currentConfiguration.content ?? nothing} ${this.validationSummary()}
         ${this.currentConfiguration.fields.map((field) => this.fieldTemplate(field, disabled))}
-        <div class="flex flex-col gap-2 pt-4 @min-[40rem]:flex-row @min-[40rem]:justify-end">
+        <div class="flex flex-col gap-2 pt-4 @sb-md:flex-row @sb-md:justify-end">
           ${
             this.currentConfiguration.hideCancel
               ? nothing

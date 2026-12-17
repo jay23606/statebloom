@@ -60,7 +60,7 @@ export interface ComboboxConfiguration {
 // family): this sizes a native `<input role="combobox">`, which never wraps its own value, so a
 // taller SC 1.4.12 line box has nothing to vertically clip.
 const inputBase =
-  'flex h-10 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 const listboxBase =
   'z-overlay max-h-60 overflow-auto rounded-control border border-border bg-surface py-1 text-sm shadow-overlay';
 const optionBase =

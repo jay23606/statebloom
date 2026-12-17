@@ -2,10 +2,17 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   contrastRatio,
+  FOCUS_RING_SURFACES,
   renderTokensCss,
   THEMES,
   themeColours,
 } from '../../scripts/gen-ui-tokens.mjs';
+import {
+  MOTION_DURATION_BASE,
+  MOTION_DURATION_FAST,
+  MOTION_DURATION_SLOW,
+  MOTION_EASE_STANDARD,
+} from '../view/src/motion-tokens.js';
 
 // tokens.json is the source of the package's design tokens and scripts/gen-ui-tokens.mjs writes
 // tokens.css from it.
@@ -25,6 +32,35 @@ describe('tokens.css generation', () => {
     delete tokens.success.soft.$extensions['app.statebloom.themes'].dark;
     expect(() => renderTokensCss(tokens)).toThrow(/success\.soft: no "dark" value/);
   });
+
+  it('points --focus-ring at --accent-strong in every block that sets the accent', () => {
+    // A brand override of --accent-strong, in any theme, moves the focus ring with it. A literal
+    // here would leave the ring at the shipped accent while buttons and checkboxes take the brand.
+    const blocks = [...tokensCss.matchAll(/\{([^{}]*)\}/g)].map(([, body = '']) => body);
+    const accentBlocks = blocks.filter((body) => body.includes('--accent-strong:'));
+    expect(accentBlocks).toHaveLength(2 + 2 * THEMES.length); // light, print, each theme twice
+    for (const body of accentBlocks) {
+      expect(body).toContain('--focus-ring: var(--accent-strong);');
+    }
+  });
+
+  it("the view package's motion constants equal the motion tokens they cite", () => {
+    // `@statebloom/view` cannot read CSS at runtime, so it keeps the timing as numbers.
+    const { motion } = JSON.parse(tokensJson);
+    const ms = (key: string): number => motion[key].$value.value / 1000;
+    expect(MOTION_DURATION_FAST).toBe(ms('transition-duration-fast'));
+    expect(MOTION_DURATION_BASE).toBe(ms('transition-duration-base'));
+    expect(MOTION_DURATION_SLOW).toBe(ms('transition-duration-slow'));
+    expect(MOTION_EASE_STANDARD).toEqual(motion['ease-standard'].$value);
+  });
+
+  it('refuses follow: true on a token that is not an alias', () => {
+    const tokens = JSON.parse(tokensJson);
+    tokens.structural['text-soft'].$extensions['app.statebloom.tailwind'] = { follow: true };
+    expect(() => renderTokensCss(tokens)).toThrow(
+      /structural\.text-soft: follow: true needs an alias/
+    );
+  });
 });
 
 describe.each(['light', ...THEMES.map(({ name }) => name)])('%s theme: tone ladder', (theme) => {
@@ -42,5 +78,10 @@ describe.each(['light', ...THEMES.map(({ name }) => name)])('%s theme: tone ladd
   it.each(['accent', 'neutral', 'info', 'success', 'warning', 'danger'])('%s', (tone) => {
     expect(contrastRatio(colour(`${tone}-soft`), surface)).toBeLessThan(1.5);
     expect(contrastRatio(colour(`${tone}-strong`), surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  // SC 1.4.11: the ring is var(--accent-strong), so this is the shipped accent against each surface.
+  it.each(FOCUS_RING_SURFACES)('the focus ring reaches 3:1 on %s', (name) => {
+    expect(contrastRatio(colour('focus-ring'), colour(name))).toBeGreaterThanOrEqual(3);
   });
 });

@@ -11,7 +11,7 @@
 //     lands on it.
 //   - The real input is never `opacity-0`, which would hide its focus ring. It is made invisible with
 //     `border-0 bg-transparent text-transparent caret-transparent` and keeps
-//     `focus:ring-2 focus:ring-focus-ring` on the element that holds focus.
+//     `focus:ring-focus focus:ring-focus-ring` on the element that holds focus.
 //   - Paste, auto-advance and Backspace are the native behaviour of that one input; there is no
 //     focus-moving code. The "active box" highlight is derived from `draft.value.length` and is
 //     display only.
@@ -151,7 +151,7 @@ function otpBoxClass(options: {
         : 'border-border-control bg-surface text-app-fg',
     active &&
       !disabled &&
-      'group-focus-within:outline group-focus-within:outline-2 group-focus-within:outline-offset-1 group-focus-within:outline-focus-ring forced-colors:group-focus-within:[outline-color:Highlight]',
+      'group-focus-within:outline group-focus-within:outline-focus group-focus-within:outline-offset-1 group-focus-within:outline-focus-ring forced-colors:group-focus-within:[outline-color:Highlight]',
     invalid && 'border-2 border-destructive forced-colors:border-dashed'
   );
 }
@@ -309,7 +309,7 @@ export class InputOtpElement extends FormAssociatedElement<
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="one-time-code"
-          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-transparent caret-transparent focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed"
+          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-transparent caret-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed"
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           id=${this.#otpId}

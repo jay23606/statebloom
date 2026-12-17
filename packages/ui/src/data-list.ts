@@ -44,18 +44,18 @@ export interface DataListOptions {
 }
 
 // `@container` (Tailwind v4) sets `container-type: inline-size` on a wrapper `<div>`, so the
-// `@min-[26rem]:` variants on the `<dl>` below respond to the space the caller gives this primitive,
+// `@sb-sm:` variants on the `<dl>` below respond to the space the caller gives this primitive,
 // not the viewport (design_system_authoring.md §2.4); `26rem` is `pagination.ts`'s threshold. A
 // container query matches only descendants of the container, so the container must not be the `<dl>`
 // itself (as in `item.ts`).
 const wrapperClass = '@container';
-const dlBase = 'm-0 grid grid-cols-1 gap-x-6 gap-y-2 @min-[26rem]:grid-cols-[max-content_1fr]';
+const dlBase = 'm-0 grid grid-cols-1 gap-x-6 gap-y-2 @sb-sm:grid-cols-[max-content_1fr]';
 // `print:break-inside-avoid` on every `<dt>`/`<dd>`: a term or value is never split across printed
 // pages (the rows are direct grid children, so each cell is the unit that can be kept whole).
 // `print:break-after-avoid` on the `<dt>` keeps a term on the same page as its first value.
 const dtClass =
-  'text-sm font-medium text-text-muted print:break-inside-avoid print:break-after-avoid @min-[26rem]:col-start-1';
-const ddClass = 'm-0 text-sm text-app-fg print:break-inside-avoid @min-[26rem]:col-start-2';
+  'text-sm font-medium text-text-muted print:break-inside-avoid print:break-after-avoid @sb-sm:col-start-1';
+const ddClass = 'm-0 text-sm text-app-fg print:break-inside-avoid @sb-sm:col-start-2';
 
 /** Compose the resolved class string for the `<dl>` (exported for callers and tests). */
 export function dataListClass(options: Pick<DataListOptions, 'class'>): string {

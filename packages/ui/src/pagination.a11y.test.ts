@@ -259,7 +259,8 @@ describe('pagination — compact current-page context at narrow container widths
     expect(el.className).toContain('@container');
     const range = el.querySelector('[data-pagination-range]');
     const compact = el.querySelector('[data-pagination-compact]');
-    expect(range?.className ?? '').toMatch(/@min-\[.+\]:list-item/);
-    expect(compact?.className ?? '').toMatch(/@min-\[.+\]:hidden/);
+    // `@sb-sm:` is a container variant (the `--container-sb-sm` token), not a viewport breakpoint.
+    expect(range?.className ?? '').toMatch(/(?:^|\s)@sb-sm:list-item(?:\s|$)/);
+    expect(compact?.className ?? '').toMatch(/(?:^|\s)@sb-sm:hidden(?:\s|$)/);
   });
 });

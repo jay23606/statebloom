@@ -489,9 +489,9 @@ WAAPI (`Element.animate`), which is also what lets the controller run under jsdo
 Under reduce, an exit still _removes_ its element; it just does so without a visible transition. The
 controller's **default timing consumes the motion tokens** rather than inventing a competing scale:
 `MOTION_DURATION_FAST/BASE/SLOW` and `MOTION_EASE_STANDARD` are the seconds/bezier twins of
-`--duration-fast/base/slow` and `--ease-standard` (@statebloom/view can't read the app's CSS custom properties at
-runtime, so the values are duplicated deliberately, with the CSS remaining the source of truth for
-hand-written CSS).
+`--transition-duration-fast/base/slow` and `--ease-standard` (@statebloom/view can't read the app's
+CSS custom properties at runtime, so the values are duplicated deliberately, with the CSS remaining
+the source of truth for hand-written CSS; `packages/ui/tokens.test.ts` fails when they disagree).
 
 The honest map: coming from Framer Motion:
 
@@ -1077,7 +1077,7 @@ call just to get one node.
 **Visually hidden until focused**, built on `visuallyHiddenClass({ focusable: true })` (the
 `sr-only`/`focus:not-sr-only` mechanics live there), with `fixed` positioning and `z-toast` layered
 on top so the revealed link overlays the page instead of pushing sticky chrome down a row. Its
-visible-focused state carries the same `focus-visible:ring-2 focus-visible:ring-focus-ring
+visible-focused state carries the same `focus-visible:ring-focus focus-visible:ring-focus-ring
 focus-visible:ring-offset-2 focus-visible:ring-offset-surface` utilities every other StateBloom control
 uses (button/checkbox/switch/date-picker), so a focused skip link reads as the same kind of control as
 the rest of the system.

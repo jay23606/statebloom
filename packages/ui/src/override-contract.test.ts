@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { badgeClass } from './badge.js';
 import { buttonClass } from './button.js';
 import { cardClass } from './card.js';
+import { cn } from './cn.js';
 import { emptyStateClass } from './emptyState.js';
 import { errorStateClass } from './errorState.js';
 import { skeletonClass } from './skeleton.js';
@@ -71,6 +72,39 @@ describe('override contract — a consumer utility deterministically beats a pri
     const btn = buttonClass({ class: 'duration-200 ease-in' });
     expect(has(btn, 'duration-fast')).toBe(false);
     expect(has(btn, 'ease-standard')).toBe(false);
+  });
+
+  it('every layer and elevation tier in tokens.json merges: z-auto beats z-<tier>, shadow-none beats shadow-<tier>', () => {
+    // Read from tokens.json, so a tier added there without registering it in merge.ts fails here.
+    // `z-auto` sits in the same tailwind-merge group as a numeric z-index (the design-token guard
+    // rejects a numeric one in this tree).
+    const tokens = JSON.parse(readFileSync(resolve(here, '../tokens.json'), 'utf8')) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const tiers = (group: string, prefix: string): string[] =>
+      Object.keys(tokens[group] ?? {})
+        .filter((key) => !key.startsWith('$'))
+        .map((key) => key.slice(prefix.length));
+    const zTiers = tiers('layer', 'z-index-');
+    const shadowTiers = tiers('shadow', '');
+    expect(zTiers).toContain('sticky');
+    expect(shadowTiers).toContain('sticky');
+    for (const tier of zTiers) expect(cn(`z-${tier}`, 'z-auto'), tier).toBe('z-auto');
+    for (const tier of shadowTiers) {
+      expect(cn(`shadow-${tier}`, 'shadow-none'), tier).toBe('shadow-none');
+    }
+  });
+
+  it('button: the focus-ring width and colour are separate groups; a consumer width replaces ours', () => {
+    // Unregistered, tailwind-merge reads `ring-focus` as a colour and drops it beside `ring-focus-ring`.
+    const btn = buttonClass({});
+    expect(has(btn, 'focus-visible:ring-focus')).toBe(true);
+    expect(has(btn, 'focus-visible:ring-focus-ring')).toBe(true);
+    const wide = buttonClass({ class: 'focus-visible:ring-4' });
+    expect(has(wide, 'focus-visible:ring-focus')).toBe(false);
+    expect(has(wide, 'focus-visible:ring-focus-ring')).toBe(true);
+    expect(cn('stroke-icon', 'stroke-1')).toBe('stroke-1');
   });
 
   it('button and card: a consumer radius replaces the default radius', () => {

@@ -9,6 +9,7 @@
     'light',
     'dark',
     'high-contrast',
+    'dark-high-contrast',
     'latte',
     'frappe',
     'macchiato',

@@ -354,7 +354,7 @@ function attachFormInternals(host: HTMLElement): FormInternalsPort {
 // uses `min-h-10`; that file's comment records the clip a fixed height causes there.
 export const formClasses = {
   button:
-    'inline-flex items-center justify-center rounded-control px-4 py-2 font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex items-center justify-center rounded-control px-4 py-2 font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] disabled:pointer-events-none disabled:opacity-50',
   buttonGhost: 'bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface-muted)]',
   buttonOutline:
     'border border-[color:var(--border-strong)] bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface-muted)]',
@@ -364,7 +364,8 @@ export const formClasses = {
   // (step 9). `-strong` is a solid-action token: it is guaranteed readable only as a fill behind
   // `--danger-contrast` (guarantee G5) or as a border/shape (G4/G7), not as text on `--danger-soft`
   // (step 3), where it measures 4.21:1 in the default theme and also fails Catppuccin Latte. Step 11
-  // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast and the four Catppuccin flavors by
+  // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast, dark-high-contrast and the four
+  // Catppuccin flavors by
   // `packages/ui/src/catppuccin-contrast.test.ts` and measures 6.09:1 in the default theme;
   // `field.ts` and `errorState.ts` use the same pairing. The
   // border stays `--danger-strong`: a non-text pairing, so it keeps the error's visual prominence
@@ -373,7 +374,7 @@ export const formClasses = {
     'rounded-control border border-[color:var(--danger-strong)] bg-[color:var(--danger-soft)] p-3 text-sm text-[color:var(--danger-soft-text)]',
   help: 'text-xs text-[color:var(--text-muted)]',
   input:
-    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   invalid: 'border-[color:var(--danger-strong)]',
   // The same visual treatment as `.invalid` above, but selector-gated rather than JS-toggled:
   // static in the class string, painted only while the browser's own `:user-invalid` matches
@@ -389,9 +390,9 @@ export const formClasses = {
   invalidText: 'text-xs font-medium text-[color:var(--danger-soft-text)]',
   label: 'text-sm font-semibold text-[color:var(--app-fg)]',
   select:
-    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex h-10 w-full rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
   textarea:
-    'flex min-h-[110px] w-full resize-y rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-2 focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+    'flex min-h-[110px] w-full resize-y rounded-control border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--app-fg)] placeholder:text-[color:var(--text-soft)] focus:outline-hidden focus:ring-focus focus:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
 } as const;
 
 /**

@@ -83,7 +83,7 @@ describe('radio card composition — one interactive element per card, it IS the
     expect(first.querySelectorAll('button, input, [tabindex], a[href]')).toHaveLength(0);
     // The card's own class carries the focus ring directly; no has-[:focus-visible] indirection is
     // needed (see `radio-card.ts`'s file header).
-    expect(first.className).toContain('focus-visible:ring-2');
+    expect(first.className).toContain('focus-visible:ring-focus');
   });
 
   it('clicking the card selects it — the same click path the plain primitive uses', () => {

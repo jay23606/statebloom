@@ -103,7 +103,7 @@ describe('itemClass — override contract', () => {
 
   it("does not extend the override surface to the row's own layout shape", () => {
     // The row's `justify-between`/flex-direction container-query variants are owned by the
-    // primitive, as pagination.ts's `@min-[26rem]:` `<li>` classes are: both sit on descendants of
+    // primitive, as pagination.ts's `@sb-sm:` `<li>` classes are: both sit on descendants of
     // the caller-facing root, so tailwind-merge on the top-level `class` passthrough never sees them.
     const el = mount(item({ title: html`<h3>x</h3>`, class: 'justify-start' }));
     // The root box has no `justify-between` (it lives on the row), so `justify-start` is simply
@@ -126,17 +126,17 @@ describe('item — row shape responds to its own container, not the viewport', (
     const row = el.firstElementChild;
     expect(row).not.toBeNull();
     expect(row?.className).toContain('flex-col');
-    expect(row?.className).toContain('@min-[48rem]:flex-row');
-    expect(row?.className).toContain('@min-[48rem]:items-center');
+    expect(row?.className).toContain('@sb-lg:flex-row');
+    expect(row?.className).toContain('@sb-lg:items-center');
     expect(row?.className).not.toMatch(/(?:^|\s)md:/);
   });
 
-  it('the actions block responds to the same container via `@min-[48rem]:justify-end`, not `md:`', () => {
+  it('the actions block responds to the same container via `@sb-lg:justify-end`, not `md:`', () => {
     const el = mount(
       item({ title: html`<h3>x</h3>`, actions: html`<button data-testid="edit">Edit</button>` })
     );
     const actionsWrapper = el.querySelector('[data-testid="edit"]')?.parentElement;
-    expect(actionsWrapper?.className).toContain('@min-[48rem]:justify-end');
+    expect(actionsWrapper?.className).toContain('@sb-lg:justify-end');
     expect(actionsWrapper?.className).not.toMatch(/(?:^|\s)md:/);
   });
 });

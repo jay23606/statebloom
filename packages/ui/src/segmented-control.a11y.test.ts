@@ -120,7 +120,7 @@ describe('segmented control composition — one interactive element per segment,
     expect(
       first.querySelectorAll('button, input, [tabindex]:not([role="button"]), a[href]')
     ).toHaveLength(0);
-    expect(first.className).toContain('focus-visible:ring-2');
+    expect(first.className).toContain('focus-visible:ring-focus');
   });
 
   it('clicking a segment selects it — the same click path the plain primitive uses', () => {

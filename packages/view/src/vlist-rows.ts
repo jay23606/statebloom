@@ -24,7 +24,8 @@ import {
 } from './vlist-state.js';
 import type { Column } from './vlist-types.js';
 
-/** The base motion token (`--duration-base`, `--ease-standard`) as Web Animations timing. */
+/** The base motion token (`--transition-duration-base`, `--ease-standard`) as Web Animations
+ * timing. */
 const SLIDE_TIMING: KeyframeAnimationOptions = {
   duration: MOTION_DURATION_BASE * 1000,
   easing: `cubic-bezier(${MOTION_EASE_STANDARD.join(', ')})`,

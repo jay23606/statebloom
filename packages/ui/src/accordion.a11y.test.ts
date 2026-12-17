@@ -129,7 +129,7 @@ describe('accordion styling: behaviour is the primitive’s', () => {
     const root = mount();
     for (const trigger of triggersOf(root)) {
       expect(trigger.querySelectorAll('button, input, [tabindex], a[href]')).toHaveLength(0);
-      expect(trigger.className).toContain('focus-visible:ring-2');
+      expect(trigger.className).toContain('focus-visible:ring-focus');
     }
   });
 

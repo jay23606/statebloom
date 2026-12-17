@@ -5,10 +5,13 @@
  * Regenerate: node scripts/gen-ui-tokens.mjs
  * Rationale, scope and usage: packages/ui/README.md § Design tokens
  *
- * Themes: set data-theme="light" | "dark" | "high-contrast" | "system" on <html>
- * or on any element to theme its subtree. With no data-theme on <html>, or "system", the
- * OS preference decides: prefers-contrast: more, then prefers-color-scheme: dark, else
- * light. Every selector is zero-specificity, so your own :root overrides always win.
+ * Themes: set data-theme="light" | "dark" | "high-contrast" | "dark-high-contrast" | "system"
+ * on <html> or on any element to theme its subtree. With no data-theme on <html>, or "system",
+ * the OS preference decides: prefers-contrast: more with prefers-color-scheme: dark gives
+ * dark-high-contrast, prefers-contrast: more alone high-contrast, prefers-color-scheme: dark
+ * alone dark, else light. Every selector is zero-specificity, so your own :root overrides
+ * always win. --focus-ring is var(--accent-strong) in every theme, so it follows an accent
+ * override.
  * Print always uses the light tokens, whatever data-theme or the OS says.
  */
 
@@ -27,15 +30,16 @@
   --border-control: oklch(0.63 0.014 120);
   --text-muted: oklch(0.4475 0.0182 170.29);
   --text-soft: oklch(0.4647 0.014 169.73);
-  /* Focus indicator. Equals accent.strong by design. */
-  --focus-ring: oklch(0.4414 0.0678 222.66);
+  /* Focus indicator. var(--accent-strong) in every theme, so it follows an accent override. */
+  --focus-ring: var(--accent-strong);
   /* Accent (brand affordance). */
   --accent-soft: oklch(0.9428 0.0158 216.67);
   --accent-soft-border: oklch(0.8915 0.0258 215.15);
   --accent-soft-text: oklch(0.3546 0.053 220.45);
   --accent-strong: oklch(0.4414 0.0678 222.66);
   --accent-strong-hover: oklch(0.3866 0.0594 222.46);
-  --accent-strong-fg: oklch(0.9854 0.0045 214.33);
+  /* Deprecated: the same colour as accent.contrast, which the components use. var(--accent-contrast) in every theme. */
+  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.9854 0.0045 214.33);
   /* Success. */
   --success-soft: oklch(0.9465 0.0166 162.74);
@@ -72,6 +76,10 @@
   --neutral-strong: oklch(0.4489 0.008 264);
   --neutral-strong-hover: oklch(0.399 0.008 264);
   --neutral-contrast: oklch(0.985 0.002 264);
+  /* Focus-indicator width: every focus ring (`ring-focus`) and focus outline (`outline-focus`) the primitives draw. Re-point it on :root to change them all. */
+  --focus-ring-width: 2px;
+  /* Stroke width of `icon()` glyphs, in viewBox units of the 24×24 icon grid. Re-point it on :root to change every icon. */
+  --icon-stroke: 2;
   /* Radii, named --sb-radius-* so they never redeclare Tailwind's own --radius-* keys. */
   --sb-radius-sm: 6px;
   --sb-radius-md: 10px;
@@ -91,13 +99,13 @@
   --border-control: oklch(0.56 0.0367 276);
   --text-muted: oklch(0.801 0.0403 272.86);
   --text-soft: oklch(0.801 0.0403 272.86);
-  --focus-ring: oklch(0.766 0.111 260);
+  --focus-ring: var(--accent-strong);
   --accent-soft: oklch(0.254 0.016 260);
   --accent-soft-border: oklch(0.413 0.049 260);
   --accent-soft-text: oklch(0.771 0.08 260);
   --accent-strong: oklch(0.766 0.111 260);
   --accent-strong-hover: oklch(0.816 0.104 260);
-  --accent-strong-fg: oklch(0.2429 0.0304 283.91);
+  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.2429 0.0304 283.91);
   --success-soft: oklch(0.254 0.015 143);
   --success-soft-border: oklch(0.413 0.048 143);
@@ -143,13 +151,13 @@
   --border-control: oklch(0.46 0.01 264);
   --text-muted: oklch(0.26 0.007 264);
   --text-soft: oklch(0.26 0.007 264);
-  --focus-ring: oklch(0.4 0.08 222);
+  --focus-ring: var(--accent-strong);
   --accent-soft: oklch(0.955 0.022 222);
   --accent-soft-border: oklch(0.72 0.055 222);
   --accent-soft-text: oklch(0.26 0.07 222);
   --accent-strong: oklch(0.4 0.08 222);
   --accent-strong-hover: oklch(0.34 0.075 222);
-  --accent-strong-fg: oklch(0.99 0.002 264);
+  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.99 0.002 264);
   --success-soft: oklch(0.955 0.022 155);
   --success-soft-border: oklch(0.72 0.055 155);
@@ -183,6 +191,58 @@
   --neutral-contrast: oklch(0.99 0.002 264);
 }
 
+:where([data-theme='dark-high-contrast']) {
+  color-scheme: dark;
+  --app-bg: oklch(0.19 0.006 264);
+  --app-fg: oklch(0.98 0.003 264);
+  --surface: oklch(0.16 0.006 264);
+  --surface-muted: oklch(0.13 0.005 264);
+  --overlay: rgb(0 0 0 / 0.8);
+  --border: oklch(0.6 0.01 264);
+  --border-strong: oklch(0.7 0.01 264);
+  --border-control: oklch(0.78 0.01 264);
+  --text-muted: oklch(0.9 0.006 264);
+  --text-soft: oklch(0.9 0.006 264);
+  --focus-ring: var(--accent-strong);
+  --accent-soft: oklch(0.25 0.03 260);
+  --accent-soft-border: oklch(0.62 0.08 260);
+  --accent-soft-text: oklch(0.93 0.03 260);
+  --accent-strong: oklch(0.87 0.06 260);
+  --accent-strong-hover: oklch(0.92 0.035 260);
+  --accent-strong-fg: var(--accent-contrast);
+  --accent-contrast: oklch(0.15 0.005 264);
+  --success-soft: oklch(0.25 0.03 143);
+  --success-soft-border: oklch(0.62 0.08 143);
+  --success-soft-text: oklch(0.93 0.05 143);
+  --success-strong: oklch(0.87 0.1 143);
+  --success-strong-hover: oklch(0.92 0.08 143);
+  --success-contrast: oklch(0.15 0.005 264);
+  --warning-soft: oklch(0.25 0.024 96);
+  --warning-soft-border: oklch(0.62 0.064 96);
+  --warning-soft-text: oklch(0.93 0.04 96);
+  --warning-strong: oklch(0.87 0.08 96);
+  --warning-strong-hover: oklch(0.92 0.064 96);
+  --warning-contrast: oklch(0.15 0.005 264);
+  --danger-soft: oklch(0.25 0.03 3);
+  --danger-soft-border: oklch(0.62 0.08 3);
+  --danger-soft-text: oklch(0.93 0.035 3);
+  --danger-strong: oklch(0.87 0.07 3);
+  --danger-strong-hover: oklch(0.92 0.04 3);
+  --danger-contrast: oklch(0.15 0.005 264);
+  --info-soft: oklch(0.25 0.03 245);
+  --info-soft-border: oklch(0.62 0.08 245);
+  --info-soft-text: oklch(0.93 0.035 245);
+  --info-strong: oklch(0.87 0.065 245);
+  --info-strong-hover: oklch(0.92 0.04 245);
+  --info-contrast: oklch(0.15 0.005 264);
+  --neutral-soft: oklch(0.25 0.002 264);
+  --neutral-soft-border: oklch(0.62 0.006 264);
+  --neutral-soft-text: oklch(0.93 0.004 264);
+  --neutral-strong: oklch(0.87 0.008 264);
+  --neutral-strong-hover: oklch(0.92 0.006 264);
+  --neutral-contrast: oklch(0.15 0.005 264);
+}
+
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme]), [data-theme='system']) {
     color-scheme: dark;
@@ -196,13 +256,13 @@
     --border-control: oklch(0.56 0.0367 276);
     --text-muted: oklch(0.801 0.0403 272.86);
     --text-soft: oklch(0.801 0.0403 272.86);
-    --focus-ring: oklch(0.766 0.111 260);
+    --focus-ring: var(--accent-strong);
     --accent-soft: oklch(0.254 0.016 260);
     --accent-soft-border: oklch(0.413 0.049 260);
     --accent-soft-text: oklch(0.771 0.08 260);
     --accent-strong: oklch(0.766 0.111 260);
     --accent-strong-hover: oklch(0.816 0.104 260);
-    --accent-strong-fg: oklch(0.2429 0.0304 283.91);
+    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.2429 0.0304 283.91);
     --success-soft: oklch(0.254 0.015 143);
     --success-soft-border: oklch(0.413 0.048 143);
@@ -250,13 +310,13 @@
     --border-control: oklch(0.46 0.01 264);
     --text-muted: oklch(0.26 0.007 264);
     --text-soft: oklch(0.26 0.007 264);
-    --focus-ring: oklch(0.4 0.08 222);
+    --focus-ring: var(--accent-strong);
     --accent-soft: oklch(0.955 0.022 222);
     --accent-soft-border: oklch(0.72 0.055 222);
     --accent-soft-text: oklch(0.26 0.07 222);
     --accent-strong: oklch(0.4 0.08 222);
     --accent-strong-hover: oklch(0.34 0.075 222);
-    --accent-strong-fg: oklch(0.99 0.002 264);
+    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.99 0.002 264);
     --success-soft: oklch(0.955 0.022 155);
     --success-soft-border: oklch(0.72 0.055 155);
@@ -288,6 +348,60 @@
     --neutral-strong: oklch(0.4 0.006 264);
     --neutral-strong-hover: oklch(0.34 0.005 264);
     --neutral-contrast: oklch(0.99 0.002 264);
+  }
+}
+
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  :where(:root:not([data-theme]), [data-theme='system']) {
+    color-scheme: dark;
+    --app-bg: oklch(0.19 0.006 264);
+    --app-fg: oklch(0.98 0.003 264);
+    --surface: oklch(0.16 0.006 264);
+    --surface-muted: oklch(0.13 0.005 264);
+    --overlay: rgb(0 0 0 / 0.8);
+    --border: oklch(0.6 0.01 264);
+    --border-strong: oklch(0.7 0.01 264);
+    --border-control: oklch(0.78 0.01 264);
+    --text-muted: oklch(0.9 0.006 264);
+    --text-soft: oklch(0.9 0.006 264);
+    --focus-ring: var(--accent-strong);
+    --accent-soft: oklch(0.25 0.03 260);
+    --accent-soft-border: oklch(0.62 0.08 260);
+    --accent-soft-text: oklch(0.93 0.03 260);
+    --accent-strong: oklch(0.87 0.06 260);
+    --accent-strong-hover: oklch(0.92 0.035 260);
+    --accent-strong-fg: var(--accent-contrast);
+    --accent-contrast: oklch(0.15 0.005 264);
+    --success-soft: oklch(0.25 0.03 143);
+    --success-soft-border: oklch(0.62 0.08 143);
+    --success-soft-text: oklch(0.93 0.05 143);
+    --success-strong: oklch(0.87 0.1 143);
+    --success-strong-hover: oklch(0.92 0.08 143);
+    --success-contrast: oklch(0.15 0.005 264);
+    --warning-soft: oklch(0.25 0.024 96);
+    --warning-soft-border: oklch(0.62 0.064 96);
+    --warning-soft-text: oklch(0.93 0.04 96);
+    --warning-strong: oklch(0.87 0.08 96);
+    --warning-strong-hover: oklch(0.92 0.064 96);
+    --warning-contrast: oklch(0.15 0.005 264);
+    --danger-soft: oklch(0.25 0.03 3);
+    --danger-soft-border: oklch(0.62 0.08 3);
+    --danger-soft-text: oklch(0.93 0.035 3);
+    --danger-strong: oklch(0.87 0.07 3);
+    --danger-strong-hover: oklch(0.92 0.04 3);
+    --danger-contrast: oklch(0.15 0.005 264);
+    --info-soft: oklch(0.25 0.03 245);
+    --info-soft-border: oklch(0.62 0.08 245);
+    --info-soft-text: oklch(0.93 0.035 245);
+    --info-strong: oklch(0.87 0.065 245);
+    --info-strong-hover: oklch(0.92 0.04 245);
+    --info-contrast: oklch(0.15 0.005 264);
+    --neutral-soft: oklch(0.25 0.002 264);
+    --neutral-soft-border: oklch(0.62 0.006 264);
+    --neutral-soft-text: oklch(0.93 0.004 264);
+    --neutral-strong: oklch(0.87 0.008 264);
+    --neutral-strong-hover: oklch(0.92 0.006 264);
+    --neutral-contrast: oklch(0.15 0.005 264);
   }
 }
 
@@ -340,6 +454,9 @@
   --color-neutral-strong: var(--neutral-strong);
   --color-neutral-strong-hover: var(--neutral-strong-hover);
   --color-neutral-contrast: var(--neutral-contrast);
+  --ring-width-focus: var(--focus-ring-width);
+  --outline-width-focus: var(--focus-ring-width);
+  --stroke-width-icon: var(--icon-stroke);
   --radius-control: var(--sb-radius-md);
   --radius-surface: var(--sb-radius-lg);
   --color-destructive: var(--danger-strong);
@@ -354,13 +471,22 @@
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1.4545;
   --transition-duration-fast: 120ms;
+  --transition-duration-base: 200ms;
+  --transition-duration-slow: 300ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --container-sb-sm: 26rem;
+  --container-sb-md: 40rem;
+  --container-sb-lg: 48rem;
   --shadow-raised: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08);
+  --shadow-sticky: 0 1px 2px 0 rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.08);
   --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --shadow-toast: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --z-index-base: 0;
   --z-index-raised: 10;
+  --z-index-sticky: 30;
   --z-index-overlay: 50;
   --z-index-toast: 100;
+  --z-index-dev: 2147483000;
 }
 
 @media print {
@@ -376,13 +502,13 @@
     --border-control: oklch(0.63 0.014 120);
     --text-muted: oklch(0.4475 0.0182 170.29);
     --text-soft: oklch(0.4647 0.014 169.73);
-    --focus-ring: oklch(0.4414 0.0678 222.66);
+    --focus-ring: var(--accent-strong);
     --accent-soft: oklch(0.9428 0.0158 216.67);
     --accent-soft-border: oklch(0.8915 0.0258 215.15);
     --accent-soft-text: oklch(0.3546 0.053 220.45);
     --accent-strong: oklch(0.4414 0.0678 222.66);
     --accent-strong-hover: oklch(0.3866 0.0594 222.46);
-    --accent-strong-fg: oklch(0.9854 0.0045 214.33);
+    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.9854 0.0045 214.33);
     --success-soft: oklch(0.9465 0.0166 162.74);
     --success-soft-border: oklch(0.8895 0.0343 160.37);

@@ -169,7 +169,7 @@ describe('VirtualList — re-rank animation', () => {
         ],
       },
     ]);
-    // The base motion token (`--duration-base`, `--ease-standard`).
+    // The base motion token (`--transition-duration-base`, `--ease-standard`).
     expect(animateCalls[0]?.options).toEqual({
       duration: 200,
       easing: 'cubic-bezier(0.4, 0, 0.2, 1)',

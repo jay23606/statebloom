@@ -4,39 +4,60 @@
 // policy", and guides/design_system_authoring.md §2.
 //
 // Usage: node scripts/statebloom-guards/design-tokens.mjs [--root <dir>]   (pnpm run check:design-tokens)
-// Exit: 0 clean; 1 a violation; 2 the guard could not run (no source files found).
+// Exit: 0 clean; 1 a violation; 2 the guard could not run (no source files found, no
+// packages/ui/tokens.css to compile against, or Tailwind could not be loaded).
 //
-// Five rules, applied to real code only: comments are blanked first, so prose that names a banned
+// Seven rules, applied to real code only: comments are blanked first, so prose that names a banned
 // utility is not a finding.
-//   design-token-palette-color      raw Tailwind palette colours (bg-red-50); use a semantic token utility.
+//   design-token-palette-color      raw Tailwind palette colours (bg-red-50, bg-black/40); use a
+//                                   semantic token utility (the modal scrim is bg-overlay).
 //   design-token-class-const        BTN_*/CARD_*/BADGE_* class-string constants; use the shared primitives.
 //   design-token-inline-svg         inline <svg> markup; use the icon registry (icon('Name')). The registry
 //                                   (packages/view/src/icon.ts), the data-driven sparkline
 //                                   (packages/ui/src/sparkline.ts) and test files are exempt by role.
 //   design-token-z-index            z-<n> / z-[<n>] outside the named layer scale (z-base … z-dev).
+//   design-token-theme-key          a named z-<name> / shadow-<name> utility that compiles to nothing:
+//                                   no --z-index-<name> / --shadow-<name> (or shadow colour) theme key
+//                                   in packages/ui/tokens.css or Tailwind's default theme. Checked by
+//                                   compiling every such class with Tailwind; test files are exempt,
+//                                   as they are from styles.css.
+//   design-token-focus-ring-width   a numeric ring-/outline- width under a focus variant
+//                                   (focus-visible:ring-2); use ring-focus / outline-focus, which read
+//                                   --focus-ring-width. Test files are exempt (a consumer's width).
 //   design-token-logical-properties ml-/mr-/pl-/pr- in the packages/ui primitives; use ms-/me-/ps-/pe-.
 //
 // The whole tree is scanned on every run. The published layer carries none of these patterns, so no
 // file is grandfathered: a file that has one is a finding, whenever it was introduced.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { blankComments } from '../lib/blank-js-comments.mjs';
 import { isEntryPoint } from '../lib/entry-point.mjs';
-import { isTestFile, lineOf, listFiles, parseOptions, rootFrom, runGuard } from './lib.mjs';
+import {
+  isTestFile,
+  lineOf,
+  listFiles,
+  parseOptions,
+  REPO_ROOT,
+  rootFrom,
+  runGuard,
+} from './lib.mjs';
 
 const UI_SRC = 'packages/ui/src';
 const VIEW_SRC = 'packages/view/src';
+const UI_TOKENS_CSS = 'packages/ui/tokens.css';
 const SVG_EXEMPT = new Set([`${VIEW_SRC}/icon.ts`, `${UI_SRC}/sparkline.ts`]);
+const LAYER_TIERS = 'z-base/z-raised/z-sticky/z-overlay/z-toast/z-dev';
 
 export const RULES = [
   {
     id: 'design-token-palette-color',
     regex:
-      /\b(?:bg|text|border|ring|outline|decoration|divide|fill|stroke)-(?:red|blue|green|yellow|purple|pink|indigo|gray|slate|zinc|neutral|stone|orange|amber|lime|emerald|teal|cyan|sky|violet|fuchsia|rose)-[0-9]+\b/g,
+      /\b(?:bg|text|border|ring|outline|decoration|divide|fill|stroke)-(?:(?:red|blue|green|yellow|purple|pink|indigo|gray|slate|zinc|neutral|stone|orange|amber|lime|emerald|teal|cyan|sky|violet|fuchsia|rose)-[0-9]+|black|white)\b/g,
     applies: () => true,
     detail:
-      'raw Tailwind palette-color utility; use a semantic token utility (bg-success-soft, text-destructive-soft-text, ...) or the bg-[color:var(--token)] form',
+      'raw Tailwind palette-color utility; use a semantic token utility (bg-success-soft, text-destructive-soft-text, bg-overlay, ...) or the bg-[color:var(--token)] form',
   },
   {
     id: 'design-token-class-const',
@@ -56,8 +77,15 @@ export const RULES = [
     id: 'design-token-z-index',
     regex: /\bz-(?:\[[0-9]+\]|[0-9]+)/g,
     applies: () => true,
+    detail: `raw z-index utility outside the layer scale; use ${LAYER_TIERS}`,
+  },
+  {
+    id: 'design-token-focus-ring-width',
+    regex: /(?<![^\s'"`])[^\s'"`]*focus[^\s'"`]*:(?:ring|outline)-[0-9]+(?![\w.-])/g,
+    // A test may pass a consumer's own width, which the override contract lets win.
+    applies: (rel) => !isTestFile(rel),
     detail:
-      'raw z-index utility outside the layer scale; use z-base/z-raised/z-sticky/z-overlay/z-toast/z-dev',
+      'focus indicator with a literal width; use ring-focus / outline-focus, which read --focus-ring-width',
   },
   {
     id: 'design-token-logical-properties',
@@ -68,9 +96,74 @@ export const RULES = [
   },
 ];
 
+const THEME_KEY_RULE = {
+  id: 'design-token-theme-key',
+  detail: `utility with no theme key, so Tailwind generates nothing for it; use a tier defined in packages/ui/tokens.json (${LAYER_TIERS}, shadow-raised/shadow-sticky/shadow-overlay/shadow-toast) or add the key there`,
+};
+
+/**
+ * A class that is a named layer or elevation utility: `z-<name>` or `shadow-<name>`, with an
+ * optional `/<n>` opacity for a shadow colour, optional variants (`focus:shadow-md`) and an
+ * optional `!`. Numeric (`z-10`) and arbitrary (`z-[5]`) forms start with no letter and are the
+ * z-index rule's business. The class must stand alone between whitespace or quotes, so
+ * `drop-shadow-md`, `inset-shadow-sm` and a `z-index: 1` declaration in a CSS string do not match.
+ */
+const NAMED_LAYER_UTILITY =
+  /(?<=^|[\s'"`])(?:[^\s'"`]*:)?!?(?:z|shadow)-[A-Za-z][\w-]*(?:\/\d+)?!?(?=$|[\s'"`])/gm;
+
+/**
+ * The named `z-*` / `shadow-*` classes in comment-blanked `code`, as `{ utility, line }`.
+ * Shared with packages/ui/styles.test.ts, which checks each against the compiled styles.css.
+ */
+export function namedLayerUtilities(code) {
+  return [...code.matchAll(NAMED_LAYER_UTILITY)].map((m) => ({
+    utility: m[0],
+    line: lineOf(code, m.index),
+  }));
+}
+
+/**
+ * Whether compiled `css` has a rule for class `cls`: Tailwind's selector for it (every character
+ * outside [A-Za-z0-9_-] escaped), followed by anything but more of a class name (a variant's
+ * `:focus`, a space, `{`).
+ */
+export function hasRule(css, cls) {
+  const selector = `.${cls.replaceAll(/[^A-Za-z0-9_-]/g, (ch) => `\\${ch}`)}`;
+  for (let at = css.indexOf(selector); at !== -1; at = css.indexOf(selector, at + 1)) {
+    if (!/[\w\\-]/.test(css[at + selector.length] ?? '')) return true;
+  }
+  return false;
+}
+
+/**
+ * Tailwind's CSS for `candidates`, compiled from its default theme followed by `stylesheets` (CSS
+ * text, such as tokens.css and variants.css) and the utilities layer. Tailwind is the copy
+ * @tailwindcss/cli in packages/ui uses to build styles.css, so the result is what the shipped
+ * stylesheet and an adopter's build get.
+ */
+export async function compileTailwind(candidates, stylesheets) {
+  const uiPackage = join(REPO_ROOT, 'packages/ui/package.json');
+  const cli = createRequire(uiPackage).resolve('@tailwindcss/cli/package.json');
+  const require = createRequire(cli);
+  const { compile } = require('tailwindcss');
+  const theme = readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8');
+  const source = [theme, ...stylesheets, '@tailwind utilities;'].join('\n');
+  const compiler = await compile(source, { base: REPO_ROOT });
+  return compiler.build([...candidates]);
+}
+
+/** The subset of `utilities` that compile to no rule against the `tokens.css` at `tokensPath`. */
+export async function uncompiledUtilities(utilities, tokensPath) {
+  const css = await compileTailwind(utilities, [readFileSync(tokensPath, 'utf8')]);
+  return new Set([...utilities].filter((cls) => !hasRule(css, cls)));
+}
+
 /** Findings for one file's source text: `{ id, line, match }`, in rule order. */
 export function findViolations(rel, source) {
-  const code = blankComments(source);
+  return findInCode(rel, blankComments(source));
+}
+
+function findInCode(rel, code) {
   const hits = [];
   for (const rule of RULES) {
     if (!rule.applies(rel)) continue;
@@ -86,7 +179,7 @@ export function findViolations(rel, source) {
   return hits;
 }
 
-function main(argv) {
+async function main(argv) {
   const root = rootFrom(parseOptions(argv, ['root']));
   const files = listFiles(root, [UI_SRC, VIEW_SRC], (rel) => /\.tsx?$/.test(rel));
   if (files.length === 0) {
@@ -96,9 +189,31 @@ function main(argv) {
     return 2;
   }
   let count = 0;
+  const named = [];
   for (const rel of files) {
-    for (const hit of findViolations(rel, readFileSync(join(root, rel), 'utf8'))) {
+    const code = blankComments(readFileSync(join(root, rel), 'utf8'));
+    for (const hit of findInCode(rel, code)) {
       console.log(`FAIL [${hit.id}] ${rel}:${hit.line}: ${hit.detail}: ${hit.match}`);
+      count += 1;
+    }
+    if (!isTestFile(rel)) {
+      for (const use of namedLayerUtilities(code)) named.push({ rel, ...use });
+    }
+  }
+  if (named.length > 0) {
+    const tokensPath = join(root, UI_TOKENS_CSS);
+    if (!existsSync(tokensPath)) {
+      console.error(
+        `design-tokens: no ${UI_TOKENS_CSS} to compile the z-*/shadow-* utilities against.`
+      );
+      return 2;
+    }
+    const missing = await uncompiledUtilities(new Set(named.map((use) => use.utility)), tokensPath);
+    for (const { rel, line, utility } of named) {
+      if (!missing.has(utility)) continue;
+      console.log(
+        `FAIL [${THEME_KEY_RULE.id}] ${rel}:${line}: ${THEME_KEY_RULE.detail}: ${utility}`
+      );
       count += 1;
     }
   }

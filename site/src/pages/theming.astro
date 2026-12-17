@@ -26,8 +26,9 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <p>
     The <a href="/components/">Component Gallery</a>'s theme switcher is the live demonstration of
     this system, not a separate mechanism from it. It offers every <code>data-theme</code> value
-    <code>@statebloom/ui</code> ships: <code>system</code>, <code>light</code>, <code>dark</code>
-    and <code>high-contrast</code> from <code>tokens.css</code>, and the four
+    <code>@statebloom/ui</code> ships: <code>system</code>, <code>light</code>, <code>dark</code>,
+    <code>high-contrast</code> and <code>dark-high-contrast</code> from <code>tokens.css</code>,
+    and the four
     <a href="https://catppuccin.com/">Catppuccin</a> flavors <code>latte</code>,
     <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> from the optional
     <code>themes/catppuccin.css</code>. Picking one sets the <code>data-theme</code> attribute on
@@ -62,8 +63,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <p>
     Light and dark are properties of the theme matrix's members, not a separate axis:
     <code>light</code>, <code>high-contrast</code> and <code>latte</code> are light,
-    <code>dark</code>, <code>frappe</code>, <code>macchiato</code> and <code>mocha</code> are dark,
-    and <code>system</code> follows the OS. There's no independent "dark mode" toggle layered on top;
+    <code>dark</code>, <code>dark-high-contrast</code>, <code>frappe</code>, <code>macchiato</code>
+    and <code>mocha</code> are dark, and <code>system</code> follows the OS, picking
+    <code>dark-high-contrast</code> when the OS asks for both dark and more contrast. There's no
+    independent "dark mode" toggle layered on top;
     picking a dark-flavored theme <em>is</em> picking dark mode, and every token resolves to a value
     with sufficient contrast in that theme (WCAG 2 AA, checked for the token pairs the primitives
     combine, by <code>packages/ui/src/catppuccin-contrast.test.ts</code>, which covers the themes in

@@ -45,7 +45,7 @@ describe('accordionTriggerClass', () => {
 
   it('carries a focus-visible ring and the 24px block floor', () => {
     const cls = accordionTriggerClass();
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
     expect(cls).toContain('min-h-[24px]');
   });
 

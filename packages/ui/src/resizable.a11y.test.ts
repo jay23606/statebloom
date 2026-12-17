@@ -107,7 +107,7 @@ describe('resizable styling: the separator contract matches the plain primitive'
       expect(node.style.getPropertyValue('min-block-size')).toBe('24px');
       expect(node.className).toContain('min-h-[24px]');
       expect(node.className).toContain('min-w-[24px]');
-      expect(node.className).toContain('focus-visible:ring-2');
+      expect(node.className).toContain('focus-visible:ring-focus');
     }
   });
 });
