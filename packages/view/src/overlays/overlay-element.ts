@@ -1,6 +1,6 @@
 // The headless modal-overlay shell: a plain `HTMLElement` + lit-html over a native `<dialog>` opened
-// with `showModal()`. Focus trap (native to `showModal`, plus a Tab-wrap boundary fix) + focus
-// restore, Escape/backdrop close (gated by `dismissable`), `role="dialog"` +
+// with `showModal()`. Focus trap (native to `showModal`, plus a Tab-wrap boundary fix), initial focus
+// and focus restore with a fallback, Escape/backdrop close (gated by `dismissable`), `role="dialog"` +
 // `aria-labelledby`/`aria-describedby`. Rationale for each rule below is in packages/view/DESIGN.md.
 //
 // Host coupling, the same seams as `form-associated-element.ts`: the close-button label resolves
@@ -11,13 +11,15 @@
 // Small-viewport containment:
 //   - The height cap is unconditional (no width breakpoint) and set as an inline `max-height`
 //     through the CSSOM (never a `style` attribute, which a strict `style-src` CSP blocks): one
-//     `dvh` value minus `env(safe-area-inset-*, 0px)`. There is no `vh` fallback; see DESIGN.md.
+//     `dvh` value minus `env(safe-area-inset-*, 0px)`, or `100dvh` for a full-height
+//     `inline-start`/`inline-end` drawer. There is no `vh` fallback; see DESIGN.md.
 //     Tailwind classes cannot express the composed `calc()`/`min()` value.
 //   - `overflow-y-auto` is on `[data-overlay-content]`, not the `<dialog>`: the dialog is a flex
 //     column of a `shrink-0` header and a `flex-1 min-h-0 overflow-y-auto` content region. `min-h-0`
 //     is required, or the region overflows the cap instead of scrolling.
 //   - The content region has `tabindex="0"` so it is keyboard-scrollable. It is part of the Tab-wrap
-//     boundary (which re-queries `FOCUSABLE` on every keydown) but never the initial-focus target.
+//     boundary (which re-reads the Tab stops, `tabbable.ts`, on every Tab keydown) but never the
+//     initial-focus target.
 //   - The close button keeps a fixed `h-8 w-8` (32×32 px) hit area, above the WCAG 2.2 SC 2.5.8
 //     24×24 minimum. Do not loosen it to `min-h`/`min-w`.
 //   - `flex`/`flex-col` are gated behind `open:` (`[open]`): a bare `.flex` class outranks the UA's
@@ -47,6 +49,7 @@ import { render } from '../render.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import { addOpenModal, removeOpenModal } from '../open-modals.js';
+import { firstTabbable, tabbableElements } from './tabbable.js';
 import {
   registerMountedOverlay,
   resolveDefaultOverlayMessages,
@@ -124,6 +127,24 @@ export interface OverlayConfiguration {
    */
   dismissable?: boolean;
   /**
+   * Where focus goes when the dialog closes (or is removed while open) and the element that was
+   * focused before it opened is no longer in the document or cannot take focus: a "Delete"
+   * confirmation opened from the row it deletes, an invoker that re-rendered. Called at that moment,
+   * so it can return an element that exists only after the change. When it is absent, returns
+   * nothing, or the element it returns cannot take focus, focus goes to the page's main landmark
+   * (the first `<main>` or `[role="main"]`, given `tabindex="-1"` until it loses focus when it has no
+   * `tabindex`), without scrolling. A page with no main landmark leaves focus on `<body>`.
+   */
+  fallbackFocus?: () => HTMLElement | null | undefined;
+  /**
+   * The element inside `content` that receives focus when the dialog opens, for example the safe
+   * action of an alert dialog whose first button is the destructive one. Without it, focus goes to
+   * an element in `content` with the `autofocus` attribute, else to the first Tab stop in `content`,
+   * else to the close button. An `initialFocus` that cannot take focus falls through to the same
+   * order.
+   */
+  initialFocus?: HTMLElement;
+  /**
    * Called once after the dialog closes by any route: the header button, Escape (including a
    * browser-forced close of a `dismissable: false` overlay), the backdrop, or a native close the
    * element did not start (a `<form method="dialog">` submission, script calling `dialog.close()`).
@@ -175,23 +196,68 @@ export interface OverlayConfiguration {
 // pattern for its `#inputId`, for the same reason: duplicate ids silently break the
 // label/description association these ids exist to make.
 let overlaySeq = 0;
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Focuses `target` and reports whether it took focus. */
+function focusTook(target: HTMLElement, options?: FocusOptions): boolean {
+  target.focus(options);
+  return document.activeElement === target;
+}
+
+// The last-resort focus restore target (see `OverlayConfiguration.fallbackFocus`): the page's main
+// landmark. A `<main>` is not focusable by default, so one without a `tabindex` gets `tabindex="-1"`
+// for as long as it holds focus; removing the attribute while it is focused would drop focus again.
+function focusMainLandmark(): void {
+  const main = document.querySelector<HTMLElement>('main, [role="main"]');
+  if (!main) return;
+  if (main.hasAttribute('tabindex')) {
+    main.focus({ preventScroll: true });
+    return;
+  }
+  main.setAttribute('tabindex', '-1');
+  if (focusTook(main, { preventScroll: true })) {
+    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+  } else {
+    main.removeAttribute('tabindex');
+  }
+}
 
 // A modal `<dialog>` does not stop the page behind it scrolling (PageDown scrolls the page in
 // Chrome), so every open overlay holds a counted lock on the root's inline `overflow`: the first
 // holder saves the author's value and writes `hidden`, the last release restores it. Counted, not
 // per-instance save/restore, so nested modals closing in any order never restore a stale `hidden`.
+//
+// `overflow: hidden` removes a classic (space-taking) scrollbar, which would widen the page and
+// shift its content sideways on every open and close. When the page shows one, the first holder
+// also writes `scrollbar-gutter: stable`, which keeps the scrollbar's space reserved while it is
+// gone. It reserves the space for the viewport itself, so in-flow, sticky and fixed content all stay
+// put, on whichever side the engine draws the scrollbar; a `padding-inline-end` of the scrollbar's
+// width would still let `position: fixed` content (a header with `right: 0`) move. Overlay
+// scrollbars take no space, so nothing is written for them. `scrollbar-gutter` is Baseline newly
+// available: an engine without it keeps the shift
+// (scripts/statebloom-guards/baseline-fallback-expiries.tsv).
 let scrollLocks = 0;
 let savedRootOverflow = '';
+/** The author's inline `scrollbar-gutter`, saved when the lock wrote its own; `null` when it did
+ * not. */
+let savedRootGutter: string | null = null;
 function acquireScrollLock(): void {
-  if (scrollLocks++ === 0) {
-    savedRootOverflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
+  if (scrollLocks++ !== 0) return;
+  const root = document.documentElement;
+  savedRootOverflow = root.style.overflow;
+  if (window.innerWidth > root.clientWidth && 'scrollbarGutter' in root.style) {
+    savedRootGutter = root.style.getPropertyValue('scrollbar-gutter');
+    root.style.setProperty('scrollbar-gutter', 'stable');
   }
+  root.style.overflow = 'hidden';
 }
 function releaseScrollLock(): void {
-  if (--scrollLocks === 0) document.documentElement.style.overflow = savedRootOverflow;
+  if (--scrollLocks !== 0) return;
+  const root = document.documentElement;
+  root.style.overflow = savedRootOverflow;
+  if (savedRootGutter !== null) {
+    root.style.setProperty('scrollbar-gutter', savedRootGutter);
+    savedRootGutter = null;
+  }
 }
 
 const SIZE_CLASS: Record<OverlaySize, string> = {
@@ -211,8 +277,14 @@ const SIZE_CLASS: Record<OverlaySize, string> = {
 // `inset-y-0` (top:0/bottom:0) and `inset-x-0` (left:0/right:0, both sides at once) are physical
 // Tailwind utilities used here without a logical counterpart: neither expresses a single-sided inline
 // inset, and both are identical in either writing direction, a justified exception per §5j rule 2.
+//
+// The UA stylesheet gives a modal `<dialog>` `margin: auto`, `inset: 0` (both inline sides and both
+// block sides) and a `max-width` short of the viewport, which centre it. A drawer therefore resets
+// the margin (`m-0`) and the inset opposite its edge (`end-auto`, `start-auto`, `top-auto`), or it
+// lands centred or on the opposite edge; the `block-end` sheet also drops the UA `max-width`
+// (`max-w-none`) so it spans the viewport.
 const DRAWER_SURFACE_BASE =
-  'fixed overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
+  'fixed m-0 overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
 
 // Rounded only on the edge that is not flush with the viewport; the flush edge stays square.
 // `rounded-e-*`/`rounded-s-*` are logical (they mirror alongside the drawer's own `start-0`/`end-0`);
@@ -224,16 +296,19 @@ function drawerSurfaceClass(
 ): string {
   switch (placement) {
     case 'inline-start':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 h-full w-full ${widthClass} rounded-e-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 start-0 end-auto h-full w-full ${widthClass} rounded-e-surface`;
     case 'inline-end':
-      return `${DRAWER_SURFACE_BASE} inset-y-0 end-0 h-full w-full ${widthClass} rounded-s-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-y-0 start-auto end-0 h-full w-full ${widthClass} rounded-s-surface`;
     case 'block-end':
-      return `${DRAWER_SURFACE_BASE} inset-x-0 bottom-0 w-full rounded-t-surface`;
+      return `${DRAWER_SURFACE_BASE} inset-x-0 top-auto bottom-0 w-full max-w-none rounded-t-surface`;
   }
 }
 
 // The small-viewport height containment (see the module header) is a mandatory outer ceiling
-// regardless of placement (design_system_authoring.md §5f). It is an inline style, which always
+// (design_system_authoring.md §5f). The centred surface and the `block-end` sheet stop 2rem and the
+// safe-area insets short of the viewport height; an `inline-start`/`inline-end` drawer is full
+// height, so its ceiling is the viewport height itself (`100dvh`), which also overrides the UA's
+// `max-height` for a modal dialog. It is an inline style, which always
 // wins over a Tailwind `max-h-*` class on the same element (inline specificity beats any class
 // selector; the two do not intersect, only one wins), so a drawer's own size-driven height preference
 // cannot be a separate class; it is composed into the same `max-height` value via CSS `min()`. The
@@ -258,9 +333,20 @@ function applyOverlayHeightCap(
   size: OverlaySize | undefined,
   placement: OverlayPlacement
 ): void {
-  const sizeCap = placement === 'block-end' ? BLOCK_END_HEIGHT_REM[size ?? 'md'] : undefined;
   const viewportCap = `calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))`;
-  const cap = sizeCap === undefined ? viewportCap : `min(${sizeCap}, ${viewportCap})`;
+  let cap: string;
+  switch (placement) {
+    case 'center':
+      cap = viewportCap;
+      break;
+    case 'block-end':
+      cap = `min(${BLOCK_END_HEIGHT_REM[size ?? 'md']}, ${viewportCap})`;
+      break;
+    case 'inline-start':
+    case 'inline-end':
+      cap = '100dvh';
+      break;
+  }
   if (appliedHeightCaps.get(dialog) === cap) return;
   dialog.style.setProperty('max-height', cap);
   appliedHeightCaps.set(dialog, cap);
@@ -273,6 +359,8 @@ function applyOverlayHeightCap(
  */
 export class OverlayElement extends HTMLElementBase {
   private config: OverlayConfiguration | null = null;
+  /** The element focused when the dialog opened, held until focus is restored; `null` when no
+   * restore is pending. */
   private previousFocus: HTMLElement | null = null;
   /** Set only on the `beforeClose` opt-in path; see {@link handleClose}. Never read or written when
    * no hook is configured, so the no-opt-in close path does not touch it. */
@@ -307,20 +395,38 @@ export class OverlayElement extends HTMLElementBase {
 
   public disconnectedCallback(): void {
     unregisterMountedOverlay(this.requestRender);
-    // Removed while open.
+    // Removed while open: release what the open dialog held and return focus, as a close does.
+    // A close releases the scroll lock before `onClose`, so a caller's `destroy()` there restores
+    // nothing here and the close restores focus after `onClose` returns.
+    const wasOpen = this.holdsScrollLock;
     this.releaseOpenModal();
     this.releasePageScroll();
+    if (wasOpen) this.restoreFocus();
   }
 
   /**
-   * Programmatic teardown for `openOverlay`: close the dialog and restore focus to the invoker,
-   * without firing `onClose` (the caller is already tearing down). Safe to call repeatedly.
+   * Programmatic teardown for `openOverlay`: close the dialog and restore focus to the invoker
+   * (or the fallback, see {@link OverlayConfiguration.fallbackFocus}), without firing `onClose` (the
+   * caller is already tearing down). Safe to call repeatedly.
    */
   public dispose(): void {
     this.closeOwnDialog();
     this.releaseOpenModal();
     this.releasePageScroll();
-    this.previousFocus?.focus();
+    this.restoreFocus();
+  }
+
+  /** Returns focus once per open: to the element focused before the dialog opened when it is still
+   * in the document and takes focus, else to {@link OverlayConfiguration.fallbackFocus}, else to the
+   * main landmark. */
+  private restoreFocus(): void {
+    const previous = this.previousFocus;
+    if (previous === null) return;
+    this.previousFocus = null;
+    if (previous.isConnected && focusTook(previous)) return;
+    const fallback = this.config?.fallbackFocus?.();
+    if (fallback && focusTook(fallback)) return;
+    focusMainLandmark();
   }
 
   /** Close the inner dialog on the element's own behalf, marking the `close` event it fires as
@@ -374,7 +480,7 @@ export class OverlayElement extends HTMLElementBase {
     if (!dialog || dialog.open) {
       return;
     }
-    this.previousFocus = document.activeElement as HTMLElement | null;
+    this.previousFocus = (document.activeElement as HTMLElement | null) ?? document.body;
     this.closeEventExpected = false;
     const modal = typeof dialog.showModal === 'function';
     if (modal) {
@@ -386,13 +492,19 @@ export class OverlayElement extends HTMLElementBase {
       this.holdsScrollLock = true;
       acquireScrollLock();
     }
-    // Prefer a focusable inside the content region (e.g. a command-palette filter); fall back to the
-    // close button so focus always lands inside the dialog.
+    // Initial focus: the first of these that takes it, so focus always lands inside the dialog. An
+    // `[autofocus]` element was already focused by `showModal()`; it is focused again rather than
+    // overridden, which also covers the non-modal fallback.
     const contentRegion = this.querySelector<HTMLElement>('[data-overlay-content]');
-    const focusTarget =
-      contentRegion?.querySelector<HTMLElement>(FOCUSABLE) ??
-      this.querySelector<HTMLElement>('[data-overlay-close]');
-    focusTarget?.focus();
+    const targets = [
+      this.config?.initialFocus,
+      dialog.querySelector<HTMLElement>('[autofocus]'),
+      contentRegion && firstTabbable(contentRegion),
+      this.querySelector<HTMLElement>('[data-overlay-close]'),
+    ];
+    for (const target of targets) {
+      if (target && focusTook(target)) break;
+    }
     // Recorded after focus is placed: the toast stack and live regions that move in never hold it.
     if (modal) {
       this.openModal = dialog;
@@ -474,7 +586,7 @@ export class OverlayElement extends HTMLElementBase {
     this.releasePageScroll();
     this.dispatchEvent(new CustomEvent('overlay-close', { bubbles: true, composed: true }));
     config.onClose();
-    this.previousFocus?.focus();
+    this.restoreFocus();
   }
 
   // Native `cancel` fires on Escape. Always preventDefault so the dialog's own close path is used;
@@ -562,8 +674,10 @@ export class OverlayElement extends HTMLElementBase {
 
   // Native `showModal()` does not trap Tab-cycling on its own: enough Tab presses walk focus straight
   // out of the dialog and onto `document.body`. Intercept only the two boundary cases (Tab past the
-  // last focusable, Shift+Tab past the first) and wrap around inside the dialog; every other Tab
-  // press is left to the browser's native forward/backward traversal.
+  // last Tab stop, Shift+Tab past the first) and wrap around inside the dialog; every other Tab
+  // press is left to the browser's native forward/backward traversal. The ends are the real Tab
+  // stops (`tabbable.ts`): an end that Tab skips, such as a combobox's `<input type="hidden">`, would
+  // never be the active element, and Tab would leave the dialog.
   private readonly handleKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Tab') {
       return;
@@ -572,7 +686,7 @@ export class OverlayElement extends HTMLElementBase {
     if (!dialog) {
       return;
     }
-    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const focusable = tabbableElements(dialog);
     const first = focusable[0];
     const last = focusable.at(-1);
     if (!first || !last) {

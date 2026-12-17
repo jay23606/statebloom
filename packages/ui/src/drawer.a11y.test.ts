@@ -206,6 +206,33 @@ describe('drawer() a11y', () => {
       expect(overlayOf().contains(document.activeElement)).toBe(true);
     });
 
+    it('focuses the element named by initialFocus on open', () => {
+      openDrawerShape({
+        actions: [
+          { label: 'Reset', onSelect: () => {} },
+          { id: 'apply-filters', label: 'Apply', onSelect: () => {}, variant: 'primary' },
+        ],
+        initialFocus: 'apply-filters',
+      });
+      expect(document.activeElement).toBe(document.getElementById('apply-filters'));
+    });
+
+    it('focuses fallbackFocus on destroy() when the element that opened it has left the document', () => {
+      const trigger = document.createElement('button');
+      const nextRow = document.createElement('button');
+      document.body.append(trigger, nextRow);
+      trigger.focus();
+      const handle = drawer({
+        fallbackFocus: () => nextRow,
+        onClose: () => {},
+        placement: 'inline-end',
+        title: 'Row details',
+      });
+      trigger.remove();
+      handle.destroy();
+      expect(document.activeElement).toBe(nextRow);
+    });
+
     it('wraps Tab from the last focusable back to the first', () => {
       openDrawerShape();
       const element = dialogOf();

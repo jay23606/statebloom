@@ -56,19 +56,24 @@ const ATTRS = [
   'data-state',
 ];
 
+/** The {@link ATTRS} of the trigger, then the panel. The generated ids differ per instance, so an id
+ * reference is compared by presence. */
+function attributesOf({ content, trigger }: Mounted): (boolean | string | null)[] {
+  return [trigger, content].flatMap((element) =>
+    ATTRS.map((attr) =>
+      attr === 'aria-controls' || attr === 'aria-labelledby'
+        ? element.hasAttribute(attr)
+        : element.getAttribute(attr)
+    )
+  );
+}
+
 function sameAttributes(a: Mounted, b: Mounted): void {
+  expect(attributesOf(a)).toEqual(attributesOf(b));
   for (const [x, y] of [
     [a.trigger, b.trigger],
     [a.content, b.content],
   ] as const) {
-    for (const attr of ATTRS) {
-      // The generated ids differ per instance; compare presence for the id reference.
-      if (attr === 'aria-controls' || attr === 'aria-labelledby') {
-        expect(x.hasAttribute(attr)).toBe(y.hasAttribute(attr));
-        continue;
-      }
-      expect(x.getAttribute(attr)).toBe(y.getAttribute(attr));
-    }
     expect(x.className).not.toBe('');
     expect(y.className).toBe('');
   }
@@ -79,9 +84,12 @@ describe('popover styling: ARIA matches the plain element', () => {
     const styled = mount(true);
     const plain = mount(false);
     sameAttributes(styled, plain);
+    // Opening a popover moves focus into its panel, and focus leaving an open popover closes it, so
+    // the two cannot be open at once: each is compared open on its own.
     styled.trigger.click();
+    const styledOpen = attributesOf(styled);
     plain.trigger.click();
-    sameAttributes(styled, plain);
+    expect(attributesOf(plain)).toEqual(styledOpen);
   });
 
   it('aria-expanded, which the trigger class selects, is written by the element and follows the open state', () => {

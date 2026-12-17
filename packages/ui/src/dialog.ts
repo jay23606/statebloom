@@ -38,6 +38,7 @@ import {
 } from '@statebloom/view/overlays';
 import { button, type ButtonOptions } from './button.js';
 import { cn } from './cn.js';
+import { overlayFocusConfiguration } from './overlay-focus.js';
 
 /**
  * One footer action. Every `button()` option except its event channels is accepted verbatim
@@ -96,6 +97,22 @@ export interface DialogOptions {
    * that forced close is treated as a close and reported through {@link DialogOptions.onClose}.
    */
   readonly dismissable?: boolean;
+  /**
+   * Where focus goes when the dialog closes (or is destroyed) and the element focused before it
+   * opened has left the document or cannot take focus, for example a "Delete" confirmation opened
+   * from the row it deletes. Called at that moment, so it can return an element that exists only
+   * after the change. Without it, or when it returns nothing focusable, focus goes to the page's
+   * `<main>` landmark. Passed to `OverlayConfiguration.fallbackFocus`.
+   */
+  readonly fallbackFocus?: () => HTMLElement | null | undefined;
+  /**
+   * The `id` of the element to focus when the dialog opens: a footer action (give the action an
+   * `id`) or an element in `body`. Use it to start an alert dialog on its safe action when the
+   * destructive one comes first. Without it, or when no element in the dialog has that id, focus
+   * goes to an element in `body` with the `autofocus` attribute, else to the first Tab stop in the
+   * body, else to the close button.
+   */
+  readonly initialFocus?: string;
   /**
    * Supporting copy at the top of the body stack, rendered as a muted `<p data-dialog-message>`. This
    * is body content, not the dialog's accessible description; use {@link DialogOptions.description}
@@ -244,12 +261,14 @@ function toOverlayConfiguration(
   role: 'alertdialog' | undefined,
   container: HTMLElement
 ): OverlayConfiguration {
+  const content = dialogContent(options, container);
   return {
-    content: dialogContent(options, container),
+    content,
     onClose: options.onClose,
     title: options.title,
     ...(options.description === undefined ? {} : { description: options.description }),
     ...(options.dismissable === undefined ? {} : { dismissable: options.dismissable }),
+    ...overlayFocusConfiguration(options, content),
     ...(role === undefined ? {} : { role }),
     ...(options.size === undefined ? {} : { size: options.size }),
     ...(options.testId === undefined ? {} : { testId: options.testId }),

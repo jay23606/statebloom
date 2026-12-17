@@ -231,6 +231,18 @@ describe('dialog() a11y', () => {
       closeButtonOf().click();
       expect(document.activeElement).toBe(trigger);
     });
+
+    it('focuses fallbackFocus when the element that opened the dialog has left the document', () => {
+      const trigger = document.createElement('button');
+      const nextRow = document.createElement('button');
+      document.body.append(trigger, nextRow);
+      trigger.focus();
+
+      openConfirmShape({ fallbackFocus: () => nextRow });
+      trigger.remove();
+      closeButtonOf().click();
+      expect(document.activeElement).toBe(nextRow);
+    });
   });
 
   describe('the handle', () => {
@@ -365,6 +377,30 @@ describe('alertDialog() a11y', () => {
     });
     return { onClose };
   }
+
+  // The destructive action comes first in the footer, so without `initialFocus` it would take focus
+  // on open; `initialFocus` names the safe one by its `id`.
+  it('starts on the action named by initialFocus, not on the destructive one before it', () => {
+    openAlert({
+      actions: [
+        { label: 'Discard', onSelect: () => {}, tone: 'destructive' },
+        { id: 'keep-editing', label: 'Keep editing', onSelect: () => {}, variant: 'primary' },
+      ],
+      initialFocus: 'keep-editing',
+    });
+    expect(document.activeElement).toBe(document.getElementById('keep-editing'));
+  });
+
+  it('falls back to the first action when initialFocus names no element in the dialog', () => {
+    openAlert({
+      actions: [
+        { id: 'discard', label: 'Discard', onSelect: () => {}, tone: 'destructive' },
+        { label: 'Keep editing', onSelect: () => {} },
+      ],
+      initialFocus: 'missing',
+    });
+    expect(document.activeElement).toBe(document.getElementById('discard'));
+  });
 
   // WAI-ARIA APG: `alertdialog` is for a message that interrupts the user's workflow and requires a
   // response. Unlike `dialog()`, the role is explicit: no native element maps to it.
