@@ -19,6 +19,10 @@
 //     `--text-2xs`, `--shadow-raised`, `--z-index-toast`);
 //   - `@media print`: the light colour values for every element, whatever the theme.
 //
+// It also stamps the WCAG 2 contrast of the pairs `button()` and `badge()` paint with, per theme,
+// into the `<!-- generated:ui-token-contrast -->` region of guides/design_system_tokens.md, so the
+// table always reports the shipped values.
+//
 // Dependency-free on purpose: the token format is DTCG 2025.10 and this script reads only the
 // subset tokens.json uses (oklch and srgb colours, dimension, duration, number, cubicBezier,
 // shadow, `{group.token}` aliases). Anything else fails here rather than emitting a wrong value.
@@ -27,10 +31,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCliArgsOrExit } from './lib/cli-args.mjs';
 import { isEntryPoint } from './lib/entry-point.mjs';
+import { stampRegions } from './lib/statebloom-generated.mjs';
 
 /** Repository-relative paths this generator reads and writes. */
 export const UI_TOKENS_JSON = 'packages/ui/tokens.json';
 export const UI_TOKENS_CSS = 'packages/ui/tokens.css';
+export const UI_TOKENS_GUIDE = 'guides/design_system_tokens.md';
+/** The committed files this generator writes. */
+export const UI_TOKEN_ARTIFACTS = [UI_TOKENS_CSS, UI_TOKENS_GUIDE];
 
 const THEMES_EXTENSION = 'app.statebloom.themes';
 const TAILWIND_EXTENSION = 'app.statebloom.tailwind';
@@ -252,15 +260,122 @@ export function renderTokensCss(tokens) {
   return `${BANNER}\n${blocks.join('\n\n')}\n`;
 }
 
-/** Regenerate tokens.css under `root`. */
+// ── Contrast ─────────────────────────────────────────────────────────────────
+
+/**
+ * Every opaque oklch colour custom property of `theme` ('light' or a `THEMES` name), as
+ * `Map<name, [l, c, h]>` keyed by the CSS name without `--`.
+ */
+export function themeColours(tokens, theme) {
+  const entries = flattenTokens(tokens);
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+  const colours = new Map();
+  for (const entry of entries) {
+    if (entry.type !== 'color' || !entry.flags.rootVar) continue;
+    const colour = rawValue(entry, theme, byPath);
+    if (colour.colorSpace === 'oklch' && (colour.alpha ?? 1) === 1) {
+      colours.set(entry.name, colour.components);
+    }
+  }
+  return colours;
+}
+
+/** OKLCH to linear sRGB, through OKLab with Björn Ottosson's published matrices. */
+function linearSrgb([l, c, h]) {
+  const a = c * Math.cos((h * Math.PI) / 180);
+  const b = c * Math.sin((h * Math.PI) / 180);
+  const long = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const medium = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const short = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+    -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+    -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
+  ];
+}
+
+/** WCAG 2 relative luminance; a channel outside sRGB is clipped, as it is drawn. */
+function luminance(colour) {
+  const [r, g, b] = linearSrgb(colour).map((channel) => Math.min(1, Math.max(0, channel)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2 contrast ratio of two OKLCH colours `[l, c, h]`. */
+export function contrastRatio(x, y) {
+  const [lighter, darker] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** The tone families `button()` and `badge()` paint with, by the `tone` name they accept. */
+const CONTRAST_TONES = [
+  ['neutral', 'neutral'],
+  ['info', 'info'],
+  ['success', 'success'],
+  ['warning', 'warning'],
+  ['destructive', 'danger'],
+];
+
+/** The pairs the table reports, as `[heading, (family) => [foreground, background]]`. */
+const CONTRAST_COLUMNS = [
+  ['Primary button text', (f) => [`${f}-contrast`, `${f}-strong`]],
+  ['Primary button text, hovered', (f) => [`${f}-contrast`, `${f}-strong-hover`]],
+  ['Primary button fill on `surface`', (f) => [`${f}-strong`, 'surface']],
+  ['Badge and subtle button text', (f) => [`${f}-soft-text`, `${f}-soft`]],
+  // A neutral outline or ghost button uses the plain app-fg text, not a tone colour.
+  [
+    'Outline and ghost button text on `surface`',
+    (f) => [f === 'neutral' ? 'app-fg' : `${f}-soft-text`, 'surface'],
+  ],
+];
+
+/** A Markdown table, padded the way the repository's formatter pads one. */
+function markdownTable(header, rows) {
+  const widths = header.map((cell, i) => Math.max(3, cell.length, ...rows.map((r) => r[i].length)));
+  const line = (cells) => `| ${cells.map((cell, i) => cell.padEnd(widths[i])).join(' | ')} |`;
+  return [line(header), line(widths.map((w) => '-'.repeat(w))), ...rows.map(line)].join('\n');
+}
+
+/**
+ * The per-theme WCAG 2 contrast table of the text and fill pairs `button()` and `badge()` use,
+ * stamped into guides/design_system_tokens.md.
+ */
+export function renderContrastTable(tokens) {
+  const rows = [];
+  for (const theme of ['light', ...THEMES.map(({ name }) => name)]) {
+    const colours = themeColours(tokens, theme);
+    const colour = (name) => {
+      const found = colours.get(name);
+      if (found === undefined) throw new Error(`contrast table: no opaque --${name} in ${theme}`);
+      return found;
+    };
+    for (const [tone, family] of CONTRAST_TONES) {
+      const ratios = CONTRAST_COLUMNS.map(([, pair]) => {
+        const [fg, bg] = pair(family);
+        return `${contrastRatio(colour(fg), colour(bg)).toFixed(2)}:1`;
+      });
+      rows.push([`\`${theme}\``, `\`${tone}\``, ...ratios]);
+    }
+  }
+  return markdownTable(['Theme', 'Tone', ...CONTRAST_COLUMNS.map(([heading]) => heading)], rows);
+}
+
+// ── Output ───────────────────────────────────────────────────────────────────
+
+/** Regenerate tokens.css and the guide's contrast table under `root`. */
 export function generateUiTokens({ root }) {
   const tokens = JSON.parse(readFileSync(join(root, UI_TOKENS_JSON), 'utf8'));
   writeFileSync(join(root, UI_TOKENS_CSS), renderTokensCss(tokens));
+  const guide = join(root, UI_TOKENS_GUIDE);
+  const table = `\n\n${renderContrastTable(tokens)}\n\n`;
+  writeFileSync(
+    guide,
+    stampRegions(readFileSync(guide, 'utf8'), { 'ui-token-contrast': table }, UI_TOKENS_GUIDE)
+  );
 }
 
 if (isEntryPoint(import.meta.url)) {
   parseCliArgsOrExit({}, { usage: 'Usage: node scripts/gen-ui-tokens.mjs' });
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   generateUiTokens({ root });
-  console.error(`[gen-ui-tokens] wrote ${UI_TOKENS_CSS} from ${UI_TOKENS_JSON}`);
+  console.error(`[gen-ui-tokens] wrote ${UI_TOKEN_ARTIFACTS.join(' and ')} from ${UI_TOKENS_JSON}`);
 }

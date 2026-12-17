@@ -55,6 +55,45 @@ opposite case: `--color-destructive: var(--danger-strong)` is correct, because `
 `rootVar: false` and has no custom property of its own to point at. The generator's rule is "point
 at whichever `:root` variable actually exists".
 
+**The dark lightness ladder.** In the package's `dark` theme every tone family (`accent`, `success`,
+`warning`, `danger`, `info`, `neutral`) sits on one OKLCH lightness ladder: `-soft` 0.254 (a tint
+just above `surface`), `-soft-border` 0.413, `-soft-text` 0.771, a light `-strong` fill (0.756 to
+0.92), `-strong-hover` 0.05 lighter than `-strong`, and a dark `-contrast` for text on the fill. Only
+hue and chroma differ between tones. `neutral` uses chroma 0.004 to 0.01 at hue 264 and `info` uses
+hue 245, as in the light and high-contrast themes. `packages/ui/tokens.test.ts` fails when a tone's
+`-soft` fill stops being a tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops
+below 3:1 against `surface`, in any of the three themes.
+
+**Contrast of the pairs `button()` and `badge()` use.** WCAG 2 contrast ratios, computed from
+`tokens.json` (OKLCH to linear sRGB to relative luminance, the model axe-core's `color-contrast`
+uses) and written here by `scripts/gen-ui-tokens.mjs`, so the table changes with the values. Text
+needs 4.5:1. The primary fill against `surface` is the button's own boundary, which needs 3:1
+(SC 1.4.11). `destructive` reads the `danger-*` family. A primary button is `-contrast` text on
+`-strong`, hovered on `-strong-hover`; a badge and a subtle button are `-soft-text` on `-soft`; an
+outline or ghost button is `-soft-text` on `surface`, except `neutral`, which uses `app-fg`.
+
+<!-- generated:ui-token-contrast -->
+
+| Theme           | Tone          | Primary button text | Primary button text, hovered | Primary button fill on `surface` | Badge and subtle button text | Outline and ghost button text on `surface` |
+| --------------- | ------------- | ------------------- | ---------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------ |
+| `light`         | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
+| `light`         | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
+| `light`         | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
+| `light`         | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
+| `light`         | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
+| `dark`          | `neutral`     | 9.14:1              | 10.84:1                      | 8.50:1                           | 7.66:1                       | 13.15:1                                    |
+| `dark`          | `info`        | 10.38:1             | 12.08:1                      | 11.19:1                          | 7.70:1                       | 8.55:1                                     |
+| `dark`          | `success`     | 12.79:1             | 14.93:1                      | 11.90:1                          | 7.84:1                       | 8.75:1                                     |
+| `dark`          | `warning`     | 14.95:1             | 17.32:1                      | 13.90:1                          | 7.68:1                       | 8.52:1                                     |
+| `dark`          | `destructive` | 7.09:1              | 8.43:1                       | 7.59:1                           | 7.39:1                       | 8.15:1                                     |
+| `high-contrast` | `neutral`     | 8.95:1              | 11.43:1                      | 9.21:1                           | 13.63:1                      | 19.12:1                                    |
+| `high-contrast` | `info`        | 8.89:1              | 11.36:1                      | 9.15:1                           | 13.59:1                      | 15.45:1                                    |
+| `high-contrast` | `success`     | 8.61:1              | 11.05:1                      | 8.86:1                           | 13.35:1                      | 15.10:1                                    |
+| `high-contrast` | `warning`     | 9.06:1              | 11.53:1                      | 9.32:1                           | 13.68:1                      | 15.62:1                                    |
+| `high-contrast` | `destructive` | 9.39:1              | 11.92:1                      | 9.66:1                           | 13.93:1                      | 16.09:1                                    |
+
+<!-- /generated:ui-token-contrast -->
+
 Adopter-facing documentation: `packages/ui/README.md` § Design tokens.
 For the recipe an adopter follows to override these tokens (which of the 84
 `packages/ui/styles.css` theme properties to redeclare, and why the rest stay inherited), see
@@ -334,9 +373,10 @@ literal CSS custom-property collision** — `--color-neutral-soft` ≠ `--color-
   `text-neutral-soft-text`, `bg-neutral-strong`, …), _not_ the raw Tailwind numeric scale (`bg-neutral-500`). The
   numeric scale stays available but is not the on-taxonomy way to say "neutral status".
 
-**Values (OKLCH).** `-strong` = `-soft-text` in the dark themes (a light chip color doubling as the solid fill,
-exactly as `danger-*` does); `-contrast` is the light-on-strong (light themes) / dark-on-strong (dark themes)
-foreground.
+**Values (OKLCH).** `-strong` = `-soft-text` in the host app's dark themes below (a light chip color doubling as
+the solid fill, exactly as `danger-*` does); `-contrast` is the light-on-strong (light themes) / dark-on-strong
+(dark themes) foreground. `@statebloom/ui`'s own `dark` theme follows the ladder described under "A third home"
+above.
 
 | Theme           | Tone      | contrast                  | soft                      | soft-border              | soft-text                 | strong                    | strong-hover              |
 | --------------- | --------- | ------------------------- | ------------------------- | ------------------------ | ------------------------- | ------------------------- | ------------------------- |

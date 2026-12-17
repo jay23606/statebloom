@@ -6,16 +6,17 @@
 //   node scripts/check-statebloom-generated.mjs           regenerate, then compare; exit 1 on drift
 //   node scripts/check-statebloom-generated.mjs --write   regenerate only (the remedy for drift)
 //
-// Regeneration first writes `packages/ui/tokens.css` from `packages/ui/tokens.json`
-// (scripts/gen-ui-tokens.mjs), then runs `gen:api` and `gen:counts` in `site/`, installing `site/`'s
-// dependencies with `npm ci` when they are missing (scripts/lib/statebloom-generated.mjs,
-// `generateDocs`). It rewrites `packages/*/API.md`, `packages/view/help-exports.json`,
-// `site/src/pages/api/**` (gitignored), and stamps the counts into the marked regions of
-// `site/public/llms.txt` and `packages/view/README.md` (committed). The check fails when a committed file changed or a generated file was not produced.
+// Regeneration first writes `packages/ui/tokens.css` from `packages/ui/tokens.json` and stamps the
+// token contrast table into `guides/design_system_tokens.md` (scripts/gen-ui-tokens.mjs), then runs
+// `gen:api` and `gen:counts` in `site/`, installing `site/`'s dependencies with `npm ci` when they
+// are missing (scripts/lib/statebloom-generated.mjs, `generateDocs`). It rewrites
+// `packages/*/API.md`, `packages/view/help-exports.json`, `site/src/pages/api/**` (gitignored), and
+// stamps the counts into the marked regions of `site/public/llms.txt` and `packages/view/README.md`
+// (committed). The check fails when a committed file changed or a generated file was not produced.
 // Exit: 0 clean; 1 drift or a generator failure, each named with the command that fixes it.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateUiTokens, UI_TOKENS_CSS } from './gen-ui-tokens.mjs';
+import { generateUiTokens, UI_TOKEN_ARTIFACTS } from './gen-ui-tokens.mjs';
 import {
   checkGenerated,
   COMMITTED_ARTIFACTS,
@@ -45,7 +46,7 @@ try {
     const stale = await checkGenerated({
       root,
       generate,
-      committed: [...COMMITTED_ARTIFACTS, UI_TOKENS_CSS],
+      committed: [...COMMITTED_ARTIFACTS, ...UI_TOKEN_ARTIFACTS],
     });
     if (stale.length > 0) {
       console.error(
