@@ -1,6 +1,8 @@
 // Builds llms-full.txt (the llmstxt.org "full" companion) from the pages site/public/llms.txt lists.
 // Pure functions over text; scripts/gen-llms-full.mjs does the file I/O against a built `dist/`.
 
+import { COPYRIGHT_MARKDOWN } from './copyright.mjs';
+
 export const LLMS_FULL_FILE = 'llms-full.txt';
 
 /** Page paths (no leading or trailing slash, no `.md`) llms.txt links on `siteUrl`, in order, once each. */
@@ -51,15 +53,22 @@ export function stripFrontmatter(markdown) {
   return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
 }
 
+/** `markdown` without the copyright line a mirror ends with; the full file states it once, at its end. */
+export function stripCopyright(markdown) {
+  const text = markdown.trimEnd();
+  return text.endsWith(COPYRIGHT_MARKDOWN) ? text.slice(0, -COPYRIGHT_MARKDOWN.length).trimEnd() : text;
+}
+
 /**
- * The full file: llms.txt's title and summary, then each listed page's text under its title and URL.
- * `readPage(slug)` returns the page's Markdown mirror (with its frontmatter) and throws when it is missing.
+ * The full file: llms.txt's title and summary, then each listed page's text under its title and URL,
+ * then the copyright notice once. `readPage(slug)` returns the page's Markdown mirror (with its
+ * frontmatter) and throws when it is missing.
  */
 export function buildLlmsFull(llmsText, siteUrl, readPage) {
   const head = llmsText.split(/^## /m)[0].trim();
   const sections = listedPages(llmsText, siteUrl).map(
     ({ slug, title }) =>
-      `---\n\n<!-- page: ${title} -->\nSource: ${siteUrl}/${slug ? `${slug}/` : ''}\n\n${stripFrontmatter(readPage(slug))}`
+      `---\n\n<!-- page: ${title} -->\nSource: ${siteUrl}/${slug ? `${slug}/` : ''}\n\n${stripCopyright(stripFrontmatter(readPage(slug)))}`
   );
-  return `${head}\n\nThis file holds the text of every page llms.txt lists, in that order, generated from the site build.\n\n${sections.join('\n\n')}\n`;
+  return `${head}\n\nThis file holds the text of every page llms.txt lists, in that order, generated from the site build.\n\n${sections.join('\n\n')}\n\n---\n\n${COPYRIGHT_MARKDOWN}\n`;
 }

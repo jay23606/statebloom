@@ -18,6 +18,10 @@
 //      with the same frontmatter, taken from the page's `<title>` and description. A page the first
 //      pass wrote is not converted again.
 //
+// Both passes end the mirror with the copyright notice (scripts/lib/copyright.mjs), one line. The
+// notice is not converted from the page's footer: the footer is outside `<main>`, which is all the
+// conversion reads.
+//
 // Not mirrored: `404.html`, which is an error page, and `gallery/`, the component gallery's own app
 // (copied from examples/gallery). scripts/statebloom-guards/docs-site-build-output.mjs fails the
 // build when any other HTML page in `dist/` has no `.md` sibling. src/layouts/DocsLayout.astro
@@ -30,6 +34,7 @@
 import { readdirSync, statSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COPYRIGHT_MARKDOWN } from './lib/copyright.mjs';
 import { htmlToMarkdown, pageMeta } from './lib/html-to-markdown.mjs';
 import { SITE_URL } from './lib/site-url.mjs';
 
@@ -71,12 +76,12 @@ function routeOfHtml(page) {
   return route.endsWith('/index') ? route.slice(0, -'/index'.length) : route;
 }
 
-/** The mirror's text: a `title`/`url`/`description` block, then the body. */
+/** The mirror's text: a `title`/`url`/`description` block, the body, then the copyright notice. */
 function mirrorText({ title, route, description, body }) {
   const lines = ['---', `title: ${yamlSingleQuote(title ?? route)}`, `url: ${yamlSingleQuote(`${SITE_URL}/${route ? `${route}/` : ''}`)}`];
   if (description) lines.push(`description: ${yamlSingleQuote(description)}`);
   lines.push('---', '');
-  return `${lines.join('\n')}${body.trimStart()}\n`;
+  return `${lines.join('\n')}${body.trim()}\n\n${COPYRIGHT_MARKDOWN}\n`;
 }
 
 function writeMirror(route, text) {

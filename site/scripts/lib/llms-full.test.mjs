@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SITE_URL } from './site-url.mjs';
-import { listedPages, unsourcedPages } from './llms-full.mjs';
+import { COPYRIGHT_MARKDOWN } from './copyright.mjs';
+import { buildLlmsFull, listedPages, unsourcedPages } from './llms-full.mjs';
 
 const SITE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO_ROOT = join(SITE_ROOT, '..');
@@ -42,5 +43,21 @@ describe('every page llms.txt lists has a source', () => {
     const skill = readFileSync(join(REPO_ROOT, file), 'utf8');
     expect(listedPages(skill, SITE_URL).length).toBeGreaterThan(10);
     expect(unsourcedPages(skill, SITE_URL, sourceExists)).toEqual([]);
+  });
+});
+
+describe('the copyright notice in llms-full.txt', () => {
+  const llms = `# Name\n\n> Summary.\n\n## Pages\n\n- [One](${SITE_URL}/one/): a.\n- [Two](${SITE_URL}/two/): b.\n`;
+  const mirror = (title) => `---\ntitle: '${title}'\n---\n\nBody of ${title}.\n\n${COPYRIGHT_MARKDOWN}\n`;
+  const full = buildLlmsFull(llms, SITE_URL, (slug) => mirror(slug));
+
+  it('appears once, at the end, although every mirror ends with it', () => {
+    expect(full.split(COPYRIGHT_MARKDOWN)).toHaveLength(2);
+    expect(full.trimEnd().endsWith(COPYRIGHT_MARKDOWN)).toBe(true);
+  });
+
+  it('keeps the text of each page', () => {
+    expect(full).toContain('Body of one.\n\n---');
+    expect(full).toContain(`Body of two.\n\n---\n\n${COPYRIGHT_MARKDOWN}\n`);
   });
 });

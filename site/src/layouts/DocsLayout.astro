@@ -99,6 +99,7 @@
 import { locate } from '../../scripts/lib/docs-nav.mjs';
 import { buildContents, withHeadingIds } from '../../scripts/lib/page-contents.mjs';
 import { PUBLIC_REPO, publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+import { COPYRIGHT_PARTS, LICENSE_URL, NOTICE_URL } from '../../scripts/lib/copyright.mjs';
 import DocsNav from '../components/DocsNav.astro';
 import PageContents from '../components/PageContents.astro';
 import Search from '../components/Search.astro';
@@ -232,6 +233,7 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         This site is built from <code>site/</code>; the component gallery is built from
         <code>examples/gallery</code>.
       </p>
+      <p class="site-copyright">{COPYRIGHT_PARTS.before}<a href={LICENSE_URL}>{COPYRIGHT_PARTS.license}</a>{COPYRIGHT_PARTS.between}<a href={NOTICE_URL}>{COPYRIGHT_PARTS.notice}</a>{COPYRIGHT_PARTS.after}</p>
     </footer>
     <script>
       // The "Copy code" button above each highlighted block. Without script (or without the
