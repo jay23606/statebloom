@@ -21,6 +21,14 @@ import { AGENT_PROMPT } from '../../scripts/lib/agent-prompt.mjs';
 // site/scripts/lib/intro.mjs.
 import { DEFINITION } from '../../scripts/lib/intro.mjs';
 import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
+// The Install section's command blocks: one list (scripts/lib/checkout-steps.mjs) that this page
+// prints and `pnpm create:local` and the smoke test run, so a command here cannot drift from them
+// (scripts/statebloom-guards/getting-started-install.test.ts).
+import {
+  CHECKOUT_RUN_COMMAND,
+  CHECKOUT_STEPS,
+  RELEASE_STEPS,
+} from '../../../scripts/lib/checkout-steps.mjs';
 ---
 <DocsLayout title="Getting Started">
   <h1>Getting Started</h1>
@@ -33,93 +41,80 @@ import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
   <h2>Install</h2>
 
   <aside class="notice">
-    <strong>Not yet published to any npm registry.</strong> <code>@statebloom/view</code>,
-    <code>@statebloom/local-first</code>, and <code>@statebloom/boundaries</code> are the real
-    package names. They are <code>private: true</code> packages consumed only via
-    <code>workspace:*</code>, and <strong>the host app is the only consumer</strong>: there is nothing on
-    a public registry to install from yet. See the "Maturity" section of each package's README, such
-    as <a href={publicSourceUrl('packages/view/README.md', { suffix: '#maturity' })}>the
-    <code>@statebloom/view</code> README</a>, for the current status. One detail worth knowing up
-    front: installing <code>@statebloom/local-first</code> also pulls <code>@statebloom/core</code> and
-    <code>@statebloom/observe</code> transitively, and npm resolves these for you.
+    <strong>No StateBloom package is on an npm registry yet.</strong> The packages are
+    <code>private: true</code> and not yet published, so <code>npm create statebloom@latest</code>
+    and <code>npm install @statebloom/view</code> do not work today. Build from a checkout, as
+    below. When the first release is out, the npm commands under "After the first release" replace
+    that. See the "Maturity" section of each package's README, such as
+    <a href={publicSourceUrl('packages/view/README.md', { suffix: '#maturity' })}>the
+    <code>@statebloom/view</code> README</a>.
   </aside>
 
+  <p>There are three ways in:</p>
+
+  <ul>
+    <li>
+      <strong>Scaffold a project</strong> — about 2 minutes, most of it the one-time install and
+      build of the checkout. You get a counter, a small local store, tests and
+      <code>npm run verify</code>. Run it from a checkout today, or with <code>npm create</code>
+      after the first release.
+    </li>
+    <li>
+      <strong>Add one element to an existing app</strong> — about 5 minutes once the packages are
+      on npm: install <code>@statebloom/view</code>, then write the component shown under "A minimal
+      <code>defineView</code> component" below. It needs the registry, so it cannot be done before
+      the first release.
+    </li>
+    <li>
+      <strong>Open the no-build page</strong> — under a minute after the first release. It is one
+      HTML file with no toolchain: <code>packages/create-statebloom/template/no-build.html</code>
+      in a checkout, shown in full under "No build step?" below. Its import map
+      loads <code>@statebloom/view</code> from esm.sh, which has nothing to serve until then. From
+      a checkout, <code>pnpm check:create-statebloom-nobuild</code> loads the same file against the
+      built <code>packages/view/dist</code> in headless Chromium (it needs Playwright's Chromium:
+      <code>pnpm exec playwright install chromium</code>).
+    </li>
+  </ul>
+
+  <h3>Today, from a checkout</h3>
+
   <p>
-    Starting a new project? This is the recommended path, subject to the same "not yet published"
-    caveat as above: <code>create-statebloom</code> is not on a registry either, so this only works
-    from inside a checkout of this monorepo, invoked directly rather than through a real
-    <code>npx</code> resolution.
+    You need Git, pnpm 11 and Node 22.18, 24 or 26 and later (the repository's <code>engines</code>
+    range). <code>corepack enable</code> makes the pnpm version this repository names available;
+    Node 26 does not ship Corepack, so there install pnpm 11 another way and skip that line. The
+    scaffold step is
+    <code>pnpm create:local</code>: it packs the built packages into tarballs, runs the same
+    scaffolder <code>npm create statebloom</code> will run, and points the new project at the
+    tarballs, because its <code>@statebloom/*</code> dependencies are not on a registry. The smoke
+    test CI runs (<code>pnpm smoke:create-statebloom</code>) calls the same function.
   </p>
 
-  <pre><code>{`npm create statebloom@latest my-app`}</code></pre>
+  <pre><code>{CHECKOUT_STEPS.map(({ command }) => command).join('\n')}</code></pre>
 
   <p>
-    In the new project, <code>npm run verify</code> checks it in one command and stops at the first
+    <code>npm run verify</code> checks the new project in one command and stops at the first
     problem: the type check, template diagnostics, lint, a boot of <code>index.html</code> in a DOM
     (any <a href="/diagnostics/">coded diagnostic</a> or error fails it), an accessibility scan and
     your <code>*.a11y.test.ts</code> files. Each problem is printed with its fix, and the report
     lists what it could not check. <code>npm run verify -- --browser</code> also loads the dev server
-    in Chromium through Playwright.
+    in Chromium through Playwright. <code>{CHECKOUT_RUN_COMMAND}</code> starts the app.
   </p>
+
+  <h3>After the first release</h3>
 
   <p>
-    Adding StateBloom to an existing project instead? Install the runtime package directly (same
-    "not yet published" caveat applies):
+    Once the packages are published, scaffold a project, or add the runtime package to an existing
+    project:
   </p>
 
-  <pre><code>{`npm install @statebloom/view`}</code></pre>
+  <pre><code>{RELEASE_STEPS.map(({ command, label }) => `# ${label}\n${command}`).join('\n\n')}</code></pre>
 
   <p>
-    (Add <code>@statebloom/local-first</code> and <code>@statebloom/boundaries</code> only if you're
-    also building the data layer — this walkthrough only needs the runtime's view layer.)
+    Add <code>@statebloom/local-first</code> and <code>@statebloom/boundaries</code> only if you are
+    also building the data layer; this walkthrough needs only the runtime's view layer. Installing
+    <code>@statebloom/local-first</code> also installs <code>@statebloom/core</code> and
+    <code>@statebloom/observe</code>, and npm resolves them for you.
   </p>
-
-  <p>
-    Using a coding agent? Once <code>@statebloom/view</code> is installed (same "not yet
-    published" caveat applies), it carries an authoring guide matching the installed version at
-    <code>node_modules/@statebloom/view/AGENT_GUIDE.md</code>. Add this line to your own
-    <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
-    <code
-      >Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code
-    >
-    Projects created with <code>create-statebloom</code> already carry these rules in their root
-    <code>AGENTS.md</code>.
-  </p>
-
-  <h3 id="agent-prompt">A starter prompt for your agent</h3>
-
-  <p>
-    Paste this into a coding agent to point it at the StateBloom skill and at <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
-  </p>
-
-  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
-
-  <p hidden>
-    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
-      Copy starter prompt
-    </button>
-    <span id="agent-prompt-status" role="status"></span>
-  </p>
-
-  <script>
-    (() => {
-      const prompt = document.getElementById('agent-prompt-text');
-      const button = document.getElementById('agent-prompt-copy');
-      const status = document.getElementById('agent-prompt-status');
-      if (!prompt || !button || !status || !navigator.clipboard) return;
-      button.parentElement.hidden = false;
-      button.addEventListener('click', () => {
-        navigator.clipboard.writeText(prompt.textContent).then(
-          () => {
-            status.textContent = 'Starter prompt copied.';
-          },
-          () => {
-            status.textContent = 'Could not copy. Select the prompt above and copy it.';
-          }
-        );
-      });
-    })();
-  </script>
 
   <h2>A minimal <code>defineView</code> component</h2>
 
@@ -674,6 +669,55 @@ export default defineConfig({
       walkthrough, porting a real feature end to end.
     </li>
   </ul>
+
+  <h2 id="agents">Setting up a coding agent</h2>
+
+  <p>
+    Using a coding agent? Once <code>@statebloom/view</code> is installed (same "not yet
+    published" caveat applies), it carries an authoring guide matching the installed version at
+    <code>node_modules/@statebloom/view/AGENT_GUIDE.md</code>. Add this line to your own
+    <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
+    <code
+      >Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code
+    >
+    Projects created with <code>create-statebloom</code> already carry these rules in their root
+    <code>AGENTS.md</code>.
+  </p>
+
+  <h3 id="agent-prompt">A starter prompt for your agent</h3>
+
+  <p>
+    Paste this into a coding agent to point it at the StateBloom skill and at <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
+  </p>
+
+  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
+
+  <p hidden>
+    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
+      Copy starter prompt
+    </button>
+    <span id="agent-prompt-status" role="status"></span>
+  </p>
+
+  <script>
+    (() => {
+      const prompt = document.getElementById('agent-prompt-text');
+      const button = document.getElementById('agent-prompt-copy');
+      const status = document.getElementById('agent-prompt-status');
+      if (!prompt || !button || !status || !navigator.clipboard) return;
+      button.parentElement.hidden = false;
+      button.addEventListener('click', () => {
+        navigator.clipboard.writeText(prompt.textContent).then(
+          () => {
+            status.textContent = 'Starter prompt copied.';
+          },
+          () => {
+            status.textContent = 'Could not copy. Select the prompt above and copy it.';
+          }
+        );
+      });
+    })();
+  </script>
 
   <style>
     .notice {

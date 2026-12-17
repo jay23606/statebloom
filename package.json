@@ -19,6 +19,7 @@
     "pack:check": "node scripts/statebloom-pack-check.mjs",
     "pack:check:testing": "node scripts/statebloom-testing-pack-check.mjs",
     "release": "node scripts/statebloom-release.mjs",
+    "create:local": "node scripts/create-statebloom-local.mjs",
     "smoke:create-statebloom": "node scripts/create-statebloom-smoke.mjs",
     "check:create-statebloom-nobuild": "node scripts/create-statebloom-nobuild-check.mjs",
     "check:framework-interop": "node scripts/check-framework-interop-conformance.mjs",

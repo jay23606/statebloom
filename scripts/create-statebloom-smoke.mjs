@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Local-pack smoke test for create-statebloom: packs every StateBloom package the scaffold reaches
-// (`PACKAGES` below), scaffolds a project with the real `create-statebloom` code path, installs the
-// tarballs into it the way an external consumer would, and checks that the project builds, lints,
-// tests and runs. It is the only place the shipped template's own tests are executed.
+// (`PACKAGES` in scripts/lib/create-local.mjs), scaffolds a project with the real `create-statebloom`
+// code path, installs the tarballs into it the way an external consumer would, and checks that the
+// project builds, lints, tests and runs. It is the only place the shipped template's own tests are
+// executed. The pack, scaffold and pin steps are `createLocalProject`, the function behind
+// `pnpm create:local`, the command Getting Started's "Today, from a checkout" block prints
+// (scripts/lib/checkout-steps.mjs); getting-started-install.test.ts keeps the two in step.
 //
 // Usage: `pnpm smoke:create-statebloom` (or `node scripts/create-statebloom-smoke.mjs`). CI runs it
 // in the browser-conformance job on `.node-version` and in the smoke-minimum-node job on the oldest
@@ -44,9 +47,15 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import {
+  createLocalProject,
+  installInApp,
+  PACKAGES,
+  repoRoot,
+  runInherit,
+} from './lib/create-local.mjs';
 import { sweepPreservedScratchDirs } from './lib/scratch-dir-retention.mjs';
 import {
   buildFindingsFixture,
@@ -61,62 +70,7 @@ import {
   pluginFindingsFromDiagnostics,
 } from './lib/template-diagnostics.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const repoRoot = join(__dirname, '..');
-
-// The internal packages the scaffold's install can reach: the template's declared @statebloom/* and
-// statebloom-lint-preset dependencies plus their workspace-internal dependencies
-// (@statebloom/boundaries and @statebloom/observe, through @statebloom/local-first and
-// @statebloom/view). Build order matters: each package's tsconfig `references` only its own
-// upstream deps, and `build` is plain `tsc` (not `tsc -b`), so a dependency's dist/ must exist
-// before its dependents type-check against it. This list is in topological order (core ->
-// boundaries -> observe -> view -> local-first); statebloom-lint-preset has no internal deps but
-// has its own build (it compiles oxlint/preset.ts to dist/oxlint/preset.js; see the header).
-// @statebloom/devtools is not listed: the template neither declares nor reaches it.
-const PACKAGES = [
-  { name: '@statebloom/core', build: true },
-  { name: '@statebloom/boundaries', build: true },
-  { name: '@statebloom/observe', build: true },
-  { name: '@statebloom/view', build: true },
-  { name: '@statebloom/local-first', build: true },
-  { name: 'statebloom-lint-preset', build: true },
-  // @statebloom/vite-hmr: the versioned Vite plugin behind state-preserving defineView HMR. A
-  // devDependency: `apply: 'serve'` means it never runs in a production build. Its only internal
-  // reference is a peer on @statebloom/view, satisfied by the scaffold's own dependency, so its
-  // build order relative to it does not matter.
-  { name: '@statebloom/vite-hmr', build: true },
-  // @statebloom/testing: the adopter-facing component testing kit (registry-safe fresh tags,
-  // fixture mount/cleanup, connect/disconnect/reconnect, an opt-in DOM-shims setup entry). A
-  // devDependency, never in a production build, with no @statebloom/* dependency of its own. The
-  // scaffold's component test (hello-counter.test.ts) imports it directly, which proves the
-  // template's `"@statebloom/testing": "^0.1.0"` devDependency resolves and works outside the
-  // monorepo.
-  { name: '@statebloom/testing', build: true },
-];
-
 const DEV_SERVER_READY_TIMEOUT_MS = 60_000;
-
-/** Run a command, streaming its output live (for steps whose full output must be inspectable). */
-function runInherit(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} (cwd=${cwd}) exited with code ${result.status}`);
-  }
-}
-
-/** Run a command, capturing stdout (for steps whose output we need to parse) while still printing it. */
-function runCapture(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8' });
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} (cwd=${cwd}) exited with code ${result.status}`);
-  }
-  return result.stdout ?? '';
-}
 
 async function buildPackages() {
   for (const pkg of PACKAGES) {
@@ -128,41 +82,6 @@ async function buildPackages() {
   // CLI compiled from the current source.
   console.log('\n[build] create-statebloom');
   runInherit('pnpm', ['--filter', 'create-statebloom', 'run', 'build'], repoRoot);
-}
-
-async function packPackages(tarballDir) {
-  const tarballPaths = {};
-  for (const pkg of PACKAGES) {
-    console.log(`\n[pack] ${pkg.name}`);
-    const output = runCapture(
-      'pnpm',
-      ['--filter', pkg.name, 'pack', '--pack-destination', tarballDir],
-      repoRoot
-    );
-    const lines = output
-      .trim()
-      .split('\n')
-      .filter((line) => line.trim().length > 0);
-    const tarballPath = lines.at(-1)?.trim();
-    if (!tarballPath || !tarballPath.endsWith('.tgz')) {
-      throw new Error(
-        `could not parse tarball path for ${pkg.name} from pnpm pack output:\n${output}`
-      );
-    }
-    tarballPaths[pkg.name] = tarballPath;
-  }
-  return tarballPaths;
-}
-
-async function scaffoldProject(projectDir) {
-  console.log(
-    `\n[scaffold] node packages/create-statebloom/bin/create-statebloom.mjs ${projectDir}`
-  );
-  runInherit(
-    'node',
-    [join(repoRoot, 'packages/create-statebloom/bin/create-statebloom.mjs'), projectDir],
-    repoRoot
-  );
 }
 
 /** Package managers launch the bin through a `node_modules/.bin` symlink, which Node does not
@@ -178,43 +97,6 @@ async function scaffoldViaBinSymlink(scratchRoot) {
   if (!existsSync(join(target, 'package.json'))) {
     throw new Error(`scaffold through the .bin symlink produced nothing at ${target}`);
   }
-}
-
-/**
- * Point the internal package names at the freshly packed tarballs without touching the
- * scaffold's package.json. None of these packages is on a registry, so the install needs a redirect;
- * a pnpm `overrides` entry is one that only applies where the graph already asks for the name (the
- * template's own declarations, or @statebloom/local-first's and @statebloom/view's dependencies on
- * @statebloom/boundaries/@statebloom/observe/@statebloom/core). The layout is pinned to pnpm's
- * defaults explicitly (isolated, no shameful hoisting) so a user-level pnpm config cannot loosen it.
- * The values are JSON strings, which YAML reads verbatim. The lines are appended to the scaffold's
- * own pnpm-workspace.yaml, so its settings (`allowBuilds` for @ast-grep/cli's install script) are
- * installed with exactly as an adopter gets them.
- *
- * That includes the scaffold's release-age cooldown. The scaffold's own ranges resolve fresh here,
- * so pnpm installs the newest in-range version at least `minimumReleaseAge` old, and fails the
- * install with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` naming the package when no in-range version
- * is. That covers every transitive dependency too, and holds under pnpm 10 and 11, which the smoke
- * may run under depending on the machine.
- */
-async function pinTarballsViaOverrides(projectDir, tarballPaths) {
-  const overrides = PACKAGES.map(
-    ({ name }) => `  ${JSON.stringify(name)}: ${JSON.stringify(`file:${tarballPaths[name]}`)}`
-  );
-  const workspaceYamlPath = join(projectDir, 'pnpm-workspace.yaml');
-  const scaffolded = await readFile(workspaceYamlPath, 'utf8');
-  const workspaceYaml = [
-    scaffolded.trimEnd(),
-    '',
-    '# Appended by scripts/create-statebloom-smoke.mjs: packed tarballs stand in for the registry.',
-    'nodeLinker: isolated',
-    'shamefullyHoist: false',
-    'overrides:',
-    ...overrides,
-    '',
-  ].join('\n');
-  await writeFile(workspaceYamlPath, workspaceYaml, 'utf8');
-  console.log(`\n[pin-tarballs] wrote ${workspaceYamlPath}:\n${workspaceYaml}`);
 }
 
 /**
@@ -825,29 +707,27 @@ async function main() {
 
   const tarballDir = join(scratchRoot, 'tarballs');
   const projectDir = join(scratchRoot, 'scaffold-project');
-  await mkdir(tarballDir, { recursive: true });
 
   let failedStep = null;
   try {
     failedStep = 'build';
     await buildPackages();
 
-    failedStep = 'pack';
-    const tarballPaths = await packPackages(tarballDir);
-
+    // pack, scaffold, pin-tarballs: the steps `pnpm create:local` runs for a reader.
+    await createLocalProject(projectDir, tarballDir, {
+      onStep: (step) => {
+        failedStep = step;
+      },
+    });
     failedStep = 'scaffold';
-    await scaffoldProject(projectDir);
     await scaffoldViaBinSymlink(scratchRoot);
-
-    failedStep = 'pin-tarballs';
-    await pinTarballsViaOverrides(projectDir, tarballPaths);
 
     failedStep = 'install';
     console.log(
       '\n[install] pnpm install --prefer-offline (release-age cooldown from pin-tarballs)'
     );
     runInherit('pnpm', ['--version'], projectDir);
-    runInherit('pnpm', ['install', '--prefer-offline'], projectDir);
+    installInApp(projectDir, ['--prefer-offline']);
 
     failedStep = 'strict-layout';
     await assertStrictLayout(projectDir);
