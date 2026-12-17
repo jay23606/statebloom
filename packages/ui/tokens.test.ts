@@ -7,6 +7,12 @@ import {
   THEMES,
   themeColours,
 } from '../../scripts/gen-ui-tokens.mjs';
+import {
+  MOTION_DURATION_BASE,
+  MOTION_DURATION_FAST,
+  MOTION_DURATION_SLOW,
+  MOTION_EASE_STANDARD,
+} from '../view/src/motion-tokens.js';
 
 // tokens.json is the source of the package's design tokens and scripts/gen-ui-tokens.mjs writes
 // tokens.css from it.
@@ -38,10 +44,22 @@ describe('tokens.css generation', () => {
     }
   });
 
+  it("the view package's motion constants equal the motion tokens they cite", () => {
+    // `@statebloom/view` cannot read CSS at runtime, so it keeps the timing as numbers.
+    const { motion } = JSON.parse(tokensJson);
+    const ms = (key: string): number => motion[key].$value.value / 1000;
+    expect(MOTION_DURATION_FAST).toBe(ms('transition-duration-fast'));
+    expect(MOTION_DURATION_BASE).toBe(ms('transition-duration-base'));
+    expect(MOTION_DURATION_SLOW).toBe(ms('transition-duration-slow'));
+    expect(MOTION_EASE_STANDARD).toEqual(motion['ease-standard'].$value);
+  });
+
   it('refuses follow: true on a token that is not an alias', () => {
     const tokens = JSON.parse(tokensJson);
     tokens.structural['text-soft'].$extensions['app.statebloom.tailwind'] = { follow: true };
-    expect(() => renderTokensCss(tokens)).toThrow(/structural\.text-soft: follow: true needs an alias/);
+    expect(() => renderTokensCss(tokens)).toThrow(
+      /structural\.text-soft: follow: true needs an alias/
+    );
   });
 });
 

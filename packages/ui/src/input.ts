@@ -320,7 +320,7 @@ interface InputDraft {
 // vertically clip. This was checked by hand under the four SC 1.4.12 overrides at 320/667/1024px;
 // no automated check in this repository applies them.
 const inputBase =
-  'flex h-10 w-full rounded-control border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 w-full rounded-control border bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 // The segmented-wrapper classes, used only on the addon path (see the safety property note above
 // `InputAddon`). Not derived from `inputBase` above: the wrapper owns the border/background/ring
@@ -334,7 +334,7 @@ const inputBase =
 // height.
 //
 // No `overflow-hidden`, and no `focus-within:ring`; both fail a rendered focus-indicator check:
-//   - `focus-within:ring-2` on this wrapper would put the focus indicator on an element that is not
+//   - `focus-within:ring-focus` on this wrapper would put the focus indicator on an element that is not
 //     the one receiving focus. Reading the focused element's computed style, as a rendered focus
 //     check would, gives `{"boxShadow":"none","outlineStyle":"none","outlineWidth":0}` for the
 //     group's `<input>` in that case (no automated check in this repository reads it). The ring is
@@ -347,7 +347,7 @@ const inputGroupWrapperBase = 'flex w-full items-center rounded-control border b
 
 // The `<input>` inside a segmented wrapper: no border and no background of its own (the wrapper's
 // `border`/`bg-surface` show around and through it instead), but it keeps `inputBase`'s
-// `focus:ring-2 focus:ring-focus-ring` and its `disabled:` treatment. See `inputGroupWrapperBase`'s
+// `focus:ring-focus focus:ring-focus-ring` and its `disabled:` treatment. See `inputGroupWrapperBase`'s
 // note for the focus ring, and this one for `disabled:`:
 //
 // The disabled fade must live here, on the natively disabled `<input>`, and must not be an
@@ -359,7 +359,7 @@ const inputGroupWrapperBase = 'flex w-full items-center rounded-control border b
 // opacity. The addons render at `text-text-muted`, which clears AA on `bg-surface` on every theme,
 // so they stay legible while the input itself dims.
 const inputGroupControlBase =
-  'flex h-10 min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-10 min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * Id used for a `kind: 'text'` addon's `aria-describedby` entry (see the ordering note above

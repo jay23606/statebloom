@@ -30,7 +30,7 @@ describe('selectTriggerClass', () => {
 
   it("marks open with the trigger's own :state(open), and flips the chevron (a shape change)", () => {
     const cls = selectTriggerClass();
-    expect(cls).toContain('state-open:ring-2');
+    expect(cls).toContain('state-open:ring-focus');
     expect(cls).toContain('state-open:after:rotate-[225deg]');
     expect(cls).not.toContain('data-[state=open]');
     expect(cls).not.toContain('aria-expanded:');

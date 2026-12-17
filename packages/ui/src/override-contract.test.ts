@@ -96,6 +96,17 @@ describe('override contract — a consumer utility deterministically beats a pri
     }
   });
 
+  it('button: the focus-ring width and colour are separate groups; a consumer width replaces ours', () => {
+    // Unregistered, tailwind-merge reads `ring-focus` as a colour and drops it beside `ring-focus-ring`.
+    const btn = buttonClass({});
+    expect(has(btn, 'focus-visible:ring-focus')).toBe(true);
+    expect(has(btn, 'focus-visible:ring-focus-ring')).toBe(true);
+    const wide = buttonClass({ class: 'focus-visible:ring-4' });
+    expect(has(wide, 'focus-visible:ring-focus')).toBe(false);
+    expect(has(wide, 'focus-visible:ring-focus-ring')).toBe(true);
+    expect(cn('stroke-icon', 'stroke-1')).toBe('stroke-1');
+  });
+
   it('button and card: a consumer radius replaces the default radius', () => {
     const btn = buttonClass({ class: 'rounded-none' });
     expect(has(btn, 'rounded-none')).toBe(true);

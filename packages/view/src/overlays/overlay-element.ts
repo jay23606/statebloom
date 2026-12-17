@@ -212,7 +212,7 @@ const SIZE_CLASS: Record<OverlaySize, string> = {
 // Tailwind utilities used here without a logical counterpart: neither expresses a single-sided inline
 // inset, and both are identical in either writing direction, a justified exception per §5j rule 2.
 const DRAWER_SURFACE_BASE =
-  'fixed overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden';
+  'fixed overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
 
 // Rounded only on the edge that is not flush with the viewport; the flush edge stays square.
 // `rounded-e-*`/`rounded-s-*` are logical (they mirror alongside the drawer's own `start-0`/`end-0`);
@@ -595,7 +595,7 @@ export class OverlayElement extends HTMLElementBase {
     // branch is reached only for the three edge values.
     const surfaceClass =
       placement === 'center'
-        ? `m-auto w-full ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-black/40 open:flex open:flex-col print:open:hidden`
+        ? `m-auto w-full ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden`
         : drawerSurfaceClass(placement, size);
     return html`
       <dialog

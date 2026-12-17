@@ -70,7 +70,7 @@ describe('dataList — container query lives on a wrapper, not the <dl>', () => 
     const el = mount(dataList({ items: ITEMS }));
     expect(el.className).not.toContain('@container');
     expect(el.className).toContain('grid-cols-1');
-    expect(el.className).toContain('@min-[26rem]:grid-cols-[max-content_1fr]');
+    expect(el.className).toContain('@sb-sm:grid-cols-[max-content_1fr]');
     expect(el.parentElement!.className).toContain('@container');
   });
 });

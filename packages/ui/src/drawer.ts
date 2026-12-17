@@ -192,8 +192,9 @@ function toOverlayConfiguration(
   };
 }
 
-/** The base motion token (`--duration-base`, `--ease-standard`) as Web Animations timing: the
- * timing `AnimationController` defaults to, and the one the virtual list's re-rank slide uses. */
+/** The base motion token (`--transition-duration-base`, `--ease-standard`) as Web Animations
+ * timing: the timing `AnimationController` defaults to, and the one the virtual list's re-rank
+ * slide uses. */
 const SLIDE_TIMING: KeyframeAnimationOptions = {
   duration: MOTION_DURATION_BASE * 1000,
   easing: `cubic-bezier(${MOTION_EASE_STANDARD.join(', ')})`,

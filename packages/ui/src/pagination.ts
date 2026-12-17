@@ -183,8 +183,8 @@ const ellipsisClass = 'inline-flex min-w-8 items-center justify-center px-1 text
 // `data-pagination-compact`); above it, the reverse. Two opposite variants of one threshold, so
 // exactly one group is visible/operable at a time; Previous/Next carry neither class and are
 // always visible.
-const rangeItemClass = 'hidden @min-[26rem]:list-item';
-const compactItemClass = '@min-[26rem]:hidden';
+const rangeItemClass = 'hidden @sb-sm:list-item';
+const compactItemClass = '@sb-sm:hidden';
 
 /**
  * The generic Pagination primitive:

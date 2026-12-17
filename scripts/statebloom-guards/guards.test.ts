@@ -101,8 +101,34 @@ describe('design-tokens', () => {
     expect(guard('design-tokens', ['--root', root]).status).toBe(2);
   });
 
+  it('passes token focus widths, a coloured arbitrary ring and a non-focus outline width', () => {
+    const root = fixture({
+      ...ok,
+      'packages/view/src/b.ts':
+        "export const c = 'focus-visible:ring-focus focus:ring-[color:var(--focus-ring)] " +
+        'ring-offset-2 group-focus-within:outline-focus ' +
+        "forced-colors:aria-expanded:outline-2 bg-overlay';\n",
+    });
+    expect(guard('design-tokens', ['--root', root]).status).toBe(0);
+  });
+
   it.each([
     ['design-token-palette-color', 'packages/view/src/x.ts', "export const c = 'bg-red-500';\n"],
+    [
+      'design-token-palette-color',
+      'packages/view/src/x.ts',
+      "export const c = 'backdrop:bg-black/40';\n",
+    ],
+    [
+      'design-token-focus-ring-width',
+      'packages/ui/src/x.ts',
+      "export const c = 'focus-visible:ring-2 focus-visible:ring-focus-ring';\n",
+    ],
+    [
+      'design-token-focus-ring-width',
+      'packages/ui/src/x.ts',
+      "export const c = 'group-focus-within:outline-2';\n",
+    ],
     ['design-token-class-const', 'packages/view/src/x.ts', "export const BTN_PRIMARY = 'px-2';\n"],
     ['design-token-inline-svg', 'packages/ui/src/x.ts', 'export const s = `<svg>`;\n'],
     ['design-token-z-index', 'packages/ui/src/x.ts', "export const c = 'z-[100]';\n"],

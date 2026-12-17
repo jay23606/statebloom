@@ -85,7 +85,7 @@ describe('errorState — primary action', () => {
     expect(btn?.type).toBe('button');
     // StateBloom button behavior (AC4): reuses buttonClass's focus-ring/interactive classes, not a
     // hand-rolled element.
-    expect(btn?.className).toContain('focus-visible:ring-2');
+    expect(btn?.className).toContain('focus-visible:ring-focus');
   });
 
   it('fires onActivate on click, and passes testId through', () => {

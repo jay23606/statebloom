@@ -130,7 +130,7 @@ const DENSITY_EXEMPT_CLASS = '[--spacing:0.25rem]';
 // `h-6` through `tailwind-merge` once `@statebloom/ui/merge` is loaded, and `min-h-*` is a
 // different utility group that survives that merge, so the floor holds under a caller-supplied
 // height.
-const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-fast ease-standard [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:flex-row-reverse focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:bg-[color:var(--surface-muted)] data-[state=on]:bg-[color:var(--accent-strong)]`;
+const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-fast ease-standard [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:flex-row-reverse focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:bg-[color:var(--surface-muted)] data-[state=on]:bg-[color:var(--accent-strong)]`;
 // RTL posture (design_system_authoring.md §5j): the thumb's `translate-x-*` travel is a justified
 // physical exception. CSS has no logical `translate`, and re-expressing the travel as an
 // `inset-inline-start` animation would give up `transition-transform`'s compositor-only animation.

@@ -15,7 +15,7 @@ describe('popoverTriggerClass', () => {
     }
     // Without a reset a <button> keeps the browser's face unless a background is set.
     expect(cls).toMatch(/(^|\s)bg-transparent(\s|$)/);
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
   });
 
   it('marks open with the aria-expanded the element writes, plus a Highlight outline under forced colors', () => {

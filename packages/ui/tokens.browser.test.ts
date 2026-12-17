@@ -21,7 +21,10 @@ let page: Page;
 let css: string;
 
 beforeAll(async () => {
-  css = await compileTailwind([PROBE_CLASS], [read('./tokens.css'), read('./variants.css')]);
+  css = await compileTailwind(
+    [PROBE_CLASS, 'ring-focus', 'outline-focus', 'stroke-icon', 'backdrop:bg-overlay'],
+    [read('./tokens.css'), read('./variants.css')]
+  );
   browser = await chromium.launch();
   page = await browser.newPage();
 }, scaled(60_000));
@@ -37,7 +40,10 @@ async function load(theme: string | undefined, extraCss = ''): Promise<void> {
   const probes = PINNED.map((name) => `<div id="${name}" data-theme="${name}"></div>`).join('');
   await page.setContent(
     `<!doctype html><html${attr}><head><style>${css}${extraCss}</style></head>` +
-      `<body><div id="target" class="${PROBE_CLASS}"></div>${probes}</body></html>`
+      `<body><div id="target" class="${PROBE_CLASS}"></div>${probes}` +
+      '<button id="ring" class="ring-focus outline outline-focus"></button>' +
+      '<svg id="icon" class="stroke-icon" stroke-width="2"><path d="M0 0h1"/></svg>' +
+      '<dialog id="dialog" class="backdrop:bg-overlay"></dialog></body></html>'
   );
 }
 
@@ -75,18 +81,62 @@ describe('tokens.css theme selection in Chromium', () => {
     }
   );
 
-  it.each(PINNED)('an --accent-strong override on :root moves the focus ring in %s', async (theme) => {
-    await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
-    await load(theme);
-    expect(await prop('html', '--focus-ring')).toBe(await prop('html', '--accent-strong'));
-    await load(theme, ':root { --accent-strong: rgb(255 0 0); }');
-    expect(await prop('html', '--focus-ring')).toBe('rgb(255 0 0)');
-  });
+  it.each(PINNED)(
+    'an --accent-strong override on :root moves the focus ring in %s',
+    async (theme) => {
+      await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
+      await load(theme);
+      expect(await prop('html', '--focus-ring')).toBe(await prop('html', '--accent-strong'));
+      await load(theme, ':root { --accent-strong: rgb(255 0 0); }');
+      expect(await prop('html', '--focus-ring')).toBe('rgb(255 0 0)');
+    }
+  );
 
   it('moves the focus ring with an override when the OS picks dark-high-contrast', async () => {
     await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' });
     await load(undefined, ':root { --accent-strong: rgb(255 0 0); }');
     expect(await prop('html', '--focus-ring')).toBe('rgb(255 0 0)');
+  });
+});
+
+describe('focus-ring width, icon stroke and the modal scrim in Chromium', () => {
+  it('draw from --focus-ring-width and --icon-stroke, and follow an override of them', async () => {
+    await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
+    const geometry = () =>
+      page.evaluate(() => {
+        const ring = getComputedStyle(document.getElementById('ring') as Element);
+        return {
+          ring: ring.boxShadow,
+          outline: ring.outlineWidth,
+          stroke: getComputedStyle(document.getElementById('icon') as Element).strokeWidth,
+        };
+      });
+    await load('light');
+    const shipped = await geometry();
+    expect(shipped.ring).toContain('0px 0px 0px 2px');
+    expect(shipped.outline).toBe('2px');
+    expect(shipped.stroke).toBe('2px');
+    await load('light', ':root { --focus-ring-width: 4px; --icon-stroke: 1.5; }');
+    const overridden = await geometry();
+    expect(overridden.ring).toContain('0px 0px 0px 4px');
+    expect(overridden.outline).toBe('4px');
+    expect(overridden.stroke).toBe('1.5px');
+  });
+
+  it.each(PINNED)('the open modal backdrop is the %s --overlay scrim', async (theme) => {
+    await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
+    await load(theme);
+    const [backdrop, overlay] = await page.evaluate(() => {
+      const dialog = document.getElementById('dialog') as HTMLDialogElement;
+      dialog.showModal();
+      return [
+        getComputedStyle(dialog, '::backdrop').backgroundColor,
+        getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim(),
+      ];
+    });
+    // Chromium serialises `rgb(0 0 0 / 0.7)` as `rgba(0, 0, 0, 0.7)`.
+    const [r, g, b, a] = overlay.match(/[\d.]+/g) ?? [];
+    expect(backdrop).toBe(`rgba(${r}, ${g}, ${b}, ${a})`);
   });
 });
 

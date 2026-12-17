@@ -546,7 +546,7 @@ function monthGrid(year: number, month: number, firstDay: number): CalendarDate[
 // no automated check in this repository applies the text-spacing overrides). `min-h-10` keeps the
 // usual single-line 40px height while letting the button grow to fit a wrapped second line.
 const triggerBase =
-  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-sm text-app-fg focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border-control data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed bg-surface px-3 py-2 text-sm text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // Text-entry mode uses two strings rather than `triggerBase`, because the two controls have
 // different jobs: the `<input>` carries the value and grows, the trigger is a square icon-only
 // control beside it.
@@ -563,7 +563,7 @@ const triggerBase =
 // content width, which would push the page past 320px (`pnpm check:gallery` fails a page that
 // scrolls horizontally at 320 CSS px in the light theme).
 const entryInputBase =
-  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
+  'h-10 min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[invalid]:border-2 data-[invalid]:border-destructive forced-colors:data-[invalid]:border-dashed';
 // A range endpoint's `<input>` sits inside a block-level wrapper carrying its own `<label>`,
 // not directly in the flex row, so `entryInputBase`'s `flex-1` has nothing to act on there — `w-full`
 // is what makes the field fill its wrapper. The `min-w-0` in the base is still load-bearing: it is
@@ -586,7 +586,7 @@ const rangeEntryFieldBase = 'min-w-0 grow basis-40';
 // a fixed size can only help it. `shrink-0` keeps the trigger's square target when the field beside
 // it is squeezed.
 const entryTriggerBase =
-  'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-2 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-control border border-border-control bg-surface text-app-fg focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 // `fixed m-0` are the position and margin `AnchorController` writes through the CSSOM once it
 // places the dialog, as classes rather than a `style` attribute, which a strict CSP blocks.
 const dialogBase =
@@ -612,7 +612,7 @@ const dialogBase =
 // `bg-transparent` on every popup button below: without a CSS reset (the island stylesheet ships
 // none) a `<button>` keeps the browser's own button face, which is mid-grey under a dark
 // `color-scheme` and puts the muted text below 4.5:1.
-const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-2 focus:ring-focus-ring`;
+const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
 // in every theme `catppuccin-contrast.test.ts` covers (light, dark, high-contrast,
 // dark-high-contrast and the four Catppuccin flavors). It is used via `var()`
@@ -626,7 +626,7 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // way by `button.ts`'s `subtle` variant and the `input.ts`/`slider.ts` borders). It is
 // `border`/`border-border-control`, not a `ring-*` utility: `ring-1`'s
 // `--tw-ring-shadow`/`--tw-ring-color` custom properties are the same slot
-// `focus-visible:ring-2 focus-visible:ring-focus-ring` (below) writes to, and Tailwind's generated
+// `focus-visible:ring-focus focus-visible:ring-focus-ring` (below) writes to, and Tailwind's generated
 // stylesheet places `data-[today]:ring-*` after `focus-visible:ring-*` (verified by compiling this
 // file's candidates through `tailwindcss`'s `getClassOrder`/`candidatesToCss`). When roving focus
 // lands on today's cell, a decorative ring would win the box-shadow property and discolor the focus
@@ -670,7 +670,7 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // unused by every other day state here (`data-[in-range]`'s `underline` is the only other decoration,
 // and an in-range day is inside the window by definition, so the two never co-occur).
 const dayBase =
-  'flex min-h-8 min-w-8 items-center justify-center rounded-control text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring data-[outside]:text-text-soft data-[today]:font-semibold data-[today]:border data-[today]:border-border-control data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[in-range]:bg-accent-soft data-[in-range]:text-accent-soft-text data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:hover:bg-transparent forced-colors:data-[selected]:outline forced-colors:data-[selected]:outline-2 forced-colors:data-[selected]:[outline-color:Highlight] forced-colors:data-[in-range]:underline forced-colors:data-[disabled]:line-through';
+  'flex min-h-8 min-w-8 items-center justify-center rounded-control text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[outside]:text-text-soft data-[today]:font-semibold data-[today]:border data-[today]:border-border-control data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[in-range]:bg-accent-soft data-[in-range]:text-accent-soft-text data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:hover:bg-transparent forced-colors:data-[selected]:outline forced-colors:data-[selected]:outline-2 forced-colors:data-[selected]:[outline-color:Highlight] forced-colors:data-[in-range]:underline forced-colors:data-[disabled]:line-through';
 
 /** Default English copy for the typed-entry hint/messages; each has a config override. */
 const DEFAULT_FORMAT_HINT = 'Use the format YYYY-MM-DD (for example 2026-06-20).';
@@ -1885,7 +1885,7 @@ export class DatePickerElement extends HTMLElementBase {
                floor: the label makes this 41.97px wide even when rescaled, and an explicit
                min-width would displace the flex content floor (see target-size.ts). -->
           <button
-            class="inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center rounded-control bg-transparent px-2 py-1 text-xs text-text-muted hover:bg-surface-muted focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+            class="inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center rounded-control bg-transparent px-2 py-1 text-xs text-text-muted hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring"
             data-dp-clear
             type="button"
             @click=${(): void => this.#clear()}
@@ -1923,7 +1923,7 @@ export class DatePickerElement extends HTMLElementBase {
           const isDisabled = presetOutOfBounds(parseRange(preset.range), bounds);
           return html`<button
             aria-disabled=${ifDefined(isDisabled ? 'true' : undefined)}
-            class="rounded-control bg-transparent px-2 py-1 text-start text-xs text-app-fg hover:bg-surface-muted focus:outline-hidden focus:ring-2 focus:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            class="rounded-control bg-transparent px-2 py-1 text-start text-xs text-app-fg hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
             data-dp-preset
             ?data-disabled=${isDisabled}
             type="button"

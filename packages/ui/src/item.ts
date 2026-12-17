@@ -6,7 +6,7 @@
 //
 // Rules:
 //   - Container-query note: the row responds to its container, never the viewport.
-//     `itemContainerClass` (`@container`) is on the root and `itemRowClass` (`@min-[48rem]:`, the
+//     `itemContainerClass` (`@container`) is on the root and `itemRowClass` (`@sb-lg:`, the
 //     `md:` width) on a child, because a container query never applies to its own container. So
 //     `class` reaches the root box, not the row's shape.
 //   - `container-type: inline-size` does not contain `position: fixed` descendants, so an
@@ -52,13 +52,11 @@ export interface ItemOptions {
 const itemContainerClass = '@container';
 // The queryable descendant: stacked by default, horizontal once the root's measured inline size
 // clears 48rem (Tailwind's `md:` width; see the file header).
-const itemRowClass =
-  'flex flex-col @min-[48rem]:flex-row @min-[48rem]:items-center justify-between gap-4';
+const itemRowClass = 'flex flex-col @sb-lg:flex-row @sb-lg:items-center justify-between gap-4';
 const itemLeadingClass = 'flex items-start gap-4 min-w-0';
 const itemMediaClass = 'p-2 bg-surface-muted rounded-surface shrink-0';
 const itemTextStackClass = 'min-w-0';
-const itemActionsClass =
-  'flex items-center justify-between @min-[48rem]:justify-end gap-6 shrink-0';
+const itemActionsClass = 'flex items-center justify-between @sb-lg:justify-end gap-6 shrink-0';
 const itemTitleClass = 'font-semibold text-app-fg truncate';
 const itemDescriptionClass = 'text-sm text-text-muted';
 

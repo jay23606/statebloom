@@ -159,7 +159,7 @@ describe('select styling: behaviour is the primitive’s', () => {
     const { root, trigger } = mount();
     const focusable = root.querySelectorAll('button, input, a[href], [tabindex]');
     expect(Array.from(focusable)).toEqual([trigger]);
-    expect(trigger.className).toContain('focus-visible:ring-2');
+    expect(trigger.className).toContain('focus-visible:ring-focus');
   });
 
   it('single: clicking an item selects it and closes', () => {

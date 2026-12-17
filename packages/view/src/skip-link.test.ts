@@ -23,7 +23,7 @@ describe('skipLink', () => {
 
   it('exposes the same focus-indicator contract as other StateBloom controls', () => {
     const link = skipLink({ href: '#main-content', label: 'Skip to content' });
-    expect(link.className).toContain('focus-visible:ring-2');
+    expect(link.className).toContain('focus-visible:ring-focus');
     expect(link.className).toContain('focus-visible:ring-focus-ring');
   });
 

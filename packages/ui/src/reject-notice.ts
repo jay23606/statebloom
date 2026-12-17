@@ -114,7 +114,7 @@ export interface RejectNoticeOptions<R extends RejectNoticeReject> {
 }
 
 const itemBase =
-  'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border p-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+  'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border p-3 text-sm focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 
 // A dotted or a dashed border under forced colors: the two backgrounds collapse to one system color
 // there, and the border style is not color-adjusted, so the two reasons stay apart.

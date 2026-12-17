@@ -182,8 +182,9 @@ only**; the `@statebloom/view` core takes no `tailwind-merge` dependency (it shi
 entries contains `tailwind-merge`.
 
 `cn` is configured with this package's own `@theme` tokens (the four `shadow-*` and six `z-*` tiers,
-`text-2xs`, `duration-fast`, `ease-standard`, `rounded-control`, `rounded-surface`), so a consumer
-`shadow-none`, `text-xs`, `duration-200`, `rounded-none` or z-index class
+`text-2xs`, `duration-fast`/`-base`/`-slow`, `ease-standard`, `rounded-control`, `rounded-surface`,
+`ring-focus`, `outline-focus`, `stroke-icon`), so a consumer
+`shadow-none`, `text-xs`, `duration-200`, `rounded-none`, ring width or z-index class
 replaces the default instead of sitting beside it. Every factory with a `class` option, including
 `skeleton`, `spinner`, `emptyState` and `errorState`, merges through it.
 
@@ -224,19 +225,19 @@ runtime helper: setting the attribute is the whole API.
 </html>
 ```
 
-| `data-theme`         | Result                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| _absent_ on `<html>` | Same as `system`.                                                                                                                          |
-| `system`             | The OS preference, in the order given below the table. Tracks OS changes live.                                                             |
-| `light`              | The light theme (each token's `$value` in `tokens.json`).                                                                                  |
-| `dark`               | The dark theme.                                                                                                                            |
-| `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                                               |
-| `dark-high-contrast` | A dark-appearance theme for users who ask for both dark and more contrast.                                                                 |
-| `latte`              | Catppuccin Latte, a light theme. Needs `@statebloom/ui/themes/catppuccin.css` (see "Catppuccin themes" below).                             |
-| `frappe`             | Catppuccin Frappé, a dark theme. Needs `themes/catppuccin.css`.                                                                            |
-| `macchiato`          | Catppuccin Macchiato, a dark theme. Needs `themes/catppuccin.css`.                                                                         |
-| `mocha`              | Catppuccin Mocha, a dark theme. Needs `themes/catppuccin.css`.                                                                             |
-| _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.                                   |
+| `data-theme`         | Result                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| _absent_ on `<html>` | Same as `system`.                                                                                              |
+| `system`             | The OS preference, in the order given below the table. Tracks OS changes live.                                 |
+| `light`              | The light theme (each token's `$value` in `tokens.json`).                                                      |
+| `dark`               | The dark theme.                                                                                                |
+| `high-contrast`      | A light-appearance theme for `prefers-contrast: more` users.                                                   |
+| `dark-high-contrast` | A dark-appearance theme for users who ask for both dark and more contrast.                                     |
+| `latte`              | Catppuccin Latte, a light theme. Needs `@statebloom/ui/themes/catppuccin.css` (see "Catppuccin themes" below). |
+| `frappe`             | Catppuccin Frappé, a dark theme. Needs `themes/catppuccin.css`.                                                |
+| `macchiato`          | Catppuccin Macchiato, a dark theme. Needs `themes/catppuccin.css`.                                             |
+| `mocha`              | Catppuccin Mocha, a dark theme. Needs `themes/catppuccin.css`.                                                 |
+| _any_, in print      | Always the light tokens and `color-scheme: light` (`@media print`), so paper never gets dark-theme text.       |
 
 Under `system`, `prefers-contrast: more` together with `prefers-color-scheme: dark` gives
 `dark-high-contrast`, `prefers-contrast: more` alone `high-contrast`, `prefers-color-scheme: dark`
@@ -275,7 +276,7 @@ tokens" below).
 ### A brand accent
 
 A brand is not a fifth `data-theme` value: `data-theme` picks the mode (light, dark, high
-contrast), and a brand has to look right in each of them. So a brand recipe re-points the seven
+contrast), and a brand has to look right in each of them. So a brand recipe re-points the six
 `--accent-*` properties once per mode, in the same selectors `tokens.css` uses, in a stylesheet
 loaded after it (or after `styles.css`, whose tokens sit in `@layer theme`):
 
@@ -287,9 +288,10 @@ loaded after it (or after `styles.css`, whose tokens sit in `@layer theme`):
 | dark-high-contrast | `data-theme="dark-high-contrast"` | `prefers-color-scheme: dark` and `prefers-contrast: more` |
 
 Each mode sets `--accent-soft`, `--accent-soft-border`, `--accent-soft-text`, `--accent-strong`,
-`--accent-strong-hover`, `--accent-strong-fg` and `--accent-contrast`. Keep the lightness of the
-shipped values for that mode and change hue and chroma: the lightness is what carries the contrast.
-The focus ring needs nothing, as it follows `--accent-strong`. This violet example (hue 300)
+`--accent-strong-hover` and `--accent-contrast`. Keep the lightness of the shipped values for that
+mode and change hue and chroma: the lightness is what carries the contrast. The focus ring needs
+nothing, as it follows `--accent-strong`, and neither does the deprecated `--accent-strong-fg`,
+which follows `--accent-contrast`. This violet example (hue 300)
 reaches 7:1 or more for every text pair and for the focus ring in all four modes:
 
 ```css
@@ -300,7 +302,6 @@ reaches 7:1 or more for every text pair and for the focus ring in all four modes
   --accent-soft-text: oklch(0.3546 0.1 300);
   --accent-strong: oklch(0.4414 0.14 300);
   --accent-strong-hover: oklch(0.3866 0.13 300);
-  --accent-strong-fg: oklch(0.9854 0.005 300);
   --accent-contrast: oklch(0.9854 0.005 300);
 }
 
@@ -310,7 +311,6 @@ reaches 7:1 or more for every text pair and for the focus ring in all four modes
   --accent-soft-text: oklch(0.771 0.1 300);
   --accent-strong: oklch(0.766 0.12 300);
   --accent-strong-hover: oklch(0.816 0.1 300);
-  --accent-strong-fg: oklch(0.2429 0.0304 283.91);
   --accent-contrast: oklch(0.2429 0.0304 283.91);
 }
 
@@ -320,7 +320,6 @@ reaches 7:1 or more for every text pair and for the focus ring in all four modes
   --accent-soft-text: oklch(0.26 0.1 300);
   --accent-strong: oklch(0.4 0.14 300);
   --accent-strong-hover: oklch(0.34 0.12 300);
-  --accent-strong-fg: oklch(0.99 0.002 264);
   --accent-contrast: oklch(0.99 0.002 264);
 }
 
@@ -330,24 +329,23 @@ reaches 7:1 or more for every text pair and for the focus ring in all four modes
   --accent-soft-text: oklch(0.93 0.03 300);
   --accent-strong: oklch(0.87 0.06 300);
   --accent-strong-hover: oklch(0.92 0.035 300);
-  --accent-strong-fg: oklch(0.15 0.005 264);
   --accent-contrast: oklch(0.15 0.005 264);
 }
 
 /* The OS-picked modes: the same values, in the same order as tokens.css, so the last match wins. */
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme]), [data-theme='system']) {
-    /* the seven dark declarations above */
+    /* the six dark declarations above */
   }
 }
 @media (prefers-contrast: more) {
   :where(:root:not([data-theme]), [data-theme='system']) {
-    /* the seven high-contrast declarations above */
+    /* the six high-contrast declarations above */
   }
 }
 @media (prefers-color-scheme: dark) and (prefers-contrast: more) {
   :where(:root:not([data-theme]), [data-theme='system']) {
-    /* the seven dark-high-contrast declarations above */
+    /* the six dark-high-contrast declarations above */
   }
 }
 ```
@@ -530,6 +528,40 @@ them. Re-point `--sb-radius-md` or `--sb-radius-lg` on `:root` to change every c
 them. `sm` and `xl` are not used by the components; reach them with an arbitrary radius utility
 whose value is `var(--sb-radius-sm)` or `var(--sb-radius-xl)`.
 
+**Focus ring, icon stroke, scrim.** `--focus-ring-width` (2px) is the width of every focus
+indicator: the components draw it with `ring-focus` (a `box-shadow` ring) or `outline-focus`, the
+two bridged keys `--ring-width-focus` and `--outline-width-focus`, beside the colour
+`ring-focus-ring`. `--icon-stroke` (2) is the stroke width of `icon()` glyphs, through the
+`stroke-icon` utility (`--stroke-width-icon`); without this stylesheet an icon keeps its own
+`stroke-width="2"`. Both are `:root` custom properties, so re-pointing either on `:root` changes
+every component at once. A host that supplies its own `@theme` instead of `tokens.css` defines
+`--ring-width-focus`, `--outline-width-focus` and `--stroke-width-icon`, or focus indicators lose
+their width. The modal scrim behind `dialog()` and `drawer()` is `backdrop:bg-overlay`, the
+per-theme `--overlay`.
+
+**Container breakpoints.** The primitives that reflow by their own width use three container
+variants: `@sb-sm:` (26rem: `dataList` columns, the full `pagination` range), `@sb-md:` (40rem: a
+declarative form's action row) and `@sb-lg:` (48rem: `item`'s row). They are the Tailwind keys
+`--container-sb-sm`, `--container-sb-md` and `--container-sb-lg`, literals in `@theme` because a
+container query cannot read a custom property. In your own Tailwind build, redeclare them in your
+`@theme` to move them; `styles.css` has them compiled in.
+
+**Motion.** `--transition-duration-fast` (120ms, `duration-fast`), `--transition-duration-base`
+(200ms, `duration-base`), `--transition-duration-slow` (300ms, `duration-slow`) and
+`--ease-standard`. `@statebloom/view`'s `MOTION_DURATION_FAST/BASE/SLOW` and `MOTION_EASE_STANDARD`
+are the same values in seconds for JavaScript animation; `tokens.test.ts` fails when they differ.
+
+**Tokens no component uses.** Kept so each tone family has the same names, or for adopters:
+
+- `--accent-soft-border` and `--neutral-soft-border`: every tone family has a `-soft-border`; the
+  components draw the accent and neutral tints without one (`badge()` explains its neutral border).
+- `--accent-strong-fg`: deprecated, the same colour as `--accent-contrast`, which the components
+  use; it is `var(--accent-contrast)` in every theme.
+- `--sb-radius-sm` and `--sb-radius-xl`: radius steps outside `rounded-control` and
+  `rounded-surface` (see "Radii").
+- `--text-soft` equals `--text-muted` in the dark and both high-contrast themes; only the light
+  theme sets placeholder text (`text-soft`) slightly lighter than hint text (`text-muted`).
+
 ### Figma and Style Dictionary are optional
 
 They are **optional consumers** of `tokens.json`, not dependencies. StateBloom requires neither, ships
@@ -580,17 +612,19 @@ Tokens carry `$extensions` under two `app.statebloom.*` keys.
 `app.statebloom.tailwind` describes how a group maps to CSS. It appears **only on exceptions** to the
 default convention:
 
-| Field            | Meaning                                                 | Used by                                              |
-| ---------------- | ------------------------------------------------------- | ---------------------------------------------------- |
-| `prefix: false`  | the group contributes no name segment                   | `structural` (`--app-bg`, not `--structural-app-bg`) |
-| `bridge: false`  | emit no `@theme inline` utility                         | `sb-radius` (bridged through `radius` instead)       |
-| `rootVar: false` | emit no `:root` custom property                         | `destructive`, `radius` (bridge-only aliases)        |
-| `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `shadow`, `layer`            |
-| `follow: true`   | on one alias token: emit `var(--<target>)`, not a copy  | `structural.focus-ring` (`var(--accent-strong)`)     |
+| Field            | Meaning                                                 | Used by                                                |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------ |
+| `prefix: false`  | the group contributes no name segment                   | `structural` (`--app-bg`, not `--structural-app-bg`)   |
+| `bridge: false`  | emit no `@theme inline` utility                         | `sb-radius`, `focus`, `icon` (bridged by an alias)     |
+| `rootVar: false` | emit no `:root` custom property                         | `destructive`, `radius` and other bridge-only groups   |
+| `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `container`, `shadow`, `layer` |
+| `follow: true`   | on one alias token: emit `var(--<target>)`, not a copy  | `structural.focus-ring`, `accent.strong-fg`            |
 
-`follow: true` is the one field set on a token rather than a group. Its custom property is
-`var()` of its alias target in every theme block, so an override of the target moves it too. Any
-other alias on `:root` is written as a copy of its target's value.
+The bridge-only groups besides `destructive` and `radius` are `ring-width`, `outline-width` and
+`stroke-width`. `follow: true` is the one field set on a token rather than a group. Its custom
+property is `var()` of its alias target in every theme block, so an override of the target moves it
+too (`--focus-ring: var(--accent-strong)`, `--accent-strong-fg: var(--accent-contrast)`). Any other
+alias on `:root` is written as a copy of its target's value.
 
 A bridged colour gets Tailwind's `--color-*` key (`--color-accent-soft: var(--accent-soft)`). Any
 other bridged token is a `rootVar: false` alias whose own name is the Tailwind key, pointing at its

@@ -11,7 +11,7 @@
  * unforgeable state channel"), because an attribute is writable by anyone and a custom state is
  * not. The styling seam is therefore `:state(name)`, and Tailwind 4.2.1 ships no built-in `state-*`
  * variant, so every state name a primitive can set needs an `@custom-variant` declaration before a
- * utility like `state-open:ring-2` will compile.
+ * utility like `state-open:ring-focus` will compile.
  *
  * Why here and not only in the app. `tokens.css` is what a standalone adopter imports; the equivalent
  * for these variants is this file. Declaring them only in a consuming app's stylesheet would leave

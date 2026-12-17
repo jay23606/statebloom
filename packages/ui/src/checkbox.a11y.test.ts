@@ -361,7 +361,7 @@ describe('CheckboxElement a11y', () => {
 // markers embed a per-process random template id (`<!--?lit$<random>$-->`), so a literal string
 // comparison of rendered markup is not reproducible across runs.
 const BOX_BASE_CLASS =
-  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
+  'relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-colors duration-fast ease-standard focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:border-border-control data-[state=unchecked]:bg-surface data-[state=checked]:border-transparent data-[state=checked]:bg-[color:var(--accent-strong)] data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-[color:var(--accent-strong)]';
 
 describe('CheckboxElement — default variant markup', () => {
   it('omitting `variant` and passing `variant: "default"` render identical markup', () => {
@@ -470,7 +470,7 @@ describe('CheckboxElement — card variant', () => {
   it('the card shows a focus-visible ring via has-[:focus-visible] (visible on the CARD, not just the tiny box)', () => {
     const { el } = mount({ checked: false, label: 'Subscribe', variant: 'card' });
     const label = el.querySelector('label');
-    expect(label?.className).toContain('has-[:focus-visible]:ring-2');
+    expect(label?.className).toContain('has-[:focus-visible]:ring-focus');
   });
 });
 

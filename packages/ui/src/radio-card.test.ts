@@ -14,7 +14,7 @@ describe('radioGroupCardClass', () => {
       'grid-cols-[repeat(auto-fit,minmax(max(12rem,calc((100%-0.75rem)/2)),1fr))]'
     );
     expect(cls).not.toContain('@container');
-    expect(cls).not.toContain('@min-[26rem]');
+    expect(cls).not.toContain('@sb-sm');
   });
 
   it('carries no fixed height utility', () => {

@@ -31,7 +31,7 @@ describe('resizableHandleClass', () => {
 
   it('carries a focus-visible ring and the 24px floor on both axes', () => {
     const cls = resizableHandleClass();
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
     expect(cls).toContain('min-h-[24px]');
     expect(cls).toContain('min-w-[24px]');
   });
@@ -49,7 +49,7 @@ describe('resizableStepClass', () => {
     expect(cls).toContain('size-6');
     expect(cls).toContain('min-h-[24px]');
     expect(cls).toContain('min-w-[24px]');
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
   });
 
   it('merges a caller class last', () => {

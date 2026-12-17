@@ -7,9 +7,10 @@
 // Exit: 0 clean; 1 a violation; 2 the guard could not run (no source files found, no
 // packages/ui/tokens.css to compile against, or Tailwind could not be loaded).
 //
-// Six rules, applied to real code only: comments are blanked first, so prose that names a banned
+// Seven rules, applied to real code only: comments are blanked first, so prose that names a banned
 // utility is not a finding.
-//   design-token-palette-color      raw Tailwind palette colours (bg-red-50); use a semantic token utility.
+//   design-token-palette-color      raw Tailwind palette colours (bg-red-50, bg-black/40); use a
+//                                   semantic token utility (the modal scrim is bg-overlay).
 //   design-token-class-const        BTN_*/CARD_*/BADGE_* class-string constants; use the shared primitives.
 //   design-token-inline-svg         inline <svg> markup; use the icon registry (icon('Name')). The registry
 //                                   (packages/view/src/icon.ts), the data-driven sparkline
@@ -20,6 +21,9 @@
 //                                   in packages/ui/tokens.css or Tailwind's default theme. Checked by
 //                                   compiling every such class with Tailwind; test files are exempt,
 //                                   as they are from styles.css.
+//   design-token-focus-ring-width   a numeric ring-/outline- width under a focus variant
+//                                   (focus-visible:ring-2); use ring-focus / outline-focus, which read
+//                                   --focus-ring-width. Test files are exempt (a consumer's width).
 //   design-token-logical-properties ml-/mr-/pl-/pr- in the packages/ui primitives; use ms-/me-/ps-/pe-.
 //
 // The whole tree is scanned on every run. The published layer carries none of these patterns, so no
@@ -50,10 +54,10 @@ export const RULES = [
   {
     id: 'design-token-palette-color',
     regex:
-      /\b(?:bg|text|border|ring|outline|decoration|divide|fill|stroke)-(?:red|blue|green|yellow|purple|pink|indigo|gray|slate|zinc|neutral|stone|orange|amber|lime|emerald|teal|cyan|sky|violet|fuchsia|rose)-[0-9]+\b/g,
+      /\b(?:bg|text|border|ring|outline|decoration|divide|fill|stroke)-(?:(?:red|blue|green|yellow|purple|pink|indigo|gray|slate|zinc|neutral|stone|orange|amber|lime|emerald|teal|cyan|sky|violet|fuchsia|rose)-[0-9]+|black|white)\b/g,
     applies: () => true,
     detail:
-      'raw Tailwind palette-color utility; use a semantic token utility (bg-success-soft, text-destructive-soft-text, ...) or the bg-[color:var(--token)] form',
+      'raw Tailwind palette-color utility; use a semantic token utility (bg-success-soft, text-destructive-soft-text, bg-overlay, ...) or the bg-[color:var(--token)] form',
   },
   {
     id: 'design-token-class-const',
@@ -74,6 +78,14 @@ export const RULES = [
     regex: /\bz-(?:\[[0-9]+\]|[0-9]+)/g,
     applies: () => true,
     detail: `raw z-index utility outside the layer scale; use ${LAYER_TIERS}`,
+  },
+  {
+    id: 'design-token-focus-ring-width',
+    regex: /(?<![^\s'"`])[^\s'"`]*focus[^\s'"`]*:(?:ring|outline)-[0-9]+(?![\w.-])/g,
+    // A test may pass a consumer's own width, which the override contract lets win.
+    applies: (rel) => !isTestFile(rel),
+    detail:
+      'focus indicator with a literal width; use ring-focus / outline-focus, which read --focus-ring-width',
   },
   {
     id: 'design-token-logical-properties',
@@ -191,13 +203,17 @@ async function main(argv) {
   if (named.length > 0) {
     const tokensPath = join(root, UI_TOKENS_CSS);
     if (!existsSync(tokensPath)) {
-      console.error(`design-tokens: no ${UI_TOKENS_CSS} to compile the z-*/shadow-* utilities against.`);
+      console.error(
+        `design-tokens: no ${UI_TOKENS_CSS} to compile the z-*/shadow-* utilities against.`
+      );
       return 2;
     }
     const missing = await uncompiledUtilities(new Set(named.map((use) => use.utility)), tokensPath);
     for (const { rel, line, utility } of named) {
       if (!missing.has(utility)) continue;
-      console.log(`FAIL [${THEME_KEY_RULE.id}] ${rel}:${line}: ${THEME_KEY_RULE.detail}: ${utility}`);
+      console.log(
+        `FAIL [${THEME_KEY_RULE.id}] ${rel}:${line}: ${THEME_KEY_RULE.detail}: ${utility}`
+      );
       count += 1;
     }
   }

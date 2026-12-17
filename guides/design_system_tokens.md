@@ -45,13 +45,22 @@ and no `theme: true`, as a fully resolved literal, except `--focus-ring`, see be
 high-contrast and dark-high-contrast colour values, each pinned by `data-theme` and again inside its
 `prefers-*` media query, written in that order so that dark plus `prefers-contrast: more` picks
 dark-high-contrast; `@theme inline` (colours with
-`bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, shadows and layer
-tiers, theme-independent literals, so not routed through a runtime swap); and `@media print`, which
-re-declares the light colours.
+`bridge !== false`); a plain `@theme` (groups with `theme: true`: type, motion, container
+breakpoints, shadows and layer tiers, theme-independent literals, so not routed through a runtime
+swap); and `@media print`, which re-declares the light colours.
 
-**Aliases on `:root` are literals, except the focus ring.** An alias with a `:root` custom property
-of its own is written as a copy of its target's value, so overriding the target does not move it.
-`--focus-ring` is the one exception: it carries `follow: true` and is
+**Geometry tokens on `:root`.** `--focus-ring-width` (2px) and `--icon-stroke` (2) are `:root`
+custom properties, so a runtime override moves every focus ring and icon. The bridge gives them
+Tailwind keys: `--ring-width-focus` and `--outline-width-focus` (`ring-focus`, `outline-focus`) and
+`--stroke-width-icon` (`stroke-icon`). The guard fails a numeric ring or outline width under a focus
+variant (`focus-visible:ring-2`). The container breakpoints `--container-sb-sm/md/lg` (26, 40 and
+48rem; `@sb-sm:` and so on) cannot be custom properties, as container queries do not read them, so
+they are `@theme` literals.
+
+**Aliases on `:root` are literals, except two.** An alias with a `:root` custom property of its own
+is written as a copy of its target's value, so overriding the target does not move it. The
+exceptions carry `follow: true`: the deprecated `--accent-strong-fg` is
+`var(--accent-contrast)`, and `--focus-ring` is
 `--focus-ring: var(--accent-strong)` in every theme block, because a brand that re-points the
 accent wants the ring re-pointed with it, and a ring left on the shipped accent beside brand-coloured
 buttons and checkboxes reads as a different control. The ring stays legible because the accent's
@@ -61,9 +70,10 @@ every theme, and `packages/ui/tokens.test.ts` fails under 3:1. The bridge is a d
 `--color-destructive: var(--danger-strong)` points at `--danger-strong` because `destructive` is
 `rootVar: false` and has no custom property of its own.
 
-**Brand accent: which tokens per mode.** A brand re-points the seven `--accent-*` properties
-(`-soft`, `-soft-border`, `-soft-text`, `-strong`, `-strong-hover`, `-strong-fg`, `-contrast`) once
-per mode, in the selectors `tokens.css` uses, and leaves `--focus-ring` alone:
+**Brand accent: which tokens per mode.** A brand re-points the six `--accent-*` properties
+(`-soft`, `-soft-border`, `-soft-text`, `-strong`, `-strong-hover`, `-contrast`) once per mode, in
+the selectors `tokens.css` uses, and leaves `--focus-ring` and the deprecated `--accent-strong-fg`
+alone (both follow an accent property):
 
 | Mode                 | Pinned selector                             | OS selector (on `:root:not([data-theme]), [data-theme='system']`)  |
 | -------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
@@ -484,7 +494,11 @@ consumes it (no other package is in scope). The published layer is scanned whole
 (`node scripts/statebloom-guards/design-tokens.mjs`) and carries no grandfathered violation. Where a host
 app's source is checked too, only its changed and untracked files are scanned. Its checks:
 
-- **Palette color** — raw Tailwind palette-color utilities, per rule 1 above.
+- **Palette color** — raw Tailwind palette-color utilities, per rule 1 above, including `black` and
+  `white` (`bg-black/40`; the modal scrim is `bg-overlay`).
+- **Focus-ring width** — a numeric `ring-*` or `outline-*` width under a focus variant
+  (`focus-visible:ring-2`); focus indicators use `ring-focus` / `outline-focus`
+  (`--focus-ring-width`). Test files are exempt.
 - **Class constants** — `BTN_*`/`CARD_*`/`BADGE_*` class constants (ad-hoc substitutes for the shared
   primitives). In a host app's changed files, a file that already carried one keeps it.
 - **Inline `<svg>`** — inline `<svg>` markup, with the same allowance for a host app's files; icons come from the
@@ -763,7 +777,7 @@ properties forced-colors overrides, so a rule or a test asserting on them is a f
 
 ### Focus indicators (AC4) — system-color-aware, not a theme token alone
 
-Most focus styling in this codebase is `focus-visible:ring-2 focus-visible:ring-focus-ring`
+Most focus styling in this codebase is `focus-visible:ring-focus focus-visible:ring-focus-ring`
 (Tailwind's `ring-*`, a `box-shadow`), exactly the property forced-colors suppresses, so those rings
 vanish under forced-colors rather than degrading to a system color. Every focusable control in
 `@statebloom/ui` and `@statebloom/view` therefore pairs its ring with `focus:outline-hidden` or

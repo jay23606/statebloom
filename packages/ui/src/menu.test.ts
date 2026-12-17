@@ -81,14 +81,14 @@ describe('triggers', () => {
     expect(cls).not.toContain('data-[highlighted]');
     expect(cls).toContain('aria-expanded:bg-surface-muted');
     expect(cls).toContain('forced-colors:aria-expanded:[outline-color:Highlight]');
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
   });
 
   it('the context target turns its dashed border solid while open, a change forced colors keeps', () => {
     const cls = contextMenuTriggerClass();
     expect(cls).toContain('border-dashed');
     expect(cls).toContain('aria-expanded:border-solid');
-    expect(cls).toContain('focus-visible:ring-2');
+    expect(cls).toContain('focus-visible:ring-focus');
   });
 });
 

@@ -64,10 +64,14 @@ export interface IconOptions {
   readonly size?: IconSize;
 }
 
-/** Resolve the class string for an icon. */
+/**
+ * Resolve the class string for an icon. `stroke-icon` sets `stroke-width: var(--icon-stroke)` from
+ * `@statebloom/ui`'s tokens; without that stylesheet it has no rule and the `<svg>`'s own
+ * `stroke-width="2"` applies.
+ */
 export function iconClass(options: IconOptions = {}): string {
   const { size = 'sm', class: extra } = options;
-  return cx(ICON_SIZES[size], extra);
+  return cx(ICON_SIZES[size], 'stroke-icon', extra);
 }
 
 /**
