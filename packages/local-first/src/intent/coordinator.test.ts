@@ -211,7 +211,7 @@ describe('write-path coordinator loop', () => {
     expect(ops).toEqual([
       'insert:i1:queued',
       'update:i1:pending:-',
-      'update:i1:queued:-', // requeued on transport failure (durable)
+      // requeued in memory only: the durable row stays pending, which marks it sent on reload
       'update:i1:pending:-',
       'update:i1:confirmed:2',
     ]);
@@ -268,7 +268,8 @@ describe('write-path coordinator loop', () => {
     expect(ops).toEqual([
       'insert:i1:queued',
       'update:i1:pending:-',
-      'update:i1:queued:-', // reverted to queued by the retry verdict (durable, not a reject)
+      // reverted to queued in memory by the retry verdict, not a reject; the durable row stays
+      // pending, which marks it sent on reload
       'update:i1:pending:-',
       'update:i1:confirmed:2',
     ]);
@@ -533,10 +534,9 @@ describe('overlapping flush', () => {
     expect(ops).toEqual([
       'insert:i1:queued',
       'insert:i2:queued',
-      // flush 1 — i1 load-shed, reverted to queued, auto-replay armed
+      // flush 1 — i1 load-shed, reverted to queued in memory, auto-replay armed
       'update:i1:pending:-',
       'submit:i1',
-      'update:i1:queued:-',
       // flush 2 — claims i1 and parks
       'update:i1:pending:-',
       'submit:i1',
@@ -1465,7 +1465,6 @@ describe('a queued create followed by an update of the same entity', () => {
       'insert:create:queued',
       'update:create:pending:-',
       'submit:create',
-      'update:create:queued:-',
       'insert:update:queued',
       'update:create:pending:-',
       'submit:create',
@@ -1552,12 +1551,18 @@ describe('retrying records and failed claims', () => {
     ts: 1,
   });
 
-  it('a retry-queued intent superseded by a later write to the entity leaves no retrying record', async () => {
-    const { persistence } = fakePersistence();
+  it('a retry-queued intent is not superseded by a later write to the same field: both are sent, in order', async () => {
+    const { ops, persistence } = fakePersistence();
+    let shed = true;
+    const submit = recordingPort(ops, (intent) =>
+      shed
+        ? { type: 'retry', retryAfterMs: 1234 }
+        : { type: 'ack', serverRevision: intent.id === I1 ? 2 : 3 }
+    );
     const c = createWritePathCoordinator<Task>({
       workspaceId: TEST_WS,
       persistence,
-      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
+      submit,
       initial: base(),
       scheduleRetry: () => {},
     });
@@ -1566,72 +1571,47 @@ describe('retrying records and failed claims', () => {
     await c.flush();
     expect(c.hasRetrying()).toBe(true);
 
-    await c.emit(spec(I2, 'done')); // same entity: i1 (still queued) is superseded
-    expect(statusOf(c, I1)).toBe('superseded');
-
-    expect(c.hasRetrying()).toBe(false);
-    expect(c.listRetrying()).toEqual([]);
-  });
-
-  it('a garbage-collected intent leaves no retrying record', async () => {
-    const { persistence } = fakePersistence();
-    const c = createWritePathCoordinator<Task>({
-      workspaceId: TEST_WS,
-      persistence,
-      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
-      initial: base(),
-      scheduleRetry: () => {},
-    });
-
-    await c.emit(spec(I1, 'blocked'));
-    await c.flush();
+    // Same entity and field: i1 was handed to the port, so the server may hold it.
     await c.emit(spec(I2, 'done'));
-    await c.gc(); // collects the superseded i1
+    expect(statusOf(c, I1)).toBe('queued');
+    expect(statusOf(c, I2)).toBe('queued');
+    expect(c.listRetrying().map((r) => r.intentId)).toEqual([I1]);
+    expect(c.project(A)).toMatchObject({ value: { status: 'done' }, optimistic: true });
 
-    expect(c.snapshot().intents.some((it) => it.id === I1)).toBe(false);
+    shed = false;
+    await c.flush();
+    expect(ops.filter((op) => op.startsWith('submit:'))).toEqual([
+      'submit:i1',
+      'submit:i1',
+      'submit:i2',
+    ]);
+    expect(statusOf(c, I1)).toBe('confirmed');
+    expect(statusOf(c, I2)).toBe('confirmed');
     expect(c.hasRetrying()).toBe(false);
-    expect(c.listRetrying()).toEqual([]);
   });
 
-  it('a retry verdict whose queued write is parked while a later write supersedes the intent leaves no retrying record or timer', async () => {
-    const { persistence: inner } = fakePersistence();
-    const parked = deferred<void>();
-    const entered = deferred<void>();
-    let parkNextQueued = false;
-    const persistence: IntentPersistence<Task> = {
-      ...inner,
+  it('a failed durable claim leaves the intent unsent: a later write to the same field supersedes it', async () => {
+    const { ops, persistence } = fakePersistence();
+    const flaky: IntentPersistence<Task> = {
+      ...persistence,
       async update(id, status, serverRevision, conflict) {
-        if (status === 'queued' && parkNextQueued) {
-          parkNextQueued = false;
-          entered.resolve();
-          await parked.promise;
-        }
-        return inner.update(id, status, serverRevision, conflict);
+        if (status === 'pending') throw new Error('pglite: transient');
+        return persistence.update(id, status, serverRevision, conflict);
       },
     };
-    const scheduled: number[] = [];
     const c = createWritePathCoordinator<Task>({
       workspaceId: TEST_WS,
-      persistence,
-      submit: portReturning({ type: 'retry', retryAfterMs: 1234 }),
+      persistence: flaky,
+      submit: recordingPort(ops, () => ({ type: 'ack', serverRevision: 2 })),
       initial: base(),
-      scheduleRetry: (_fn, delayMs) => {
-        scheduled.push(delayMs);
-      },
     });
 
     await c.emit(spec(I1, 'blocked'));
-    parkNextQueued = true;
-    const flushing = c.flush(); // parks in `persistence.update(i1, 'queued')`
-    await entered.promise;
-    await c.emit(spec(I2, 'done')); // supersedes i1 while its retry bookkeeping is not yet written
-    expect(statusOf(c, I1)).toBe('superseded');
-    parked.resolve();
-    await flushing;
+    await expect(c.flush()).rejects.toThrow(/transient/);
+    await c.emit(spec(I2, 'done'));
 
-    expect(c.hasRetrying()).toBe(false); //
-    expect(c.listRetrying()).toEqual([]); //
-    expect(scheduled).toEqual([]); //
+    expect(statusOf(c, I1)).toBe('superseded');
+    expect(ops).not.toContain('submit:i1');
   });
 
   it('a failed durable claim is requeued in memory, so the next flush submits the intent once and later writes are not held', async () => {
@@ -2286,10 +2266,8 @@ describe('a submit that throws', () => {
 
     expect(statusOf(c, asIntentId('a1'))).toBe('queued'); // offline: requeued
     expect(statusOf(c, asIntentId('b1'))).toBe('queued');
-    expect(ops.filter((op) => op.startsWith('update:'))).toEqual([
-      'update:a1:pending:-',
-      'update:a1:queued:-',
-    ]);
+    // Requeued in memory; the durable row stays pending, which marks it sent on reload.
+    expect(ops.filter((op) => op.startsWith('update:'))).toEqual(['update:a1:pending:-']);
     expect(c.hasReject()).toBe(false);
     expect(reported).toEqual([[asIntentId('a1'), offline]]); // reported to the hook
   });

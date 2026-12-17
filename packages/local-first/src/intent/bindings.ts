@@ -450,17 +450,19 @@ export async function bootCoordinator<V extends object>(
     conflicts: [...conflicts],
     rejects: [...rejects],
   };
-  // An intent persisted as `pending` was mid-flush when the worker died (marked pending
-  // before the transport await, server result persisted after). flush() is queued-only and nothing
-  // else can transition a rehydrated pending intent (requeue only fires from an in-flight catch, GC
+  // An intent persisted as `pending` has been handed to the submit port at least once: it was
+  // mid-flush when the worker died (marked pending before the transport await, server result
+  // persisted after), or a submit failed in transport or answered `retry`, which leaves the row
+  // `pending` while the intent is queued again in memory. flush() is queued-only and nothing else
+  // can transition a rehydrated pending intent (requeue only fires from an in-flight catch, GC
   // excludes pending, there is no cancel), so it would stick forever: a phantom queued-writes
   // indicator and an overlay that masks all future authoritative updates. Submits are idempotent
-  // via intent_id, so pending is normalized to queued on boot, in memory and durably, so the first
-  // flush after boot replays it (it then confirms or surfaces a reject/conflict), and a second
-  // crash before that flush still leaves it replayable.
+  // via intent_id, so pending is normalized to queued on boot, in memory only, so the first flush
+  // after boot replays it (it then confirms or surfaces a reject/conflict). `requeue` marks it
+  // sent, so a later write queues behind it instead of superseding it. The row stays `pending`,
+  // so a second crash before that flush still leaves it replayable and marked sent.
   for (const it of persisted.filter((i) => i.status === 'pending')) {
     log = requeue(log, it.id);
-    await persistence.update(it.id, 'queued');
   }
   const coordinator = createWritePathCoordinator<V>({
     persistence,

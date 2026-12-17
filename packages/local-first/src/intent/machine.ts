@@ -161,8 +161,12 @@ function isUnackedInsert<V extends object>(log: IntentLog<V>, it: Intent<Partial
 
 /**
  * The ids of intents in `log.intents` that a new intent for `entityId`, expecting
- * `expectedRevision` and writing `change`, would supersede: a `queued` (not-yet-submitted) intent
- * for the same entity whose every written key the new change overwrites. A queued intent that
+ * `expectedRevision` and writing `change`, would supersede: a `queued` intent the submit port has
+ * never been handed, for the same entity, whose every written key the new change overwrites. A
+ * queued intent that was handed to the port before (requeued after a transport failure or a `retry`
+ * verdict, or rehydrated from a durable `pending` row, see `requeue`) is never superseded: the
+ * server may already have applied it, and only replaying its `intent_id` lets the server's
+ * idempotency answer for it. The new intent queues behind it instead. A queued intent that
  * writes a key the new change does not is not superseded (dropping it would silently lose that
  * field's edit, I2), so both stay queued and are sent in order. They are never merged: each keeps
  * its own `expectedRevision`, so an older write made against a revision a foreign write has since
@@ -195,6 +199,7 @@ export function supersededBy<V extends object>(
       (it) =>
         it.entityId === entityId &&
         it.status === 'queued' &&
+        !sentIntents.has(it) &&
         (replacesInsert || !isUnackedInsert(log, it)) &&
         overwrites(it)
     )
@@ -234,9 +239,10 @@ export function awaitsInFlight<V extends object>(log: IntentLog<V>, intentId: In
 }
 
 /**
- * Append a new queued intent. Any prior *not-yet-submitted* (queued) intent for the same
- * entity whose keys this change fully overwrites is superseded: last writer wins, but the
- * superseded intent keeps a terminal status rather than vanishing (invariant I2: no lost update).
+ * Append a new queued intent. Any prior *never-submitted* intent (queued, never handed to the
+ * submit port) for the same entity whose keys this change fully overwrites is superseded: last
+ * writer wins, but the superseded intent keeps a terminal status rather than vanishing (invariant
+ * I2: no lost update).
  * A queued intent writing a key this change does not stays queued. An unacknowledged insert is
  * superseded only by another insert (see `supersededBy`). The stored `expectedRevision` is rebased
  * onto the entity's own confirmed write that still overlays (see `rebaseOnOwnConfirmed`); the
@@ -296,10 +302,21 @@ export function submit<V extends object>(log: IntentLog<V>, intentId: IntentId):
 
 /**
  * Revert a submitted intent (pending → queued) so a later flush re-submits it. Used when the
- * transport fails rather than the server rejecting: the write is not lost, it waits for
- * a retry attempt. No-op once terminal.
+ * transport fails rather than the server rejecting, and at boot for an intent persisted as
+ * `pending`: the write is not lost, it waits for a retry attempt. The submit port was handed it, so
+ * the server may have applied it: the requeued intent is marked sent, and a later write never
+ * supersedes it (see `supersededBy`). No-op once terminal.
  */
 export function requeue<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
+  return transition(log, intentId, (it) => (it.status === 'pending' ? sentCopy(it) : it));
+}
+
+/**
+ * Undo `submit` for an intent the submit port was never handed (pending → queued), as when
+ * persisting the claim failed. Unlike `requeue`, the intent is not marked sent, so a later write
+ * to the same keys still supersedes it. No-op otherwise.
+ */
+export function unsubmit<V extends object>(log: IntentLog<V>, intentId: IntentId): IntentLog<V> {
   return transition(log, intentId, (it) =>
     it.status === 'pending' ? Object.freeze({ ...it, status: 'queued' as const }) : it
   );
@@ -322,7 +339,8 @@ export function cancel<V extends object>(log: IntentLog<V>, intentId: IntentId):
  * records an IntentReject so its revert-to-base is observable rather than silent; neither is
  * silently applied. A `retry` is neither: it reverts pending to queued exactly
  * like `requeue`'s offline/transport-failure path, preserving the optimistic overlay (a queued
- * intent still overlays in `project`) for the coordinator to replay within its bound. It is handled
+ * intent still overlays in `project`) for the coordinator to replay within its bound, and marking it
+ * sent the same way (a 408, 502 or 504 can answer a write the server applied). It is handled
  * here, not folded into the ack/else branch below, so it can never be misclassified as a
  * rejection.
  *
@@ -339,9 +357,7 @@ export function applyServerResult<V extends object>(
   if (!target || target.status !== 'pending') return log;
 
   if (result.type === 'retry') {
-    const intents = log.intents.map((it) =>
-      it.id === intentId ? Object.freeze({ ...it, status: 'queued' as const }) : it
-    );
+    const intents = log.intents.map((it) => (it.id === intentId ? sentCopy(it) : it));
     return { base: log.base, intents, conflicts: log.conflicts, rejects: log.rejects };
   }
 
@@ -648,7 +664,25 @@ function rebaseOnAck<V extends object>(
   if (result.type !== 'ack' || result.rebaseSiblings === false) return it;
   if (it.entityId !== target.entityId || it.status !== 'queued') return it;
   if (it.expectedRevision >= result.serverRevision) return it;
-  return Object.freeze({ ...it, expectedRevision: result.serverRevision });
+  const rebased = Object.freeze({ ...it, expectedRevision: result.serverRevision });
+  if (sentIntents.has(it)) sentIntents.add(rebased);
+  return rebased;
+}
+
+/**
+ * Queued intents the submit port has been handed at least once (see `requeue`), which
+ * `supersededBy` never selects. Held out of band like {@link provenRevision}, keyed by the frozen
+ * intent, because the fact is not part of the exported `Intent` shape. Durably it is the row's
+ * status: the coordinator leaves the row `pending` when it requeues the intent in memory, and boot
+ * `requeue`s every `pending` row, which marks it again.
+ */
+const sentIntents = new WeakSet<object>();
+
+/** `it` as `queued`, marked sent. */
+function sentCopy<V extends object>(it: Intent<Partial<V>>): Intent<Partial<V>> {
+  const queued = Object.freeze({ ...it, status: 'queued' as const });
+  sentIntents.add(queued);
+  return queued;
 }
 
 /**

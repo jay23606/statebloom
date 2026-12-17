@@ -222,8 +222,10 @@ describe('toServerResult', () => {
     expect(coordinator.hasReject()).toBe(false);
     expect(coordinator.listRejects()).toEqual([]);
     expect(await loadRejects<Task>(engine, WS)).toEqual([]);
+    // The row stays `pending`: the intent was handed to the port, so a reload still replays it
+    // and a later write does not supersede it.
     const durable = await engine.query<{ status: string }>('SELECT status FROM intents');
-    expect(durable.rows).toEqual([{ status: 'queued' }]);
+    expect(durable.rows).toEqual([{ status: 'pending' }]);
   });
 
   // A replay's body carries the row's current revision (`readRevision`'s answer) beside the
@@ -479,8 +481,9 @@ function serverThatNeedsTheCreateFirst(sent: string[]): IntentSubmitPort<Task> {
 
 /**
  * Session 1 emits a create then an edit of the new task and goes offline during the flush: the
- * create is claimed (queued -> pending) and requeued (-> queued), which moves its row behind the
- * edit's in the heap. Session 2 boots on the same engine, as a persistent `dataDir` does.
+ * create is claimed (queued -> pending), which moves its row behind the edit's in the heap, and
+ * requeued in memory only (its row stays pending). Session 2 boots on the same engine, as a
+ * persistent `dataDir` does.
  */
 async function rebootAfterOfflineCreateAndEdit(
   createTs: number,

@@ -19,10 +19,12 @@ import {
   findIntent,
   project,
   clearConflict,
+  requeue,
   submit,
   supersededBy,
   syncBase,
   syncBaseBatch,
+  unsubmit,
   type IntentLog,
   type ServerResult,
 } from './machine.js';
@@ -430,6 +432,59 @@ describe('supersededBy', () => {
 
   it('returns empty for an entity with no intents at all', () => {
     expect(supersededBy(createLog<Task>(), A)).toEqual([]);
+  });
+});
+
+// A queued intent the submit port was handed before may already be applied on the server. If a
+// newer write replaced it, its `intent_id` would never be replayed and the newer write, sent at the
+// old revision, would conflict with the user's own earlier edit.
+describe('a queued intent that was sent before', () => {
+  const I1 = asIntentId('i1');
+  const I2 = asIntentId('i2');
+  const sentOnce = (requeueWith: (log: IntentLog<Task>) => IntentLog<Task>): IntentLog<Task> => {
+    let log = createLog<Task>({ A: { value: { status: 'todo' }, revision: 3 } });
+    log = createIntent(log, {
+      id: I1,
+      entityId: A,
+      change: { status: 'blocked' },
+      expectedRevision: 3,
+      auditLabel: 'x',
+      ts: 1,
+    });
+    return requeueWith(submit(log, I1));
+  };
+  const edit = (log: IntentLog<Task>): IntentLog<Task> =>
+    createIntent(log, {
+      id: I2,
+      entityId: A,
+      change: { status: 'done' },
+      expectedRevision: 3,
+      auditLabel: 'x',
+      ts: 2,
+    });
+
+  it('is not superseded after a transport failure: the newer write queues behind it', () => {
+    const log = edit(sentOnce((l) => requeue(l, I1)));
+    expect(findIntent(log, I1)?.status).toBe('queued');
+    expect(findIntent(log, I2)?.status).toBe('queued');
+    expect(val(log)).toBe('done');
+  });
+
+  it('is not superseded after a retry verdict', () => {
+    const log = edit(sentOnce((l) => applyServerResult(l, I1, { type: 'retry', retryAfterMs: 1 })));
+    expect(findIntent(log, I1)?.status).toBe('queued');
+  });
+
+  it('is superseded when its claim was undone before the port saw it', () => {
+    const log = edit(sentOnce((l) => unsubmit(l, I1)));
+    expect(findIntent(log, I1)?.status).toBe('superseded');
+  });
+
+  it('acks on replay and rebases the newer write onto the revision it produced', () => {
+    let log = edit(sentOnce((l) => requeue(l, I1)));
+    log = submit(log, I1);
+    log = applyServerResult(log, I1, { type: 'ack', serverRevision: 4 });
+    expect(findIntent(log, I2)?.expectedRevision).toBe(4);
   });
 });
 

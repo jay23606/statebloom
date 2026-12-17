@@ -5,7 +5,7 @@
 // (optimistic create + edit + conflict) against a fake server, and asserts the overlay projection
 // reflects each optimistic state, then reconciles on the confirm→sync handoff.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asEntityId, asIntentId } from '@statebloom/core';
 import { StoreOwnerError } from '@statebloom/local-first';
 import { openEngine, type PgliteEngine } from '@statebloom/local-first/internal';
@@ -198,6 +198,121 @@ describe('reference consumer: bookmarks through the kernel public API', () => {
     // Resolving the conflict clears it and GCs the rejected intent.
     await app.coordinator.resolveConflict(conflict.intentId);
     expect(app.coordinator.hasConflict()).toBe(false);
+  });
+});
+
+describe('reference consumer: a write whose response was lost', () => {
+  const FIRST = asIntentId('bbbbbbbb-0000-0000-0000-000000000002');
+  const SECOND = asIntentId('cccccccc-0000-0000-0000-000000000003');
+  const rename = (id: typeof FIRST, title: string, ts: number) =>
+    renameBookmarkIntent({ id, bookmarkId: asEntityId(B1), title, expectedRevision: 1, ts });
+
+  let engine: PgliteEngine | undefined;
+  afterEach(async () => {
+    await engine?.close();
+    engine = undefined;
+  });
+
+  /**
+   * The fake server behind a network that the test controls: `loseNext` lets the server apply
+   * the next request and then throws instead of answering, as a timeout after the write landed
+   * does; `offline` throws before the server sees anything. `sent` records each request the
+   * server received.
+   */
+  function flakyNetwork(server: FakeBookmarkServer) {
+    const net = {
+      loseNext: false,
+      offline: false,
+      refused: 0,
+      sent: [] as Array<{ expected: unknown; intent: unknown }>,
+      send: (async (request) => {
+        if (net.offline) {
+          net.refused += 1;
+          throw new TypeError('Failed to fetch');
+        }
+        net.sent.push({
+          intent: request.body['intent_id'],
+          expected: request.body['expected_revision'],
+        });
+        const response = await server.send(request);
+        if (net.loseNext) {
+          net.loseNext = false;
+          throw new TypeError('network timeout');
+        }
+        return response;
+      }) as FakeBookmarkServer['send'],
+    };
+    return net;
+  }
+
+  it('the next edit of the field queues behind it: the server sees it replayed, then the edit at the revision it produced', async () => {
+    const server = createFakeBookmarkServer();
+    const net = flakyNetwork(server);
+    const app = await createReferenceConsumer({ userId: USER, workspaceId: WS, send: net.send });
+    consumer = app;
+    await seedSyncedBookmark(app, server);
+    net.sent.length = 0;
+
+    await app.coordinator.emit(rename(FIRST, 'First', 2));
+    net.loseNext = true;
+    await app.coordinator.flush();
+    expect(server.head(B1)?.record.title).toBe('First'); // applied; the client never heard
+
+    await app.coordinator.emit(rename(SECOND, 'Second', 3));
+    await app.coordinator.flush();
+
+    expect(net.sent).toEqual([
+      { intent: FIRST, expected: 1 },
+      { intent: FIRST, expected: 1 },
+      { intent: SECOND, expected: 2 },
+    ]);
+    expect(app.coordinator.hasConflict()).toBe(false);
+    expect(server.head(B1)).toMatchObject({ rev: 3, record: { title: 'Second' } });
+    const projected = await app.queryBookmarks({ workspaceId: WS, folderId: FOLDER });
+    expect(projected.rows[0]).toMatchObject({ title: 'Second', optimistic: true });
+  });
+
+  it('the same across a reload between the lost response and the next flush', async () => {
+    engine = await openEngine({ dataDir: 'memory://' });
+    const store: PgliteEngine = { ...engine, close: async () => {} };
+    const server = createFakeBookmarkServer();
+    const net = flakyNetwork(server);
+    const first = await createReferenceConsumer({
+      engine: store,
+      userId: USER,
+      workspaceId: WS,
+      send: net.send,
+    });
+    await seedSyncedBookmark(first, server);
+    await first.coordinator.emit(rename(FIRST, 'First', 2));
+    net.loseNext = true;
+    await first.coordinator.flush();
+    net.sent.length = 0;
+
+    // Reload while offline: the boot's own flush fails, and the edit is made after it.
+    net.offline = true;
+    const app = await createReferenceConsumer({
+      engine: store,
+      userId: USER,
+      workspaceId: WS,
+      send: net.send,
+    });
+    await vi.waitFor(() => {
+      expect(net.refused).toBe(1);
+      expect(app.coordinator.snapshot().intents.map((it) => it.status)).toEqual(['queued']);
+    });
+    await app.coordinator.emit(rename(SECOND, 'Second', 3));
+    expect(app.coordinator.snapshot().intents.map((it) => it.status)).toEqual(['queued', 'queued']);
+
+    net.offline = false;
+    await app.coordinator.flush();
+
+    expect(net.sent).toEqual([
+      { intent: FIRST, expected: 1 },
+      { intent: SECOND, expected: 2 },
+    ]);
+    expect(app.coordinator.hasConflict()).toBe(false);
+    expect(server.head(B1)).toMatchObject({ rev: 3, record: { title: 'Second' } });
   });
 });
 
