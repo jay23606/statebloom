@@ -26,7 +26,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     because the wire protocol (event name + event shape) matches, a StateBloom provider can serve a Lit
     consumer and a Lit provider can serve a StateBloom consumer — structural interop, no shared package.
     It's the same bet
-    <a href="/api-reference/">ADR-0006</a> made for reactive controllers.
+    <a href="/concepts/#lifecycle">reactive controllers</a> make: match a published protocol's shape
+    instead of depending on its package.
   </p>
 
   <h2>React → StateBloom, side by side</h2>
@@ -45,8 +46,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>&lt;Ctx.Provider value={'{'}v{'}'}&gt;</code></td>
           <td><code>new ContextProvider(host, getEl, ctx, v)</code></td>
-          <td>A reactive controller on the host. <code>v</code> may be a plain value <em>or</em> a
-            <code>Signal&lt;T&gt;</code> — a signal propagates changes reactively.</td>
+          <td>A reactive <a href="/glossary/#controller">controller</a> on the host. <code>v</code> may be a plain value <em>or</em> a
+            <code><a href="/glossary/#signal">Signal</a>&lt;T&gt;</code> — a signal propagates changes reactively.</td>
         </tr>
         <tr>
           <td><code>const v = useContext(Ctx)</code></td>
@@ -80,7 +81,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     Both controllers take a <code>getElement</code> accessor as their second argument. That's because a
-    headless <code>MountHost</code> is not itself a DOM node — the element it renders into is separate —
+    headless <a href="/glossary/#mount-host"><code>MountHost</code></a> is not itself a DOM node — the element it renders into is separate —
     whereas a <code>defineView</code> element <em>is</em> its own host. So the DOM node to
     listen/dispatch on is injected explicitly rather than assumed to be the host:
   </p>
@@ -93,7 +94,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       <code>defineView({'{'}…{'}'})</code> call.
     </li>
     <li>
-      <strong>From a <code>mount*</code> controller:</strong> pass whatever container element the
+      <strong>From a <a href="/glossary/#mount-star"><code>mount*</code></a> controller:</strong> pass whatever container element the
       controller already has in scope.
     </li>
   </ul>

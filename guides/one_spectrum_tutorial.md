@@ -1,8 +1,7 @@
 # The one-spectrum tutorial: one component, `defineView` → controller → eject
 
-> **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md) and
-> `reactive_controller_authoring_poc.md` · **Source of
-> truth:** `examples/devtools-demo/src/member-picker-stage{1,2,3}.ts`
+> **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md) ·
+> **Source of truth:** `examples/devtools-demo/src/member-picker-stage{1,2,3}.ts`
 >
 > - `member-data.ts` + `member-picker.test.ts` — every code block below is copied verbatim from those
 >   files, which are typechecked and unit-tested. Nothing here is freehand markdown.
@@ -15,15 +14,14 @@ virtual DOM, no JSX, no compiler step and no SSR. It is pre-release: every packa
 This page is StateBloom's escape hatch. `defineView` is the high-level API, and you can leave it one
 component at a time: the last stage below is a hand-written `HTMLElement` subclass that you own line
 by line, still using StateBloom's signals and templates. Every stage produces a standard custom
-element, so a React or Vue app can render any of them as a plain tag.
-[ADR-0017](../adrs/0017-progressive-custom-element-ownership.md) states which DOM regions the element
-writes and which the host framework may rerender, and `examples/framework-interop-conformance`
-checks that contract against React, Vue, Svelte, Solid and Angular hosts.
+element, so a React or Vue app can render any of them as a plain tag. The element writes only the DOM
+inside itself, and its host framework may rerender everything around it without resetting it;
+`examples/framework-interop-conformance` checks that against React, Vue, Svelte, Solid and Angular
+hosts. [ADR-0017](../adrs/0017-progressive-custom-element-ownership.md) is the background.
 
-[`design_system_authoring.md` §5](./design_system_authoring.md#5-one-reactive-authoring-path-adr-0006)
-asserts that StateBloom's low-ceremony `defineView` path and its audited element + `mount*` + eject path
-are "two ends of **one** spectrum, not rival frameworks." The way to demonstrate that is to watch the
-**same component**, unmodified in its essentials, move along that spectrum with no paradigm switch.
+StateBloom's low-ceremony `defineView` path and its audited element + `mount*` + eject path are two
+ends of **one** spectrum, not rival frameworks. The way to show that is to watch the **same
+component**, unmodified in its essentials, move along that spectrum with no paradigm switch.
 This page does that with one component: **a filterable member picker** (a list you type into, with
 keyboard navigation), taken through three stages:
 
@@ -238,7 +236,7 @@ through a real consumer.
 +  readonly onSelect: (member: Member) => void;
 +}
 +
-+// Unit 1 — the explicit custom-element class.
++// The explicit custom-element class.
 +export class MemberPickerElement extends HTMLElement {
 +  private readonly query = signal(''); // SAME primitive as stages 1-2
 +  private config: MemberPickerConfig | undefined;
@@ -318,7 +316,7 @@ through a real consumer.
 +  customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
 +}
 +
-+// Unit 2 — the mount* façade.
++// The mount* façade.
 +export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
 +  const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
 +  el.configuration = config;
@@ -339,14 +337,14 @@ export interface MemberPickerConfig {
   readonly onSelect: (member: Member) => void;
 }
 
-// Unit 1 — the explicit custom-element class.
+// The explicit custom-element class.
 export class MemberPickerElement extends HTMLElement {
   private readonly query = signal(''); // SAME primitive as stages 1-2
   private config: MemberPickerConfig | undefined;
   private dispose: Dispose | undefined;
   private readonly host = new MountHost(() => {});
 
-  /** The configuration setter (Unit 3, the audited input handshake). */
+  /** The configuration setter (the audited input handshake). */
   set configuration(config: MemberPickerConfig) {
     this.config = config;
     this.requestRender();
@@ -413,7 +411,7 @@ if (!customElements.get(MEMBER_PICKER_STAGE3_TAG)) {
   customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
 }
 
-// Unit 2 — the mount* façade.
+// The mount* façade.
 export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
   const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
   el.configuration = config;
@@ -424,7 +422,7 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
 }
 ```
 
-### What carries over verbatim (the no-paradigm-switch proof, AC2)
+### What carries over from stage 2 unchanged
 
 - `signal('')` — the exact same reactive primitive, still the write API for the query text.
 - The `` html`...` `` template body: the `<input>`/`<ul>`/`<li>` markup and its `.value`/`@input`
@@ -445,11 +443,10 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
 Stage 3 adds three things that were not choices in stages 1-2. All three are real costs of the audited
 boundary:
 
-1. **The configuration handshake (Unit 3).** `defineView`'s internal-state path has no input
+1. **The configuration handshake.** `defineView`'s internal-state path has no input
    channel; ejecting for an audited surface means the caller hands in `{ members, onSelect }`
-   through an explicit `el.configuration = {...}` setter (Unit 3 in the
-   POC's own counting),
-   rather than the component owning fixed internal data.
+   through an explicit `el.configuration = {...}` setter, rather than the component owning fixed
+   internal data.
 2. **Supplying the `ReactiveControllerHost`.** `RovingTabindexController`'s constructor calls
    `host.addController(this)` unconditionally, so it requires a real `ReactiveControllerHost`. A
    plain `HTMLElement` subclass is not one. `defineView` handles this by generating a
@@ -481,10 +478,9 @@ removes the element.
 
 ---
 
-## When to use which stage (the §5.2 boundary)
+## When to use which stage
 
-Per [`design_system_authoring.md` §5](./design_system_authoring.md#5-one-reactive-authoring-path-adr-0006),
-neither end is preferred in general. It is a spectrum with a decision point:
+Neither end is preferred in general. It is a spectrum with a decision point:
 
 - **Default to `defineView`** (stage 1, optionally + a controller as stage 2 shows) for a
   self-contained unit whose state is entirely internal, or whose only external inputs are simple
@@ -554,18 +550,17 @@ registered; it does not silently shadow the native property. Pick a distinct nam
 ## Honest-cost table
 
 Counted from the real files (imports through the closing brace; file-header comment blocks excluded,
-matching `reactive_controller_authoring_poc.md` §1c's
-convention). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once, not per
+in the same way for every stage). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once, not per
 stage.
 
-|                                      | Stage 1 — `defineView`                       | Stage 2 — `defineView` + controller                                                                                            | Stage 3 — eject                                                                                                                                                          |
-| ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| File                                 | `member-picker-stage1.ts`                    | `member-picker-stage2.ts`                                                                                                      | `member-picker-stage3.ts`                                                                                                                                                |
-| Files / units                        | 1                                            | 1                                                                                                                              | 3 (element class, `customElements.define` guard, `mount*` façade) — 1 file                                                                                               |
-| Authoring LOC                        | ~32                                          | ~42 (+10 over stage 1)                                                                                                         | ~108                                                                                                                                                                     |
-| Lifecycle wiring written by hand     | none                                         | none (controller self-attaches via `host`)                                                                                     | connect/disconnect, `MountHost` composition, render-effect wiring, `customElements.define` guard                                                                         |
-| New concepts vs. the prior stage     | `defineView`, `signal`, `html` (3, baseline) | `host` param + controller self-attach (2 new: "controller hosting," `RovingTabindexController`'s own container/items contract) | `ReactiveControllerHost` requirement + `MountHost` composition, `connectedCallback`/`disconnectedCallback`, `configuration` setter (Unit 3), `mount*` convention (4 new) |
-| Controller identical to prior stage? | n/a (none attached)                          | n/a (first attach)                                                                                                             | **yes** — same constructor call shape, same `container`/`items` accessors                                                                                                |
+|                                      | Stage 1 — `defineView`                       | Stage 2 — `defineView` + controller                                                                                            | Stage 3 — eject                                                                                                                                                 |
+| ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File                                 | `member-picker-stage1.ts`                    | `member-picker-stage2.ts`                                                                                                      | `member-picker-stage3.ts`                                                                                                                                       |
+| Files / units                        | 1                                            | 1                                                                                                                              | 3 (element class, `customElements.define` guard, `mount*` façade) — 1 file                                                                                      |
+| Authoring LOC                        | ~32                                          | ~42 (+10 over stage 1)                                                                                                         | ~108                                                                                                                                                            |
+| Lifecycle wiring written by hand     | none                                         | none (controller self-attaches via `host`)                                                                                     | connect/disconnect, `MountHost` composition, render-effect wiring, `customElements.define` guard                                                                |
+| New concepts vs. the prior stage     | `defineView`, `signal`, `html` (3, baseline) | `host` param + controller self-attach (2 new: "controller hosting," `RovingTabindexController`'s own container/items contract) | `ReactiveControllerHost` requirement + `MountHost` composition, `connectedCallback`/`disconnectedCallback`, `configuration` setter, `mount*` convention (4 new) |
+| Controller identical to prior stage? | n/a (none attached)                          | n/a (first attach)                                                                                                             | **yes** — same constructor call shape, same `container`/`items` accessors                                                                                       |
 
 The stage 1 → 2 delta is the smallest possible: **+10 LOC**, zero new lifecycle concepts, because
 `defineView` absorbs the controller-hosting machinery. The stage 2 → 3 delta is the real cost of

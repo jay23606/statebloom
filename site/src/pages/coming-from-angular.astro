@@ -29,7 +29,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>n = signal(0)</code></td>
           <td><a href="/concepts/#signals">Signal</a>: <code>const n = signal(0)</code></td>
-          <td>The closest name-and-shape match on this whole page; Angular's own signals API calls
+          <td>The closest name-and-shape match on this whole page; Angular's own <a href="/glossary/#signal">signals</a> API calls
             it a signal too, and reads it the same callable way (<code>n()</code>). Writing differs
             slightly: Angular also has <code>.update(fn)</code> alongside <code>.set(v)</code>;
             StateBloom has <code>.set(v)</code> only (see <a href="/concepts/#signals">Signals</a>'s
@@ -59,7 +59,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
           <td><code>@Input() x</code> / <code>input()</code> signal input</td>
           <td><a href="/concepts/#inputs">props / properties</a></td>
           <td>Angular's newer <code>input()</code> is itself a signal-shaped read; structurally
-            close to a StateBloom <code>props</code>/<code>properties</code> entry, just without the
+            close to a StateBloom <a href="/glossary/#props-and-properties"><code>props</code></a>/<code>properties</code> entry, just without the
             attribute/property channel split.</td>
         </tr>
         <tr>
@@ -120,7 +120,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td>Angular DevTools</td>
           <td><a href="/concepts/#debugging"><code>@statebloom/devtools</code></a></td>
-          <td>Plus intent-log time-travel, which has no Angular-DevTools equivalent.</td>
+          <td>Plus <a href="/glossary/#intent">intent</a>-log time-travel, which has no Angular-DevTools equivalent.</td>
         </tr>
       </tbody>
     </table>
@@ -132,10 +132,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <li>
       <strong>DOM ownership.</strong> Which side owns writing to a given DOM region once a StateBloom
       element is mounted (self-rendered output, captured content, hand-authored enhancement targets,
-      or an opt-in shadow tree) is the same normative contract for every host,
-      whatever the framework. See
-      <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#decision-four-ownership-profiles">ADR-0017: Progressive custom-element ownership contract</a>
-      rather than this page restating it per-framework.
+      or an opt-in shadow tree) is the same for every host, whatever the framework: the element owns what its template rendered, and the host owns the element's tag, its inputs and where it sits.
+      <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a> teaches the four cases, so this page does not restate them per framework.
     </li>
     <li>
       <strong>Dependency injection.</strong> Angular's hierarchical injector (modules, providers,
@@ -154,7 +152,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       RxJS dependency anywhere in the runtime.
     </li>
     <li>
-      <strong>Named/selector-based content projection.</strong> <code>&lt;ng-content
+      <strong>Named/selector-based content <a href="/glossary/#content-projection">projection</a>.</strong> <code>&lt;ng-content
       select="[header]"&gt;</code>-style multi-zone projection has no equivalent:
       <code>inputs.content</code> is exactly one unnamed zone.
     </li>
@@ -168,7 +166,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <strong>Eject/interop:</strong> a StateBloom component is a plain custom element; Angular has
     first-class custom-elements support (<code>@angular/elements</code>-adjacent patterns and plain
     DOM APIs both work), so mounting one inside an existing Angular app needs no wrapper. Going the
-    other direction, keep Angular for a content-first shell while a StateBloom island owns one
+    other direction, keep Angular for a content-first shell while a StateBloom <a href="/glossary/#island">island</a> owns one
     interactive region. Neither framework "takes over" the other; the boundary is the DOM element
     itself. See <a href="/concepts/">StateBloom Concepts</a> for the full picture, and each concept's
     honest non-equivalence note for where this reorientation costs something.
@@ -184,8 +182,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
     state → element input) asserted to converge inside an explicit bound. Sixteen of the eighteen
     cases run on every push, and the same specification runs in chromium,
-    webkit and firefox on demand. The rules they test are
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+    webkit and firefox on demand. The rule they test is the same for every host: at any moment one party, the element or the host, writes a given DOM region, so a host rerender must not patch nodes the element rendered
+    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
   </p>
 
   <div class="tablewrap">

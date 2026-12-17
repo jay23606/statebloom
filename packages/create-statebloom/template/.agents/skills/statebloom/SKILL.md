@@ -35,6 +35,7 @@ Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <expor
    - [Editor support](https://docs.statebloom.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
    - [Accessible components](https://docs.statebloom.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
    - [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx --no statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
+   - [Glossary](https://docs.statebloom.dev/glossary/): what StateBloom's own words mean (kernel, `mount*`, `MountHost`, `fromObject`, island, ownership profile, eject, host app), each with the page that teaches it.
    - [Where's context?](https://docs.statebloom.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
    - [Security model](https://docs.statebloom.dev/security/): what `html`/`render` escape (text and attribute bindings), what they do not (URL attributes, property bindings, the template literal), how `inputs.content` is projected, and the escape hatches (`@statebloom/view` does not re-export lit-html's `unsafeHTML` or `unsafeSVG`, so rendering a string as markup means importing lit-html directly or assigning to a platform HTML sink such as `innerHTML`), and the URL, `style` and `on*` bindings an application validates itself.
    - [Sync and conflict policy](https://docs.statebloom.dev/local-first-sync/): what `@statebloom/local-first` does on a conflicting write (surfaced, never merged), that the server is bring-your-own, that a schema version change discards the local database, the offline guarantees, and the open limitations, each with the code or test that proves it.
@@ -51,7 +52,9 @@ Before writing code, write a short plan and check it against the table below:
 
 ## What the framework handles for you
 
-Each row is a need StateBloom already covers: read the guide, copy the shape of the example, use the export.
+Each row is a need StateBloom already covers: read the guide, copy the shape of the example, use the export. The table is stamped from the same rows as the [How do I…?](https://docs.statebloom.dev/how-do-i/) page.
+
+<!-- generated:how-do-i -->
 
 | Need                                                                 | Guide                                                                                                                   | Example                                                                                                                                           | Export                                                                           |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -74,6 +77,8 @@ Each row is a need StateBloom already covers: read the guide, copy the shape of 
 | Local-first data with optimistic writes and surfaced conflicts       | [Conflict policy: the server decides, the client never merges](https://docs.statebloom.dev/local-first-sync/#conflicts) | [todo-store.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/todo-store.ts)                         | `createLocalStore` from `@statebloom/local-first`                                |
 | Escaping untrusted text in templates                                 | [What is escaped](https://docs.statebloom.dev/security/#escaped)                                                        | [hello-counter.ts](https://github.com/statebloom/statebloom/blob/main/packages/create-statebloom/template/src/hello-counter.ts)                   | `html` from `@statebloom/view`                                                   |
 | Inspecting signals, renders and store history                        | [Debugging](https://docs.statebloom.dev/concepts/#debugging)                                                            | [Setup (one call)](https://github.com/statebloom/statebloom/blob/main/packages/devtools/README.md#setup-one-call)                                 | `installStatebloomDevtools` from `@statebloom/devtools`                          |
+
+<!-- /generated:how-do-i -->
 
 ## Before you finish
 

@@ -43,14 +43,14 @@ export interface MemberPickerConfig {
   readonly onSelect: (member: Member) => void;
 }
 
-// Unit 1 — the explicit custom-element class.
+// The explicit custom-element class.
 export class MemberPickerElement extends HTMLElement {
   private readonly query = signal(''); // same primitive as stages 1-2
   private config: MemberPickerConfig | undefined;
   private dispose: Dispose | undefined;
   private readonly host = new MountHost(() => {});
 
-  /** The configuration setter (Unit 3, the audited input handshake). */
+  /** The configuration setter (the audited input handshake). */
   set configuration(config: MemberPickerConfig) {
     this.config = config;
     this.requestRender();
@@ -134,7 +134,7 @@ if (!customElements.get(MEMBER_PICKER_STAGE3_TAG)) {
   customElements.define(MEMBER_PICKER_STAGE3_TAG, MemberPickerElement);
 }
 
-// Unit 2 — the mount* façade.
+// The mount* façade.
 export function mountMemberPicker(container: HTMLElement, config: MemberPickerConfig): Dispose {
   const el = document.createElement(MEMBER_PICKER_STAGE3_TAG) as MemberPickerElement;
   el.configuration = config;

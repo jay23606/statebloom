@@ -2,7 +2,7 @@
   "files": {
     "CONTRIBUTING.md": {
       "emDashes": 1,
-      "per1000": 0.46,
+      "per1000": 0.4,
       "patterns": 0
     },
     "README.md": {
@@ -47,12 +47,12 @@
     },
     "guides/design_system_tokens.md": {
       "emDashes": 41,
-      "per1000": 6.05,
+      "per1000": 6.03,
       "patterns": 1
     },
     "guides/one_spectrum_tutorial.md": {
       "emDashes": 28,
-      "per1000": 13.9,
+      "per1000": 13.89,
       "patterns": 0
     },
     "guides/statebloom_runtime_authoring_contract.md": {
@@ -77,7 +77,7 @@
     },
     "packages/local-first/README.md": {
       "emDashes": 5,
-      "per1000": 0.87,
+      "per1000": 0.79,
       "patterns": 0
     },
     "packages/observe/README.md": {
@@ -117,7 +117,7 @@
     },
     "packages/ui/README.md": {
       "emDashes": 2,
-      "per1000": 0.21,
+      "per1000": 0.19,
       "patterns": 1
     },
     "packages/view/DESIGN.md": {
@@ -127,7 +127,7 @@
     },
     "packages/view/README.md": {
       "emDashes": 7,
-      "per1000": 0.85,
+      "per1000": 0.83,
       "patterns": 0
     },
     "packages/vite-hmr/README.md": {
@@ -146,8 +146,8 @@
       "patterns": 0
     },
     "site/src/pages/api-reference.astro": {
-      "emDashes": 3,
-      "per1000": 6,
+      "emDashes": 0,
+      "per1000": 0,
       "patterns": 0
     },
     "site/src/pages/coming-from-angular.astro": {
@@ -191,8 +191,8 @@
       "patterns": 0
     },
     "site/src/pages/content-projection.astro": {
-      "emDashes": 28,
-      "per1000": 28.4,
+      "emDashes": 27,
+      "per1000": 27.25,
       "patterns": 0
     },
     "site/src/pages/context.astro": {
@@ -212,7 +212,7 @@
     },
     "site/src/pages/getting-started.astro": {
       "emDashes": 62,
-      "per1000": 21.68,
+      "per1000": 20.55,
       "patterns": 0
     },
     "site/src/pages/index.astro": {
@@ -227,7 +227,7 @@
     },
     "site/src/pages/overrides.astro": {
       "emDashes": 8,
-      "per1000": 10.44,
+      "per1000": 10.37,
       "patterns": 0
     },
     "site/src/pages/security.astro": {
@@ -236,8 +236,8 @@
       "patterns": 0
     },
     "site/src/pages/theming.astro": {
-      "emDashes": 5,
-      "per1000": 7,
+      "emDashes": 4,
+      "per1000": 5.35,
       "patterns": 0
     }
   }

@@ -71,7 +71,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     elements dispatch none of their own. CSS custom properties are the <code>var(--…)</code> reads
     in the element's module; colours that reach an element through utility classes are tokens from
     <code>tokens.css</code> and are not listed. Slots and parts are empty: the elements render into
-    the light DOM and have no <code>part</code> attribute.
+    the <a href="/glossary/#light-dom">light DOM</a> and have no <code>part</code> attribute.
   </p>
 
   <h2>What it deliberately does not cover</h2>
@@ -272,7 +272,7 @@ declare global {
           <code>defineView</code> definition errors (two inputs sharing a name or attribute),
           attribute values that cannot be parsed, <code>host.emit()</code> of an undeclared event,
           and, in development only, a <code>&lt;sb-…&gt;</code> element in the page that nothing
-          registered (<code>installUnregisteredElementCheck()</code>) and a signal converted to
+          registered (<code>installUnregisteredElementCheck()</code>) and a <a href="/glossary/#signal">signal</a> converted to
           text (<code>$&#123;count&#125;</code> where <code>$&#123;count()&#125;</code> was meant).
         </td>
         <td>Mistakes on code paths that never run.</td>

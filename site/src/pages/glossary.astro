@@ -1,0 +1,36 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+import { GLOSSARY, seeHref } from '../../scripts/lib/glossary.mjs';
+// Glossary: what StateBloom's own words mean, one or two sentences each and a link to the page that
+// teaches the term. The entries are GLOSSARY in site/scripts/lib/glossary.mjs; an entry's `id` is
+// the anchor other pages link (`/glossary/#<id>`), so ids are stable. site/scripts/lib/link-check.mjs
+// fails the build, naming the entry, when an entry links a page or anchor that does not exist.
+
+// An entry's text has `code` spans in backticks; escape the rest.
+const inline = (text) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll(/`([^`]+)`/g, '<code>$1</code>');
+---
+<DocsLayout
+  title="Glossary"
+  description="What StateBloom's own words mean, such as kernel, MountHost, mount*, fromObject, island, ownership profile and eject, each with the page that teaches it."
+>
+  <h1>Glossary</h1>
+
+  <p>
+    These are the words StateBloom's docs use in a sense of their own. Each entry is one or two
+    sentences and a link to the page that teaches the term. To find the export for a task instead,
+    see <a href="/how-do-i/">How do I…?</a>
+  </p>
+
+  {GLOSSARY.map((entry) => (
+    <>
+      <h2 id={entry.id} set:html={inline(entry.term)} />
+      <p set:html={inline(entry.definition)} />
+      <p>Taught in: <a href={seeHref(entry.see)} set:html={inline(entry.see.title)} />.</p>
+    </>
+  ))}
+</DocsLayout>

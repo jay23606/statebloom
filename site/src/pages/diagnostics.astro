@@ -163,7 +163,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     Each diagnostic also has a short code such as <code>SB201</code>, printed in brackets before the
     message. Codes and section ids are stable: a code is never renumbered, reused or removed, so a
     message copied from a log or an issue keeps resolving. The hundreds digit names the area, and the
-    sections below follow it: 1xx registration and hosts, 2xx signals and templates, 3xx component
+    sections below follow it: 1xx registration and hosts, 2xx <a href="/glossary/#signal">signals</a> and templates, 3xx component
     inputs and events, 4xx widgets, 5xx store data, 6xx performance gates. Each section has two
     anchors, its code (<code>#SB201</code>) and its name (<code>#bare-signal-read</code>).
   </p>
@@ -293,7 +293,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   <h3 id="mount-host-flush-loop"><span id="SB104"></span><code>MountHost</code> update loop <code class="diag-code">{codeOf('mount-host-flush-loop')}</code></h3>
 
   <p>
-    A <code>MountHost</code> renders a template into a container and drives reactive controllers. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
+    A <a href="/glossary/#mount-host"><code>MountHost</code></a> renders a template into a container and drives reactive <a href="/glossary/#controller">controllers</a>. After each update it lets controllers run their <code>hostUpdated()</code> hook, and a
     controller that requests another update there is drained in the same turn. When that drain
     still has not settled after the iteration cap, StateBloom throws a <code>MountHostFlushLoopError</code> from the
     update: there is no defined way to recover from a synchronous loop that never stops, so it fails
@@ -333,7 +333,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     disconnects symmetrically. The lint rule <code>mount-host-compose</code> (error) checks only a file
     that imports <code>MountHost</code> or <code>ReactiveController</code> from
     <code>@statebloom/view</code>; a file without either import is not checked. In such a file it reports an
-    exported <code>mount*</code> function whose body never mentions <code>MountHost</code>. A function
+    exported <a href="/glossary/#mount-star"><code>mount*</code></a> function whose body never mentions <code>MountHost</code>. A function
     that only creates a custom element with <code>document.createElement()</code>, configures it and
     appends it, with no <code>effect()</code> of its own, is not reported: the element's class owns
     its <code>MountHost</code>.
@@ -356,7 +356,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
 
   <p>
     A StateBloom signal is a callable reactive cell: <code>count()</code> reads its value (and
-    subscribes when read inside an effect or computed), and <code>count.set(v)</code> writes it. If
+    subscribes when read inside an <a href="/glossary/#effect">effect</a> or <a href="/glossary/#computed">computed</a>), and <code>count.set(v)</code> writes it. If
     you are used to React, Vue or Svelte, you may write <code>{'${count}'}</code> in an
     <code>html</code> template. That inserts the signal function, not its value, and TypeScript does not
     report it, because a template interpolation accepts almost any type.

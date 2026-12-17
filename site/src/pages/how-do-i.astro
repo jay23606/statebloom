@@ -1,0 +1,50 @@
+---
+import DocsLayout from '../layouts/DocsLayout.astro';
+import { exampleLink, exportCell, HOW_DO_I } from '../../scripts/lib/how-do-i.mjs';
+// How do I…?: the lookup from a need to a guide, an example and an export. The rows are not written
+// here: they are HOW_DO_I in site/scripts/lib/how-do-i.mjs, the same rows that
+// scripts/gen-statebloom-how-do-i.mjs stamps into the table of both StateBloom skill copies, so the
+// page and the skill cannot disagree. Edit a row there. site/scripts/lib/link-check.mjs fails the
+// build when a row links a page, anchor or file that does not exist.
+
+// A row's text has `code` spans in backticks; escape the rest.
+const inline = (text) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll(/`([^`]+)`/g, '<code>$1</code>');
+const rows = HOW_DO_I.map((row) => ({ ...row, example: exampleLink(row, (path) => path) }));
+---
+<DocsLayout
+  title="How do I…?"
+  description="Find the guide, the example and the export for a task in StateBloom, such as keeping a list's row identity, fetching data with cancellation or testing focus."
+>
+  <h1>How do I…?</h1>
+
+  <p>
+    Each row is a need StateBloom already covers. Read the guide, copy the shape of the example and
+    use the export. If a need is not here, look in the
+    <a href="/api-reference/">API Reference</a> or ask <code>npx --no statebloom-help &lt;export&gt;</code>,
+    which prints an export's signature and import path offline. The
+    <a href="/glossary/">glossary</a> says what StateBloom's own words mean.
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Need</th><th>Guide</th><th>Example</th><th>Export</th></tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr>
+            <td>{row.need}</td>
+            <td><a href={row.guide.path} set:html={inline(row.guide.title)} /></td>
+            <td><a href={row.example.url} set:html={inline(row.example.label)} /></td>
+            <td set:html={inline(exportCell(row))} />
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</DocsLayout>

@@ -23,8 +23,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p class="notice">
-    <strong>This is the React-specific view.</strong> Every concept mapped below (signal, computed,
-    effect, controller, props/properties, context, and the rest) is defined once, framework-neutrally,
+    <strong>This is the React-specific view.</strong> Every concept mapped below (<a href="/glossary/#signal">signal</a>, <a href="/glossary/#computed">computed</a>,
+    <a href="/glossary/#effect">effect</a>, <a href="/glossary/#controller">controller</a>, <a href="/glossary/#props-and-properties">props/properties</a>, context, and the rest) is defined once, framework-neutrally,
     on <a href="/concepts/">StateBloom Concepts</a>. If you want the real API and the honest edges
     without a React-shaped lens in front of them, start there instead; this page exists purely to
     translate <em>from</em> React vocabulary <em>to</em> that canonical model, the same way
@@ -286,8 +286,8 @@ defineView({
 });`}</code></pre>
 
   <p>
-    The controller name and member names are Lit's, verbatim and deliberately (ADR-0006's
-    structural-interop bet); a Lit reactive controller and a StateBloom one are the same shape.
+    The controller name and member names are Lit's, verbatim and deliberately, so a Lit reactive
+    controller and a StateBloom one are the same shape and work with either host.
   </p>
 
   <h2 id="inputs">Inputs: one <code>props</code> object → <code>props</code> + <code>properties</code></h2>
@@ -503,7 +503,7 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     <li>
       <strong>Suspense / data-fetching orchestration:</strong> there is no <code>&lt;Suspense&gt;</code>
       boundary. Async state is modeled explicitly: a signal for the pending/loaded/error state that the
-      template branches on. The kernel's optimistic overlay covers the write-side "pending" story
+      template branches on. The <a href="/glossary/#kernel">kernel</a>'s optimistic overlay covers the write-side "pending" story
       (below); read-side loading is an ordinary signal.
     </li>
     <li>
@@ -528,14 +528,16 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     the full DOM-ownership rules this implies once a StateBloom element is embedded in a React tree,
     which region React may safely rerender, and what the devtools demo does and does not prove about
     host-side rerenders, see
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#why-this-is-not-ssr-hydration">ADR-0017: Progressive custom-element ownership contract</a>,
-    the canonical source this page defers to rather than duplicating.
-    The recommended hosting model instead is <strong>zero-hydration custom-element islands</strong>:
+    <a href="/content-projection/#ownership-profiles">Choosing an ownership profile</a>. In short:
+    the nodes an element's template rendered are written only by StateBloom, so React must not patch
+    them, while setting the element's properties from React is fine
+    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#why-this-is-not-ssr-hydration">ADR-0017</a>).
+    The recommended hosting model instead is <strong>zero-hydration custom-element <a href="/glossary/#island">islands</a></strong>:
     embed a StateBloom element as a plain custom element inside a static-site host (Astro, or any
     static/SSG generator) with <em>no framework-renderer adapter</em>: no <code>client:load</code>,
     no <code>client:only</code>, no island runtime involved at all. The element upgrades itself the
     same way any custom element upgrades: its own <code>connectedCallback</code> runs against markup
-    that is already sitting in the page. There is no server render of its light DOM to reconcile
+    that is already sitting in the page. There is no server render of its <a href="/glossary/#light-dom">light DOM</a> to reconcile
     against; the host ships plain HTML with the tag in it, and the element's own module does the
     rest once it loads.
   </p>
@@ -565,11 +567,9 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
     positioning, not a gap StateBloom is racing to close. The runtime's other perf axis (first-load /
     cold-start) is already a measured claim (inline pre-theme boot, per-package vendor
     splitting, a build-hash-versioned service-worker precache; no CI check enforces a bundle-size
-    budget in this repository; see the
-    competitive positioning report
-    §4.6, "desktop-class first-load, measured"). SSR is deferred by the same ratified verdict that
-    scoped StateBloom's v0.1 to "runtime + data layer + a few headless primitives, SPA-only, no SSR"
-    (<code>oss-frontend-strategy.md</code> §5.3): for an app-shell where the whole page is already
+    budget in this repository). SSR is deferred by the same decision that
+    scoped StateBloom's v0.1 to "runtime + data layer + a few headless primitives, SPA-only, no SSR":
+    for an app-shell where the whole page is already
     client-side and first-load weight is measured rather than left to chance, SSR buys
     such an app little, so its absence is scope, not a missing capability.
   </p>
@@ -589,7 +589,7 @@ html\`<button class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' &&
 
   <p>
     The one thing with no React equivalent at all is StateBloom's <strong>kernel data layer</strong>: an
-    intent-log store giving you optimistic writes, a server reject that <em>surfaces</em> rather than
+    <a href="/glossary/#intent">intent</a>-log store giving you optimistic writes, a server reject that <em>surfaces</em> rather than
     silently reverting, and time-travel over the log. The runnable proof is a React 19 app that embeds a
     single StateBloom element whose entire state flows through that store: the React host provides none of
     it:
@@ -613,12 +613,12 @@ pnpm -C examples/react-kernel-demo dev`}</code></pre>
     This is a suite, not a claim. One shared conformance specification runs eighteen cases against
     eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
     StateBloom element: a host rerender that must not reset the element's own state, a keyed
-    replacement that is replacement rather than state loss, one-time content projection with node
+    replacement that is replacement rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a> with node
     identity kept, disconnect/reconnect cleanup, and a round-trip binding (element callback → host
     state → element input) asserted to converge inside an explicit bound, including the degenerate
     case where the host writes back the value it was just handed. Sixteen of the eighteen run on every
-    push; all eighteen run in chromium, webkit and firefox on demand. The rules they test are
-    <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">ADR-0017's one-writer rule</a>, not a per-framework retelling of it.
+    push; all eighteen run in chromium, webkit and firefox on demand. The rule they test is the same for every host: at any moment one party, the element or the host, writes a given DOM region, so a host rerender must not patch nodes the element rendered
+    (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
   </p>
 
   <div class="tablewrap">

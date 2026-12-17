@@ -73,6 +73,23 @@ fails when the index is missing from `dist/`.
 A page must give `DocsLayout` a `description`, one plain sentence; a page without one fails the
 build with a message naming it. A generated Markdown page gets it from its frontmatter.
 
+## How do I…? and the glossary
+
+Both pages render data modules, so their entries live in one place:
+
+- `scripts/lib/how-do-i.mjs` holds the rows of `/how-do-i/` (need, guide, example, export). The same rows
+  are stamped into the "What the framework handles for you" table of both StateBloom skill copies by
+  `scripts/gen-statebloom-how-do-i.mjs`, which `node scripts/check-statebloom-generated.mjs` runs: the
+  check fails when a skill copy's table differs from the rows. Edit a row in the module, then run the
+  check with `--write`.
+- `scripts/lib/glossary.mjs` holds the entries of `/glossary/`: a stable `id` (the anchor, linked as
+  `/glossary/#<id>` from a term's first use on each hand-written page), one or two sentences and the page
+  that teaches the term.
+- `scripts/lib/link-check.mjs` fails the build (`astro.config.mjs`, at the start of `astro build`) and
+  `pnpm run test:guards` (`scripts/link-check.test.mjs`) when an entry links a page or anchor that does
+  not exist, naming the entry. It resolves against the sources (`src/pages/`, and the repository for
+  example files), not `dist/`.
+
 ## Component gallery
 
 `/components/` (`src/pages/components.astro`) is the index of the component pages (see "Component

@@ -124,7 +124,7 @@ import {
   <p>
     This is <code>@statebloom/view</code>'s actual demonstration component, verbatim from
     <code>examples/devtools-demo/src/hello-counter.ts</code> — a one-file click counter with no custom-element
-    class body, no <code>mount*</code> controller, no separate configuration-setter handshake:
+    class body, no <a href="/glossary/#mount-star"><code>mount*</code></a> controller, no separate configuration-setter handshake:
   </p>
 
   <pre><code>{helloViewSource}</code></pre>
@@ -136,7 +136,7 @@ import {
       <strong><code>signal(0)</code></strong> — a push-pull reactive cell. Reading it inside a
       template subscribes that template to it; calling <code>.set(...)</code> (or
       <code>count.set(count() + 1)</code> as above) schedules a re-render of anything that read it.
-      No virtual DOM diff — the signal graph tracks exactly what depends on what.
+      No virtual DOM diff — the <a href="/glossary/#signal">signal</a> graph tracks exactly what depends on what.
     </li>
     <li>
       <strong><code>html`...`</code></strong> — the tagged-template templating primitive. It is
@@ -147,8 +147,8 @@ import {
     </li>
     <li>
       <strong><code>defineView({'{'} tag, state, template {'}'})</code></strong> — the component
-      factory. One call generates the custom-element class, its render effect, and its external
-      "props" input channel — collapsing what would otherwise be a three-piece split (element class
+      factory. One call generates the custom-element class, its render <a href="/glossary/#effect">effect</a>, and its external
+      "<a href="/glossary/#props-and-properties">props</a>" input channel — collapsing what would otherwise be a three-piece split (element class
       + controller + configuration setter) into one.
     </li>
   </ul>
@@ -230,7 +230,7 @@ import {
           <td>Child markup a consumer authors <em>between</em> your tags</td>
           <td><code>inputs.content</code> (fixed, always present)</td>
           <td>
-            light-DOM children, captured once at first connect —
+            <a href="/glossary/#light-dom">light-DOM</a> children, captured once at first connect —
             <strong>not reactive to later changes</strong>, see "Declarative content" below
           </td>
           <td>n/a</td>
@@ -298,7 +298,7 @@ defineView({
 
   <p>
     <code>BulkActionToolbarElement</code>
-    (the host app) is a real,
+    (the <a href="/glossary/#host-app">host app</a>) is a real,
     shipped example: six <code>properties</code> entries — arrays/objects (<code>labels</code>,
     <code>members</code>, <code>projects</code>, <code>selectedIds</code>) and callbacks
     (<code>onBulkUpdate</code>, <code>onClearSelection</code>), in place of a single hand-written
@@ -372,10 +372,9 @@ defineView({
     <li>
       <strong>No <code>&lt;slot&gt;</code>.</strong> <code>defineView</code> is light DOM with no
       shadow root, and a native <code>&lt;slot&gt;</code> only has projection behavior inside a
-      shadow tree — in light DOM it's inert markup. This is the same headless-light-DOM verdict
-      <code>adrs/0010-compound-parts.md</code> (ADR-0010) already made for the
-      project's compound-primitives convention ("Named slots additionally imply shadow DOM, which the
-      headless light-DOM verdict deliberately avoids"). <code>inputs.content</code> is a plain
+      shadow tree — in light DOM it's inert markup. The compound-primitives convention makes the same
+      headless-light-DOM choice ("Named slots additionally imply shadow DOM, which the headless
+      light-DOM verdict deliberately avoids"; see <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">its decision record</a>). <code>inputs.content</code> is a plain
       captured <code>DocumentFragment</code>, not a slot.
     </li>
     <li>
@@ -500,13 +499,13 @@ template: ({ rows }) => html\`
     them.
   </p>
 
-  <h2>Local view state: <code>fromObject</code> vs. the kernel</h2>
+  <h2 id="from-object">Local view state: <code>fromObject</code> vs. the kernel</h2>
 
   <p>
     A <code>state()</code> factory sometimes wants several fields that each update independently — a
     form-draft's UI flags, a filter/sort/page trio, a wizard step plus its per-step scratch value.
     Hand-rolling one <code>signal(...)</code> per field works, but it's repetitive.
-    <strong><code>fromObject(obj)</code></strong> names that shape once: it turns a plain object into
+    <strong><a href="/glossary/#from-object"><code>fromObject(obj)</code></a></strong> names that shape once: it turns a plain object into
     a bag of per-key signals, built entirely on <code>signal()</code> — no new reactive primitive,
     just the per-key bookkeeping.
   </p>
@@ -532,12 +531,12 @@ defineView({
     field-by-field. There is no <code>produce()</code>, no <code>reconcile()</code>, and no Proxy.
   </p>
 
-  <aside class="notice">
-    <strong>Reach for <code>fromObject</code> vs. reach for the kernel.</strong>
+  <aside class="notice" id="kernel">
+    <strong>Reach for <code>fromObject</code> vs. reach for the <a href="/glossary/#kernel">kernel</a>.</strong>
     <code>fromObject</code> is for <em>ephemeral, local, view-only</em> state — it never leaves the
     component instance and is never persisted. The moment data needs to be synced, durable, or
     shared across tabs/clients, it isn't a <code>fromObject</code> problem anymore: reach for
-    <code>@statebloom/local-first</code>'s projections, intent log, and optimism-as-join layer instead. This
+    <code>@statebloom/local-first</code>'s <a href="/glossary/#projection">projections</a>, <a href="/glossary/#intent">intent</a> log, and optimism-as-join layer instead. This
     is a deliberately narrow helper, not a general Solid-style <code>createStore</code>.
   </aside>
 
@@ -571,7 +570,7 @@ template: ({ active, size }) => html\`
     <code>cn</code> helper rather than pushing that dependency into the runtime.
   </p>
 
-  <h2>What about <code>mount*</code>?</h2>
+  <h2 id="mount-star">What about <code>mount*</code>?</h2>
 
   <p>
     You'll see a <code>mount*(container, …) =&gt; Dispose</code> pattern referenced in
@@ -668,7 +667,7 @@ export default defineConfig({
       maturity).
     </li>
     <li>
-      <a href="/tutorial/">Tutorial</a> — the longer <code>defineView</code> → controller → eject
+      <a href="/tutorial/">Tutorial</a> — the longer <code>defineView</code> → controller → <a href="/glossary/#eject">eject</a>
       walkthrough, porting a real feature end to end.
     </li>
   </ul>
