@@ -620,6 +620,36 @@ describe('docs-site-build-output', () => {
     });
   });
 
+  describe('focusable code blocks', () => {
+    const run = (html: string) =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), 'site/dist/a/index.html': page(html) }),
+      ]);
+
+    it('passes a page whose every <pre> has tabindex="0", whatever the attribute order', () => {
+      const html = `<pre class="astro-code" tabindex="0"><code>a</code></pre><pre tabindex=0><code>b</code></pre>`;
+      expect(run(html).status).toBe(0);
+    });
+
+    it.each([
+      ['has no tabindex', '<pre><code>a</code></pre>'],
+      ['has a tabindex that is not 0', '<pre tabindex="-1"><code>a</code></pre>'],
+      ['has data-tabindex only', '<pre data-tabindex="0"><code>a</code></pre>'],
+    ])('fails a page with a <pre> that %s', (_name, html) => {
+      const result = run(html);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: 1 <pre> element(s) without `tabindex="0"`');
+    });
+
+    it('counts every unfocusable <pre> on the page', () => {
+      const result = run(
+        '<pre><code>a</code></pre><pre tabindex="0"><code>b</code></pre><pre>c</pre>'
+      );
+      expect(result.out).toContain('a/index.html: 2 <pre> element(s)');
+    });
+  });
+
   it('fails when a security header or a CSP directive is missing or weakened', () => {
     const run = (headers: string) =>
       guard('docs-site-build-output', [

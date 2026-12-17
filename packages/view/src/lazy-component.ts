@@ -26,7 +26,7 @@
 // Design decisions and rejected alternatives: packages/view/DESIGN.md, `lazy-component.ts`, and the
 // README's "Lazy loading and code-splitting".
 import { createAbortHandle } from './abort-handle.js';
-import { readonly, signal, untrack, type ReadonlySignal } from './signals.js';
+import { batch, readonly, signal, untrack, type ReadonlySignal } from './signals.js';
 
 /** Per-{@link createLazyComponent} options. Not parameterized by `T` — unlike
  * {@link import('./async-resource.js').AsyncResourceOptions} (which this mirrors), nothing in this
@@ -136,8 +136,10 @@ export function createLazyComponent<T>(
         throw createAbortError();
       }
       untrack(() => {
-        data.set(result);
-        loading.set(false);
+        batch(() => {
+          data.set(result);
+          loading.set(false);
+        });
       });
       state = { kind: 'succeeded', value: result };
       return result;
@@ -152,8 +154,10 @@ export function createLazyComponent<T>(
       // (a real defineElement/defineView registration collision) and became a rejected promise
       // here with no special-case code, since `loader` is awaited inside this same try.
       untrack(() => {
-        error.set(caught);
-        loading.set(false);
+        batch(() => {
+          error.set(caught);
+          loading.set(false);
+        });
       });
       onError?.(caught);
       throw caught;
@@ -166,8 +170,10 @@ export function createLazyComponent<T>(
 
     const token = abortHandle.renew();
     untrack(() => {
-      loading.set(true);
-      error.set(undefined);
+      batch(() => {
+        loading.set(true);
+        error.set(undefined);
+      });
     });
     state = { kind: 'starting' };
     const attempt = runAttempt(token);
