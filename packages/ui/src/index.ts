@@ -37,6 +37,11 @@ export * from './errorState.js';
 export * from './item.js';
 export * from './pagination.js';
 export * from './progress.js';
+// Sync feedback for a local-first store: every write that did not go through, with Retry and
+// Discard (`rejectNotice`), and the one-line offline/saving/retrying state (`syncStatus`). Both take
+// plain data and callbacks, so they need no `@statebloom/local-first` import; see their file headers.
+export * from './reject-notice.js';
+export * from './sync-status.js';
 export * from './skeleton.js';
 export * from './sparkline.js';
 export * from './spinner.js';

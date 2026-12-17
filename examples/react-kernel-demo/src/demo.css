@@ -1,0 +1,3 @@
+/* The prebuilt stylesheet of @statebloom/ui: it styles the sync status line and the reject notice.
+   Loaded from index.html, so Vite resolves the package export and TypeScript never sees it. */
+@import '@statebloom/ui/styles.css';

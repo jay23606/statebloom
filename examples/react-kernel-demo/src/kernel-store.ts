@@ -1,11 +1,11 @@
 // The demo's kernel-backed store. Adopts the kernel-lite tier `createLocalStore` (in-memory intent
 // log, no sync/Postgres/worker) and injects `@statebloom/view`'s real `signal`, so
-// `title`/`done`/`rejectedLabel` are signals-reactive `computed`s: each re-runs on the next
+// `title`/`done`/`rejects` are signals-reactive `computed`s: each re-runs on the next
 // `update`/`resolve` because it reads `store.project`/`store.log` through the same backing signal.
 // The confirm/reject verdicts come from `./fake-server`, which calls the store's server-result seam
 // (`resolve`). The `Todo` entity type lives in the app (`./todo`), never in the kernel.
 import { asEntityId, type EntityId, type IntentId } from '@statebloom/core';
-import { createLocalStore, type LocalStore } from '@statebloom/local-first';
+import { createLocalStore, type IntentReject, type LocalStore } from '@statebloom/local-first';
 import { computed, signal, type Computed } from '@statebloom/view';
 import type { Todo } from './todo.js';
 
@@ -17,12 +17,21 @@ export interface KernelTodoStore {
   readonly done: Computed<boolean>;
   /** Append an optimistic edit to the todo; returns its intent id (hand to fake-server confirm/reject). */
   edit(change: Partial<Todo>): IntentId;
-  /** The audit label of the most recent surfaced reject, if any; drives the "no silent revert" notice. */
-  readonly rejectedLabel: Computed<string | undefined>;
+  /** Every write the server refused and the user has not retried or discarded yet, oldest first. */
+  readonly rejects: Computed<ReadonlyArray<IntentReject<Todo>>>;
   readonly store: LocalStore<Todo>;
   /** The reactive title; re-derives on every projection change. */
   readonly title: Computed<string>;
   readonly todo: EntityId;
+}
+
+/** The user's words for a refused change to the todo titled `title`; never the audit label. */
+export function describeRejectedChange(change: Partial<Todo>, title: string): string {
+  if (change.title !== undefined) return `Renaming "${title}" to "${change.title}" was not saved.`;
+  if (change.done !== undefined) {
+    return `Marking "${title}" as ${change.done ? 'done' : 'not done'} was not saved.`;
+  }
+  return `A change to "${title}" was not saved.`;
 }
 
 /** Build the demo store: an authoritative base todo, signals-reactive reads, and a one-line
@@ -44,12 +53,12 @@ export function createKernelTodoStore(): KernelTodoStore {
 
   const title = computed(() => store.project(todo)?.value.title ?? '(none)');
   const done = computed(() => store.project(todo)?.value.done ?? false);
-  const rejectedLabel = computed(() => store.log.rejects.at(-1)?.auditLabel);
+  const rejects = computed(() => store.log.rejects);
 
   return {
     done,
     edit: (change) => store.update(todo, change),
-    rejectedLabel,
+    rejects,
     store,
     title,
     todo,

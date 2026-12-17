@@ -1,9 +1,9 @@
 # @statebloom/ui
 
-The **installable styled component layer**, providing 33 generic styled primitives (the table under
+The **installable styled component layer**, providing 35 generic styled primitives (the table under
 "Quick start"). It is the styled counterpart to the framework-neutral **`@statebloom/view`**: the
 runtime ships the element/render/signals/forms machinery with no opinion on appearance; this package
-ships 33 generic, **domain-free** primitives that render with a real look.
+ships 35 generic, **domain-free** primitives that render with a real look.
 
 **No application-domain coupling crosses this boundary**: no i18n, no copy policy, no
 signals/experiment/notice domain type. What ships is generic; what is
@@ -79,9 +79,11 @@ Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/u
 | `item`              | template | `item`, `itemClass`                                                                                                                                               | n/a              |
 | `pagination`        | template | `pagination`, `paginationRange`                                                                                                                                   | n/a              |
 | `progress`          | template | `progress`, `progressClass`                                                                                                                                       | n/a              |
+| `reject-notice`     | template | `rejectNotice`, `rejectNoticeClass`, `rejectNoticeItemClass`                                                                                                      | n/a              |
 | `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                                                                       | n/a              |
 | `sparkline`         | template | `sparkline`                                                                                                                                                       | n/a              |
 | `spinner`           | template | `spinner`, `spinnerClass`                                                                                                                                         | n/a              |
+| `sync-status`       | template | `syncStatus`, `syncStatusClass`, `syncStatusPhase`, `syncStatusState`                                                                                             | n/a              |
 | `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass`                                                   | n/a              |
 | `menu`              | class    | `menuTriggerClass`, `contextMenuTriggerClass`, `menubarClass`, `menubarTriggerClass`, `menuContentClass`, `menuItemClass`, `menuSeparatorClass`, `menuLabelClass` | n/a              |
 | `popover`           | class    | `popoverTriggerClass`, `popoverContentClass`                                                                                                                      | n/a              |
@@ -791,6 +793,73 @@ and `description` take `string | TemplateResult`, as `emptyState`'s do: a string
 title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
 the outline needs.
 
+## `rejectNotice` and `syncStatus`: telling the user where their changes are
+
+Both take plain data and callbacks, so they work with `@statebloom/local-first` without importing
+it: its write-path coordinator, the worker store handle of `createStore` and a `createLocalStore`
+fit the `store` option as they are. Render both on every render, also when there is nothing to show:
+each renders an empty element then, which holds what the previous render listed (so only a change
+is announced) and keeps the page from moving when it fills.
+
+`rejectNotice({ rejects, store, reapply, describe?, messages?, returnFocus? })` lists every write
+that did not go through, in the order given, each with a Retry and a Discard button:
+
+- A refused write (`reason` `'refused'`, or no `reason`, as in a local store's `log.rejects`):
+  Retry calls `reapply(reject)`, which writes `reject.change` again, waits for a promise it returns,
+  then calls `store.acknowledgeReject(intentId)` and `store.flush()` when the store has one. When
+  `reapply` throws or its promise rejects, the reject stays listed. Discard calls
+  `acknowledgeReject`.
+- An unanswered write (`reason` `'unanswered'`, from `listRejects()`): Retry calls
+  `store.retryUnanswered(intentId)`, then `flush()`; Discard calls `store.discardUnanswered`.
+  `acknowledgeReject` would leave such a write in place, so it is not called. Listing an unanswered
+  write with a store that lacks either method throws.
+
+The text of each write is `describe(reject)`, in the user's terms ("Marking 'Write the docs' as done
+was not saved."), or else a generic sentence per reason. The `auditLabel` of an intent is a
+developer's name and is never shown. Every string, the button labels and the announcement included,
+can be replaced through `messages` for translation.
+
+New rejects are announced with `announce()` from `@statebloom/view`, politely and once each; the
+list itself is not a live region, so nothing is spoken twice. When the user resolves a notice and
+its item leaves the list, focus moves to the next notice (the previous one if it was the last),
+then to `returnFocus()` once the list is empty, else to the notice's own container, so the next Tab
+continues from where the notice was. Pass the control the change came from as `returnFocus`.
+Focus the user moved elsewhere while the action ran stays where it is.
+
+`syncStatus({ online, pending, retrying?, unanswered?, messages? })` is one line of text: empty when
+everything is saved, otherwise "Saving 2 changes.", "The server did not answer. Trying again.",
+"2 changes could not be sent." or "Offline. 3 changes will be sent when you are back online.". When
+several apply, the later one in that list is shown; `syncStatusPhase()` returns which. The line
+keeps its height when empty. Going offline, a retry and writes that were not sent are announced
+politely, as is the recovery from them; the routine saving and saved of each write is not.
+`syncStatusState({ online, intents, retrying?, rejects? })` derives the numbers from an intent log:
+`coordinator.snapshot().intents` with `listRetrying()` and `listRejects()`, or a local store's
+`log.intents`. `@statebloom/local-first` does not detect connectivity; `online` is the
+application's, for example `navigator.onLine` kept current by the `online` and `offline` events.
+
+```ts
+render(
+  html`${syncStatus(
+    syncStatusState({
+      online: navigator.onLine,
+      intents: coordinator.snapshot().intents,
+      retrying: coordinator.listRetrying(),
+      rejects: coordinator.listRejects(),
+    })
+  )}
+  ${rejectNotice({
+    rejects: coordinator.listRejects(),
+    store: coordinator,
+    reapply: (r) => coordinator.emit(editOf(r.entityId, r.change)),
+    describe: (r) => t('task.notSaved', { task: titleOf(r.entityId) }),
+    returnFocus: () => taskList,
+  })}`,
+  host
+);
+```
+
+`examples/react-kernel-demo` uses both over a `createLocalStore`.
+
 ## `accordion` and `resizable`: the markup the class functions expect
 
 Both modules style elements of `@statebloom/view` (`defineAccordion()`, `defineResizable()`); you
@@ -876,7 +945,7 @@ the tag. An element registered under another tag or prefix needs your own declar
 
 ## Scope: what ships, what stays
 
-**Ships (33 generic primitives):** every module in the "Components" table under "Quick start".
+**Ships (35 generic primitives):** every module in the "Components" table under "Quick start".
 Each is exported from the barrel and from a per-module subpath (`@statebloom/ui/button`, …), and an
 element registers its tag only when you call its `define*()`.
 

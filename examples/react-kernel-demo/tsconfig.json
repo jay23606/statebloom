@@ -15,6 +15,7 @@
   "references": [
     { "path": "../../packages/core" },
     { "path": "../../packages/local-first" },
+    { "path": "../../packages/ui" },
     { "path": "../../packages/view" }
   ],
   "include": ["src/**/*"]
