@@ -835,12 +835,25 @@ export abstract class FormAssociatedElement<
    * set, so `isDirty` reads the new state. */
   protected draftChanged(_draft: Draft): void {}
 
+  /** Replace the fields named in `patch`. The edit clears the errors of those fields and any
+   * form-level error; every other field keeps its error until it is edited or the form is submitted
+   * again, and the summary is recomputed from the errors that remain. A live (touched) field is
+   * re-validated, so its error clears as it is fixed or returns while it is still invalid. */
   protected updateDraft(patch: Partial<Draft>): void {
     this.draftValue = { ...this.draft, ...patch };
-    this.clearValidation();
-    // Keep live (touched) fields' errors accurate as the draft changes: clearValidation wiped them, so
-    // re-derive them; untouched fields stay clear (no nagging). No-op when nothing is touched yet.
-    this.refreshTouchedValidation();
+    const showsErrors = this.validationMessage !== '' || this.validationIssuesByField.size > 0;
+    if (showsErrors) {
+      for (const field of Object.keys(patch)) {
+        this.validationIssuesByField.delete(field);
+      }
+    }
+    // Both reconcile the controls and the summary with the remaining errors; the live pass also
+    // re-validates the touched fields first.
+    if (this.touchedFields.size > 0) {
+      this.refreshTouchedValidation();
+    } else if (showsErrors) {
+      this.applyValidityFromIssues(false);
+    }
     this.syncFormValue();
     this.draftChanged(this.draftValue);
     this.requestRender();
@@ -965,6 +978,7 @@ export abstract class FormAssociatedElement<
       this.applyValidationIssues(parsed.error.issues);
       this.internals.reportValidity();
       this.requestRender();
+      this.focusValidationFailure();
       return;
     }
 
@@ -974,9 +988,11 @@ export abstract class FormAssociatedElement<
     this.submitting = true;
     this.requestRender();
     const configuration = this.currentConfiguration;
+    let failed = false;
     try {
       await this.commitValue(parsed.data, configuration);
     } catch (error) {
+      failed = true;
       // The generic message is set first, so it stays the fallback if `commitFailed` returns no
       // issues, or throws, which rejects this handler and leaves that error visible.
       this.validationMessage = this.messages().saveFailed;
@@ -989,8 +1005,25 @@ export abstract class FormAssociatedElement<
     } finally {
       this.submitting = false;
       this.requestRender();
+      if (failed) {
+        this.focusValidationFailure();
+      }
     }
   };
+
+  /** After a failed submit, move focus to the first invalid control in document order, or to the
+   * form-level summary (`tabindex="-1"`) when no control is invalid, so a keyboard user starts from
+   * the error instead of wherever focus was left. */
+  private focusValidationFailure(): void {
+    for (const element of this.querySelectorAll<HTMLElement>('[name]')) {
+      const name = element.getAttribute('name');
+      if (name !== null && this.validationIssuesByField.has(name)) {
+        element.focus();
+        return;
+      }
+    }
+    this.querySelector<HTMLElement>(`[id="${this.validationSummaryId}"]`)?.focus();
+  }
 
   /**
    * Called with whatever a failed `commitValue` threw or rejected with (the draft is left as it was).
@@ -1001,8 +1034,8 @@ export abstract class FormAssociatedElement<
    * field marks that control `aria-invalid` and shows its `message` as that field's error; an issue
    * with an empty path shows its `message` in the form-level summary. Unlike `parseDraft` issues,
    * whose text is the generic `messages().invalid(label)`, these messages are shown verbatim, so
-   * write them for the person filling in the form. Either kind clears on the next edit, like any
-   * submit error.
+   * write them for the person filling in the form. Like any submit error, a field's error clears
+   * when that field is edited, and a form-level one at the next edit of any field.
    */
   protected commitFailed(
     _error: unknown,

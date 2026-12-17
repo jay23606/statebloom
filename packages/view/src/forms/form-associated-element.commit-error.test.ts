@@ -118,6 +118,23 @@ describe('FormAssociatedElement — commit failures', () => {
     expect(element.observed[0]).toBe(failure);
   });
 
+  it('a failed commit focuses the first field it marks invalid', async () => {
+    const element = mount(new CommitErrorProbe());
+    element.mapFailure = () => [{ message: 'Title already used in this project', path: ['title'] }];
+
+    await element.submitNow();
+
+    expect(document.activeElement).toBe(element.querySelector('input[name="title"]'));
+  });
+
+  it('a failed commit with no invalid field focuses the summary', async () => {
+    const element = mount(new CommitErrorProbe());
+
+    await element.submitNow();
+
+    expect(document.activeElement).toBe(element.querySelector('[role="alert"]'));
+  });
+
   it('an unmapped failure keeps the generic message', async () => {
     const element = mount(new CommitErrorProbe());
 

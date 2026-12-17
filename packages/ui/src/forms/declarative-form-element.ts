@@ -493,9 +493,64 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     this.currentConfiguration.onDraftChange?.(draft);
   }
 
+  /** Whether the nested native controls currently carry the in-flight marks (see
+   * {@link #syncNestedBusy}). */
+  #nestedBusy = false;
+
+  /**
+   * While a submit is in flight the form takes no input, but its controls are not natively disabled:
+   * disabling the focused control would drop focus to `<body>`, so a keyboard user who pressed Enter
+   * in a field or on Submit would be sent back to the top of the page, and still be there when a
+   * failed save asks them to fix something. Like `button({ loading })`, each control instead gets
+   * `aria-disabled="true"` and is guarded: a text control is `readonly`, a checkbox click and a
+   * select change are undone, Cancel does nothing, and a second submit is refused by `handleSubmit`.
+   * `disabled` (the configuration's, or a disabled ancestor `<fieldset>`) still disables natively.
+   *
+   * The nested `input`/`textarea` primitives get no configuration for this, so their native control
+   * is marked here, after the render that created it; the primitives bind neither attribute, so
+   * their own renders leave the marks alone.
+   */
+  protected override requestRender(): void {
+    super.requestRender();
+    this.#syncNestedBusy();
+  }
+
+  #syncNestedBusy(): void {
+    const busy = this.submitting;
+    if (!busy && !this.#nestedBusy) {
+      return;
+    }
+    this.#nestedBusy = busy;
+    for (const control of this.#nestedControls.values()) {
+      const native = control.querySelector('input, textarea');
+      if (native === null) {
+        continue;
+      }
+      native.toggleAttribute('readonly', busy);
+      if (busy) {
+        native.setAttribute('aria-disabled', 'true');
+      } else {
+        native.removeAttribute('aria-disabled');
+      }
+    }
+  }
+
+  /** Undo a checkbox toggle while a submit is in flight (see {@link requestRender}). */
+  readonly #guardBusyClick = (event: Event): void => {
+    if (this.submitting) {
+      event.preventDefault();
+    }
+  };
+
+  readonly #cancelUnlessBusy = (): void => {
+    if (!this.submitting) {
+      this.handleCancel();
+    }
+  };
+
   protected template() {
-    const disabled =
-      this.disabled || this.submitting || (this.currentConfiguration.disabled ?? false);
+    const disabled = this.disabled || (this.currentConfiguration.disabled ?? false);
+    const busy = this.submitting ? 'true' : nothing;
     return html`
       <form
         class="space-y-4 @container"
@@ -511,17 +566,19 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               ? nothing
               : html`
                   <button
+                    aria-disabled=${busy}
                     class=${`${formClasses.button} ${formClasses.buttonGhost}`}
                     data-testid=${this.currentConfiguration.testIds?.cancel ?? nothing}
                     ?disabled=${disabled}
                     type="button"
-                    @click=${this.handleCancel}
+                    @click=${this.#cancelUnlessBusy}
                   >
                     ${this.currentConfiguration.cancelLabel}
                   </button>
                 `
           }
           <button
+            aria-disabled=${busy}
             class=${`${formClasses.button} ${formClasses.buttonPrimary}`}
             data-testid=${this.currentConfiguration.testIds?.submit ?? nothing}
             ?disabled=${disabled}
@@ -691,17 +748,21 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   // `invalid` flag they are handed, which is read from that same map. `formClasses.invalid` is still
   // used by custom form elements.
   private fieldTemplate(field: DeclarativeField, disabled: boolean) {
+    // In flight: marked and guarded, never natively disabled (see `requestRender`).
+    const busy = this.submitting ? 'true' : nothing;
     const invalid = this.isFieldInvalid(field.name);
     const value = this.draft[field.name];
     if (field.kind === 'checkbox') {
       return html`
         <label class="flex items-center gap-2 ${formClasses.label}">
           <input
+            aria-disabled=${busy}
             .checked=${value === true}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
             name=${field.name}
             type="checkbox"
+            @click=${this.#guardBusyClick}
             @change=${(event: Event) =>
               this.updateDraft({
                 [field.name]: (event.currentTarget as HTMLInputElement).checked,
@@ -724,11 +785,13 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               (option) => html`
                 <label class="flex items-center gap-2 text-sm font-mono">
                   <input
+                    aria-disabled=${busy}
                     .checked=${selected.includes(option.value)}
                     data-testid=${field.testId ?? nothing}
                     name=${field.name}
                     type="checkbox"
                     value=${option.value}
+                    @click=${this.#guardBusyClick}
                     @change=${() =>
                       this.updateDraft({
                         [field.name]: selected.includes(option.value)
@@ -795,6 +858,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         <div class="space-y-2">
           ${label}
           <select
+            aria-disabled=${busy}
             aria-invalid=${invalid ? 'true' : 'false'}
             class=${`${formClasses.select} ${formClasses.userInvalid}`}
             data-testid=${field.testId ?? nothing}
@@ -802,7 +866,15 @@ export class DeclarativeFormElement extends FormAssociatedElement<
             id=${id}
             name=${field.name}
             .value=${typeof value === 'string' ? value : ''}
-            @change=${(event: Event) => this.updateDraft({ [field.name]: inputValue(event) })}
+            @change=${(event: Event) => {
+              const select = event.currentTarget as HTMLSelectElement;
+              if (this.submitting) {
+                // A select has no `readonly`: put back the value the in-flight submit is saving.
+                select.value = typeof value === 'string' ? value : '';
+                return;
+              }
+              this.updateDraft({ [field.name]: select.value });
+            }}
           >
             ${field.options.map(
               (option) => html`
@@ -826,6 +898,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       <div class="space-y-2">
         ${label}
         <input
+          aria-disabled=${busy}
           aria-invalid=${invalid ? 'true' : 'false'}
           class=${`${formClasses.input} ${formClasses.userInvalid}`}
           data-testid=${field.testId ?? nothing}
@@ -834,6 +907,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           min=${ifDefined(field.min)}
           name=${field.name}
           placeholder=${field.placeholder ?? ''}
+          ?readonly=${this.submitting}
           step=${ifDefined(field.step)}
           type="number"
           .value=${typeof value === 'string' ? value : ''}

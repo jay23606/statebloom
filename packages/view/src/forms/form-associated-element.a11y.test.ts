@@ -138,6 +138,20 @@ describe('FormAssociatedElement — multi-issue reporting', () => {
     expect(element.querySelector('[role="alert"]')).not.toBeNull();
   });
 
+  it('an edit clears only the edited field’s error; the other keeps it and the summary names it', () => {
+    const element = mountTwoField({ onSave: vi.fn() });
+    submit(element.querySelector('form')!);
+
+    typeInto(element.querySelector('input[name="a"]')!, 'x');
+
+    expect(element.testFieldErrorEntries().map((entry) => entry.field)).toEqual(['b']);
+    expect(element.querySelector('input[name="a"]')!.getAttribute('aria-invalid')).toBe('false');
+    expect(element.querySelector('input[name="b"]')!.getAttribute('aria-invalid')).toBe('true');
+    expect(element.querySelector('[role="alert"]')!.textContent!.trim()).toBe(
+      'Field B is not valid.'
+    );
+  });
+
   it('clears both fields together once the draft becomes valid and is resubmitted', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const element = mountTwoField({ onSave });

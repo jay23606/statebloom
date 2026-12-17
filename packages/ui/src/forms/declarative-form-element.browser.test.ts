@@ -27,7 +27,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const formPath = resolve(here, 'declarative-form-element.ts');
 
 // `window.calls` records what reached the page: each `submit` event of the inner form (captured on
-// the document, so it counts whether or not the form handles it), `cancel` and `commit`.
+// the document, so it counts whether or not the form handles it), `cancel` and `commit`. With
+// `window.holdCommit` set, a commit stays in flight until the test calls `window.failCommit()`, and
+// `window.commitIssues` is what `onCommitError` then returns.
 const entry = `
 import { defineDeclarativeForm } from ${JSON.stringify(formPath)};
 defineDeclarativeForm();
@@ -42,7 +44,14 @@ form.configuration = {
   ],
   initialValues: { email: '', name: '' },
   onCancel: () => window.calls.push('cancel'),
-  onCommit: () => { window.calls.push('commit'); },
+  onCommit: () => {
+    window.calls.push('commit');
+    if (!window.holdCommit) return;
+    const commit = Promise.withResolvers();
+    window.failCommit = () => commit.reject(new Error('offline'));
+    return commit.promise;
+  },
+  onCommitError: () => window.commitIssues,
   parse: (draft) =>
     String(draft.email).includes('@')
       ? { data: draft, success: true }
@@ -113,6 +122,27 @@ afterAll(() => {
   server?.close();
 });
 
+/** What has focus: a control's `name`, a button's test id, `alert` for the summary, or the tag. */
+const focused = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el === null || el === document.body) return 'body';
+    if (el.getAttribute('role') === 'alert') return 'alert';
+    return el.getAttribute('name') ?? el.dataset.testid ?? el.tagName;
+  });
+
+/** Hold the next commit in flight; when it fails, `onCommitError` returns `issues`. */
+const holdCommit = (
+  page: Page,
+  issues: readonly { message: string; path: string[] }[]
+): Promise<void> =>
+  page.evaluate((commitIssues) => {
+    Object.assign(globalThis, { commitIssues, holdCommit: true });
+  }, issues);
+
+const failCommit = (page: Page): Promise<void> =>
+  page.evaluate(() => (globalThis as unknown as { failCommit: () => void }).failCommit());
+
 const calls = (page: Page): Promise<string[]> =>
   page.evaluate(() => (globalThis as unknown as { calls: string[] }).calls);
 
@@ -178,5 +208,40 @@ describe.each(engines)('sb-declarative-form pointer and focus in %s', (_name, ty
 
     expect(await page.getAttribute('input[name="email"]', 'aria-invalid')).toBe('true');
     expect(await calls(page)).toEqual([]);
+  });
+
+  it('Enter in a field keeps focus there while the commit is in flight, which takes no typing', async () => {
+    await holdCommit(page, [{ message: 'Taken.', path: ['name'] }]);
+    await page.click('input[name="email"]');
+    await page.keyboard.type('jane@example.com');
+
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('input[name="email"][aria-disabled="true"]');
+
+    expect(await calls(page)).toEqual(['submit', 'commit']);
+    expect(await focused(page)).toBe('email');
+    await page.keyboard.type('x');
+    expect(await page.inputValue('input[name="email"]')).toBe('jane@example.com');
+
+    // The failure names `name`, so focus moves there.
+    await failCommit(page);
+    await page.waitForSelector('input[name="name"][aria-invalid="true"]');
+    expect(await focused(page)).toBe('name');
+    expect(await page.getAttribute('input[name="email"]', 'aria-disabled')).toBeNull();
+  });
+
+  it('Enter on Submit keeps focus on Submit, and a failure with no field focuses the summary', async () => {
+    await holdCommit(page, []);
+    await page.click('input[name="email"]');
+    await page.keyboard.type('jane@example.com');
+    await page.focus('[data-testid="submit"]');
+
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-testid="submit"][aria-disabled="true"]');
+
+    expect(await focused(page)).toBe('submit');
+    await failCommit(page);
+    await page.waitForSelector('[role="alert"]');
+    expect(await focused(page)).toBe('alert');
   });
 });
