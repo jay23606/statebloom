@@ -56,7 +56,11 @@ export interface ProgressOptions {
   readonly value?: number;
 }
 
-const trackBase = 'relative w-full overflow-hidden rounded-full bg-[color:var(--surface-muted)]';
+// Forced colors replace backgrounds, so the track and fill would both turn into the page colour and
+// the value would vanish. The track gets an outline (not a border, which would eat into the 4px `sm`
+// track) in `CanvasText`, and the fill is `Highlight`; a SystemColor the author names is left alone.
+const trackBase =
+  'relative w-full overflow-hidden rounded-full bg-[color:var(--surface-muted)] forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-1 forced-colors:[outline-color:CanvasText]';
 
 const trackSizes: Record<ProgressSize, string> = {
   sm: 'h-1',
@@ -64,9 +68,10 @@ const trackSizes: Record<ProgressSize, string> = {
   lg: 'h-3',
 };
 
-const determinateFill = 'h-full rounded-full bg-[color:var(--accent-strong)]';
+const determinateFill =
+  'h-full rounded-full bg-[color:var(--accent-strong)] forced-colors:bg-[Highlight]';
 const indeterminateFill =
-  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none';
+  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none forced-colors:bg-[Highlight]';
 
 const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
 

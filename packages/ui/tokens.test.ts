@@ -80,6 +80,12 @@ describe.each(['light', ...THEMES.map(({ name }) => name)])('%s theme: tone ladd
     expect(contrastRatio(colour(`${tone}-strong`), surface)).toBeGreaterThanOrEqual(3);
   });
 
+  // SC 1.4.11: `border-control` is the boundary of an input, a slider thumb and the OFF switch track
+  // (which is filled with it), so it must reach 3:1 on the page and on a surface in every theme.
+  it.each(['app-bg', 'surface'])('the control border reaches 3:1 on %s', (name) => {
+    expect(contrastRatio(colour('border-control'), colour(name))).toBeGreaterThanOrEqual(3);
+  });
+
   // SC 1.4.11: the ring is var(--accent-strong), so this is the shipped accent against each surface.
   it.each(FOCUS_RING_SURFACES)('the focus ring reaches 3:1 on %s', (name) => {
     expect(contrastRatio(colour('focus-ring'), colour(name))).toBeGreaterThanOrEqual(3);
