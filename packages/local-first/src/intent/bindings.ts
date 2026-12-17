@@ -32,6 +32,8 @@ import {
   type SyncBaseEntry,
 } from './machine.js';
 import {
+  collectConfirmedCreates,
+  confirmedCreateEntities,
   createWritePathCoordinator,
   removeSyncedRows,
   type IntentSubmitPort,
@@ -268,6 +270,14 @@ export function createDispatchingSubmitPort<V extends object>(
 }
 
 export interface SyncBackSinkOptions {
+  /**
+   * The audit label of the overlaid table's create intents; match
+   * `EntityOverlayDescriptor.createAuditLabel`. A completed snapshot (`snapshot-end`) collects only
+   * confirmed creates that carry it. Absent: it collects any confirmed create of the coordinator,
+   * unless the coordinator also serves another overlaid table through a sync-back sink, when it
+   * collects nothing and warns, since it cannot tell that table's creates apart.
+   */
+  createAuditLabel?: string;
   /** The overlaid table's entity key column; match `EntityOverlayDescriptor.idColumn`. Default `'id'`. */
   idColumn?: string;
   /** The store table whose authoritative upserts drive the overlay handoff. */
@@ -291,6 +301,21 @@ function syncableRow(
   return { revision, row: change.row };
 }
 
+/** The overlaid tables each coordinator serves through a sync-back sink, by coordinator. */
+const servedTables = new WeakMap<object, Set<string>>();
+
+/** A snapshot of the overlaid table that a `reset` started and no `snapshot-end` has closed yet. */
+interface SnapshotTracking {
+  /** The entities the snapshot has delivered so far. */
+  readonly delivered: Set<EntityId>;
+  /**
+   * The entities whose create was confirmed when the `reset` arrived: the creates the completed
+   * snapshot may collect. Undefined when the coordinator serves other overlaid tables and the sink
+   * has no `createAuditLabel` to tell their creates apart.
+   */
+  readonly eligible: ReadonlySet<EntityId> | undefined;
+}
+
 /**
  * Wrap a store SyncSink so authoritative rows of the overlaid table also drive the coordinator's
  * `applySyncBatch`: reconcile the overlay base to every upsert's synced value/revision in one call
@@ -302,14 +327,25 @@ function syncableRow(
  * confirmed create whose row the feed never delivers would otherwise overlay a row the server does
  * not have); an upsert earlier in the batch than the entity's delete is not adopted, one after it
  * is. A `reset` drops every base row and collects no intent: the snapshot after it may continue in
- * later batches, so an entity missing from this one may still arrive. Other tables pass straight
- * through. The overlaid table is the caller's to name (`overlayTable`).
+ * later batches, so an entity missing from this one may still arrive. The sink records the
+ * entities the snapshot delivers, and its `snapshot-end` collects the confirmed intents of every
+ * entity whose create was confirmed before the `reset` arrived and that the snapshot did not
+ * deliver, as a delete would. The record is in memory: after a reload, or a second `reset`, only a
+ * snapshot that a `reset` since then started is judged (see `RowChange`). Other tables pass
+ * straight through. The overlaid table is the caller's to name (`overlayTable`).
+ *
+ * The confirmed creates of the entities a batch leaves deleted, or that a snapshot it completes
+ * did not deliver, are collected in memory and from `intents` before `base` writes the batch, so a
+ * crash after `base` has written it cannot leave such a create showing a row the server does not
+ * have; the entities' other confirmed intents go with the rest of the batch, after `base`.
  *
  * `base` writes the table the SQL overlay reads; `createBaseTableSink` is a `base` that applies the
  * coordinator's revision, delete and reset rules to that table. `base` runs first, and the
- * coordinator only once it has resolved. If `base` throws, the coordinator is not called and
- * `applyChanges` rejects; `createBaseTableSink` writes a batch in one transaction, so both bases
- * are then as they were. Over `createBaseTableSink`, which refuses a batch the coordinator would
+ * coordinator adopts the batch only once it has resolved. If `base` throws, the coordinator does
+ * not adopt it and `applyChanges` rejects; `createBaseTableSink` writes a batch in one
+ * transaction, so both bases are then as they were. Only the confirmed creates collected before
+ * `base` ran are gone: the batch has shown that their rows are not on the server. Over
+ * `createBaseTableSink`, which refuses a batch the coordinator would
  * throw on, the coordinator step can fail only in removing the intents it collected from
  * `intents`: its base has adopted the batch by then, so the two bases agree, and `applyChanges`
  * rejects. Those rows stay in `intents` until a batch collects them again after the next boot has
@@ -328,46 +364,119 @@ export function createSyncBackSink<V extends object>(
   const overlayTable = options.overlayTable;
   const idColumn = options.idColumn ?? 'id';
   const revisionColumn = options.revisionColumn ?? 'revision';
+  const createAuditLabel = options.createAuditLabel;
+  let served = servedTables.get(coordinator);
+  if (served === undefined) {
+    served = new Set();
+    servedTables.set(coordinator, served);
+  }
+  served.add(overlayTable);
+  const tables = served;
+  let snapshot: SnapshotTracking | undefined;
+
+  // Read when a `reset` arrives, by which time the application has built all its sinks.
+  function startSnapshot(): SnapshotTracking {
+    const scoped = createAuditLabel !== undefined || tables.size === 1;
+    return {
+      delivered: new Set(),
+      eligible: scoped ? confirmedCreateEntities(coordinator, createAuditLabel) : undefined,
+    };
+  }
+
+  // The eligible creates a completed snapshot did not deliver.
+  function omittedBy(completed: SnapshotTracking): ReadonlyArray<EntityId> {
+    if (completed.eligible === undefined) {
+      console.warn(
+        `[sync-back] a snapshot of "${overlayTable}" ended, but its coordinator also serves ${[...tables].filter((name) => name !== overlayTable).join(', ')}; set createAuditLabel so a snapshot collects the confirmed creates it omits`
+      );
+      return [];
+    }
+    const { delivered } = completed;
+    return [...completed.eligible].filter((id) => !delivered.has(id));
+  }
+
   return {
     async applyChanges(table, changes) {
+      if (table !== overlayTable) {
+        await base.applyChanges(table, changes);
+        return;
+      }
+      // Read the batch in order: the snapshot it continues or starts, the entities it leaves
+      // deleted, and those a snapshot it completes did not deliver. A `reset` empties the table,
+      // so what came before it in the batch no longer counts.
+      let tracking = snapshot;
+      const deleted = new Set<EntityId>();
+      const omitted = new Set<EntityId>();
+      for (const change of changes) {
+        switch (change.op) {
+          case 'reset':
+            tracking = startSnapshot();
+            deleted.clear();
+            omitted.clear();
+            break;
+          case 'snapshot-end':
+            if (tracking !== undefined) for (const id of omittedBy(tracking)) omitted.add(id);
+            tracking = undefined;
+            break;
+          case 'upsert': {
+            const id = change.row[idColumn];
+            if (typeof id !== 'string') break;
+            tracking?.delivered.add(id as EntityId);
+            deleted.delete(id as EntityId);
+            omitted.delete(id as EntityId);
+            break;
+          }
+          case 'delete': {
+            const id = change.key[idColumn];
+            if (typeof id !== 'string') break;
+            tracking?.delivered.delete(id as EntityId);
+            deleted.add(id as EntityId);
+            break;
+          }
+        }
+      }
+      const gone = omitted.size === 0 ? deleted : new Set([...deleted, ...omitted]);
+      if (gone.size > 0) await collectConfirmedCreates(coordinator, gone);
       // Write the authoritative base row to PGlite first, then GC the confirmed intent. The overlay
       // (intent log) and the base row are two separate PGlite writes a projection re-query can
       // interleave: GC first would open a window with neither overlay nor base, and the row would
       // flicker to empty. Base-first guarantees the projection always sees base or overlay across
-      // the handoff, preserving I1/I5 (no flicker).
+      // the handoff, preserving I1/I5 (no flicker). The entities whose creates were collected above
+      // have no row once this write lands.
       await base.applyChanges(table, changes);
-      if (table === overlayTable) {
-        // A `reset` empties the store table, so rows before the last one are gone and the
-        // coordinator base drops them too; only what follows it is adopted.
-        const lastReset = changes.findLastIndex((change) => change.op === 'reset');
-        if (lastReset >= 0) removeSyncedRows(coordinator);
-        let unusable = 0;
-        const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
-          if (index < lastReset) return [];
-          if (change.op === 'delete') {
-            const id = change.key[idColumn];
-            return typeof id === 'string' ? [{ entityId: id as EntityId, deleted: true }] : [];
-          }
-          const synced = syncableRow(change, idColumn, revisionColumn);
-          if (synced === undefined) {
-            if (change.op === 'upsert') unusable += 1;
-            return [];
-          }
-          return [
-            {
-              entityId: synced.row[idColumn] as EntityId,
-              value: synced.row as unknown as V,
-              revision: synced.revision,
-            },
-          ];
-        });
-        if (unusable > 0) {
-          console.warn(
-            `[sync-back] ${unusable} upsert(s) for "${overlayTable}" lack a string "${idColumn}" or numeric "${revisionColumn}" and were not handed to the overlay; set idColumn/revisionColumn to match the table`
-          );
+      snapshot = tracking;
+      // A `reset` empties the store table, so rows before the last one are gone and the
+      // coordinator base drops them too; only what follows it is adopted.
+      const lastReset = changes.findLastIndex((change) => change.op === 'reset');
+      if (lastReset >= 0) removeSyncedRows(coordinator);
+      let unusable = 0;
+      const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
+        if (index < lastReset || change.op === 'reset' || change.op === 'snapshot-end') return [];
+        if (change.op === 'delete') {
+          const id = change.key[idColumn];
+          return typeof id === 'string' ? [{ entityId: id as EntityId, deleted: true }] : [];
         }
-        await coordinator.applySyncBatch(entries);
+        const synced = syncableRow(change, idColumn, revisionColumn);
+        if (synced === undefined) {
+          unusable += 1;
+          return [];
+        }
+        return [
+          {
+            entityId: synced.row[idColumn] as EntityId,
+            value: synced.row as unknown as V,
+            revision: synced.revision,
+          },
+        ];
+      });
+      // An entity a completed snapshot omitted is gone from the server's feed, as if deleted.
+      for (const entityId of omitted) entries.push({ entityId, deleted: true });
+      if (unusable > 0) {
+        console.warn(
+          `[sync-back] ${unusable} upsert(s) for "${overlayTable}" lack a string "${idColumn}" or numeric "${revisionColumn}" and were not handed to the overlay; set idColumn/revisionColumn to match the table`
+        );
       }
+      await coordinator.applySyncBatch(entries);
     },
   };
 }
@@ -377,6 +486,8 @@ export function createSyncBackSink<V extends object>(
  * `overlayTable` is required here: a list of N entities has no sensible "default" table. */
 export interface SyncBackSinkEntry<V extends object> {
   coordinator: Pick<WritePathCoordinator<V>, 'applySyncBatch'>;
+  /** Audit label of this table's create intents; see `SyncBackSinkOptions.createAuditLabel`. */
+  createAuditLabel?: string;
   /** Entity key column of this table; default `'id'`. */
   idColumn?: string;
   overlayTable: string;
@@ -406,6 +517,7 @@ export function createSyncBackSinks<V extends object>(
     (sink, entry) =>
       createSyncBackSink(sink, entry.coordinator, {
         overlayTable: entry.overlayTable,
+        ...(entry.createAuditLabel !== undefined && { createAuditLabel: entry.createAuditLabel }),
         ...(entry.idColumn !== undefined && { idColumn: entry.idColumn }),
         ...(entry.revisionColumn !== undefined && { revisionColumn: entry.revisionColumn }),
       }),

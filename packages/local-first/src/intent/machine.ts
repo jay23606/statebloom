@@ -137,7 +137,7 @@ function assertStoredRevision(entityId: EntityId, revision: number): void {
  * (revisions start at {@link FIRST_STORED_REVISION}), so an intent at this revision is a create,
  * e.g. a `task.create` POST.
  */
-const BASELESS_REVISION = 0;
+export const BASELESS_REVISION = 0;
 
 /**
  * The revision `project` reports for an entity with no synced base: the revision its create

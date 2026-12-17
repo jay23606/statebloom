@@ -345,15 +345,37 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   server has not answered (`queued`, `pending`) stay and are decided by its answer
   (`intent/bindings.test.ts`, "collects a confirmed create whose row never synced, in memory and
   durably"; `examples/reference-consumer`, "stops showing the row, in the overlay, in the log and
-  after a reload").
+  after a reload"). A `delete` that arrives while the entity still has writes the server has not
+  answered is remembered in memory until a row for the entity arrives or none of those writes is
+  left: a write the server then confirms is collected at the end of that flush
+  (`intent/bindings.test.ts`, suite "a delete that arrives while the create is unanswered").
+- A `reset` starts a snapshot of the table that may span several batches, and the feed ends it
+  with a `snapshot-end` change after the snapshot's last row (`RowChange` in
+  `sync/sync-source.ts`). `createSyncBackSink` records the entities the snapshot delivers. At
+  `snapshot-end` it collects, from the log and from `intents`, the `confirmed` intents of every
+  entity whose create was confirmed before the `reset` arrived and that the snapshot did not
+  deliver. A create confirmed while the snapshot arrives is kept, since its row may come after the
+  snapshot; a batch before the marker collects nothing. The record is in memory: a reload during
+  a snapshot, or a second `reset` before the marker, restarts it, and a marker with no `reset`
+  since the sink was created collects nothing. A feed that never sends `snapshot-end` gets no
+  collection at a `reset` (`intent/bindings.test.ts`, suite "createSyncBackSink and the end of a
+  snapshot"; `examples/reference-consumer`, "stops showing the row at snapshot-end, in the
+  overlay, in the log and after a reload"). When one coordinator serves several overlaid tables,
+  pass each sink's `createAuditLabel` so a snapshot collects only its own table's creates; without
+  it such a sink collects nothing at `snapshot-end` and warns.
 - `createSyncBackSink` writes a batch through its base sink first and hands it to the coordinator
-  once that has resolved. A base sink that throws leaves the coordinator untouched; with
-  `createBaseTableSink` the table is then unchanged too ("a batch the table refuses reaches neither
-  base"). Over `createBaseTableSink` the coordinator step can then fail only in removing the
-  intents it collected from `intents`: the coordinator's base already holds the batch, so it agrees
-  with the table, and `applyChanges` rejects. Those rows stay in `intents` until the next boot
-  loads them and a later batch for their entity collects them; until then a confirmed create among
-  them still shows in the SQL overlay. Delivering a batch again does not change the table.
+  once that has resolved. The exception is the `confirmed` creates of the entities the batch leaves
+  deleted or that a snapshot it completes did not deliver: they are removed from the log and from
+  `intents` before the base sink runs, so a crash after the base sink has written the batch cannot
+  leave such a create showing after the next boot (`intent/bindings.test.ts`, "leaves no confirmed
+  create for the next boot when the process dies after the base table wrote a delete"). A base
+  sink that throws leaves the coordinator otherwise untouched; with `createBaseTableSink` the table
+  is then unchanged too ("a batch the table refuses reaches neither base"). Over
+  `createBaseTableSink` the coordinator step can then fail only in removing the intents it
+  collected from `intents`: the coordinator's base already holds the batch, so it agrees with the
+  table, and `applyChanges` rejects. Those rows stay in `intents` until the next boot loads them
+  and a later batch for their entity collects them; none of them shows in the SQL overlay.
+  Delivering a batch again does not change the table.
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
   `idColumn` and `revisionColumn` (defaults `'id'` and `'revision'`). Pass the same names as the
   table's `EntityOverlayDescriptor`, one pair per `SyncBackSinkEntry`; an upsert without a string
@@ -371,8 +393,11 @@ The package ships no server, no wire format and no transport. The application su
   `serverRevision` is proven to be the revision this write produced. `createHttpIntentSubmitPort`
   and `toServerResult` (`intent/bindings.ts`) map HTTP statuses onto those results for a REST-style
   server; the table is pinned by `intent/bindings.test.ts` (`toServerResult`).
-- A `SyncSource` (`sync/sync-source.ts`), which streams `upsert`, `delete` and `reset` row changes
-  into the store. Any feed that satisfies the interface works.
+- A `SyncSource` (`sync/sync-source.ts`), which streams `upsert`, `delete`, `reset` and
+  `snapshot-end` row changes into the store. Any feed that satisfies the interface works. After a
+  `reset`, the adapter sends the snapshot's rows, then one `snapshot-end`, then the changes made
+  since the snapshot was taken. It sends the `reset` once the server has fixed what the snapshot
+  holds. Without `snapshot-end`, a `reset` collects no intent.
 - A server that keeps a per-row revision starting at 1, rejects a write whose expected revision is
   stale, and reports the revision a write produced. Revision 0 means "no row yet" and marks a create,
   so a base row or synced row at revision 0 is refused (`createLog`, `syncBase`, `createLocalStore`),
@@ -568,11 +593,16 @@ feed.close();
   `intent_id`.
 - No server is provided, so there is no reference implementation of the revision check in this
   package.
-- A `reset` collects no intent. The feed does not mark where the snapshot after a reset ends, so a
-  row missing from the batch that carries the reset may still arrive in a later one. A confirmed
-  create whose row a snapshot omits, with no `delete` for it, keeps showing until its workspace is
-  evicted or the store wiped; so does one whose `delete` arrived while the create was still in
-  flight.
+- A confirmed create whose row a snapshot omits is collected only when the feed sends
+  `snapshot-end` and the snapshot started after the sink was created. Without the marker, or after
+  a reload during the snapshot, it keeps showing until a `delete` for it arrives, its workspace is
+  evicted or the store is wiped. A create the server confirmed just before the `reset` arrived but
+  wrote after the snapshot was taken is collected at the marker and shows again when its row
+  arrives.
+- A `delete` that arrived while the create was unanswered is remembered in memory only: after a
+  reload before the server's answer, the confirmed create keeps showing as above. Boot does not
+  collect a confirmed create whose row the base table lacks, since that is also the state of a
+  create whose row has not synced yet.
 
 ## What this package does _not_ do
 

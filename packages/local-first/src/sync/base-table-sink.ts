@@ -89,6 +89,8 @@ async function applyChange(
     case 'reset':
       await tx.query(statements.clear);
       return;
+    case 'snapshot-end':
+      return;
   }
 }
 
@@ -102,7 +104,8 @@ async function applyChange(
  *   row delivered again and is written again, which leaves the table as it was; the coordinator
  *   also replaces its base row on an equal revision, so the two bases hold the same value.
  * - `delete` removes the row with the change's key, whatever its revision.
- * - `reset` empties the table; the rows after it in the batch are the new snapshot.
+ * - `reset` empties the table; the rows after it are the new snapshot.
+ * - `snapshot-end` writes nothing: the table already holds the snapshot's rows.
  *
  * An upsert whose revision is not a number of at least 1 throws, so nothing of its batch is
  * written. A batch for a table not listed throws, so the feed's rows are never dropped unseen.

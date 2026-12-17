@@ -400,6 +400,56 @@ describe('reference consumer: an acknowledged create the feed deletes before del
   });
 });
 
+describe('reference consumer: an acknowledged create a completed snapshot omits', () => {
+  let engine: PgliteEngine | undefined;
+  afterEach(async () => {
+    await engine?.close();
+    engine = undefined;
+  });
+
+  it('stops showing the row at snapshot-end, in the overlay, in the log and after a reload', async () => {
+    engine = await openEngine({ dataDir: 'memory://' });
+    const store: PgliteEngine = { ...engine, close: async () => {} };
+    const server = createFakeBookmarkServer();
+    const boot = () =>
+      createReferenceConsumer({ engine: store, send: server.send, userId: USER, workspaceId: WS });
+    const app = await boot();
+    await app.coordinator.emit(
+      createBookmarkIntent({
+        id: asIntentId('aaaaaaaa-0000-0000-0000-000000000001'),
+        bookmarkId: asEntityId(B1),
+        workspaceId: WS,
+        folderId: FOLDER,
+        title: 'Moved away',
+        url: 'https://example.test/moved',
+        sortOrder: 0,
+        ts: 1,
+      })
+    );
+    await app.coordinator.flush();
+    const query = { workspaceId: WS, folderId: FOLDER };
+    const shownIds = async (consumer: ReferenceConsumer) =>
+      (await consumer.queryBookmarks(query)).rows.map((row) => row.id).sort();
+
+    // The snapshot spans two batches; the first does not settle whether the row is in it.
+    await app.deliverBookmarkChanges([
+      { op: 'reset' },
+      { op: 'upsert', row: bookmarkRow(B2, 1, 'Second') },
+    ]);
+    expect(await shownIds(app)).toEqual([B1, B2]);
+    await app.deliverBookmarkChanges([
+      { op: 'upsert', row: bookmarkRow(B3, 1, 'Third') },
+      { op: 'snapshot-end' },
+    ]);
+
+    expect(await shownIds(app)).toEqual([B2, B3]);
+    expect(app.coordinator.snapshot().intents).toEqual([]);
+    const reloaded = await boot();
+    expect(reloaded.coordinator.snapshot().intents).toEqual([]);
+    expect(await shownIds(reloaded)).toEqual([B2, B3]);
+  });
+});
+
 describe('reference consumer: the synced table follows the feed', () => {
   it('a row delivered late at an older revision does not regress the table', async () => {
     const { app, server } = await boot();
