@@ -8,6 +8,10 @@
 //   - A `persistent: true` toast never starts an auto-dismiss timer (`toaster-element.ts`'s
 //     `startTimer`); it stays until the user dismisses it or the emitter calls
 //     {@link toast.retract} with the id `emit()` returned. `persistent` defaults to off.
+//   - An `error` toast and a toast with an `action` also have no timer unless the call sets an
+//     explicit `duration`: a user needs time to read an error or reach an action, and the toaster's
+//     F6 key (see `toaster-element.ts`) reaches the stack from anywhere on the page. They keep their
+//     ordinary role-based announcement; only `persistent` reroutes speech.
 //   - `toast.critical(message, options?)` is sugar for
 //     `toast.error(message, { ...options, persistent: true })`, a named entry point so persistence
 //     is a deliberate choice. Use it only when the failure also has, or should have, a durable
@@ -33,8 +37,10 @@ export interface ToastAction {
 /** Optional per-toast overrides. Every field is optional. */
 export interface ToastOptions {
   readonly action?: ToastAction;
-  /** Auto-dismiss delay in ms. Defaults to the toaster's own constant when omitted. Ignored when
-   * `persistent` is true (a persistent toast never starts an auto-dismiss timer at all). */
+  /** Auto-dismiss delay in ms. When omitted, a success toast without an action expires after the
+   * toaster's own default (5 seconds), while an `error` toast and a toast with an `action` stay until
+   * dismissed; an explicit `duration` applies to every kind. Ignored when `persistent` is true (a
+   * persistent toast never starts an auto-dismiss timer at all). */
   readonly duration?: number;
   /**
    * When true, the toast never auto-dismisses: no timer is ever started for it (not "a very long

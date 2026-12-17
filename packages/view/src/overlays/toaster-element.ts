@@ -9,6 +9,19 @@
 //     its children's announcements.
 //   - Every toast has a keyboard-focusable dismiss button, so notices never trap or need a pointer.
 //
+// Keyboard (WCAG 2.1.1, 2.2.1, 2.4.3):
+//   - F6 moves focus to the newest toast's first button while at least one toast is shown, and
+//     remembers where focus was. F6 again, or Escape inside the stack, puts focus back there. Focus
+//     that enters the stack some other way (Tab) records the element it came from the same way.
+//   - A toast with an action and every `error` toast stay until dismissed (no timer), unless the
+//     toast has an explicit `duration`; `persistent` is the same without the timer and additionally
+//     reroutes speech (below). A success toast without an action still expires after
+//     `AUTO_DISMISS_MS`.
+//   - Dismissing or actioning a toast that holds focus moves focus to the next visible toast's first
+//     button, else back to the remembered element, else to the `main` landmark, else leaves it on
+//     `<body>`. Hosted in a modal dialog, focus never leaves the dialog: an element outside it is not
+//     a target, and the dialog itself is the fallback.
+//
 // Modal dialogs. While a modal `<dialog>` opened by `OverlayElement` is open, everything outside it
 // is inert and (Chromium, VoiceOver) outside the accessibility tree, so the toaster moves into the
 // topmost open modal dialog (`open-modals.ts`) and back to its original position once none is open:
@@ -16,8 +29,8 @@
 //     keeps running as it was (no restart, no extension) and no toast is dropped or shown twice.
 //     Hover and focus holds carry over, except that a DOM move drops focus from the moved subtree, so
 //     a toast that held focus resumes as if focus had left it.
-//   - It never calls `focus()`: the overlay places focus before the stack moves in, and restores it
-//     after the stack moves out.
+//   - A relocation never calls `focus()`: the overlay places focus before the stack moves in, and
+//     restores it after the stack moves out. The remembered focus origin is dropped by a move.
 //   - While hosted, the stack is a `popover="manual"` shown in the top layer, so it is laid out
 //     against the viewport whatever the dialog's `transform` (a drawer's slide) or `overflow`.
 //     Without the Popover API it stays a fixed element inside the dialog (ADR-0011 ledger row
@@ -56,8 +69,16 @@ import { togglePlatformPopover } from './popover-visibility.js';
 // Scoped to persistent toasts only (see the file header); `toast.ts` itself stays import-free.
 import { announce } from '../announcer.js';
 
-/** Auto-dismiss delay for a toast. */
+/** Auto-dismiss delay for a success toast without an action or an explicit duration. */
 const AUTO_DISMISS_MS = 5000;
+
+/** Whether a toast has no auto-dismiss timer: a `persistent` one, or, without an explicit
+ * `duration`, an `error` toast or one with an action (a user needs time to read and reach those). */
+function staysUntilDismissed(toast: ToastMessage): boolean {
+  if (toast.persistent) return true;
+  if (toast.duration !== undefined) return false;
+  return toast.type === 'error' || toast.action !== undefined;
+}
 
 // Inline declarations on the hosted stack that undo the UA `[popover]` rule (`inset: 0`,
 // `margin: auto`, a border and padding, `overflow: auto`, `Canvas` colors), so its classes lay it
@@ -118,6 +139,12 @@ export class ToasterElement extends HTMLElementBase {
   /** Set while {@link relocate} moves this element, so the callbacks the move runs leave its state
    * alone. */
   private relocating = false;
+  /** The element that held focus before it entered the stack (`null`: none, or it was `<body>`). */
+  private origin: HTMLElement | null = null;
+  /** Set while this element moves focus itself, so `handleFocusIn` keeps {@link origin}. */
+  private movingFocus = false;
+  /** Whether the document-level F6 listener is attached (it is while a toast is visible). */
+  private listeningForShortcut = false;
 
   public connectedCallback(): void {
     if (this.relocating) return;
@@ -171,6 +198,8 @@ export class ToasterElement extends HTMLElementBase {
     for (const toast of this.toasts) {
       if (!toast.persistent) this.activated.delete(toast.id);
     }
+    this.origin = null;
+    this.setShortcut(false);
     // `host` is `null` on every path here, so this drops a top-layer promotion: a stack reconnected
     // with no modal open would otherwise stay hidden as an unopened popover.
     this.syncTopLayer();
@@ -197,6 +226,7 @@ export class ToasterElement extends HTMLElementBase {
   /** Moves the toaster without the disconnect/connect work a move runs (see the file header). */
   private relocate(parent: ParentNode, before: ChildNode | null): void {
     const focusWasInside = this.contains(document.activeElement);
+    this.origin = null;
     this.relocating = true;
     parent.insertBefore(this, before);
     this.relocating = false;
@@ -239,14 +269,14 @@ export class ToasterElement extends HTMLElementBase {
    * The toasts currently rendered, in queue order. Normally only the front. A persistent front never
    * expires, so under strict FIFO it would starve every later toast of both visibility and
    * announcement: while one heads the queue, the first queued transient toast is shown alongside it,
-   * at most one persistent + one transient. A persistent toast queued behind a transient one still
-   * waits its turn.
+   * at most one that stays until dismissed + one transient. A toast that stays until dismissed and is
+   * queued behind a transient one still waits its turn.
    */
   private visibleToasts(): readonly ToastMessage[] {
     const front = this.toasts[0];
     if (!front) return [];
-    if (!front.persistent) return [front];
-    const transient = this.toasts.find((toast) => !toast.persistent);
+    if (!staysUntilDismissed(front)) return [front];
+    const transient = this.toasts.find((toast) => !staysUntilDismissed(toast));
     return transient ? [front, transient] : [front];
   }
 
@@ -276,12 +306,15 @@ export class ToasterElement extends HTMLElementBase {
       // instead of its role's implicit live announcement (the role stays, for type semantics); see
       // this file's header.
       announce(toast.message, { politeness: 'assertive' });
-    } else {
+    } else if (!staysUntilDismissed(toast)) {
       this.startTimer(toast);
     }
   };
 
   private readonly dismiss = (id: number): void => {
+    // Where focus must go afterwards, decided before the toast leaves: only a dismissal of the toast
+    // that holds focus moves it (a timer expiring on another toast leaves focus alone).
+    const heldAt = this.visibleIndexHoldingFocus(id);
     this.toasts = this.toasts.filter((toast) => toast.id !== id);
     this.clearTimer(id);
     this.activated.delete(id);
@@ -291,7 +324,106 @@ export class ToasterElement extends HTMLElementBase {
     // was originally queued.
     this.syncVisible();
     this.requestRender();
+    if (heldAt !== -1) this.settleFocus(heldAt);
   };
+
+  /** The index in {@link visibleToasts} of toast `id` when focus is inside it, else -1. */
+  private visibleIndexHoldingFocus(id: number): number {
+    const active = document.activeElement;
+    if (active === null || !this.contains(active)) return -1;
+    if (active.closest('[data-toast-id]')?.getAttribute('data-toast-id') !== String(id)) return -1;
+    return this.visibleToasts().findIndex((toast) => toast.id === id);
+  }
+
+  /** After the toast at visible position `index` held focus and left: the toast now at (else before)
+   * that position, else where focus was before the stack was entered. */
+  private settleFocus(index: number): void {
+    const visible = this.visibleToasts();
+    const next = visible[Math.min(index, visible.length - 1)];
+    const button = next ? this.firstButtonOf(next.id) : null;
+    if (button) this.moveFocus(button);
+    else this.restoreFocus();
+  }
+
+  private firstButtonOf(id: number): HTMLElement | null {
+    return this.querySelector<HTMLElement>(`[data-toast-id="${id}"] button`);
+  }
+
+  private moveFocus(target: HTMLElement, options?: FocusOptions): void {
+    this.movingFocus = true;
+    try {
+      target.focus(options);
+    } finally {
+      this.movingFocus = false;
+    }
+  }
+
+  /** Whether focus is now on an element outside this toaster (not `<body>`, not a toast). */
+  private focusIsOutside(): boolean {
+    const active = document.activeElement;
+    return active !== null && active !== document.body && !this.contains(active);
+  }
+
+  /** Puts focus back where it was before the stack was entered; when that is gone, not reachable
+   * (outside the modal hosting the stack) or refuses focus, on the hosting dialog, else the `main`
+   * landmark, else leaves it on `<body>`. */
+  private restoreFocus(): void {
+    const origin = this.origin;
+    this.origin = null;
+    const host = this.host;
+    if (
+      origin !== null &&
+      origin.isConnected &&
+      !this.contains(origin) &&
+      (host === null || host.contains(origin))
+    ) {
+      this.moveFocus(origin);
+      if (this.focusIsOutside()) return;
+    }
+    const fallback = host ?? document.querySelector<HTMLElement>('main, [role="main"]');
+    if (fallback === null) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    if (!fallback.hasAttribute('tabindex')) {
+      fallback.setAttribute('tabindex', '-1');
+      fallback.addEventListener('blur', () => fallback.removeAttribute('tabindex'), { once: true });
+    }
+    this.moveFocus(fallback, { preventScroll: true });
+  }
+
+  /** F6 (and Escape inside the stack): in when focus is outside, back out when it is inside. */
+  private readonly handleShortcut = (event: KeyboardEvent): void => {
+    if (event.key !== 'F6' || event.defaultPrevented) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (this.contains(document.activeElement)) {
+      event.preventDefault();
+      this.restoreFocus();
+      return;
+    }
+    const newest = this.visibleToasts().at(-1);
+    const button = newest ? this.firstButtonOf(newest.id) : null;
+    if (button === null) return;
+    event.preventDefault();
+    const active = document.activeElement;
+    this.origin = active === null || active === document.body ? null : (active as HTMLElement);
+    this.moveFocus(button);
+  };
+
+  private readonly handleStackKeydown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    // The stack may sit in a modal dialog: Escape here leaves the stack, it does not close the dialog.
+    event.preventDefault();
+    event.stopPropagation();
+    this.restoreFocus();
+  };
+
+  private setShortcut(on: boolean): void {
+    if (on === this.listeningForShortcut) return;
+    this.listeningForShortcut = on;
+    if (on) document.addEventListener('keydown', this.handleShortcut);
+    else document.removeEventListener('keydown', this.handleShortcut);
+  }
 
   /** Starts (or restarts) a toast's auto-dismiss timer using its own configured duration. */
   private readonly startTimer = (toast: ToastMessage): void => {
@@ -328,9 +460,13 @@ export class ToasterElement extends HTMLElementBase {
     this.resumeTimer(toast);
   };
 
-  private readonly handleFocusIn = (id: number): void => {
+  private readonly handleFocusIn = (id: number, event: FocusEvent): void => {
     this.focused.add(id);
     this.clearTimer(id);
+    // Focus arriving from outside the stack (Tab, a click, a script) records where it came from, so
+    // dismissing the toast can return there. This element's own moves keep the origin they set.
+    const from = event.relatedTarget as HTMLElement | null;
+    if (!this.movingFocus && (from === null || !this.contains(from))) this.origin = from;
   };
 
   private readonly handleFocusOut = (toast: ToastMessage, event: FocusEvent): void => {
@@ -347,13 +483,17 @@ export class ToasterElement extends HTMLElementBase {
     // restarting one on pointer-leave would give it an auto-dismiss it must not have. Also guard a
     // leave/focus-out event racing an already-completed dismissal: only visible toasts can fire this
     // handler, but the event could land after the toast is no longer visible.
-    if (!toast.persistent && this.visibleToasts().some((visible) => visible.id === toast.id)) {
+    if (
+      !staysUntilDismissed(toast) &&
+      this.visibleToasts().some((visible) => visible.id === toast.id)
+    ) {
       this.startTimer(toast);
     }
   }
 
   private readonly requestRender = (): void => {
     render(this.template(), this);
+    this.setShortcut(this.isConnected && this.visibleToasts().length > 0);
   };
 
   private template() {
@@ -383,6 +523,7 @@ export class ToasterElement extends HTMLElementBase {
         class="pointer-events-none fixed end-4 top-4 z-toast flex print:hidden w-[calc(100%-2rem)] max-w-sm flex-col gap-2"
         role="region"
         aria-label=${resolveDefaultOverlayMessages().notifications}
+        @keydown=${this.handleStackKeydown}
       >
         ${repeat(
           this.visibleToasts(),
@@ -403,13 +544,14 @@ export class ToasterElement extends HTMLElementBase {
           TYPE_CLASS[toast.type]
         } px-4 py-3 text-sm shadow-toast"
         data-testid="toast"
+        data-toast-id=${toast.id}
         data-toast-persistent=${toast.persistent ? 'true' : nothing}
         data-toast-type=${toast.type}
         role=${toast.type === 'error' ? 'alert' : 'status'}
         aria-live=${ifDefined(toast.persistent ? 'off' : undefined)}
         @mouseenter=${() => this.handlePointerEnter(toast.id)}
         @mouseleave=${() => this.handlePointerLeave(toast)}
-        @focusin=${() => this.handleFocusIn(toast.id)}
+        @focusin=${(event: FocusEvent) => this.handleFocusIn(toast.id, event)}
         @focusout=${(event: FocusEvent) => this.handleFocusOut(toast, event)}
       >
         <span>${toast.message}</span>

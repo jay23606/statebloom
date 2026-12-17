@@ -1161,7 +1161,8 @@ markup.
   Popover API, which a `display` utility would override.
 
 The toaster (`<sb-toaster>` and `toast`) renders and classes every part of a toast itself, so there
-is no module for it.
+is no module for it. Its timing and keyboard behavior (F6 moves focus to the newest toast and back) are
+described under "Toasts" in the `@statebloom/view` README.
 
 ## Typed tags
 

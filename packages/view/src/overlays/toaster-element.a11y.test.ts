@@ -45,16 +45,42 @@ describe('ToasterElement (pause-on-hover / action slot / configurable duration)'
     vi.useRealTimers();
   });
 
-  it('auto-dismisses after the default 5s window, unchanged for existing 1-arg call sites', () => {
+  it('auto-dismisses a plain success toast after the default 5s window', () => {
     const el = mount();
-    toast.error('Something went wrong');
-    expect(alertOf(el)!.textContent).toContain('Something went wrong');
+    toast.success('Saved');
+    expect(statusOf(el)!.textContent).toContain('Saved');
 
     vi.advanceTimersByTime(4999);
-    expect(alertOf(el)).not.toBeNull();
+    expect(statusOf(el)).not.toBeNull();
 
     vi.advanceTimersByTime(1);
+    expect(statusOf(el)).toBeNull();
+  });
+
+  it('keeps an error toast and a toast with an action until dismissed', () => {
+    const el = mount();
+    toast.error('Something went wrong');
+    vi.advanceTimersByTime(60_000);
+    expect(alertOf(el)!.textContent).toContain('Something went wrong');
+    alertOf(el)!.querySelector('button')!.click();
     expect(alertOf(el)).toBeNull();
+
+    toast.success('Archived', { action: { label: 'Undo', onClick: () => {} } });
+    vi.advanceTimersByTime(60_000);
+    expect(statusOf(el)!.textContent).toContain('Archived');
+  });
+
+  it('an explicit duration wins over the error and action defaults', () => {
+    const el = mount();
+    toast.error('Flaky', { duration: 1000 });
+    vi.advanceTimersByTime(1000);
+    expect(alertOf(el)).toBeNull();
+
+    toast.success('Archived', { action: { label: 'Undo', onClick: () => {} }, duration: 2000 });
+    vi.advanceTimersByTime(1999);
+    expect(statusOf(el)).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(statusOf(el)).toBeNull();
   });
 
   it('respects a custom per-toast duration', () => {
@@ -71,7 +97,7 @@ describe('ToasterElement (pause-on-hover / action slot / configurable duration)'
 
   it('pauses dismissal on hover and resumes with a fresh full duration on leave', () => {
     const el = mount();
-    toast.error('Hover me');
+    toast.error('Hover me', { duration: 5000 });
     const toastEl = alertOf(el)!;
 
     vi.advanceTimersByTime(2500);
@@ -183,7 +209,7 @@ describe('ToasterElement — keyboard focus pauses auto-dismiss', () => {
 
   it('focus inside a toast holds it, and leaving it restarts the full duration', () => {
     const el = mount();
-    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} } });
+    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} }, duration: 5000 });
     const undo = undoButtonOf(el)!;
     undo.focus();
     undo.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
@@ -200,7 +226,7 @@ describe('ToasterElement — keyboard focus pauses auto-dismiss', () => {
 
   it('the pointer leaving does not restart the timer while focus is still inside', () => {
     const el = mount();
-    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} } });
+    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} }, duration: 5000 });
     const host = el.querySelector<HTMLElement>('[data-testid="toast"]')!;
     host.dispatchEvent(new MouseEvent('mouseenter'));
     undoButtonOf(el)!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
@@ -284,7 +310,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
     // A toast raised while the modal is already open (a failed `DialogAction.onSelect`) renders
     // inside it, dismiss control included.
     statusOf(el)!.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click();
-    toast.error('Could not save');
+    toast.error('Could not save', { duration: 5000 });
     expect(dialog.contains(alertOf(el))).toBe(true);
     expect(alertOf(el)!.querySelector('[aria-label="Dismiss"]')).not.toBeNull();
   });
@@ -312,7 +338,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
   // and it drops or duplicates no toast.
   it('toast timers behave per the documented relocation rule', () => {
     const el = mount();
-    toast.error('First');
+    toast.error('First', { duration: 5000 });
     toast.success('Second', { duration: 4000 });
     vi.advanceTimersByTime(3000);
 
@@ -387,7 +413,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
 
   it('returns to the document, timers intact, when the overlay hosting it is removed while open', () => {
     const el = mount();
-    toast.error('Kept');
+    toast.error('Kept', { duration: 5000 });
     const { dialog, overlay } = openModal();
     expect(el.parentNode).toBe(dialog);
     vi.advanceTimersByTime(2000);
@@ -467,7 +493,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
     expect(overlay.contains(focusedInDialog)).toBe(true);
     expect(el.contains(focusedInDialog)).toBe(false);
 
-    toast.error('Could not save');
+    toast.error('Could not save', { duration: 5000 });
     expect(document.activeElement).toBe(focusedInDialog);
     closeModal(overlay);
     expect(document.activeElement).toBe(trigger);
@@ -476,7 +502,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
   it('a toast holding focus inside the modal resumes its timer once moving home drops that focus', () => {
     const el = mount();
     const { overlay } = openModal();
-    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} } });
+    toast.success('Saved', { action: { label: 'Undo', onClick: () => {} }, duration: 5000 });
     const undo = undoButtonOf(el)!;
     undo.focus();
     undo.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));

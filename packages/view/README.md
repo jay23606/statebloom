@@ -906,6 +906,20 @@ to add one here. The adopter installs it in **their** project. A runnable recipe
 dependency on a library this package does not use (and newly published versions are held back by
 this repo's pnpm release-age cooldown, `pnpm-workspace.yaml`); a doc cannot rot into a dependency.
 
+## Toasts
+
+`toast.success()`, `toast.error()` and `toast.critical()` (from `@statebloom/view/overlays`) raise a
+notice that `<sb-toaster>` shows. Mount one `<sb-toaster>` per page.
+
+- **Timing.** A success toast without an action closes after 5 seconds. An `error` toast and a toast
+  with an `action` stay until the user dismisses them. An explicit `duration` applies to every kind;
+  `persistent: true` (or `toast.critical()`) never has a timer and is spoken through `announce()`.
+  The timer pauses while the pointer or keyboard focus is on the toast.
+- **Keyboard.** F6 moves focus to the newest toast, and F6 or Escape inside the stack moves it back to
+  the element that had focus. Dismissing or actioning a toast that has focus moves focus to the next
+  toast, then back to that element (the `main` landmark when it is gone). While a modal dialog is
+  open the stack sits inside it, and focus stays in the dialog.
+
 ## If `sb-*` collides with something else on the page
 
 Every element this package (and `@statebloom/ui`) registers shares one tag prefix, resolved through

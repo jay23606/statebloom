@@ -45,7 +45,7 @@ describe('ToasterElement — persistence / severity policy', () => {
   // baseline is also covered in `toaster-element.a11y.test.ts`).
   it('an ordinary toast.error still auto-dismisses after the default 5s window', () => {
     const el = mount();
-    toast.error('Ordinary failure');
+    toast.error('Ordinary failure', { duration: 5000 });
     vi.advanceTimersByTime(4999);
     expect(alertOf(el)).not.toBeNull();
     vi.advanceTimersByTime(1);
@@ -130,7 +130,7 @@ describe('ToasterElement — persistence / severity policy', () => {
   // each step and assert on content/attributes instead.
   it('pause-on-hover still works for an ordinary (non-persistent) toast queued ahead of a persistent one', () => {
     const el = mount();
-    toast.error('I am ordinary');
+    toast.error('I am ordinary', { duration: 5000 });
     toast.critical('I stay forever');
     expect(alertOf(el)!.textContent).toContain('I am ordinary');
 

@@ -53,12 +53,5 @@
     "target": "tab-out: ",
     "issue": 44,
     "reason": "The calendar popup has no focus containment: Tab past its last control leaves it open over the page. Remove this entry when #44 lands."
-  },
-  {
-    "check": "keyboard",
-    "section": "toast",
-    "target": "return: ",
-    "issue": 114,
-    "reason": "Dismissing or actioning a focused toast removes it and leaves focus on <body>. Remove this entry when #114 lands."
   }
 ]
