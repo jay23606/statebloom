@@ -1,6 +1,8 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import { fileURLToPath } from 'node:url';
+import { makeCodeBlocksFocusable } from './scripts/lib/focusable-pre.mjs';
 import { SITE_URL } from './scripts/lib/site-url.mjs';
 
 // The StateBloom public docs site.
@@ -28,11 +30,22 @@ import { SITE_URL } from './scripts/lib/site-url.mjs';
 // that `public/_headers` sends. Emitting them as same-origin files lets that policy say
 // `script-src 'self'` and `style-src 'self'`. scripts/statebloom-guards/docs-site-build-output.mjs
 // fails the build when an inline script or style in `dist/` is not covered by the policy.
+// `focusablePre` makes every <pre> in the built pages keyboard-focusable (`tabindex="0"`), so a
+// keyboard user can scroll a long code line (WCAG 2.1.1). It rewrites the built HTML once, after
+// Astro has written it, so it covers the hand-written .astro pages and the Markdown-authored ones
+// alike. scripts/statebloom-guards/docs-site-build-output.mjs fails a build where a <pre> lacks it.
+const focusablePre = {
+  name: 'statebloom-focusable-pre',
+  hooks: {
+    'astro:build:done': ({ dir }) => makeCodeBlocksFocusable(fileURLToPath(dir)),
+  },
+};
+
 export default defineConfig({
   output: 'static',
   compressHTML: true,
   build: { inlineStylesheets: 'never' },
   vite: { build: { assetsInlineLimit: 0 } },
   site: SITE_URL,
-  integrations: [sitemap()],
+  integrations: [sitemap(), focusablePre],
 });

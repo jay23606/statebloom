@@ -18,6 +18,10 @@
 // link) must also keep its bypass block: the first focusable element in <body> is an `<a
 // href="#main">`, and the page has a `<main id="main" tabindex="-1">` for it to land on (SC 2.4.1).
 //
+// Every built <pre> must be keyboard-focusable (`tabindex="0"`), so a code block that overflows
+// can be scrolled from the keyboard (SC 2.1.1). The docs site's build sets it
+// (site/scripts/lib/focusable-pre.mjs); this guard fails a page the build did not reach.
+//
 // Usage: node scripts/statebloom-guards/docs-site-build-output.mjs [--root <dir>]
 //   (pnpm run check:docs-site-build-output, after pnpm run build:site)
 // Exit: 0 every expected file is present and non-empty and the headers cover the pages; 1 a file is
@@ -157,12 +161,26 @@ function bypassProblems(html) {
   return problems;
 }
 
-/** The bypass-block problems of every docs page under `dist`, as messages. */
+/** The <pre> elements of one built page that cannot take keyboard focus, as messages. */
+function focusProblems(html) {
+  const unfocusable = (html.match(/<pre\b[^>]*>/gi) ?? []).filter(
+    (tag) => attribute(tag, 'tabindex') !== '0'
+  ).length;
+  return unfocusable === 0
+    ? []
+    : [
+        `${unfocusable} <pre> element(s) without \`tabindex="0"\`, so their overflow cannot be scrolled from the keyboard (SC 2.1.1); site/scripts/lib/focusable-pre.mjs sets it at build time.`,
+      ];
+}
+
+/** The problems of every built page under `dist` (focus and bypass block), as messages. */
 function pageProblems(dist) {
   return htmlFiles(dist).flatMap((file) => {
     const page = file.slice(dist.length + 1);
-    if (page.startsWith('gallery/')) return [];
-    return bypassProblems(readFileSync(file, 'utf8')).map((problem) => `${page}: ${problem}`);
+    const html = readFileSync(file, 'utf8');
+    const problems = focusProblems(html);
+    if (!page.startsWith('gallery/')) problems.push(...bypassProblems(html));
+    return problems.map((problem) => `${page}: ${problem}`);
   });
 }
 
