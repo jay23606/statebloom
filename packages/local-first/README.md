@@ -225,17 +225,41 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
   auto-scheduling once the retry attempt cap is reached, but keeps the intent queued (not
   rejected)").
 - Between two queued local writes to one entity, a later write replaces an earlier one only when it
-  writes every key the earlier one wrote. Otherwise both stay queued, in order, each with its own
-  `expectedRevision` (`intent/machine.ts`, `supersededBy`; `intent/coordinator.test.ts`, "an offline
-  edit survives the next edit of a different field; same-field edits still supersede; durable rows
-  match memory").
+  writes every key the earlier one wrote and the earlier one was never sent. Otherwise both stay
+  queued, in order, each with its own `expectedRevision` (`intent/machine.ts`, `supersededBy`;
+  `intent/coordinator.test.ts`, "an offline edit survives the next edit of a different field;
+  same-field edits still supersede; durable rows match memory").
+- A write that was sent and is queued again (the transport failed, its response was lost, or the
+  server answered with a retryable status) is never replaced, because the server may already have
+  applied it. It is sent again with its `intent_id`, and the later write is sent after it
+  (`intent/machine.test.ts`, "a queued intent that was sent before"; `examples/reference-consumer`,
+  "the next edit of the field queues behind it: the server sees it replayed, then the edit at the
+  revision it produced" and "the same across a reload between the lost response and the next
+  flush").
 - A write queued behind another write to the same entity is rebased onto the revision the earlier
-  write produced, so a client does not conflict with itself. A foreign write in between still
-  conflicts (`intent/coordinator.test.ts`, "rebases the coexisting queued intent onto its
-  predecessor ack" and "still conflicts when a foreign write lands between the ack and the queued
-  intent flush").
+  write produced only when the earlier write's ack proves that revision: an ack with
+  `rebaseSiblings: true`, which `createHttpIntentSubmitPort` returns only when the adapter's
+  `readAck` says so. The rebased revision is written to `intents` with the ack, so a reload before
+  the queued write is sent keeps it (`intent/bindings.test.ts`, "keeps the revision its predecessor
+  ack rebased it onto across a reload before its flush"). A foreign write in between still conflicts
+  (`intent/coordinator.test.ts`, "rebases the coexisting queued intent onto its predecessor ack" and
+  "still conflicts when a foreign write lands between the ack and the queued intent flush").
+- Without that proof (an adapter with `readRevision` only, or `readAck` returning
+  `rebaseSiblings: false`), the queued write keeps its own `expectedRevision`. Once the earlier
+  write has advanced the row, the server answers it with a conflict that carries the row, the
+  earlier write included; the write is rejected, not retried, and the application resolves it like
+  any conflict (`intent/bindings.test.ts`, "without a proven ack, is sent at its own revision and
+  surfaces a resolvable conflict, once"). Supply `readAck` when the server can report the revision
+  a write produced, also when it answers a replayed `intent_id`.
 - Synced rows are authoritative: an upsert from the sync feed replaces the base row, and an intent
   stops overlaying once the base reaches its revision (`intent/machine.test.ts`, "I1/I5").
+- A hard `delete` of a row in the sync feed, through `createSyncBackSink`, also removes the
+  entity's `confirmed` intents from the log and from `intents`, so an acknowledged create whose
+  row was deleted or left the synced scope before it was delivered stops showing. Writes the
+  server has not answered (`queued`, `pending`) stay and are decided by its answer
+  (`intent/bindings.test.ts`, "collects a confirmed create whose row never synced, in memory and
+  durably"; `examples/reference-consumer`, "stops showing the row, in the overlay, in the log and
+  after a reload").
 - `createSyncBackSink` and `createSyncBackSinks` read the key and version of each synced row from
   `idColumn` and `revisionColumn` (defaults `'id'` and `'revision'`). Pass the same names as the
   table's `EntityOverlayDescriptor`, one pair per `SyncBackSinkEntry`; an upsert without a string
@@ -249,9 +273,10 @@ different fields of one row still conflict, because the revision is per row.
 The package ships no server, no wire format and no transport. The application supplies:
 
 - `IntentSubmitPort.submit(intent)` (`intent/coordinator.ts`), which sends one write and returns
-  `ack`, `reject`, `conflict` or `retry`. `createHttpIntentSubmitPort` and `toServerResult`
-  (`intent/bindings.ts`) map HTTP statuses onto those results for a REST-style server; the table is
-  pinned by `intent/bindings.test.ts` (`toServerResult`).
+  `ack`, `reject`, `conflict` or `retry`. An `ack` states with `rebaseSiblings` whether its
+  `serverRevision` is proven to be the revision this write produced. `createHttpIntentSubmitPort`
+  and `toServerResult` (`intent/bindings.ts`) map HTTP statuses onto those results for a REST-style
+  server; the table is pinned by `intent/bindings.test.ts` (`toServerResult`).
 - A `SyncSource` (`sync/sync-source.ts`), which streams `upsert`, `delete` and `reset` row changes
   into the store. Any feed that satisfies the interface works.
 - A server that keeps a per-row revision starting at 1, rejects a write whose expected revision is
@@ -300,7 +325,8 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   sync-back → GC, persisting each transition").
 - If `submit` throws, the intent returns to `queued`, the batch stops, and the error goes to
   `onSubmitError`. The next `flush` replays it (`intent/coordinator.test.ts`, "requeues a pending
-  intent when the transport fails, then replays it on the next flush").
+  intent when the transport fails, then replays it on the next flush"). Its row in `intents` stays
+  `pending`, the status the next boot reads as "sent before", as it does after a retryable status.
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits
   (`intent/bindings.test.ts`, "sends the create before the edit after a reload, and both confirm"
   and "replays same-millisecond edits in emit order after a reload"). A write that was in flight
@@ -327,6 +353,11 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `intent_id`.
 - No server is provided, so there is no reference implementation of the revision check in this
   package.
+- A `reset` collects no intent. The feed does not mark where the snapshot after a reset ends, so a
+  row missing from the batch that carries the reset may still arrive in a later one. A confirmed
+  create whose row a snapshot omits, with no `delete` for it, keeps showing until its workspace is
+  evicted or the store wiped; so does one whose `delete` arrived while the create was still in
+  flight.
 
 ## What this package does _not_ do
 
