@@ -187,19 +187,40 @@ function moveCursor<Row>(s: VListState<Row>, rank: number): void {
 export function moveFocus<Row>(s: VListState<Row>, rank: number): void {
   if (s.count === 0) return;
   batch(() => {
-    const sel = s.selection.peek();
-    const from = s.selected.peek();
-    const keep = isSelectionEmpty(sel) && s.cursorSelects.peek() && from < s.count;
-    if (keep) {
-      const id = idAt(s, sel, from);
-      s.selection.set(
-        id === undefined
-          ? { all: false, ids: new Map(), ranks: new Set([from]) }
-          : { all: false, ids: new Map([[id, from]]), ranks: new Set() }
-      );
-    }
+    const keep = keepCursorRow(s);
     moveCursor(s, rank);
     if (keep) emitSelection(s);
+  });
+}
+
+/**
+ * While the selection is empty the cursor row counts as selected (the single-select fallback);
+ * write that row into the selection, so a move or toggle elsewhere does not drop it. Returns true
+ * when it wrote the row, in which case the caller emits the selection change. Does not emit itself.
+ */
+function keepCursorRow<Row>(s: VListState<Row>): boolean {
+  const sel = s.selection.peek();
+  const from = s.selected.peek();
+  if (!isSelectionEmpty(sel) || !s.cursorSelects.peek() || from >= s.count) return false;
+  const id = idAt(s, sel, from);
+  s.selection.set(
+    id === undefined
+      ? { all: false, ids: new Map(), ranks: new Set([from]) }
+      : { all: false, ids: new Map([[id, from]]), ranks: new Set() }
+  );
+  return true;
+}
+
+/**
+ * Ctrl/Cmd+click on `rank`: {@link toggleSelection}, except that with nothing explicitly selected
+ * the cursor row stays selected, as it does for Ctrl/Cmd+Arrow ({@link moveFocus}). A click on the
+ * cursor row itself only toggles it.
+ */
+export function toggleSelectionFromPointer<Row>(s: VListState<Row>, rank: number): void {
+  if (s.count === 0) return;
+  batch(() => {
+    if (rank !== s.selected.peek()) keepCursorRow(s);
+    toggleSelection(s, rank);
   });
 }
 

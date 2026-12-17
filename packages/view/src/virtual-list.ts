@@ -19,7 +19,12 @@ import { prefersReducedMotion } from './environment.js';
 import { signal } from './signals.js';
 import { applyDeltaToWindow } from './window-state.js';
 import { beginEdit, cancelEdit, remapEditingByIdentity } from './vlist-editing.js';
-import { createPointerInput, handleFocus, handleKeydown } from './vlist-input.js';
+import {
+  createPointerInput,
+  handleDoubleClick,
+  handleFocus,
+  handleKeydown,
+} from './vlist-input.js';
 import { EMPTY_SELECTION } from './vlist-identity.js';
 import {
   finishReorderAnimations,
@@ -176,11 +181,13 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
   const onScroll = (): void => followViewport(s);
   const onKeydown = (e: KeyboardEvent): void => handleKeydown(s, e);
   const onFocus = (e: FocusEvent): void => handleFocus(s, e);
+  const onDoubleClick = (e: MouseEvent): void => handleDoubleClick(s, e);
   const pointer = createPointerInput(s, container);
   container.addEventListener('scroll', onScroll, { passive: true });
   container.addEventListener('keydown', onKeydown);
   container.addEventListener('focus', onFocus);
   container.addEventListener('pointerdown', pointer.handlePointerDown);
+  container.addEventListener('dblclick', onDoubleClick);
   // A measured viewport follows the container's height: a grown or shrunk container re-slices the
   // rows and re-requests its window, as a scroll does. Only a height change does so: the callback
   // the browser delivers right after `observe()` sees the height the list mounted at, so it never
@@ -229,6 +236,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
       container.removeEventListener('keydown', onKeydown);
       container.removeEventListener('focus', onFocus);
       container.removeEventListener('pointerdown', pointer.handlePointerDown);
+      container.removeEventListener('dblclick', onDoubleClick);
       pointer.cancel();
       resizeObserver?.disconnect();
       scaffold.unmount();

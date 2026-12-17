@@ -5,7 +5,8 @@ import type { ProjectionDelta } from '@statebloom/boundaries';
 /**
  * Inline editor for an enumerated cell (e.g. status/commitment). When a column carries one,
  * its cell becomes keyboard-editable: Left/Right make it the focused row's active cell, and F2 (or
- * Enter on the active cell) swaps the read view for a `<select>` seeded from `value`.
+ * Enter on the active cell) swaps the read view for a `<select>` seeded from `value`. A double-click
+ * on the cell, or a touch tap on the active cell, does the same.
  * Committing fires `VirtualListOptions.onEditCommit`; the host maps that to a write-path intent.
  */
 export interface CellEditor<Row> {
@@ -21,7 +22,8 @@ export interface Column<Row> {
   cell: (row: Row) => unknown;
   /**
    * Optional inline editor; when present the cell advertises `aria-readonly="false"`, Left/Right
-   * can make it the active cell, and F2 or Enter on it opens the editor.
+   * can make it the active cell, and F2, Enter, a double-click or a tap on the active cell opens the
+   * editor.
    */
   edit?: CellEditor<Row>;
   /**

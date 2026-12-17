@@ -809,6 +809,16 @@ To select rows that are not next to each other, select one, move with Ctrl/Cmd +
 Space on each further row. While nothing is selected the cursor row counts as selected, so the first
 Ctrl/Cmd + Arrow writes that row into the selection rather than dropping it.
 
+A double-click on an editable cell opens its editor, as F2 does: the first click has moved the
+cursor to the row, and the double-click makes the cell the active one and edits it. A touch or pen
+tap on an editable cell makes it the active cell (and still selects and activates the row); a second
+tap on that active cell edits it, without firing `onActivate` again. A click or tap with Ctrl, Cmd or
+Shift held, and one on the open editor, is not an edit gesture.
+
+Ctrl/Cmd + click toggles a row without opening it. While nothing is explicitly selected, the cursor
+row counts as selected, so the first Ctrl/Cmd + click keeps it selected next to the clicked row, as
+Ctrl/Cmd + Arrow does.
+
 Columns with an `edit` config have an active cell. Arrow Right from the row moves it to the first
 editable column and on to the next; Arrow Left moves back, and from the first editable column puts
 focus back on the row. While a cell is active, `aria-activedescendant` names that cell, which carries
