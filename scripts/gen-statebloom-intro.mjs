@@ -10,6 +10,8 @@
 //     `sb201-thrown`, `sb201-help`, `sb201-corrected`, from the fixtures
 //     packages/view/src/sb201-exchange.test.ts captures) and `view-entry-budget` (the `./view` entry
 //     of packages/view/size-budget.json).
+// It also stamps the copyright notice (`COPYRIGHT_MARKDOWN`, site/scripts/lib/copyright.mjs) into the
+// `copyright` region at the end of site/public/llms.txt.
 // The home page (site/src/pages/index.astro: its title and opening paragraph) and the Getting Started
 // opener render `DEFINITION` from the module itself, so they cannot hold another wording; this
 // script fails when one of them no longer imports and uses it.
@@ -29,6 +31,7 @@ import {
   SIZE_BUDGET,
   viewEntryBudget,
 } from '../site/scripts/lib/intro.mjs';
+import { COPYRIGHT_MARKDOWN } from '../site/scripts/lib/copyright.mjs';
 import { parseCliArgsOrExit } from './lib/cli-args.mjs';
 import { isEntryPoint } from './lib/entry-point.mjs';
 import { stampRegions } from './lib/statebloom-generated.mjs';
@@ -82,7 +85,7 @@ export function generateIntro({ root }) {
       'sb201-corrected': fenced('text', exchange.corrected),
       'view-entry-budget': viewEntryBudget(JSON.parse(read(SIZE_BUDGET))),
     },
-    'site/public/llms.txt': { definition: DEFINITION },
+    'site/public/llms.txt': { definition: DEFINITION, copyright: COPYRIGHT_MARKDOWN },
     'packages/view/README.md': { definition: block(DEFINITION) },
   };
   for (const rel of INTRO_ARTIFACTS) {

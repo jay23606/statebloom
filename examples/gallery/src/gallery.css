@@ -186,12 +186,23 @@ body {
   }
 }
 
+/* The copyright notice: the docs site adds it to its copy of the gallery (site/scripts/sync-gallery.mjs). */
+.gallery-footer {
+  padding: 1rem clamp(1rem, 4vw, 2.5rem);
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.gallery-footer p {
+  margin: 0;
+}
+
 /*
  * `?section=<id>` (public/theme.js sets `data-view="section"`): one demo with none of the page
  * around it, for the docs site's component pages, which carry the title, summary, import line and
  * keyboard table themselves.
  */
-html[data-view='section'] :is(.gallery-skip, .gallery-header, .gallery-toc) {
+html[data-view='section'] :is(.gallery-skip, .gallery-header, .gallery-toc, .gallery-footer) {
   display: none;
 }
 

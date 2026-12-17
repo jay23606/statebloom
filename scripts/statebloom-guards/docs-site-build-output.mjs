@@ -63,6 +63,11 @@
 // hand-written pages of the Start, Concepts and Guides groups) may hold at most that many words of
 // prose: the text of `<main>` without its code blocks.
 //
+// Copyright. Every built HTML page outside gallery/ shows the copyright and licence notice
+// (site/scripts/lib/copyright.mjs) in its text, with links to the repository's LICENSE and NOTICE, and
+// every Markdown mirror, llms.txt and llms-full.txt ends with it. That includes gallery/index.html, to
+// which site/scripts/sync-gallery.mjs adds the footer; the gallery's other files are not pages.
+//
 // Wording. No built page outside gallery/ may contain `WITHDRAWN_TERMS`: names of the application
 // StateBloom was extracted from and of its internal design documents, which a reader cannot open.
 //
@@ -79,6 +84,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import {
+  COPYRIGHT_MARKDOWN,
+  COPYRIGHT_TEXT,
+  LICENSE_URL,
+  NOTICE_URL,
+} from '../../site/scripts/lib/copyright.mjs';
 import { loadGallerySections } from '../../site/scripts/lib/gallery-keys.mjs';
 import { SITE_URL } from '../../site/scripts/lib/site-url.mjs';
 import { isEntryPoint } from '../lib/entry-point.mjs';
@@ -411,6 +422,64 @@ function mirrorProblems(dist) {
   });
 }
 
+/**
+ * The text of an HTML page as a reader sees it: scripts, styles and comments dropped, inline tags
+ * removed without a gap and other tags replaced by a space, character references decoded, whitespace
+ * collapsed.
+ */
+const textOf = (html) =>
+  decodeEntities(
+    html
+      .replaceAll(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ' ')
+      .replaceAll(/<\/?(?:a|abbr|b|code|em|i|mark|small|span|strong)\b[^>]*>/gi, '')
+      .replaceAll(/<[^>]*>/g, ' ')
+  )
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+
+/** The built HTML pages under `dist` (gallery/index.html included) that do not show the copyright notice, as messages. */
+function htmlCopyrightProblems(dist) {
+  return htmlFiles(dist).flatMap((file) => {
+    const page = file
+      .slice(dist.length + 1)
+      .split(sep)
+      .join('/');
+    if (page.startsWith('gallery/') && page !== 'gallery/index.html') return [];
+    const html = readFileSync(file, 'utf8');
+    const hrefs = [
+      ...html.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi),
+    ].map((match) => decodeEntities(match[1] ?? match[2] ?? match[3]));
+    const missing = [];
+    if (!textOf(html).includes(COPYRIGHT_TEXT)) missing.push(`the text "${COPYRIGHT_TEXT}"`);
+    for (const url of [LICENSE_URL, NOTICE_URL])
+      if (!hrefs.includes(url)) missing.push(`a link to ${url}`);
+    return missing.length === 0
+      ? []
+      : [
+          `${page}: the footer lacks the copyright notice (${missing.join(', ')}); site/src/layouts/DocsLayout.astro and site/scripts/sync-gallery.mjs render it from site/scripts/lib/copyright.mjs.`,
+        ];
+  });
+}
+
+/** The `.md` files under `dist` and the root text files that do not end with the copyright line, as messages. */
+function textCopyrightProblems(dist) {
+  const files = [
+    ...markdownFiles(dist),
+    ...['llms.txt', 'llms-full.txt'].map((name) => join(dist, name)).filter(existsSync),
+  ];
+  return files.flatMap((file) =>
+    // llms.txt wraps the line in the markers of its generated region.
+    readFileSync(file, 'utf8')
+      .replaceAll(/<!-- \/?generated:copyright -->/g, '')
+      .trimEnd()
+      .endsWith(COPYRIGHT_MARKDOWN)
+      ? []
+      : [
+          `${file.slice(dist.length + 1)}: does not end with the copyright notice line "${COPYRIGHT_MARKDOWN}"; site/scripts/lib/copyright.mjs holds it (gen-markdown-mirrors.mjs, gen-llms-full.mjs and the \`generated:copyright\` region of site/public/llms.txt write it).`,
+        ]
+  );
+}
+
 /** The built pages under `dist` (.html and .md) that contain the example-region marker text. */
 function exampleMarkerProblems(dist) {
   return [...htmlFiles(dist), ...markdownFiles(dist)].flatMap((file) =>
@@ -683,6 +752,8 @@ function main(argv) {
     ...headerProblems(dist),
     ...pageProblems(dist, handWrittenPages(root)),
     ...exampleMarkerProblems(dist),
+    ...htmlCopyrightProblems(dist),
+    ...textCopyrightProblems(dist),
     ...codeContrastProblems(root, dist),
     ...searchIndexProblems(dist),
     ...mirrorProblems(dist),
@@ -693,12 +764,12 @@ function main(argv) {
   for (const problem of problems) console.log(`FAIL ${problem}`);
   if (failed > 0 || problems.length > 0) {
     console.log(
-      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, code block, code contrast, example marker, Markdown mirror, search index, page length, wording or link problem(s).`
+      `FAIL docs-site-build-output: ${failed} expected file(s) missing or empty, ${problems.length} header, inline-content, skip-link, code block, code contrast, example marker, Markdown mirror, copyright notice, search index, page length, wording or link problem(s).`
     );
     return 1;
   }
   console.log(
-    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target and Markdown mirror, every hand-written page prints code through the shared component, its colours have enough contrast, no page shows an example marker, the search index is in place, no page is over its word limit or names a withdrawn term, and every internal link and anchor resolves.'
+    'OK docs-site-build-output: the agent-readiness surface, the gallery and one page per gallery section are in site/dist/, the security headers cover every page, every page has its skip link, main target, Markdown mirror and copyright notice, every hand-written page prints code through the shared component, its colours have enough contrast, no page shows an example marker, the search index is in place, no page is over its word limit or names a withdrawn term, and every internal link and anchor resolves.'
   );
   return 0;
 }

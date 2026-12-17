@@ -19,6 +19,12 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import {
+  COPYRIGHT_MARKDOWN,
+  COPYRIGHT_PARTS,
+  LICENSE_URL,
+  NOTICE_URL,
+} from '../../site/scripts/lib/copyright.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../..');
@@ -491,15 +497,17 @@ describe('docs-site-build-output', () => {
   const headersFile = (csp = CSP, extra = '') =>
     `/*\n  Content-Security-Policy: ${csp}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${extra}`;
   const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+  // What DocsLayout.astro writes after <main>, and the line every mirror and llms file ends with.
+  const FOOTER = `<footer class="site-footer"><p class="site-copyright">${COPYRIGHT_PARTS.before}<a href="${LICENSE_URL}">${COPYRIGHT_PARTS.license}</a>${COPYRIGHT_PARTS.between}<a href="${NOTICE_URL}">${COPYRIGHT_PARTS.notice}</a>${COPYRIGHT_PARTS.after}</p></footer>`;
+  const MIRROR = `content\n\n${COPYRIGHT_MARKDOWN}\n`;
   const page = (body: string) =>
-    `<!doctype html><html><body><a class="skip" href="#main">Skip to content</a><header><nav><a href="/">Home</a></nav></header><main id="main" tabindex="-1">${body}</main></body></html>\n`;
+    `<!doctype html><html><body><a class="skip" href="#main">Skip to content</a><header><nav><a href="/">Home</a></nav></header><main id="main" tabindex="-1">${body}</main>${FOOTER}</body></html>\n`;
   const built = () =>
     Object.fromEntries(
       [
         'llms.txt',
         'llms-full.txt',
         'sitemap-index.xml',
-        'gallery/index.html',
         ...[
           ...MIRRORS,
           'api/view/anchor',
@@ -515,15 +523,17 @@ describe('docs-site-build-output', () => {
           'api/ui/forms',
         ].map((s) => `${s}.md`),
       ]
-        .map((f) => [`site/dist/${f}`, 'content\n'])
+        .map((f) => [`site/dist/${f}`, MIRROR])
         .concat([
           ['site/dist/_headers', headersFile()],
           ['site/dist/index.html', page('Home')],
           ['site/dist/404.html', page('Not found')],
+          // The gallery's copy, to which sync-gallery.mjs adds the footer.
+          ['site/dist/gallery/index.html', `<body><main>x</main>${FOOTER}</body>`],
           ['site/dist/pagefind/pagefind.js', 'export {};\n'],
           ['site/dist/pagefind/fragment/en_a.pf_fragment', 'fragment'],
           // The mirror of the page `withPage` and the page tests add at a/index.html.
-          ['site/dist/a.md', 'content\n'],
+          ['site/dist/a.md', MIRROR],
         ])
     );
   const withPage = (html: string, headers = headersFile()) => ({
@@ -592,7 +602,10 @@ describe('docs-site-build-output', () => {
     const run = (html: string) =>
       guard('docs-site-build-output', [
         '--root',
-        fixture({ ...built(), 'site/dist/a/index.html': html }),
+        fixture({
+          ...built(),
+          'site/dist/a/index.html': html.replace('</body>', `${FOOTER}</body>`),
+        }),
       ]);
     const skip = '<a class="skip" href="#main">Skip to content</a>';
     const main = '<main id="main" tabindex="-1">x</main>';
@@ -603,7 +616,10 @@ describe('docs-site-build-output', () => {
     });
 
     it('does not check the gallery, which is its own app', () => {
-      const files = { ...built(), 'site/dist/gallery/index.html': '<body><main>x</main></body>' };
+      const files = {
+        ...built(),
+        'site/dist/gallery/index.html': `<body><main>x</main>${FOOTER}</body>`,
+      };
       expect(guard('docs-site-build-output', ['--root', fixture(files)]).status).toBe(0);
     });
 
@@ -670,7 +686,7 @@ describe('docs-site-build-output', () => {
     // `a` is a hand-written page (site/src/pages/a.astro); `b` has no .astro source, as a page
     // generated from Markdown has none.
     const pageOf = (body: string) =>
-      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1">${body}</main></body></html>\n`;
+      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1">${body}</main>${FOOTER}</body></html>\n`;
     const runPage = (body: string, page = 'a') =>
       guard('docs-site-build-output', [
         '--root',
@@ -678,7 +694,7 @@ describe('docs-site-build-output', () => {
           ...built(),
           'site/src/pages/a.astro': '---\n---\n',
           [`site/dist/${page}/index.html`]: pageOf(body),
-          [`site/dist/${page}.md`]: 'content\n',
+          [`site/dist/${page}.md`]: MIRROR,
         }),
       ]);
 
@@ -723,7 +739,7 @@ describe('docs-site-build-output', () => {
             ...built(),
             'site/src/layouts/DocsLayout.astro': layout,
             'site/dist/b/index.html': pageOf(body),
-            'site/dist/b.md': 'content\n',
+            'site/dist/b.md': MIRROR,
           }),
         ]);
 
@@ -831,7 +847,7 @@ describe('docs-site-build-output', () => {
         ...built(),
         'site/dist/index.html': page('home'),
         'site/dist/b/c/index.html': page('nested'),
-        'site/dist/b/c.md': 'content\n',
+        'site/dist/b/c.md': MIRROR,
       };
       expect(run(files).status).toBe(0);
       const home = run(without(files, 'site/dist/index.md'));
@@ -844,10 +860,75 @@ describe('docs-site-build-output', () => {
     it('does not ask for a mirror of 404.html or of the gallery app', () => {
       const files = {
         ...built(),
-        'site/dist/gallery/index.html': '<body><main>x</main></body>',
+        'site/dist/gallery/index.html': `<body><main>x</main>${FOOTER}</body>`,
         'site/dist/gallery/deep/index.html': '<body><main>x</main></body>',
       };
       expect(run(files).status).toBe(0);
+    });
+  });
+
+  describe('copyright notice', () => {
+    const run = (files: Record<string, string>) =>
+      guard('docs-site-build-output', ['--root', fixture(files)]);
+    const text = COPYRIGHT_PARTS.before + COPYRIGHT_PARTS.license;
+
+    it('fails an HTML page without the notice, 404.html included, and names the page', () => {
+      const bare = page('x').replace(FOOTER, '');
+      const result = run({
+        ...built(),
+        'site/dist/a/index.html': bare,
+        'site/dist/a.md': MIRROR,
+        'site/dist/404.html': bare,
+      });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: the footer lacks the copyright notice');
+      expect(result.out).toContain('404.html: the footer lacks the copyright notice');
+    });
+
+    it('fails a page whose notice has another year or no LICENSE or NOTICE link', () => {
+      const oldYear = page('x').replace(FOOTER, FOOTER.replace('2026', '2025'));
+      expect(run({ ...built(), 'site/dist/index.html': oldYear }).out).toContain(
+        'index.html: the footer lacks the copyright notice'
+      );
+      const noLinks = page('x').replace(FOOTER, FOOTER.replaceAll(/<a [^>]*>|<\/a>/g, ''));
+      const result = run({ ...built(), 'site/dist/index.html': noLinks });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(`a link to ${LICENSE_URL}`);
+      expect(result.out).toContain(`a link to ${NOTICE_URL}`);
+    });
+
+    it('reads the notice from the text of the page, not from its markup', () => {
+      const hidden = page('x').replace(FOOTER, `<!-- ${text} -->`);
+      expect(run({ ...built(), 'site/dist/index.html': hidden }).status).toBe(1);
+      const split = page('x').replace(
+        FOOTER,
+        FOOTER.replace('Creative Stack, LLC', 'Creative Stack,\n<b>LLC</b>')
+      );
+      expect(run({ ...built(), 'site/dist/index.html': split }).status).toBe(0);
+    });
+
+    it.each([
+      ['a Markdown mirror', 'site/dist/concepts.md', 'concepts.md'],
+      ['llms.txt', 'site/dist/llms.txt', 'llms.txt'],
+      ['llms-full.txt', 'site/dist/llms-full.txt', 'llms-full.txt'],
+    ])('fails %s that does not end with the notice', (_name, rel, shown) => {
+      const result = run({ ...built(), [rel]: 'content\n' });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(`${shown}: does not end with the copyright notice line`);
+    });
+
+    it('fails a mirror that carries the notice before more text', () => {
+      const result = run({ ...built(), 'site/dist/concepts.md': `${MIRROR}\nmore\n` });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('concepts.md: does not end with the copyright notice line');
+    });
+
+    it('asks the gallery page for the notice, but not its other HTML files', () => {
+      const bare = '<body><main>x</main></body>';
+      const result = run({ ...built(), 'site/dist/gallery/index.html': bare });
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('gallery/index.html: the footer lacks the copyright notice');
+      expect(run({ ...built(), 'site/dist/gallery/deep/index.html': bare }).status).toBe(0);
     });
   });
 
@@ -860,7 +941,7 @@ describe('docs-site-build-output', () => {
           ...built(),
           'site/dist/a/index.html': page(html),
           'site/dist/b/index.html': target,
-          'site/dist/b.md': 'content\n',
+          'site/dist/b.md': MIRROR,
           ...extra,
         }),
       ]);
@@ -935,11 +1016,11 @@ describe('docs-site-build-output', () => {
 
   describe('word limit and withdrawn terms', () => {
     const limited = (body: string) =>
-      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1" data-word-limit="5">${body}</main></body></html>\n`;
+      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1" data-word-limit="5">${body}</main>${FOOTER}</body></html>\n`;
     const run = (html: string) =>
       guard('docs-site-build-output', [
         '--root',
-        fixture({ ...built(), 'site/dist/a/index.html': html, 'site/dist/a.md': 'content\n' }),
+        fixture({ ...built(), 'site/dist/a/index.html': html, 'site/dist/a.md': MIRROR }),
       ]);
 
     it('passes a page at its word limit, not counting its code blocks', () => {
@@ -988,7 +1069,9 @@ describe('docs-site-build-output', () => {
   });
 
   it('fails an API page over 5,000 words, including one an index splits into', () => {
-    const words = (n: number) => `${'word '.repeat(n)}\n`;
+    // A mirror ends with the copyright line, so its words count towards the limit.
+    const notice = COPYRIGHT_MARKDOWN.match(/\S+/g)?.length ?? 0;
+    const words = (n: number) => `${'word '.repeat(n - notice)}\n\n${COPYRIGHT_MARKDOWN}\n`;
     const atLimit = guard('docs-site-build-output', [
       '--root',
       fixture({ ...built(), 'site/dist/api/view/functions-1.md': words(5000) }),
