@@ -97,7 +97,7 @@ describe('Getting Started: After the first release', () => {
 
 describe('Getting Started: the Install section', () => {
   it('prints every command block from the shared steps, never its own', () => {
-    const blocks = [...installSection().matchAll(/<pre\b[\s\S]*?<\/pre>/g)].map(([text]) => text);
+    const blocks = [...installSection().matchAll(/<CodeBlock\b[\s\S]*?\/>/g)].map(([text]) => text);
     expect(blocks.length).toBeGreaterThanOrEqual(2);
     for (const block of blocks) {
       expect(block).toMatch(/CHECKOUT_STEPS|RELEASE_STEPS/);

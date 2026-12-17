@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // The page for coding agents and the people who run them. It says what the packages ship for an
 // agent, what `create-statebloom` sets up, the order in which an agent meets feedback, the starter
@@ -175,13 +176,13 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
     <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
     the signal read but not called:
   </p>
-  <pre><code>{exchange.wrong}</code></pre>
+  <CodeBlock lang="html" code={exchange.wrong} />
   <p>Rendering the element throws:</p>
-  <pre><code>{exchange.thrown}</code></pre>
+  <CodeBlock lang="text" code={exchange.thrown} />
   <p><code>npx --no statebloom-help SB201</code> prints the rewrite:</p>
-  <pre><code>{exchange.help}</code></pre>
+  <CodeBlock lang="text" code={exchange.help} />
   <p>The corrected line, as the counter has it:</p>
-  <pre><code>{exchange.corrected}</code></pre>
+  <CodeBlock lang="html" code={exchange.corrected} />
   <p><a href="/diagnostics/">Diagnostics</a> lists every code with its rewrite and a fix section.</p>
 
   <h2 id="prompts">Pointing an agent at StateBloom</h2>
@@ -193,7 +194,7 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
     <code>AGENTS.md</code> or <code>CLAUDE.md</code>:
   </p>
 
-  <pre><code>Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md.</code></pre>
+  <CodeBlock lang="text" code="Before writing StateBloom code, read node_modules/@statebloom/view/AGENT_GUIDE.md." />
 
   <h3 id="agent-prompt">A starter prompt for your agent</h3>
 
@@ -202,7 +203,7 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
     <a href="/llms-full.txt">llms-full.txt</a>, the text of the documentation in one file:
   </p>
 
-  <pre id="agent-prompt-text" tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
+  <pre id="agent-prompt-text" data-plain-text tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
 
   <p hidden>
     <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
@@ -271,10 +272,6 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
       border: 1px solid var(--docs-border);
       border-radius: 6px;
       background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
   </style>
 </DocsLayout>

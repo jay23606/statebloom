@@ -73,7 +73,12 @@ function converter(siteUrl, pageUrl) {
     replacement: (_content, node) => {
       const text = node.textContent.replace(/\n+$/, '');
       const fence = fenceFor(text);
-      const language = node.querySelector('code')?.className.match(/(?:^|\s)language-(\S+)/)?.[1] ?? '';
+      // The language is `language-x` on the <code>, or the `data-language` Shiki writes on the <pre>
+      // (`text` and `plaintext` name no language).
+      const shiki = node.getAttribute('data-language');
+      const language =
+        node.querySelector('code')?.className.match(/(?:^|\s)language-(\S+)/)?.[1] ??
+        (shiki === 'text' || shiki === 'plaintext' ? '' : (shiki ?? ''));
       return `\n\n${fence}${language}\n${text}\n${fence}\n\n`;
     },
   });

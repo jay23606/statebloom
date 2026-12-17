@@ -3,16 +3,19 @@
 // and no el.configuration handshake. The baseline it is compared against is the ToasterElement +
 // mountToaster split.
 import { afterEach, describe, expect, it } from 'vitest';
-import { defineHelloCounter, HELLO_COUNTER_TAG } from './hello-counter.js';
+import { HelloCounter } from './hello-counter.js';
 
 afterEach(() => {
   document.body.replaceChildren();
 });
 
 describe('hello-counter (defineView demonstration)', () => {
+  it('registers its element when the module is imported', () => {
+    expect(customElements.get('sb-hello-counter')).toBe(HelloCounter);
+  });
+
   it('renders its initial count and increments on click — entirely from one defineView call', () => {
-    defineHelloCounter();
-    const el = document.createElement(HELLO_COUNTER_TAG);
+    const el = document.createElement('sb-hello-counter');
     document.body.append(el);
 
     const button = el.querySelector('button')!;

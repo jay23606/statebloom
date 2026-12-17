@@ -48,6 +48,18 @@
 //   - /editor-support/ frames the two generated, committed metadata artifacts packages/{view,ui}
 //     ship (custom-elements.json and web-types.json); its counts are hand-checked against them.
 //
+// Code. A hand-written page prints code with `<CodeBlock lang="ts" code={...} />`
+// (src/components/CodeBlock.astro), a generated Markdown page with a fenced block; both are
+// highlighted at build time with Shiki, in the two themes of scripts/lib/code-highlight.mjs, and
+// both come out as `<pre data-code tabindex="0">`. This layout styles that element (the colours
+// follow `prefers-color-scheme`, like the rest of the page) and its script adds a "Copy code"
+// button above each block, so a page reads the same without script. The build-output guard
+// fails a hand-written page whose built HTML has a `<pre>` without `data-code`.
+//
+// Prose width. Paragraphs, list items, headings and the like are held to about 70 characters a
+// line inside <main> (the `max-width` in the style block below); tables, code blocks and the
+// gallery frame keep the column's full width.
+//
 // On this page. The layout renders the page's slot to a string, gives each `h2`/`h3` an `id` when
 // it has none and lists them (scripts/lib/page-contents.mjs) when the page has three or more `h2`.
 // The list is generated, so a page writes none of its own. Sections that are long lists (the API
@@ -212,6 +224,47 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         <code>examples/gallery</code>.
       </p>
     </footer>
+    <script>
+      // The "Copy code" button above each highlighted block. Without script (or without the
+      // clipboard API) the page shows no button and reads the same otherwise. The button is a
+      // real <button>: Enter and Space press it, it takes focus in page order just before its
+      // block, and its text changes to "Copied" while a polite live region says so too.
+      if (navigator.clipboard) {
+        const blocks = document.querySelectorAll<HTMLPreElement>('main pre[data-code]');
+        if (blocks.length > 0) {
+          const status = document.createElement('div');
+          status.className = 'code-status';
+          status.setAttribute('role', 'status');
+          document.body.append(status);
+          for (const pre of blocks) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'code-block';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'code-copy';
+            button.textContent = 'Copy code';
+            let reset: number | undefined;
+            button.addEventListener('click', () => {
+              const show = (label: string, message: string) => {
+                button.textContent = label;
+                status.textContent = message;
+                window.clearTimeout(reset);
+                reset = window.setTimeout(() => {
+                  button.textContent = 'Copy code';
+                  status.textContent = '';
+                }, 2000);
+              };
+              navigator.clipboard.writeText(pre.textContent ?? '').then(
+                () => show('Copied', 'Copied'),
+                () => show('Copy failed', 'Could not copy the code. Select it and copy it.')
+              );
+            });
+            pre.replaceWith(wrapper);
+            wrapper.append(button, pre);
+          }
+        }
+      }
+    </script>
     <style>
       :root {
         color-scheme: light dark;
@@ -396,6 +449,85 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
       main {
         max-width: 64rem;
         padding: 2rem 0;
+      }
+      /* Prose is held to a line a reader can follow. `ch` is the width of a "0", wider than the
+         average letter, so 53ch holds about 67 characters of ordinary text on a line and at most
+         about 80, measured in Chromium at the default 16px font. Text inside a table keeps the
+         table's width. */
+      :global(main :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, aside):not(table *)) {
+        max-width: 53ch;
+      }
+      /* A highlighted code block: the colours are Shiki's custom properties, one set per theme. */
+      :global(pre[data-code]) {
+        margin: 1rem 0;
+        overflow-x: auto;
+        padding: 1rem;
+        border: 1px solid var(--docs-border);
+        border-radius: 6px;
+        background: var(--docs-bg);
+        font-family:
+          ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        font-size: 0.875rem;
+        line-height: 1.5;
+      }
+      :global(pre[data-code], pre[data-code] span) {
+        color: var(--shiki-light);
+        font-style: var(--shiki-light-font-style);
+        font-weight: var(--shiki-light-font-weight);
+        text-decoration: var(--shiki-light-text-decoration);
+      }
+      @media (prefers-color-scheme: dark) {
+        :global(pre[data-code], pre[data-code] span) {
+          color: var(--shiki-dark);
+          font-style: var(--shiki-dark-font-style);
+          font-weight: var(--shiki-dark-font-weight);
+          text-decoration: var(--shiki-dark-text-decoration);
+        }
+      }
+      :global(pre[data-code] code) {
+        padding: 0;
+        background: none;
+        font-family: inherit;
+      }
+      /* The copy button, added by the script below, sits above the block it copies. */
+      :global(.code-block) {
+        display: flex;
+        flex-direction: column;
+        margin: 1rem 0;
+      }
+      :global(.code-block pre[data-code]) {
+        margin: 0;
+      }
+      :global(.code-copy) {
+        align-self: flex-end;
+        margin-block-end: 0.25rem;
+        padding: 0.2rem 0.65rem;
+        border: 1px solid var(--docs-border);
+        border-radius: 4px;
+        background: var(--docs-bg);
+        color: var(--docs-fg);
+        font: inherit;
+        font-size: 0.8125rem;
+        cursor: pointer;
+      }
+      :global(.code-copy:hover) {
+        border-color: var(--docs-accent);
+      }
+      :global(.code-copy:focus-visible) {
+        outline: 2px solid var(--docs-accent);
+        outline-offset: 2px;
+      }
+      :global(.code-status) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       .site-footer {
         max-width: 92rem;

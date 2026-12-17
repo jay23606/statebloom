@@ -1,0 +1,32 @@
+---
+// The one way a hand-written page prints code: Astro's `<Code>` (Shiki, at build time, no script)
+// with the site's two themes (scripts/lib/code-highlight.mjs). It renders a
+// `<pre data-code tabindex="0">`; DocsLayout.astro styles it and its script adds the copy button.
+// A page that writes a bare `<pre>` instead fails the build-output guard
+// (scripts/statebloom-guards/docs-site-build-output.mjs). The starter prompt on Getting Started is
+// the one exception: it is text for a person to paste, not code.
+//
+//   <CodeBlock lang="ts" code={`const count = signal(0);`} />
+//
+// `lang` is a Shiki language id: `ts`, `tsx`, `html`, `css`, `bash`, or `text` for output with no
+// syntax.
+import { Code } from 'astro:components';
+import {
+  CODE_DEFAULT_COLOR,
+  CODE_THEMES,
+  dataCodeTransformer,
+} from '../../scripts/lib/code-highlight.mjs';
+
+interface Props {
+  code: string;
+  lang: string;
+}
+const { code, lang } = Astro.props;
+---
+<Code
+  code={code}
+  lang={lang}
+  themes={CODE_THEMES}
+  defaultColor={CODE_DEFAULT_COLOR}
+  transformers={[dataCodeTransformer]}
+/>

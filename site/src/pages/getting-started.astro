@@ -1,11 +1,13 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
 // The hello-world sample below is read straight from the actual source file at build time (a raw
 // text import, no copy/paste) so it cannot drift from the demonstration component the devtools-demo
-// example ships and tests: examples/devtools-demo/src/hello-counter.ts (see its module header; this
-// is the "hello world" component authored with `defineView`). If that file changes, this page's
-// code sample changes with it on the next build.
+// example ships and tests: examples/devtools-demo/src/hello-counter.ts. Only that file's
+// `docgen-example` region is printed (`counterSample`, from site/scripts/lib/intro.mjs, which reads
+// it through doc-examples.mjs), never the maintainer comments around it. If the file changes, this
+// page's code sample changes with it on the next build.
 // @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
 // project (see astro/client env types); the string it returns is exactly the file's text content.
 import helloViewSource from '../../../examples/devtools-demo/src/hello-counter.ts?raw';
@@ -16,7 +18,7 @@ import helloViewSource from '../../../examples/devtools-demo/src/hello-counter.t
 import noBuildSource from '../../../packages/create-statebloom/template/no-build.html?raw';
 // The opener's first sentence is the one-sentence definition of StateBloom, from
 // site/scripts/lib/intro.mjs.
-import { DEFINITION } from '../../scripts/lib/intro.mjs';
+import { counterSample, DEFINITION } from '../../scripts/lib/intro.mjs';
 import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
 // The Install section's command blocks: one list (scripts/lib/checkout-steps.mjs) that this page
 // prints and `pnpm create:local` and the smoke test run, so a command here cannot drift from them
@@ -89,7 +91,7 @@ import {
     test CI runs (<code>pnpm smoke:create-statebloom</code>) calls the same function.
   </p>
 
-  <pre><code>{CHECKOUT_STEPS.map(({ command }) => command).join('\n')}</code></pre>
+  <CodeBlock lang="bash" code={CHECKOUT_STEPS.map(({ command }) => command).join('\n')} />
 
   <p>
     <code>npm run verify</code> checks the new project in one command and stops at the first
@@ -107,7 +109,7 @@ import {
     project:
   </p>
 
-  <pre><code>{RELEASE_STEPS.map(({ command, label }) => `# ${label}\n${command}`).join('\n\n')}</code></pre>
+  <CodeBlock lang="bash" code={RELEASE_STEPS.map(({ command, label }) => `# ${label}\n${command}`).join('\n\n')} />
 
   <p>
     Add <code>@statebloom/local-first</code> and <code>@statebloom/boundaries</code> only if you are
@@ -124,7 +126,7 @@ import {
     class body, no <a href="/glossary/#mount-star"><code>mount*</code></a> controller, no separate configuration-setter handshake:
   </p>
 
-  <pre><code>{helloViewSource}</code></pre>
+  <CodeBlock lang="ts" code={counterSample(helloViewSource)} />
 
   <p>Three concepts do all the work here:</p>
 
@@ -151,7 +153,8 @@ import {
   </ul>
 
   <p>
-    Register it once — <code>defineHelloCounter()</code> — and then use
+    The <code>defineView</code> call sits at the top level of the module, so importing the module
+    registers the element once. Then use
     <code>&lt;sb-hello-counter&gt;&lt;/sb-hello-counter&gt;</code> like any other HTML
     element.
   </p>
@@ -244,7 +247,7 @@ import {
     stringified into an attribute — if not, it is a <code>properties</code> input.
   </p>
 
-  <pre><code>{`import { defineView, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, html } from '@statebloom/view';
 import type { Renderable } from '@statebloom/view';
 
 interface User {
@@ -270,7 +273,7 @@ defineView({
   \`,
 });
 
-// document.createElement('sb-user-card').user = { name: 'Ada' };`}</code></pre>
+// document.createElement('sb-user-card').user = { name: 'Ada' };`} />
 
   <ul>
     <li>
@@ -345,7 +348,7 @@ defineView({
     <a href="/content-projection/">Content & Slots</a>.
   </aside>
 
-  <pre><code>{`import { defineView, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, html } from '@statebloom/view';
 
 defineView({
   tag: 'sb-user-card',
@@ -363,7 +366,7 @@ defineView({
 // document.body.innerHTML =
 //   '<sb-user-card><button>Edit</button></sb-user-card>';
 // -> renders the real <button>, listeners/ARIA/id intact — the node is MOVED into the template,
-//    never cloned.`}</code></pre>
+//    never cloned.`} />
 
   <ul>
     <li>
@@ -411,14 +414,14 @@ defineView({
     no directive at all:
   </p>
 
-  <pre><code>{`import { html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { html } from '@statebloom/view';
 
 // Static list — plain .map() is correct. Nothing to key.
 template: ({ tags }) => html\`
   <ul>
     \${tags().map((t) => html\`<li>\${t}</li>\`)}
   </ul>
-\`;`}</code></pre>
+\`;`} />
 
   <p>
     The moment a list can be <strong>reordered, filtered, inserted into, or its rows edited in
@@ -428,7 +431,7 @@ template: ({ tags }) => html\`
     identity-keyed reconciler — and give it a stable key per item:
   </p>
 
-  <pre><code>{`import { html, keyedRepeat } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { html, keyedRepeat } from '@statebloom/view';
 
 // Reorderable / filterable / editable list — key by identity so DOM (and its
 // focus, element state, and transitions) follows each row, not its position.
@@ -442,7 +445,7 @@ template: ({ rows }) => html\`
       </li>\`
     )}
   </ul>
-\`;`}</code></pre>
+\`;`} />
 
   <p>
     The rule, stated plainly:
@@ -479,7 +482,7 @@ template: ({ rows }) => html\`
     as above, verbatim in behavior:
   </p>
 
-  <pre><code>{noBuildSource}</code></pre>
+  <CodeBlock lang="html" code={noBuildSource} />
 
   <p>
     This has been verified against the real built <code>@statebloom/view</code> output — not a
@@ -507,7 +510,7 @@ template: ({ rows }) => html\`
     just the per-key bookkeeping.
   </p>
 
-  <pre><code>{`import { defineView, fromObject, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, fromObject, html } from '@statebloom/view';
 
 defineView({
   tag: 'my-filter-panel',
@@ -518,7 +521,7 @@ defineView({
       Sort: \${sortAscending() ? 'A→Z' : 'Z→A'}
     </button>
   \`,
-});`}</code></pre>
+});`} />
 
   <p>
     Reading one key subscribes only to that key; writing one key notifies only that key's
@@ -548,13 +551,13 @@ defineView({
     interpolation:
   </p>
 
-  <pre><code>{`import { cx, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { cx, html } from '@statebloom/view';
 
 template: ({ active, size }) => html\`
   <button
     class=\${cx('btn', { 'btn--active': active() }, size() === 'lg' && 'btn--lg')}
   >…</button>
-\`;`}</code></pre>
+\`;`} />
 
   <p>
     It is <strong>dependency-free</strong> — a small from-scratch reimplementation of
@@ -596,15 +599,15 @@ template: ({ active, size }) => html\`
     Vite plugin (<code>@statebloom/vite-hmr</code>), not source you copy and maintain yourself:
   </p>
 
-  <pre><code>{`npm install --save-dev @statebloom/vite-hmr`}</code></pre>
+  <CodeBlock lang="bash" code={`npm install --save-dev @statebloom/vite-hmr`} />
 
-  <pre><code>{`// vite.config.ts
+  <CodeBlock lang="ts" code={`// vite.config.ts
 import { defineConfig } from 'vite';
 import { statebloomDefineViewHmr } from '@statebloom/vite-hmr';
 
 export default defineConfig({
   plugins: [statebloomDefineViewHmr()],
-});`}</code></pre>
+});`} />
 
   <p>
     That's the whole integration — no other configuration, and nothing to keep in sync with
@@ -630,10 +633,10 @@ export default defineConfig({
     <strong>time-travel scrubber</strong> over your append-only intent log.
   </p>
 
-  <pre><code>{`if (import.meta.env.DEV) {
+  <CodeBlock lang="ts" code={`if (import.meta.env.DEV) {
   const { installStatebloomDevtools, localStoreIntentLogSource } = await import('@statebloom/devtools');
   installStatebloomDevtools({ timeTravel: localStoreIntentLogSource(myLocalStore) });
-}`}</code></pre>
+}`} />
 
   <p>
     Keep the import behind your dev gate (<code>import.meta.env.DEV</code>) — the whole package
@@ -688,17 +691,6 @@ export default defineConfig({
       border-left: 3px solid var(--docs-accent);
       border-radius: 4px;
       background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
-    }
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
     .tablewrap {
       overflow-x: auto;

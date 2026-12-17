@@ -44,7 +44,7 @@ const END_RE = /^\s*\/\/\s*docgen-example:end\s+(\S+)\s*$/;
  * shows next to the example. */
 export const EXAMPLE_SOURCES = [
   {
-    note: "`defineHelloCounter`'s own body — exercised by hello-counter.test.ts.",
+    note: "the demo counter's `defineView` call — exercised by hello-counter.test.ts.",
     repoRelativePath: 'examples/devtools-demo/src/hello-counter.ts',
   },
   {

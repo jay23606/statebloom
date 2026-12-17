@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // StateBloom Concepts: the canonical, framework-neutral source of truth for StateBloom's mental
 // model. Every "Coming from <Framework>" page (coming-from-react.astro, coming-from-vue.astro,
@@ -49,13 +50,13 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     every run.
   </p>
 
-  <pre><code>{`import { signal } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { signal } from '@statebloom/view';
 
 const count = signal(0);
 count();          // 0 — reads, and tracks if inside a reaction
 count.get();       // same read, method form (aligns with the TC39 Signals proposal)
 count.peek();      // reads WITHOUT tracking — use inside event handlers
-count.set(1);       // writes; flushes any subscribed effects before returning`}</code></pre>
+count.set(1);       // writes; flushes any subscribed effects before returning`} />
 
   <p>
     <strong>Focus, title and announcement on navigation.</strong> A route change is an event a
@@ -98,11 +99,11 @@ count.set(1);       // writes; flushes any subscribed effects before returning`}
     dependencies.
   </p>
 
-  <pre><code>{`import { computed, signal } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { computed, signal } from '@statebloom/view';
 
 const count = signal(2);
 const doubled = computed(() => count() * 2);
-doubled();   // 4 — recomputed lazily, memoized until count() changes`}</code></pre>
+doubled();   // 4 — recomputed lazily, memoized until count() changes`} />
 
   <p>
     <strong>Eject/interop:</strong> a <code>Computed</code> exposes <code>.dispose()</code> to
@@ -122,7 +123,7 @@ doubled();   // 4 — recomputed lazily, memoized until count() changes`}</code>
     verbatim because it's a good idea, not because StateBloom imitates React specifically.
   </p>
 
-  <pre><code>{`import { effect, signal } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { effect, signal } from '@statebloom/view';
 
 const seconds = signal(0);
 const dispose = effect(() => {
@@ -130,7 +131,7 @@ const dispose = effect(() => {
   return () => clearInterval(id);   // cleanup: runs before the next re-run, and on dispose
 });
 
-dispose();   // detaches the effect and runs the cleanup one final time`}</code></pre>
+dispose();   // detaches the effect and runs the cleanup one final time`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> that cleanup contract is a <em>per-run</em> concern, not
@@ -168,12 +169,12 @@ dispose();   // detaches the effect and runs the cleanup one final time`}</code>
     own DOM-patch step, which only touches the specific bindings that changed.
   </p>
 
-  <pre><code>{`import { html, signal } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { html, signal } from '@statebloom/view';
 
 const count = signal(0);
 const view = () => html\`
   <button @click=\${() => count.set(count() + 1)}>count is \${count()}</button>
-\`;`}</code></pre>
+\`;`} />
 
   <p>
     A <strong>static</strong> list of templates needs nothing special — a plain
@@ -210,7 +211,7 @@ const view = () => html\`
     </li>
   </ul>
 
-  <pre><code>{`import { defineView, html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, html } from '@statebloom/view';
 
 defineView({
   tag: 'sb-user-card',
@@ -224,7 +225,7 @@ defineView({
     <h3>\${heading()}</h3>
     <button @click=\${() => onSelect()(user().name)}>\${user().name}</button>
   \`,
-});`}</code></pre>
+});`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> a colliding input name (one that shadows a real
@@ -270,11 +271,11 @@ defineView({
     with zero shared dependency.
   </p>
 
-  <pre><code>{`import { ContextProvider, consume, createContext } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { ContextProvider, consume, createContext } from '@statebloom/view';
 
 const ThemeContext = createContext<'light' | 'dark'>(Symbol('theme'));
 // Provider: new ContextProvider(host, () => host, ThemeContext, themeSignal)
-// Consumer: const theme = consume(host, () => host, ThemeContext); // ReadonlySignal<T | undefined>`}</code></pre>
+// Consumer: const theme = consume(host, () => host, ThemeContext); // ReadonlySignal<T | undefined>`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> the nearest provider up the DOM tree answers a request
@@ -298,7 +299,7 @@ const ThemeContext = createContext<'light' | 'dark'>(Symbol('theme'));
     with zero shared runtime dependency.
   </p>
 
-  <pre><code>{`import { defineView, RovingTabindexController } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, RovingTabindexController } from '@statebloom/view';
 
 defineView({
   tag: 'member-picker',
@@ -311,7 +312,7 @@ defineView({
     return {};
   },
   template: () => html\`…\`,
-});`}</code></pre>
+});`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> a controller's <code>hostConnected</code>/
@@ -334,7 +335,7 @@ defineView({
     <code>ElementInternals</code>, not a parallel React-only state tree.
   </p>
 
-  <pre><code>{`import { html } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { html } from '@statebloom/view';
 import { field } from '@statebloom/view/forms';
 
 field(
@@ -344,7 +345,7 @@ field(
     aria-describedby=\${describedBy ?? nothing}
     aria-invalid=\${ariaInvalid}
   />\`
-);`}</code></pre>
+);`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> there is no controlled-input abstraction unifying
@@ -365,14 +366,14 @@ field(
     <code>TDepKey</code> the host binds to its own closed union.
   </p>
 
-  <pre><code>{`import { matchRoutes, type RouteObject } from '@statebloom/router';
+  <CodeBlock lang="ts" code={`import { matchRoutes, type RouteObject } from '@statebloom/router';
 
 type AppRouteDepKey = 'authStore' | 'navigator';
 const routes = [
   { path: '/', mount, deps: ['authStore', 'navigator'] },
 ] as const satisfies RouteObject<AppRouteDepKey>[];
 
-const matches = matchRoutes(routes, location.pathname);`}</code></pre>
+const matches = matchRoutes(routes, location.pathname);`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> there is no built-in data-loader/route-action
@@ -396,13 +397,13 @@ const matches = matchRoutes(routes, location.pathname);`}</code></pre>
     mechanism.
   </p>
 
-  <pre><code>{`import { createAsyncResource } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { createAsyncResource } from '@statebloom/view';
 
 const resource = createAsyncResource<Item[]>();
 await resource.run((signal) => fetch('/api/items', { signal }).then((r) => r.json()));
 resource.data();     // Item[] | undefined
 resource.loading();  // boolean
-resource.error();    // unknown`}</code></pre>
+resource.error();    // unknown`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> there is no <code>&lt;Suspense&gt;</code> boundary that
@@ -423,7 +424,7 @@ resource.error();    // unknown`}</code></pre>
     gaps unrelated to any specific component.
   </p>
 
-  <pre><code>{`import { cleanup, freshTag, mount, settle } from '@statebloom/testing';
+  <CodeBlock lang="ts" code={`import { cleanup, freshTag, mount, settle } from '@statebloom/testing';
 import { defineView, html, signal } from '@statebloom/view';
 
 afterEach(cleanup);
@@ -437,7 +438,7 @@ it('increments on click', async () => {
   count.set(1);
   await settle();
   expect(el.querySelector('button')?.textContent).toBe('1');
-});`}</code></pre>
+});`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> the kit is deliberately dependency-free and does not
@@ -599,10 +600,10 @@ it('increments on click', async () => {
     log.
   </p>
 
-  <pre><code>{`if (import.meta.env.DEV) {
+  <CodeBlock lang="ts" code={`if (import.meta.env.DEV) {
   const { installStatebloomDevtools } = await import('@statebloom/devtools');
   installStatebloomDevtools({ store: myStoreSource, timeTravel: myIntentLogSource });
-}`}</code></pre>
+}`} />
 
   <p>
     <strong>Honest non-equivalence:</strong> the Lit DevTools browser extension does not inspect
@@ -636,18 +637,4 @@ it('increments on click', async () => {
     adopting it is a reorientation toward web-platform primitives, and every honest-non-equivalence
     note above is the map of exactly where that reorientation costs you something.
   </p>
-
-  <style>
-    pre {
-      overflow-x: auto;
-      padding: 1rem;
-      border: 1px solid var(--docs-border);
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
-    }
-    pre code {
-      background: none;
-      padding: 0;
-    }
-  </style>
 </DocsLayout>

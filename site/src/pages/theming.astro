@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
 // Theming & Tokens. Hand-authored framing page, the same shape as
@@ -88,8 +89,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     or after <code>styles.css</code> without one.
   </p>
 
-  <pre><code>{`@import '@statebloom/ui/tokens.css';
-@import '@statebloom/ui/themes/catppuccin.css';`}</code></pre>
+  <CodeBlock lang="css" code={`@import '@statebloom/ui/tokens.css';
+@import '@statebloom/ui/themes/catppuccin.css';`} />
 
   <p>
     A flavor works like the shipped themes: it sets <code>color-scheme</code> and every color token,

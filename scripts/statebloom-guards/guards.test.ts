@@ -665,6 +665,100 @@ describe('docs-site-build-output', () => {
     });
   });
 
+  describe('shared code blocks', () => {
+    // `a` is a hand-written page (site/src/pages/a.astro); `b` has no .astro source, as a page
+    // generated from Markdown has none.
+    const pageOf = (body: string) =>
+      `<!doctype html><html><body><a href="#main">Skip</a><main id="main" tabindex="-1">${body}</main></body></html>\n`;
+    const runPage = (body: string, page = 'a') =>
+      guard('docs-site-build-output', [
+        '--root',
+        fixture({
+          ...built(),
+          'site/src/pages/a.astro': '---\n---\n',
+          [`site/dist/${page}/index.html`]: pageOf(body),
+          [`site/dist/${page}.md`]: 'content\n',
+        }),
+      ]);
+
+    it('passes a hand-written page whose every <pre> has data-code, whatever the attribute order', () => {
+      const html =
+        '<pre class="astro-code" tabindex="0" data-code=""><code>a</code></pre><pre data-code tabindex="0"><code>b</code></pre>';
+      expect(runPage(html).status).toBe(0);
+    });
+
+    it('passes the starter prompt, which is marked as plain text', () => {
+      expect(
+        runPage('<pre id="agent-prompt-text" data-plain-text tabindex="0">Read the docs.</pre>')
+          .status
+      ).toBe(0);
+    });
+
+    it.each([
+      ['has no data-code', '<pre tabindex="0"><code>a</code></pre>'],
+      ['has data-code-x only', '<pre data-code-x="" tabindex="0"><code>a</code></pre>'],
+    ])('fails a hand-written page with a <pre> that %s', (_name, html) => {
+      const result = runPage(html);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain('a/index.html: 1 <pre> element(s) without `data-code`');
+    });
+
+    it('counts every bare <pre> on the page and ignores the ones that have it', () => {
+      const result = runPage(
+        '<pre tabindex="0">a</pre><pre data-code="" tabindex="0">b</pre><pre tabindex="0">c</pre>'
+      );
+      expect(result.out).toContain('a/index.html: 2 <pre> element(s) without `data-code`');
+    });
+
+    describe('code colour contrast', () => {
+      const layout =
+        ':root { --docs-bg: #ffffff; } @media (prefers-color-scheme: dark) { :root { --docs-bg: #0d1117; } }';
+      const span = (light: string, dark: string) =>
+        `<pre data-code="" tabindex="0"><code><span style="--shiki-light:${light};--shiki-dark:${dark}">x</span></code></pre>`;
+      const runColours = (body: string) =>
+        guard('docs-site-build-output', [
+          '--root',
+          fixture({
+            ...built(),
+            'site/src/layouts/DocsLayout.astro': layout,
+            'site/dist/b/index.html': pageOf(body),
+            'site/dist/b.md': 'content\n',
+          }),
+        ]);
+
+      it('passes colours with 4.5:1 or more in both schemes', () => {
+        expect(runColours(span('#6e7781', '#8b949e')).status).toBe(0);
+      });
+
+      it.each([
+        ['light', span('#999999', '#8b949e'), 'the light code colour #999999 has 2.85:1'],
+        ['dark', span('#6e7781', '#444444'), 'the dark code colour #444444 has 1.9'],
+      ])('fails a %s colour under 4.5:1', (_scheme, body, message) => {
+        const result = runColours(body);
+        expect(result.status).toBe(1);
+        expect(result.out).toContain(message);
+      });
+    });
+
+    it('does not check a page that has no .astro source', () => {
+      expect(runPage('<pre tabindex="0"><code>a</code></pre>', 'b').status).toBe(0);
+    });
+
+    it.each([
+      ['an HTML page', 'site/dist/b/index.html', pageOf('<p>// docgen-example:start x</p>')],
+      ['a Markdown mirror', 'site/dist/tutorial.md', '// docgen-example:end defineView\n'],
+    ])('fails when %s contains the text docgen-example', (_name, rel, content) => {
+      const result = guard('docs-site-build-output', [
+        '--root',
+        fixture({ ...built(), [rel]: content }),
+      ]);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain(
+        `${rel.replace('site/dist/', '')}: contains the text \`docgen-example\``
+      );
+    });
+  });
+
   it('fails when a security header or a CSP directive is missing or weakened', () => {
     const run = (headers: string) =>
       guard('docs-site-build-output', [

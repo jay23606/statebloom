@@ -64,6 +64,39 @@ const blank = (s) => s.replaceAll(/[^\n]/g, ' ');
 
 const maskMatches = (text, re) => text.replaceAll(re, blank);
 
+// Blank every `<CodeBlock ... />` element of an Astro page (the docs site's code component, whose
+// `code` attribute holds the code as a JavaScript expression). The element ends at the first `/>`
+// outside braces, quotes and template literals, so a `/>` inside the code (a JSX or HTML tag) does
+// not end it early.
+function maskCodeBlocks(text) {
+  const open = /<CodeBlock\b/g;
+  let out = text;
+  for (let match = open.exec(text); match !== null; match = open.exec(text)) {
+    let depth = 0;
+    let quote = null;
+    let end = text.length;
+    for (let i = match.index + match[0].length; i < text.length; i++) {
+      const ch = text[i];
+      if (quote !== null) {
+        if (ch === '\\') i++;
+        else if (ch === quote) quote = null;
+      } else if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch;
+      } else if (ch === '{') {
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+      } else if (depth === 0 && ch === '/' && text[i + 1] === '>') {
+        end = i + 2;
+        break;
+      }
+    }
+    out = out.slice(0, match.index) + blank(text.slice(match.index, end)) + out.slice(end);
+    open.lastIndex = end;
+  }
+  return out;
+}
+
 // The prose of `text`: code, markup, front matter and comments are blanked, line structure is kept.
 export function proseOf(path, text) {
   let out = text;
@@ -73,6 +106,7 @@ export function proseOf(path, text) {
     out = maskMatches(out, /<script\b[\s\S]*?<\/script>/g);
     out = maskMatches(out, /<style\b[\s\S]*?<\/style>/g);
     out = maskMatches(out, /<pre\b[\s\S]*?<\/pre>/g);
+    out = maskCodeBlocks(out);
   } else {
     // Fenced code blocks, line by line (an unclosed fence runs to the end of the file).
     let fence = null;

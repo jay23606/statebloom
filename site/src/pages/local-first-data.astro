@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 // Local-first data: create a typed store, write to it, render it with signals, get a conflict, and
 // the contract a server adapter meets. Every code sample is a docgen-example block of a file a test
@@ -60,7 +61,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     <a href={publicSourceUrl(TODO_STORE)}><code>src/todo-store.ts</code></a>:
   </p>
 
-  <pre><code>{storeSample}</code></pre>
+  <CodeBlock lang="ts" code={storeSample} />
 
   <ul>
     <li>
@@ -102,7 +103,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     <a href={publicSourceUrl(TODO_STORE_TEST)}><code>src/todo-store.test.ts</code></a>:
   </p>
 
-  <pre><code>{reactiveSample}</code></pre>
+  <CodeBlock lang="ts" code={reactiveSample} />
 
   <h2 id="render">Render it</h2>
 
@@ -113,7 +114,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     <a href={publicSourceUrl(APP)}><code>src/app.ts</code></a>:
   </p>
 
-  <pre><code>{viewSample}</code></pre>
+  <CodeBlock lang="ts" code={viewSample} />
 
   <p>
     <code>index.html</code> places <code>&lt;sb-todo-view&gt;</code>, and
@@ -133,7 +134,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     <code>resolve</code> in the server's place:
   </p>
 
-  <pre><code>{conflictSample}</code></pre>
+  <CodeBlock lang="ts" code={conflictSample} />
 
   <ul>
     <li>
@@ -195,7 +196,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     <a href={publicSourceUrl(SYNC_SOURCE)}><code>sync/sync-source.ts</code></a>:
   </p>
 
-  <pre><code>{syncSample}</code></pre>
+  <CodeBlock lang="ts" code={syncSample} />
 
   <p>
     A <code>reset</code> empties the table, and the rows after it are a snapshot of the whole table,
@@ -207,7 +208,7 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
     (<a href={publicSourceUrl(REFERENCE_TEST)}><code>reference-consumer.test.ts</code></a>):
   </p>
 
-  <pre><code>{snapshotSample}</code></pre>
+  <CodeBlock lang="ts" code={snapshotSample} />
 
   <p>
     A feed that never sends <code>snapshot-end</code> still works, but a confirmed create that a

@@ -1,4 +1,5 @@
 ---
+import CodeBlock from '../components/CodeBlock.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
 // Editor support. Hand-authored framing page, same shape as overrides.astro/theming.astro: short
@@ -205,7 +206,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     carry one <code>@fires</code> JSDoc tag per event for the template tools:
   </p>
 
-  <pre><code>{`import { defineView, eventType, html, type ElementOf } from '@statebloom/view';
+  <CodeBlock lang="ts" code={`import { defineView, eventType, html, type ElementOf } from '@statebloom/view';
 
 const ColorField = defineView({
   tag: 'my-color-field',
@@ -224,7 +225,7 @@ declare global {
   interface HTMLElementTagNameMap {
     'my-color-field': ColorFieldElement;
   }
-}`}</code></pre>
+}`} />
 
   <p>
     The element's members come from the definition, so there is no second copy of them to keep in
