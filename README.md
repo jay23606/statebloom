@@ -261,7 +261,7 @@ host frameworks in the same three engines. `pnpm check:island` packs `@statebloo
 Chromium that the no-build island hydrates, styles and validates with only an import map.
 `pnpm check:create-statebloom-nobuild` loads the shipped no-build page in Chromium against the built
 `@statebloom/view/view` entry, checks that the counter increments and that the page never requests
-`@floating-ui/dom` or `motion`. `pnpm check:gallery` builds the component gallery and checks every theme in Chromium: the theme applies, every section renders, the console is clean, and axe finds no WCAG 2.2 AA violation on the page or in any overlay a demo opens (`examples/gallery/README.md`).
+`@floating-ui/dom` or `motion`. `pnpm check:gallery` builds the component gallery and checks every theme in Chromium, Firefox and WebKit (CI also runs WebKit on macOS, the engine Safari uses): the theme applies, every section renders, the console is clean, and axe finds no WCAG 2.2 AA violation on the page or in any overlay a demo opens (`examples/gallery/README.md`).
 `pnpm smoke:create-statebloom` packs the packages, scaffolds a new app from them and runs it.
 They need `pnpm exec playwright install chromium firefox webkit`. CI runs all six in one job on every push and
 pull request.

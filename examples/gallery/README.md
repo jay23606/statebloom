@@ -318,17 +318,19 @@ text-spacing pass reports that as an overlap.
 ## Checking
 
 `pnpm check:gallery` (from the repository root) builds the gallery, serves `dist/` and loads it in
-headless Chromium once per theme. It fails when a theme does not apply, a section file does not
+headless Chromium, Firefox and WebKit, once per theme in each. CI runs it on Linux, and again in
+WebKit on macOS (`--browser webkit`), because Playwright's Linux WebKit is not the port Safari
+uses. It fails when a theme does not apply, a section file does not
 render or shows the error state, the page logs an error or requests another origin, the page scrolls
 horizontally at 320 CSS px, axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
 an overlay opened by a `data-gallery-open` trigger, or such an overlay does not open, or does not
-close on Escape (or on its `data-gallery-close` button). It needs Chromium
-(`pnpm exec playwright install chromium`) and CI runs it.
+close on Escape (or on its `data-gallery-close` button). It needs the three engines
+(`pnpm exec playwright install chromium firefox webkit`).
 
 To check one section quickly while you write it:
 
 ```bash
-pnpm check:gallery --section <id> --theme light
+pnpm check:gallery --browser chromium --section <id> --theme light
 ```
 
 `--section` and `--theme` take comma-separated lists; `--skip-build` reuses the existing `dist/`.

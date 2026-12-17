@@ -46,25 +46,40 @@
 // `target` is a substring of the axe selector.
 //
 // scripts/gallery-check-exceptions.json does the same for the checks above, as
-// `{ check, section, target?, issue | wcag, reason }`. `target` is a substring of the problem's
-// element label (`tag#id[role=…] "name"`). An entry names either `issue`, the open issue that owns
-// the failure (the entry goes stale, and so fails, once that fix lands), or, for target-size only,
-// `wcag`, the SC 2.5.8 exception that applies: `spacing` (verified: it covers only a target whose
-// 24 CSS px circle meets no other target), `inline`, `user-agent`, `essential` or `equivalent`.
+// `{ check, section, target?, issue | wcag, when?, reason }`. `target` is a substring of the
+// problem's element label (`tag#id[role=…] "name"`). An entry names either `issue`, the open issue
+// that owns the failure (the entry goes stale, and so fails, once that fix lands), or, for
+// target-size only, `wcag`, the SC 2.5.8 exception that applies: `spacing` (verified: it covers only
+// a target whose 24 CSS px circle meets no other target), `inline`, `user-agent`, `essential` or
+// `equivalent`. `when: "macos-default-tab"` limits an entry to WebKit on macOS with keyboard
+// navigation off (below). These entries are judged stale on a run that includes the light theme
+// and every section, in every engine for an entry without `when`, or in that mode for one with it.
 //
-// Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+// Every check above runs once per engine, in Chromium, Firefox and WebKit by default. Playwright's
+// WebKit is the GTK/WPE port on Linux and the Cocoa port, the one Safari uses, on macOS; the two
+// differ (macOS WebKit does not focus a clicked button or link, for one), so CI runs WebKit on both.
+// On macOS, WebKit's Tab also follows the system's "Keyboard navigation" setting
+// (`defaults read -g AppleKeyboardUIMode`, 2 or 3 when on). With it off, the macOS default, Tab
+// reaches only text fields and lists and Option+Tab reaches every control, so the keyboard check
+// reaches a tooltip's trigger with Option+Tab and the `macos-default-tab` exceptions apply. CI runs
+// the macOS WebKit checks once with the setting on and once with it off.
+//
+// Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]]
+//                           [--section <id>[,<id>...]] [--skip-build]
+//   --browser     engines to check in: chromium, firefox, webkit; default all three
 //   --theme       themes to check; default all eight
 //   --section     sections to check and to scope axe to; default all
 //   --skip-build  serve the existing examples/gallery/dist without rebuilding it
-// To check one section quickly: pnpm check:gallery --section <id> --theme light
-// Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example Chromium is not
-// installed: `pnpm exec playwright install chromium`).
+// To check one section quickly: pnpm check:gallery --browser chromium --section <id> --theme light
+// Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example an engine is not
+// installed: `pnpm exec playwright install chromium firefox webkit`).
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`). Nothing is written to disk.
+// Runs in CI (`.github/workflows/ci.yml`): job `browser-conformance` in all three engines on Linux,
+// and job `macos-webkit` with `--browser webkit` on macOS. Nothing is written to disk.
 // The server and browser closed on every exit path (pass, fail, interrupt) are the exact handles
 // this script started, never a `pkill` pattern match.
 import AxeBuilder from '@axe-core/playwright';
-import { chromium } from '@playwright/test';
+import { chromium, firefox, webkit } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -199,7 +214,24 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const USAGE = `Usage: pnpm check:gallery [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+/** The engines the checks run in, by the name `--browser` takes. */
+const ENGINES = { chromium, firefox, webkit };
+/** The run conditions a check exception's `when` may name. */
+const CONDITIONS = ['macos-default-tab'];
+
+/**
+ * `macos-default-tab` when `engine` is WebKit on macOS with the system's keyboard navigation off
+ * (`AppleKeyboardUIMode` unset, or without its full-keyboard-access bit 2), else null.
+ */
+function runCondition(engine) {
+  if (engine !== 'webkit' || process.platform !== 'darwin') return null;
+  const read = spawnSync('defaults', ['read', '-g', 'AppleKeyboardUIMode'], { encoding: 'utf8' });
+  const mode = read.status === 0 ? Number.parseInt(read.stdout.trim(), 10) : 0;
+  return (mode & 2) === 0 ? 'macos-default-tab' : null;
+}
+
+const USAGE = `Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+  browsers: ${Object.keys(ENGINES).join(', ')}
   themes: ${THEMES.join(', ')}`;
 
 class SetupError extends Error {}
@@ -612,12 +644,14 @@ async function loadCheckExceptions() {
       entry.reason !== '' &&
       owned !== wcag &&
       (entry.issue === undefined || owned) &&
-      (entry.wcag === undefined || wcag);
+      (entry.wcag === undefined || wcag) &&
+      (entry.when === undefined || CONDITIONS.includes(entry.when));
     if (!ok) {
       throw new SetupError(
-        `${CHECK_EXCEPTIONS_FILE} entry ${index} must be { check, section, target?, issue | wcag, reason }: ` +
+        `${CHECK_EXCEPTIONS_FILE} entry ${index} must be { check, section, target?, issue | wcag, when?, reason }: ` +
           `check one of ${CHECKS.join(', ')}; issue the number of the open issue that owns the failure, ` +
-          `or, for target-size only, wcag one of ${TARGET_SIZE_WCAG_EXCEPTIONS.join(', ')}; a non-empty reason.`
+          `or, for target-size only, wcag one of ${TARGET_SIZE_WCAG_EXCEPTIONS.join(', ')}; ` +
+          `when one of ${CONDITIONS.join(', ')}; a non-empty reason.`
       );
     }
   }
@@ -626,14 +660,16 @@ async function loadCheckExceptions() {
 
 /**
  * Splits a check's problems (`{ section, target, message, spaced? }`) into the ones an entry of
- * scripts/gallery-check-exceptions.json covers and the rest. Returns the failure lines.
+ * scripts/gallery-check-exceptions.json covers and the rest, in a run under `condition` (null, or
+ * one of CONDITIONS). Returns the failure lines.
  */
-function applyCheckExceptions(check, problems, exceptions) {
+function applyCheckExceptions(check, problems, exceptions, condition) {
   const failing = [];
   let excepted = 0;
   for (const problem of problems) {
     const entry = exceptions.find(
       (candidate) =>
+        (candidate.when === undefined || candidate.when === condition) &&
         candidate.check === check &&
         candidate.section === problem.section &&
         (candidate.target === undefined || problem.target.includes(candidate.target)) &&
@@ -1106,7 +1142,15 @@ const PASSIVE_OVERLAY_ROLES = new Set(['status', 'alert', 'tooltip', 'listbox'])
  *   - a non-modal overlay that is not a status is opened again and Tab is pressed until focus
  *     leaves it: it must close then.
  */
-async function checkKeyboard(browser, baseUrl, checked, { tabWalk, expectFocusContained }) {
+async function checkKeyboard(
+  browser,
+  baseUrl,
+  checked,
+  { tabWalk, expectFocusContained },
+  condition
+) {
+  // With macOS keyboard navigation off, Tab skips a tooltip's button trigger; Option+Tab reaches it.
+  const reach = condition === 'macos-default-tab' ? 'Alt+Tab' : 'Tab';
   const errors = [];
   const problems = [];
   const context = await browser.newContext({
@@ -1149,7 +1193,7 @@ async function checkKeyboard(browser, baseUrl, checked, { tabWalk, expectFocusCo
           : (await trigger.getAttribute('role')) === 'combobox'
             ? 'ArrowDown'
             : 'Enter';
-      const how = mode === 'focus' ? 'Tab' : key;
+      const how = mode === 'focus' ? reach : key;
       const open = async () => {
         // Leaving the previous step's control can leave its tooltip showing (Tab out of the last
         // overlay lands on the next trigger); blur first, so that tooltip is not counted as before.
@@ -1158,8 +1202,8 @@ async function checkKeyboard(browser, baseUrl, checked, { tabWalk, expectFocusCo
         await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
         await trigger.focus({ timeout: 5000 });
         if (mode === 'focus') {
-          await page.keyboard.press('Shift+Tab');
-          await page.keyboard.press('Tab');
+          await page.keyboard.press(`Shift+${reach}`);
+          await page.keyboard.press(reach);
         } else {
           await page.keyboard.press(key);
         }
@@ -1280,12 +1324,76 @@ async function readLightBackground(browser, baseUrl) {
   }
 }
 
-function printViolations(theme, violations) {
+/** Every check in one engine; prints a line per check and returns false when any failed. */
+async function checkEngine(browser, engine, baseUrl, options) {
+  const { themes, sections, allSections, exceptions, checkExceptions, keyboard } = options;
+  const condition = runCondition(engine);
+  if (condition === 'macos-default-tab') {
+    console.log(
+      `note ${engine}: macOS keyboard navigation is off, so Tab skips buttons and links; a tooltip is reached with Option+Tab, and the "${condition}" exceptions apply`
+    );
+  }
+  let passed = true;
+  // The checks that do not depend on the theme run once, with the light theme.
+  if (themes.includes('light')) {
+    const full = sections.length === allSections.length;
+    const checked = (section) => (section === null ? full : sections.includes(section));
+    const results = {
+      'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
+      ...(await checkLayout(browser, baseUrl, checked)),
+      keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard, condition),
+    };
+    for (const [check, result] of Object.entries(results)) {
+      const { failing, excepted } = applyCheckExceptions(
+        check,
+        result.problems,
+        checkExceptions,
+        condition
+      );
+      const lines = [...result.errors, ...failing];
+      const tail = excepted > 0 ? `, ${excepted} excepted` : '';
+      if (lines.length === 0) {
+        console.log(`ok   ${engine} ${check}: ${result.summary}${tail}`);
+        continue;
+      }
+      passed = false;
+      console.error(`FAIL ${engine} ${check}: ${lines.length} problem(s)${tail}`);
+      for (const line of lines) console.error(`    ${line}`);
+    }
+  }
+
+  const lightBg = await readLightBackground(browser, baseUrl);
+  for (const theme of themes) {
+    const result = await checkTheme(browser, baseUrl, theme, {
+      sections,
+      allSections,
+      lightBg,
+      exceptions,
+    });
+    const problems = result.failures.length + result.violations.length;
+    if (problems === 0) {
+      console.log(
+        `ok   ${engine} ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
+          (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
+      );
+      continue;
+    }
+    passed = false;
+    console.error(
+      `FAIL ${engine} ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
+    );
+    for (const failure of result.failures) console.error(`    ${failure}`);
+    printViolations(`${engine} ${theme}`, result.violations);
+  }
+  return { passed, condition };
+}
+
+function printViolations(label, violations) {
   const bySection = Map.groupBy(violations, (violation) => violation.section);
   for (const [section, inSection] of bySection) {
     for (const [rule, byRule] of Map.groupBy(inSection, (violation) => violation.rule)) {
       const first = byRule[0];
-      console.error(`    [${theme}] ${section}: ${rule} (${first.impact}) ${first.description}`);
+      console.error(`    [${label}] ${section}: ${rule} (${first.impact}) ${first.description}`);
       for (const violation of byRule) {
         console.error(`        ${violation.target}`);
         if (violation.contrast) console.error(`          ${violation.contrast}`);
@@ -1298,6 +1406,7 @@ function printViolations(theme, violations) {
 async function main() {
   const { values } = parseCliArgsOrExit(
     {
+      browser: { type: 'string' },
       theme: { type: 'string' },
       section: { type: 'string' },
       'skip-build': { type: 'boolean' },
@@ -1307,11 +1416,13 @@ async function main() {
   const allSections = sectionFileIds();
   const themes = values.theme === undefined ? THEMES : splitList(values.theme);
   const sections = values.section === undefined ? allSections : splitList(values.section);
+  const engines = values.browser === undefined ? Object.keys(ENGINES) : splitList(values.browser);
   const unknown = [
+    ...engines.filter((name) => !Object.hasOwn(ENGINES, name)).map((name) => `browser "${name}"`),
     ...themes.filter((id) => !THEMES.includes(id)).map((id) => `theme "${id}"`),
     ...sections.filter((id) => !allSections.includes(id)).map((id) => `section "${id}"`),
   ];
-  if (unknown.length > 0 || themes.length === 0 || sections.length === 0) {
+  if (unknown.length > 0 || engines.length === 0 || themes.length === 0 || sections.length === 0) {
     console.error(
       `${unknown.length > 0 ? `Unknown ${unknown.join(', ')}.` : 'Empty list.'}\n${USAGE}\n  sections: ${allSections.join(', ')}`
     );
@@ -1352,65 +1463,33 @@ async function main() {
   }
 
   let failed = false;
+  /** The run conditions (CONDITIONS) some engine ran under. */
+  const conditions = new Set();
   try {
     server = await startStaticServer(DIST_DIR);
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    try {
-      browser = await chromium.launch();
-    } catch (error) {
-      throw new SetupError(
-        `could not start Chromium: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install chromium`
-      );
-    }
-
-    // The checks that do not depend on the theme run once, with the light theme.
-    if (themes.includes('light')) {
-      const full = sections.length === allSections.length;
-      const checked = (section) => (section === null ? full : sections.includes(section));
-      const results = {
-        'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
-        ...(await checkLayout(browser, baseUrl, checked)),
-        keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard),
-      };
-      for (const [check, result] of Object.entries(results)) {
-        const { failing, excepted } = applyCheckExceptions(check, result.problems, checkExceptions);
-        const lines = [...result.errors, ...failing];
-        const tail = excepted > 0 ? `, ${excepted} excepted` : '';
-        if (lines.length === 0) {
-          console.log(`ok   ${check}: ${result.summary}${tail}`);
-          continue;
-        }
-        failed = true;
-        console.error(`FAIL ${check}: ${lines.length} problem(s)${tail}`);
-        for (const line of lines) console.error(`    ${line}`);
-      }
-    }
-
-    const lightBg = await readLightBackground(browser, baseUrl);
-    for (const theme of themes) {
-      const result = await checkTheme(browser, baseUrl, theme, {
-        sections,
-        allSections,
-        lightBg,
-        exceptions,
-      });
-      const problems = result.failures.length + result.violations.length;
-      if (problems === 0) {
-        console.log(
-          `ok   ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
-            (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
+    for (const engine of engines) {
+      try {
+        browser = await ENGINES[engine].launch();
+      } catch (error) {
+        throw new SetupError(
+          `could not start ${engine}: ${error instanceof Error ? error.message.split('\n')[0] : error}\n  Install it with: pnpm exec playwright install ${engine}`
         );
-        continue;
       }
-      failed = true;
-      console.error(
-        `FAIL ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
-      );
-      for (const failure of result.failures) console.error(`    ${failure}`);
-      printViolations(theme, result.violations);
+      const options = { themes, sections, allSections, exceptions, checkExceptions, keyboard };
+      const result = await checkEngine(browser, engine, baseUrl, options);
+      if (!result.passed) failed = true;
+      if (result.condition !== null) conditions.add(result.condition);
+      await browser.close();
+      browser = null;
     }
 
-    if (values.theme === undefined && values.section === undefined) {
+    // An exception may match in one engine only, so an axe exception is judged stale only on a full
+    // run in all three. A check exception applies to the light-theme checks: it is judged on a run
+    // of every section with the light theme, in all three engines, or, for one with `when`, in an
+    // engine run under that condition.
+    const everySection = values.section === undefined;
+    if (values.browser === undefined && values.theme === undefined && everySection) {
       const stale = exceptions.filter((entry) => entry.matched === 0);
       for (const entry of stale) {
         failed = true;
@@ -1418,11 +1497,15 @@ async function main() {
           `FAIL stale exception: ${JSON.stringify({ rule: entry.rule, section: entry.section, themes: entry.themes, target: entry.target })} matched nothing; remove it from scripts/gallery-axe-exceptions.json`
         );
       }
-      for (const entry of checkExceptions.filter((candidate) => candidate.matched === 0)) {
+    }
+    if (everySection && themes.includes('light')) {
+      const judged = (entry) =>
+        entry.when === undefined ? values.browser === undefined : conditions.has(entry.when);
+      for (const entry of checkExceptions.filter((e) => e.matched === 0 && judged(e))) {
         failed = true;
         const owner = entry.issue === undefined ? `wcag ${entry.wcag}` : `issue #${entry.issue}`;
         console.error(
-          `FAIL stale exception: ${JSON.stringify({ check: entry.check, section: entry.section, target: entry.target })} (${owner}) matched nothing; remove it from scripts/gallery-check-exceptions.json`
+          `FAIL stale exception: ${JSON.stringify({ check: entry.check, section: entry.section, target: entry.target, when: entry.when })} (${owner}) matched nothing; remove it from scripts/gallery-check-exceptions.json`
         );
       }
     }
