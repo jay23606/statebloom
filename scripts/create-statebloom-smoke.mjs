@@ -4,9 +4,11 @@
 // tarballs into it the way an external consumer would, and checks that the project builds, lints,
 // tests and runs. It is the only place the shipped template's own tests are executed.
 //
-// Usage: `pnpm smoke:create-statebloom` (or `node scripts/create-statebloom-smoke.mjs`). On demand
-// only; the recipe's comment says why it is not in a gate. Needs pnpm, curl and the root
-// devDependency `@playwright/test` with Chromium installed (this script does not install browsers).
+// Usage: `pnpm smoke:create-statebloom` (or `node scripts/create-statebloom-smoke.mjs`). CI runs it
+// in the browser-conformance job on `.node-version` and in the smoke-minimum-node job on the oldest
+// supported Node (.github/workflows/ci.yml); `pnpm check` leaves it out because it installs packages
+// and drives a browser. Needs pnpm, curl and the root devDependency `@playwright/test` with Chromium
+// installed (this script does not install browsers).
 // Exit: 0 when every step passes and the scratch directory is removed; 1 on the first failing step,
 // which is named, with the scratch directory kept. Both end with a greppable `{"verdict": ...}` line.
 //

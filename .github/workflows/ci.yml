@@ -71,7 +71,8 @@ jobs:
       - run: node scripts/check-statebloom-prose.mjs
 
   guards:
-    # Lint (oxlint with the repository config; warnings do not fail it), then StateBloom's own
+    # Formatting (oxfmt; remedy: `pnpm fmt:fix`), lint (oxlint with the repository config; warnings do
+    # not fail it), then StateBloom's own
     # invariants, each a script in scripts/statebloom-guards/ (header comment: what it checks and the
     # remedy), then the guards' negative controls: every guard must fail on a planted violation and
     # pass without it. `check:audit` runs `pnpm audit` and fails on an advisory at `high` or above
@@ -88,6 +89,7 @@ jobs:
           node-version-file: '.node-version'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run fmt:check
       - run: pnpm run lint
       - run: pnpm run check:baseline-expiries
       - run: pnpm run check:audit
