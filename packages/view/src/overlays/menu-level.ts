@@ -11,6 +11,16 @@
 // dismiss-on-activate click below) never sees it. A disabled item stays in the roving sequence
 // (highlightable, focusable, announced): WAI-ARIA APG permits keeping it navigable so its existence
 // stays discoverable.
+//
+// Checkable items. An item the caller marks `role="menuitemcheckbox"` or `role="menuitemradio"` keeps
+// that role (every other item is given `menuitem`), and activating it runs the caller's handler
+// without closing the menu or moving focus, so a "Show grid" toggle or a "Sort by" radio set can be
+// changed more than once per opening (APG Menu: checkable items do not dismiss). `aria-checked` is
+// the caller's to keep current, the same way a disabled item's `aria-disabled` is.
+//
+// Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
+// typing the same character again cycles through the matches, and a quick run of different characters
+// matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
 import type { Dispose } from '../signals.js';
 
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
@@ -48,6 +58,87 @@ export function menuKeyIntent(key: string, current: number, count: number): Menu
   }
 }
 
+/** True for an item the caller marked `role="menuitemcheckbox"` or `role="menuitemradio"`; see the
+ * module header on checkable items. */
+export function isCheckableMenuItem(item: HTMLElement): boolean {
+  const role = item.getAttribute('role');
+  return role === 'menuitemcheckbox' || role === 'menuitemradio';
+}
+
+/** Give `item` its `menuitem` role, unless the caller already made it a checkbox or radio item. */
+export function ensureMenuItemRole(item: HTMLElement): void {
+  if (!isCheckableMenuItem(item)) item.setAttribute('role', 'menuitem');
+}
+
+/** How long a pause ends a type-ahead run. */
+const TYPE_AHEAD_RESET_MS = 700;
+
+/** The text type-ahead matches on: `aria-label` when the item has one, otherwise its own text with
+ * any nested submenu content left out, lowercased and with whitespace collapsed. */
+export function menuItemLabel(item: HTMLElement): string {
+  let text = item.getAttribute('aria-label') ?? '';
+  if (!text) {
+    for (const node of item.childNodes) {
+      if (node.nodeType === 1 && (node as Element).matches('[data-menu-content]')) continue;
+      text += node.textContent ?? '';
+    }
+  }
+  return text.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+}
+
+/** True for a key press that types a character: one printable character, no Ctrl, Meta or Alt, and
+ * not Space (which activates). Shift is allowed: it only changes the case. */
+function isTypeAheadKey(event: KeyboardEvent): boolean {
+  return (
+    event.key.length === 1 &&
+    event.key !== ' ' &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.isComposing
+  );
+}
+
+/**
+ * The type-ahead buffer of one menu. `match` returns the index of the item to highlight for a
+ * printable key press, or null when the key is not a typing key or no label matches. A single new
+ * character, or the same character repeated, searches from the item after `current` and wraps, so
+ * repeating it cycles through the matches; a longer run of different characters is a prefix that may
+ * keep the current item.
+ */
+export class MenuTypeAhead {
+  #buffer = '';
+  #at = 0;
+
+  public match(
+    event: KeyboardEvent,
+    items: readonly HTMLElement[],
+    current: number
+  ): number | null {
+    if (!isTypeAheadKey(event)) return null;
+    const now = performance.now();
+    const char = event.key.toLocaleLowerCase();
+    this.#buffer = now - this.#at > TYPE_AHEAD_RESET_MS ? char : this.#buffer + char;
+    this.#at = now;
+    const repeated = Array.from(this.#buffer).every((c) => c === char);
+    const needle = repeated ? char : this.#buffer;
+    const start = repeated ? current + 1 : Math.max(current, 0);
+    const count = items.length;
+    for (let i = 0; i < count; i += 1) {
+      const index = (start + i) % count;
+      const item = items[index];
+      if (item && menuItemLabel(item).startsWith(needle)) return index;
+    }
+    return null;
+  }
+
+  /** Forget the typed characters, e.g. when another menu level opens. */
+  public reset(): void {
+    this.#buffer = '';
+    this.#at = 0;
+  }
+}
+
 /** True when the item is flagged `aria-disabled="true"`; see the module header on disabled items. */
 export function isMenuItemDisabled(item: HTMLElement): boolean {
   return item.getAttribute('aria-disabled') === 'true';
@@ -81,13 +172,14 @@ export interface MenuContentBinding {
 
 /**
  * Install the flat-menu content listeners on `content`: the {@link menuKeyIntent} keyboard model,
- * the capture-phase disabled-click stop, activate-then-close on item click, and pointer-follows-
- * highlight. Returns the {@link Dispose} that removes them.
+ * the capture-phase disabled-click stop, activate-then-close on item click (checkbox and radio items
+ * stay open), type-ahead, and pointer-follows-highlight. Returns the {@link Dispose} that removes them.
  */
 export function bindMenuContent(
   content: HTMLElement,
   { close, focusTrigger, itemSelector, items }: MenuContentBinding
 ): Dispose {
+  const typeAhead = new MenuTypeAhead();
   const itemOf = (event: Event): HTMLElement | null =>
     (event.target as HTMLElement).closest<HTMLElement>(itemSelector);
 
@@ -95,7 +187,14 @@ export function bindMenuContent(
     const list = items();
     const current = list.findIndex((item) => item.getAttribute('tabindex') === '0');
     const intent = menuKeyIntent(event.key, current, list.length);
-    if (!intent) return;
+    if (!intent) {
+      const index = typeAhead.match(event, list, current);
+      if (index !== null) {
+        event.preventDefault();
+        applyRovingHighlight(list, index);
+      }
+      return;
+    }
     // Tab keeps its default: closing synchronously restores focus to the trigger before the browser
     // computes Tab's target, so focus moves on from there.
     if (event.key !== 'Tab') event.preventDefault();
@@ -126,15 +225,16 @@ export function bindMenuContent(
     // roving-focused item, which is hidden the instant the menu closes right after, so focus would be
     // lost to <body> when the modal is dismissed. Moving focus to the trigger first (the menu stays
     // open, so the handler still runs against a visible menu) gives it a surviving target.
-    focusTrigger();
+    // A checkable item keeps the menu open, so focus stays on it.
+    if (!isCheckableMenuItem(item)) focusTrigger();
   };
 
   // Any activation of a non-disabled item (pointer, or the synthetic click from Enter/Space) closes
-  // the menu and returns focus to the trigger. A disabled item's click is stopped upstream; the guard
-  // here keeps that true if listener ordering ever changes.
+  // the menu and returns focus to the trigger, except a checkbox or radio item. A disabled item's
+  // click is stopped upstream; the guard here keeps that true if listener ordering ever changes.
   const onClick = (event: MouseEvent): void => {
     const item = itemOf(event);
-    if (item && !isMenuItemDisabled(item)) close(true);
+    if (item && !isMenuItemDisabled(item) && !isCheckableMenuItem(item)) close(true);
   };
 
   // APG: the highlight follows the pointer, so the row under the cursor reads as "will activate if I

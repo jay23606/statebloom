@@ -36,7 +36,7 @@ import { AnchorController, type Placement, type VirtualElement } from '../anchor
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent } from './menu-level.js';
+import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -125,7 +125,7 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-expanded', 'false');
 
     for (const item of this.items()) {
-      item.setAttribute('role', 'menuitem');
+      ensureMenuItemRole(item);
       item.setAttribute('tabindex', '-1');
     }
 

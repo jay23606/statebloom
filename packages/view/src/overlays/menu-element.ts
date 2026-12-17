@@ -12,7 +12,10 @@
 //   - Trigger: Click / Enter / Space / ArrowDown open to the first item; ArrowUp opens to the last.
 //   - Menu: ArrowUp/Down (clamped), Home/End move the highlight; Enter/Space activate; Escape closes
 //     and restores focus to the trigger; Tab closes; a click outside closes.
-//   - Activating an item runs its own click, then closes and restores focus to the trigger.
+//   - Printable characters move to the next item whose label starts with them (type-ahead).
+//   - Activating an item runs its own click, then closes and restores focus to the trigger. An item
+//     marked `role="menuitemcheckbox"` or `role="menuitemradio"` keeps that role and keeps the menu
+//     open; the caller keeps its `aria-checked` current (see `menu-level.ts`).
 //
 // Disabled items (`aria-disabled`, never the native `disabled` attribute) are enforced by the shared
 // level behavior in `menu-level.ts` (see its header): keyboard Enter/Space never activates a disabled
@@ -22,7 +25,7 @@ import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent } from './menu-level.js';
+import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -80,7 +83,7 @@ export class MenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-expanded', 'false');
 
     for (const item of this.items()) {
-      item.setAttribute('role', 'menuitem');
+      ensureMenuItemRole(item);
       item.setAttribute('tabindex', '-1');
     }
 

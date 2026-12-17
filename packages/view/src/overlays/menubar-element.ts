@@ -42,7 +42,14 @@ import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import { resolveTextDirection } from '../text-direction.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, isMenuItemDisabled, menuKeyIntent } from './menu-level.js';
+import {
+  applyRovingHighlight,
+  ensureMenuItemRole,
+  isCheckableMenuItem,
+  isMenuItemDisabled,
+  MenuTypeAhead,
+  menuKeyIntent,
+} from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -65,6 +72,7 @@ export class MenubarElement extends HTMLElementBase {
   readonly #anchors = new Map<HTMLElement, AnchorController>();
   #openLevels: OpenLevel[] = [];
   #disposeOutside: Dispose | null = null;
+  readonly #typeAhead = new MenuTypeAhead();
   // This element extends `HTMLElementBase`, not `CompoundHostElement`, so it holds its own writer
   // rather than inheriting the `ariaDefaults` accessor. `AriaDefaults` attaches its
   // `ElementInternals` lazily, so constructing it here costs nothing until the first `set()`.
@@ -155,7 +163,7 @@ export class MenubarElement extends HTMLElementBase {
     );
 
     for (const child of this.#levelItems(content)) {
-      child.setAttribute('role', 'menuitem');
+      ensureMenuItemRole(child);
       child.setAttribute('tabindex', '-1');
       this.#initOwner(child, depth + 1);
     }
@@ -188,6 +196,7 @@ export class MenubarElement extends HTMLElementBase {
     const content = this.#ownedContent(owner);
     if (!content || isMenuItemDisabled(owner)) return;
     this.#closeFrom(depth);
+    this.#typeAhead.reset();
     owner.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.#anchors.get(content)?.start();
@@ -203,7 +212,10 @@ export class MenubarElement extends HTMLElementBase {
     const owner = this.#topItems()[index];
     if (!owner) return;
     const content = this.#ownedContent(owner);
-    if (!content) {
+    // The target cannot open (no menu, or disabled): the menu that was open still closes, and focus
+    // lands on the target so the roving tab stop and the focused item stay the same one.
+    if (!content || isMenuItemDisabled(owner)) {
+      this.#closeFrom(0);
       owner.focus();
       return;
     }
@@ -364,7 +376,14 @@ export class MenubarElement extends HTMLElementBase {
     }
 
     const intent = menuKeyIntent(event.key, currentIndex, items.length);
-    if (!intent) return;
+    if (!intent) {
+      const index = this.#typeAhead.match(event, items, currentIndex);
+      if (index !== null) {
+        event.preventDefault();
+        this.#highlight(content, index);
+      }
+      return;
+    }
     switch (intent.kind) {
       case 'move':
         event.preventDefault();
@@ -406,7 +425,11 @@ export class MenubarElement extends HTMLElementBase {
     }
     // A leaf item's handler may open a modal whose focus-restore target is `document.activeElement`;
     // move focus to the top-level owner first so that target survives the menu closing.
-    if (item?.hasAttribute('data-menu-item') && !this.#ownedContent(item)) {
+    if (
+      item?.hasAttribute('data-menu-item') &&
+      !this.#ownedContent(item) &&
+      !isCheckableMenuItem(item)
+    ) {
       this.#topItems()[this.#activeTopIndex]?.focus();
     }
   };
@@ -433,6 +456,8 @@ export class MenubarElement extends HTMLElementBase {
       }
       return;
     }
+    // A checkbox or radio item keeps the menu open.
+    if (isCheckableMenuItem(item)) return;
     // A leaf item's own click (real pointer, or the synthetic click from Enter/Space) closes the whole
     // tree and restores focus to its top-level owner: standard menu dismiss-on-activate, generalized
     // across depth.
