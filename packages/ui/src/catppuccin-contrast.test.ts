@@ -166,3 +166,20 @@ describe.each(THEMES)('$name theme: WCAG 2 contrast', ({ tokens }) => {
     expect(contrast(oklch(tokens, fg), oklch(tokens, bg))).toBeGreaterThanOrEqual(min);
   });
 });
+
+// The pairs above fail a flavor whose text-muted or text-soft drops below 4.5:1 on a surface:
+// planted at the flavor's own surface colour, each misses on all three surfaces and nothing else
+// moves.
+describe.each(FLAVORS)('%s: planted structural text', (flavor) => {
+  it.each(['text-muted', 'text-soft'])(
+    '%s at the surface colour fails on every surface',
+    (name) => {
+      const tokens = new Map(flavorBlock(flavor));
+      tokens.set(`--${name}`, tokens.get('--surface') ?? '');
+      const failing = PAIRS.filter(
+        ({ bg, fg, min }) => contrast(oklch(tokens, fg), oklch(tokens, bg)) < min
+      ).map(({ bg, fg }) => `${fg} on ${bg}`);
+      expect(failing).toEqual(SURFACES.map((bg) => `${name} on ${bg}`));
+    }
+  );
+});

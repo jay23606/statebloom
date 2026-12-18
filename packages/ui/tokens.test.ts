@@ -4,6 +4,7 @@ import {
   contrastRatio,
   FOCUS_RING_SURFACES,
   renderTokensCss,
+  THEME_NAMES,
   THEMES,
   themeColours,
 } from '../../scripts/gen-ui-tokens.mjs';
@@ -89,5 +90,65 @@ describe.each(['light', ...THEMES.map(({ name }) => name)])('%s theme: tone ladd
   // SC 1.4.11: the ring is var(--accent-strong), so this is the shipped accent against each surface.
   it.each(FOCUS_RING_SURFACES)('the focus ring reaches 3:1 on %s', (name) => {
     expect(contrastRatio(colour('focus-ring'), colour(name))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+// SC 1.4.3: body text (`app-fg`) and the secondary text of hints, labels, placeholders and
+// outside-month days (`text-muted`, `text-soft`) sit on the page and on both surfaces in every
+// screen. The Catppuccin flavors are not in tokens.json; src/catppuccin-contrast.test.ts checks
+// these pairs for them, read from themes/catppuccin.css.
+const STRUCTURAL_TEXT = ['app-fg', 'text-muted', 'text-soft'];
+const TEXT_SURFACES = ['app-bg', 'surface', 'surface-muted'];
+
+/** The structural text pairs of `theme` below 4.5:1, as `<fg> on <bg>`. */
+function structuralTextShortfalls(tokens: unknown, theme: string): string[] {
+  const colours = themeColours(tokens, theme);
+  const colour = (name: string): [number, number, number] => {
+    const found = colours.get(name);
+    if (found === undefined) throw new Error(`no opaque --${name} in ${theme}`);
+    return found;
+  };
+  return STRUCTURAL_TEXT.flatMap((fg) =>
+    TEXT_SURFACES.filter((bg) => contrastRatio(colour(fg), colour(bg)) < 4.5).map(
+      (bg) => `${fg} on ${bg}`
+    )
+  );
+}
+
+/** A copy of tokens.json with `structural.<name>` set to `components` in `theme`. */
+function plantStructural(name: string, theme: string, components: number[]): unknown {
+  const tokens = JSON.parse(tokensJson);
+  const token = tokens.structural[name];
+  const value = { colorSpace: 'oklch', components };
+  if (theme === 'light') token.$value = value;
+  else token.$extensions['app.statebloom.themes'][theme] = value;
+  return tokens;
+}
+
+describe('structural text contrast', () => {
+  it.each(THEME_NAMES)(
+    '%s: app-fg, text-muted and text-soft reach 4.5:1 on each surface',
+    (theme) => {
+      expect(structuralTextShortfalls(JSON.parse(tokensJson), theme)).toEqual([]);
+    }
+  );
+
+  it.each(THEME_NAMES.flatMap((theme) => ['text-muted', 'text-soft'].map((name) => [theme, name])))(
+    '%s: reports %s planted at the surface colour, on every surface',
+    (theme, name) => {
+      const surface = themeColours(JSON.parse(tokensJson), theme).get('surface');
+      if (surface === undefined) throw new Error(`no opaque --surface in ${theme}`);
+      const tokens = plantStructural(name, theme, surface);
+      expect(structuralTextShortfalls(tokens, theme)).toEqual(
+        TEXT_SURFACES.map((bg) => `${name} on ${bg}`)
+      );
+    }
+  );
+
+  it('reports light text-soft at 4.35:1 on surface-muted, though it passes on app-bg and surface', () => {
+    // oklch(0.54 0.014 169.73) is 4.64:1 on app-bg, 5.02:1 on surface and 4.35:1 on surface-muted:
+    // above the 3:1 non-text minimum and below the 4.5:1 text minimum.
+    const tokens = plantStructural('text-soft', 'light', [0.54, 0.014, 169.73]);
+    expect(structuralTextShortfalls(tokens, 'light')).toEqual(['text-soft on surface-muted']);
   });
 });
