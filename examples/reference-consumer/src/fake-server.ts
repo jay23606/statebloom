@@ -1,6 +1,6 @@
 // An in-memory stand-in for the "Marks" bookmark API — the server half of the reference consumer.
-// It implements the kernel's `MutationSender` seam so the write path can be driven headless (no HTTP,
-// no Fastify), while faithfully modeling the two behaviors the optimistic machine depends on:
+// It implements the kernel's `MutationSender` seam so the write path can be driven headless (no HTTP),
+// while faithfully modeling the two behaviors the optimistic machine depends on:
 //
 //   - optimistic locking: a PATCH whose `expected_revision` no longer matches the stored revision
 //     returns 409 with this app's `{ ok:false, reason:'stale_revision', head:{ rev, record } }`

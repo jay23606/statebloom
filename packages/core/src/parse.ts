@@ -143,7 +143,7 @@ export function parseRows<T>(
 }
 
 /** Unwrap a {@link ParseResult}, throwing an `Error` (with `code`/`path`/`status` attached, and the
- * error's `cause` as the `Error`'s) on failure. Reserved for boundaries that must throw (e.g. a Fastify route handler) — everywhere else
+ * error's `cause` as the `Error`'s) on failure. Reserved for boundaries that must throw (e.g. a request handler) — everywhere else
  * should handle the `Result` directly rather than reaching for this. */
 export function unwrapOrThrow<T>(result: ParseResult<T>): T {
   if (result.ok) {
