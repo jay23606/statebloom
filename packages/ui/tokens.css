@@ -38,8 +38,6 @@
   --accent-soft-text: oklch(0.3546 0.053 220.45);
   --accent-strong: oklch(0.4414 0.0678 222.66);
   --accent-strong-hover: oklch(0.3866 0.0594 222.46);
-  /* Deprecated: the same colour as accent.contrast, which the components use. var(--accent-contrast) in every theme. */
-  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.9854 0.0045 214.33);
   /* Success. */
   --success-soft: oklch(0.9465 0.0166 162.74);
@@ -105,7 +103,6 @@
   --accent-soft-text: oklch(0.771 0.08 260);
   --accent-strong: oklch(0.766 0.111 260);
   --accent-strong-hover: oklch(0.816 0.104 260);
-  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.2429 0.0304 283.91);
   --success-soft: oklch(0.254 0.015 143);
   --success-soft-border: oklch(0.413 0.048 143);
@@ -157,7 +154,6 @@
   --accent-soft-text: oklch(0.26 0.07 222);
   --accent-strong: oklch(0.4 0.08 222);
   --accent-strong-hover: oklch(0.34 0.075 222);
-  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.99 0.002 264);
   --success-soft: oklch(0.955 0.022 155);
   --success-soft-border: oklch(0.72 0.055 155);
@@ -209,7 +205,6 @@
   --accent-soft-text: oklch(0.93 0.03 260);
   --accent-strong: oklch(0.87 0.06 260);
   --accent-strong-hover: oklch(0.92 0.035 260);
-  --accent-strong-fg: var(--accent-contrast);
   --accent-contrast: oklch(0.15 0.005 264);
   --success-soft: oklch(0.25 0.03 143);
   --success-soft-border: oklch(0.62 0.08 143);
@@ -262,7 +257,6 @@
     --accent-soft-text: oklch(0.771 0.08 260);
     --accent-strong: oklch(0.766 0.111 260);
     --accent-strong-hover: oklch(0.816 0.104 260);
-    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.2429 0.0304 283.91);
     --success-soft: oklch(0.254 0.015 143);
     --success-soft-border: oklch(0.413 0.048 143);
@@ -316,7 +310,6 @@
     --accent-soft-text: oklch(0.26 0.07 222);
     --accent-strong: oklch(0.4 0.08 222);
     --accent-strong-hover: oklch(0.34 0.075 222);
-    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.99 0.002 264);
     --success-soft: oklch(0.955 0.022 155);
     --success-soft-border: oklch(0.72 0.055 155);
@@ -370,7 +363,6 @@
     --accent-soft-text: oklch(0.93 0.03 260);
     --accent-strong: oklch(0.87 0.06 260);
     --accent-strong-hover: oklch(0.92 0.035 260);
-    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.15 0.005 264);
     --success-soft: oklch(0.25 0.03 143);
     --success-soft-border: oklch(0.62 0.08 143);
@@ -422,7 +414,6 @@
   --color-accent-soft-text: var(--accent-soft-text);
   --color-accent-strong: var(--accent-strong);
   --color-accent-strong-hover: var(--accent-strong-hover);
-  --color-accent-strong-fg: var(--accent-strong-fg);
   --color-accent-contrast: var(--accent-contrast);
   --color-success-soft: var(--success-soft);
   --color-success-soft-border: var(--success-soft-border);
@@ -508,7 +499,6 @@
     --accent-soft-text: oklch(0.3546 0.053 220.45);
     --accent-strong: oklch(0.4414 0.0678 222.66);
     --accent-strong-hover: oklch(0.3866 0.0594 222.46);
-    --accent-strong-fg: var(--accent-contrast);
     --accent-contrast: oklch(0.9854 0.0045 214.33);
     --success-soft: oklch(0.9465 0.0166 162.74);
     --success-soft-border: oklch(0.8895 0.0343 160.37);

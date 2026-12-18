@@ -127,10 +127,13 @@ const PAIRS: ReadonlyArray<Pair> = [
   // Badges, tinted cards, toasts, error panels, highlighted options and in-range days.
   ...TONES.map((tone) => ({ fg: `${tone}-soft-text`, bg: `${tone}-soft`, min: TEXT })),
   // Primary buttons, the checkbox mark and the selected day on a strong fill, at rest and hovered.
-  ...[...TONES.map((tone) => `${tone}-contrast`), 'accent-strong-fg'].flatMap((fg) => {
-    const tone = fg.slice(0, fg.indexOf('-'));
-    return [`${tone}-strong`, `${tone}-strong-hover`].map((bg) => ({ fg, bg, min: TEXT }));
-  }),
+  ...TONES.flatMap((tone) =>
+    [`${tone}-strong`, `${tone}-strong-hover`].map((bg) => ({
+      fg: `${tone}-contrast`,
+      bg,
+      min: TEXT,
+    }))
+  ),
   // Ghost and outline buttons and field error messages put tone text straight on a surface.
   ...['success', 'warning', 'danger', 'info'].flatMap((tone) =>
     SURFACES.map((bg) => ({ fg: `${tone}-soft-text`, bg, min: TEXT }))

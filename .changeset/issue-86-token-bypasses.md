@@ -12,8 +12,7 @@ the `<svg>` keeps `stroke-width="2"` for a page without the stylesheet); the con
 `--container-sb-sm` (26rem), `--container-sb-md` (40rem) and `--container-sb-lg` (48rem), used as
 `@sb-sm:`, `@sb-md:` and `@sb-lg:` in place of `@min-[26rem]:`, `@min-[40rem]:` and
 `@min-[48rem]:`; and `--transition-duration-base` (200ms) and `--transition-duration-slow` (300ms),
-the values `MOTION_DURATION_BASE` and `MOTION_DURATION_SLOW` already used. `--accent-strong-fg` is
-deprecated: it is `var(--accent-contrast)` in every theme; use `--accent-contrast`.
+the values `MOTION_DURATION_BASE` and `MOTION_DURATION_SLOW` already used.
 `@statebloom/ui/merge` registers the new utilities.
 
 **Breaking:** a host that supplies its own `@theme` instead of `@statebloom/ui/tokens.css` gets no
