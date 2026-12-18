@@ -76,10 +76,9 @@ variant (`focus-visible:ring-2`). The container breakpoints `--container-sb-sm/m
 48rem; `@sb-sm:` and so on) cannot be custom properties, as container queries do not read them, so
 they are `@theme` literals.
 
-**Aliases on `:root` are literals, except two.** An alias with a `:root` custom property of its own
+**Aliases on `:root` are literals, except one.** An alias with a `:root` custom property of its own
 is written as a copy of its target's value, so overriding the target does not move it. The
-exceptions carry `follow: true`: the deprecated `--accent-strong-fg` is
-`var(--accent-contrast)`, and `--focus-ring` is
+exception carries `follow: true`: `--focus-ring` is
 `--focus-ring: var(--accent-strong)` in every theme block, because a brand that re-points the
 accent wants the ring re-pointed with it, and a ring left on the shipped accent beside brand-coloured
 buttons and checkboxes reads as a different control. The ring stays legible because the accent's
@@ -91,8 +90,7 @@ every theme, and `packages/ui/tokens.test.ts` fails under 3:1. The bridge is a d
 
 **Brand accent: which tokens per mode.** A brand re-points the six `--accent-*` properties
 (`-soft`, `-soft-border`, `-soft-text`, `-strong`, `-strong-hover`, `-contrast`) once per mode, in
-the selectors `tokens.css` uses, and leaves `--focus-ring` and the deprecated `--accent-strong-fg`
-alone (both follow an accent property):
+the selectors `tokens.css` uses, and leaves `--focus-ring` alone (it follows `--accent-strong`):
 
 | Mode                 | Pinned selector                             | OS selector (on `:root:not([data-theme]), [data-theme='system']`)  |
 | -------------------- | ------------------------------------------- | ------------------------------------------------------------------ |

@@ -386,8 +386,7 @@ loaded after it (or after `styles.css`, whose tokens sit in `@layer theme`):
 Each mode sets `--accent-soft`, `--accent-soft-border`, `--accent-soft-text`, `--accent-strong`,
 `--accent-strong-hover` and `--accent-contrast`. Keep the lightness of the shipped values for that
 mode and change hue and chroma: the lightness is what carries the contrast. The focus ring needs
-nothing, as it follows `--accent-strong`, and neither does the deprecated `--accent-strong-fg`,
-which follows `--accent-contrast`. This violet example (hue 300)
+nothing, as it follows `--accent-strong`. This violet example (hue 300)
 reaches 7:1 or more for every text pair and for the focus ring in all four modes:
 
 ```css
@@ -707,8 +706,6 @@ are the same values in seconds for JavaScript animation; `tokens.test.ts` fails 
 
 - `--accent-soft-border` and `--neutral-soft-border`: every tone family has a `-soft-border`; the
   components draw the accent and neutral tints without one (`badge()` explains its neutral border).
-- `--accent-strong-fg`: deprecated, the same colour as `--accent-contrast`, which the components
-  use; it is `var(--accent-contrast)` in every theme.
 - `--sb-radius-sm` and `--sb-radius-xl`: radius steps outside `rounded-control` and
   `rounded-surface` (see "Radii").
 - `--text-soft` equals `--text-muted` in the dark and both high-contrast themes; only the light
@@ -770,12 +767,12 @@ default convention:
 | `bridge: false`  | emit no `@theme inline` utility                         | `sb-radius`, `focus`, `icon` (bridged by an alias)     |
 | `rootVar: false` | emit no `:root` custom property                         | `destructive`, `radius` and other bridge-only groups   |
 | `theme: true`    | emit the token as a literal in `@theme`, not on `:root` | `typography`, `motion`, `container`, `shadow`, `layer` |
-| `follow: true`   | on one alias token: emit `var(--<target>)`, not a copy  | `structural.focus-ring`, `accent.strong-fg`            |
+| `follow: true`   | on one alias token: emit `var(--<target>)`, not a copy  | `structural.focus-ring`                                |
 
 The bridge-only groups besides `destructive` and `radius` are `ring-width`, `outline-width` and
 `stroke-width`. `follow: true` is the one field set on a token rather than a group. Its custom
 property is `var()` of its alias target in every theme block, so an override of the target moves it
-too (`--focus-ring: var(--accent-strong)`, `--accent-strong-fg: var(--accent-contrast)`). Any other
+too (`--focus-ring: var(--accent-strong)`). Any other
 alias on `:root` is written as a copy of its target's value.
 
 A bridged colour gets Tailwind's `--color-*` key (`--color-accent-soft: var(--accent-soft)`). Any
