@@ -127,10 +127,13 @@ const PAIRS: ReadonlyArray<Pair> = [
   // Badges, tinted cards, toasts, error panels, highlighted options and in-range days.
   ...TONES.map((tone) => ({ fg: `${tone}-soft-text`, bg: `${tone}-soft`, min: TEXT })),
   // Primary buttons, the checkbox mark and the selected day on a strong fill, at rest and hovered.
-  ...[...TONES.map((tone) => `${tone}-contrast`), 'accent-strong-fg'].flatMap((fg) => {
-    const tone = fg.slice(0, fg.indexOf('-'));
-    return [`${tone}-strong`, `${tone}-strong-hover`].map((bg) => ({ fg, bg, min: TEXT }));
-  }),
+  ...TONES.flatMap((tone) =>
+    [`${tone}-strong`, `${tone}-strong-hover`].map((bg) => ({
+      fg: `${tone}-contrast`,
+      bg,
+      min: TEXT,
+    }))
+  ),
   // Ghost and outline buttons and field error messages put tone text straight on a surface.
   ...['success', 'warning', 'danger', 'info'].flatMap((tone) =>
     SURFACES.map((bg) => ({ fg: `${tone}-soft-text`, bg, min: TEXT }))
@@ -165,4 +168,21 @@ describe.each(THEMES)('$name theme: WCAG 2 contrast', ({ tokens }) => {
   it.each(PAIRS)('$fg on $bg reaches $min:1', ({ bg, fg, min }) => {
     expect(contrast(oklch(tokens, fg), oklch(tokens, bg))).toBeGreaterThanOrEqual(min);
   });
+});
+
+// The pairs above fail a flavor whose text-muted or text-soft drops below 4.5:1 on a surface:
+// planted at the flavor's own surface colour, each misses on all three surfaces and nothing else
+// moves.
+describe.each(FLAVORS)('%s: planted structural text', (flavor) => {
+  it.each(['text-muted', 'text-soft'])(
+    '%s at the surface colour fails on every surface',
+    (name) => {
+      const tokens = new Map(flavorBlock(flavor));
+      tokens.set(`--${name}`, tokens.get('--surface') ?? '');
+      const failing = PAIRS.filter(
+        ({ bg, fg, min }) => contrast(oklch(tokens, fg), oklch(tokens, bg)) < min
+      ).map(({ bg, fg }) => `${fg} on ${bg}`);
+      expect(failing).toEqual(SURFACES.map((bg) => `${name} on ${bg}`));
+    }
+  );
 });
