@@ -46,6 +46,62 @@ export function loadPackageProgram(packageDir) {
   return { checker, program };
 }
 
+/** The description text of one raw `/** ... *\/` comment: its `*` gutters stripped, cut at the first
+ * line that starts a JSDoc tag (`@param`, `@example`, ...) outside a fenced code block. TypeScript's
+ * own `getDocumentationComment` also treats an `@word` at the start of a line inside a fence (an
+ * `@click=` in an HTML template example) as a tag and stops there, mid fence; this scanner does not.
+ * Throws when the text it keeps leaves a fence open, so a truncated or malformed example fails
+ * generation instead of swallowing the page below it. */
+export function descriptionFromRawJsDoc(raw, where = 'a doc comment') {
+  const lines = raw
+    .replace(/^\s*\/\*\*/, '')
+    .replace(/\*\/\s*$/, '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*\* ?/, ''));
+  const kept = [];
+  let fence = null;
+  for (const line of lines) {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      if (marker && marker[1][0] === fence.char && marker[1].length >= fence.length && /^\s*[`~]+\s*$/.test(line)) {
+        fence = null;
+      }
+    } else if (marker) {
+      fence = { char: marker[1][0], length: marker[1].length };
+    } else if (/^\s*@\w/.test(line)) {
+      break;
+    }
+    kept.push(line);
+  }
+  if (fence) {
+    throw new Error(`ts-extract: ${where} leaves a code fence (${fence.char.repeat(fence.length)}) open.`);
+  }
+  return kept.join('\n').trim();
+}
+
+/** The doc text of a declaration symbol, read from the raw JSDoc comments on its declarations (see
+ * `descriptionFromRawJsDoc`); falls back to the checker's `getDocumentationComment` when none of its
+ * declarations carries a `/** *\/` comment node. */
+function documentationFor(checker, symbol) {
+  const parts = [];
+  for (const decl of symbol.declarations ?? []) {
+    const nodes = ts.getJSDocCommentsAndTags(decl).filter((n) => ts.isJSDoc(n));
+    const node = nodes[nodes.length - 1];
+    if (!node) continue;
+    const sf = decl.getSourceFile();
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    const where = `the doc comment of \`${symbol.getName()}\` (${repoRelativeForError(sf.fileName)}:${line + 1})`;
+    const text = descriptionFromRawJsDoc(node.getText(sf), where);
+    if (text) parts.push(text);
+  }
+  if (parts.length > 0) return parts.join('\n\n');
+  return ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
+}
+
+function repoRelativeForError(absPath) {
+  return path.relative(process.cwd(), absPath).split(path.sep).join('/');
+}
+
 /** Resolve an export symbol through its full alias chain (named re-export, `as`-renamed re-export, or
  * a `export * from` wildcard already flattened by `getExportsOfModule`) to the symbol carrying the
  * real declaration. */
@@ -392,7 +448,7 @@ export function extractExports(program, checker, entryAbsPath, repoRoot) {
     const decls = real.declarations ?? [];
     const primaryDecl = decls[0];
 
-    let declDoc = ts.displayPartsToString(real.getDocumentationComment(checker)).trim();
+    let declDoc = documentationFor(checker, real);
     let docSource = declDoc ? 'declaration' : 'none';
     if (!declDoc) {
       const fallback = fallbackComments.get(name);
