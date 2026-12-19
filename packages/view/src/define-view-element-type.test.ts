@@ -81,4 +81,63 @@ describe('defineView — the returned class is typed from the definition', () =>
     expect(typeof erased).toBe('function');
     expect(typeof typed).toBe('function');
   });
+
+  it('widens a literal prop default to its primitive, and keeps a declared union', () => {
+    const Toggle = defineView({
+      tag: freshTag('sb-typed-toggle'),
+      props: {
+        active: false,
+        open: { default: true },
+        label: 'x',
+        count: 0,
+        volume: { default: 50 },
+        size: 'sm' as 'sm' | 'lg',
+        tone: { default: 'info' as 'info' | 'warn' },
+      },
+      state: ({ active, open, label, count, volume, size, tone }) => {
+        // The accessors `state()`/`template()` read resolve to the same types as the properties.
+        const accessors: Equals<
+          [
+            ReturnType<typeof active>,
+            ReturnType<typeof open>,
+            ReturnType<typeof label>,
+            ReturnType<typeof count>,
+            ReturnType<typeof volume>,
+            ReturnType<typeof size>,
+            ReturnType<typeof tone>,
+          ],
+          [boolean, boolean, string, number, number, 'sm' | 'lg', 'info' | 'warn']
+        > = true;
+        return { accessors };
+      },
+      template: () => html``,
+    });
+    type Toggle = ElementOf<typeof Toggle>;
+    const el = new Toggle();
+
+    // The settable instance properties take any value of the default's primitive type.
+    el.active = true;
+    el.open = false;
+    el.label = 'y';
+    el.count = 1;
+    el.volume = 75;
+    const widened: Equals<
+      [Toggle['active'], Toggle['open'], Toggle['label'], Toggle['count'], Toggle['volume']],
+      [boolean, boolean, string, number, number]
+    > = true;
+    // A union default is the author's value set, not widened.
+    const unions: Equals<[Toggle['size'], Toggle['tone']], ['sm' | 'lg', 'info' | 'warn']> = true;
+    const neverRun = (): void => {
+      // @ts-expect-error — `active` is `boolean`, not `string`.
+      el.active = 'yes';
+      // @ts-expect-error — `size` is `'sm' | 'lg'`.
+      el.size = 'xl';
+      // @ts-expect-error — `tone` is `'info' | 'warn'`.
+      el.tone = 'error';
+    };
+    void [widened, unions, neverRun];
+
+    mountElement(el, { parent: document.body });
+    expect([el.active, el.open, el.label, el.count, el.volume]).toEqual([true, false, 'y', 1, 75]);
+  });
 });

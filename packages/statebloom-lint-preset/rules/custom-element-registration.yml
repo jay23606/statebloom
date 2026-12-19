@@ -18,7 +18,7 @@
 # `bin/find-duplicate-tags.jq` and the README's "Testing this rule" section for how the two halves
 # compose and how each half is tested.
 #
-# A wrapped-helper shape (e.g. a project's own `defineFormElement(tag, ctor)` that itself calls
+# A wrapped-helper shape (e.g. a project's own `defineWidget(tag, ctor)` that itself calls
 # `customElements.define(name, ctor)` with a non-literal name) is common but app-specific — this
 # generic rule intentionally only matches the direct, literal-tag call shape; a consumer with its
 # own wrapper adds a second, local pattern for that shape and merges its matches into the same

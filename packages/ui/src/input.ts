@@ -1,7 +1,7 @@
 // Input primitive. It holds real state, so, per D2 (§3), it is a custom element rather than a
 // template function: it needs lifecycle + form participation. It is built on the
 // `FormAssociatedElement` base (ElementInternals / `formAssociated = true`) and registers through
-// the guarded `defineFormElement(...)` path (ADR-0006 §2), like the other form elements.
+// the guarded `defineElement(...)` path (ADR-0006 §2), like the other form elements.
 //
 // Fully generic: a plain single-line text control (`text`/`email`/`password`/`search`/`tel`/`url`). It
 // commits a plain `string` and carries no domain concept.
@@ -29,11 +29,8 @@ import {
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
 import { fieldLabel } from './field-label.js';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from '@statebloom/view/forms';
+import { defineElement } from '@statebloom/view/view';
+import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
 import { isSecretAutocomplete } from './secret-autocomplete.js';
 
 /** The `type` values `<sb-input>` accepts. */
@@ -736,11 +733,11 @@ export const INPUT_DEFAULT_TAG = 'sb-input';
 /**
  * Register {@link InputElement} under `tag` (default {@link INPUT_DEFAULT_TAG}). Registration is
  * caller-invoked rather than a module-load side effect, so the module stays tree-shakeable; mirrors
- * @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via `defineFormElement`
+ * @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via `defineElement`
  * (the form-associated variant is required; see the file header).
  */
 export function defineInput(tag: `${string}-${string}` = resolveTag('input')): void {
-  defineFormElement(tag, InputElement);
+  defineElement(tag, InputElement);
 }
 
 // The default-prefix tag (see `avatar.ts`).

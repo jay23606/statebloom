@@ -329,7 +329,7 @@ export function isSemanticAuditLabel(label: string): boolean {
 interface SyncBackHooks {
   collectCreates(entityIds: ReadonlySet<EntityId>): Promise<void>;
   confirmedCreates(auditLabel: string | undefined): ReadonlySet<EntityId>;
-  removeBaseRows(): void;
+  removeBaseRows(entityIds: ReadonlySet<EntityId> | undefined): void;
 }
 const syncBackHooks = new WeakMap<object, SyncBackHooks>();
 
@@ -546,13 +546,19 @@ export function createWritePathCoordinator<V extends object>(
     if (ids.length > 0) await persistence.remove(ids);
   }
 
-  // Drops every synced base row; intents are untouched. `createSyncBackSink` reaches it through
-  // `removeSyncedRows` for a snapshot `reset`, and the batch re-adds the rows the new snapshot
-  // delivers. A hard delete reaches `applySyncBatch` instead, which also collects the entity's
-  // confirmed intents.
-  function removeBaseRows(): void {
+  // Drops the synced base rows of `entityIds`, or every one when it is undefined; intents are
+  // untouched. `createSyncBackSink` reaches it through `removeSyncedRows` for a snapshot `reset`,
+  // and the batch re-adds the rows the new snapshot delivers. A hard delete reaches
+  // `applySyncBatch` instead, which also collects the entity's confirmed intents.
+  function removeBaseRows(entityIds: ReadonlySet<EntityId> | undefined): void {
     if (log.base.size === 0) return;
-    ownedBase = new Map();
+    if (entityIds === undefined) {
+      ownedBase = new Map();
+    } else {
+      if (entityIds.size === 0) return;
+      ownedBase = new Map(log.base);
+      for (const id of entityIds) ownedBase.delete(id);
+    }
     log = { base: ownedBase, intents: log.intents, conflicts: log.conflicts, rejects: log.rejects };
   }
 
@@ -1067,13 +1073,15 @@ export function createWritePathCoordinator<V extends object>(
 }
 
 /**
- * Drop every synced base row from the coordinator's base map without touching intents.
+ * Drop synced base rows from the coordinator's base map without touching intents: those of
+ * `entityIds`, or all of them when it is undefined. The base map does not record which table a
+ * row came from, so a sink whose coordinator serves several tables passes the entities it synced.
  * Kernel-internal (not exported from the package): `createSyncBackSink` calls it for an overlay
  * table's `reset`; its hard deletes go to `applySyncBatch`. A no-op for an object
  * `createWritePathCoordinator` did not build, such as a test double of `applySyncBatch`.
  */
-export function removeSyncedRows(coordinator: object): void {
-  syncBackHooks.get(coordinator)?.removeBaseRows();
+export function removeSyncedRows(coordinator: object, entityIds?: ReadonlySet<EntityId>): void {
+  syncBackHooks.get(coordinator)?.removeBaseRows(entityIds);
 }
 
 /**

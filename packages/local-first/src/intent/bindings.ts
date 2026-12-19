@@ -373,6 +373,10 @@ export function createSyncBackSink<V extends object>(
   served.add(overlayTable);
   const tables = served;
   let snapshot: SnapshotTracking | undefined;
+  // The entities this sink has handed the coordinator, so a `reset` drops only its own table's
+  // base rows when the coordinator serves other tables too. Alone on its coordinator, a sink
+  // drops every row instead, which also covers rows the coordinator was seeded with.
+  const synced = new Set<EntityId>();
 
   // Read when a `reset` arrives, by which time the application has built all its sinks.
   function startSnapshot(): SnapshotTracking {
@@ -448,7 +452,10 @@ export function createSyncBackSink<V extends object>(
       // A `reset` empties the store table, so rows before the last one are gone and the
       // coordinator base drops them too; only what follows it is adopted.
       const lastReset = changes.findLastIndex((change) => change.op === 'reset');
-      if (lastReset >= 0) removeSyncedRows(coordinator);
+      if (lastReset >= 0) {
+        removeSyncedRows(coordinator, tables.size === 1 ? undefined : new Set(synced));
+        synced.clear();
+      }
       let unusable = 0;
       const entries = changes.flatMap((change, index): ReadonlyArray<SyncBaseEntry<V>> => {
         if (index < lastReset || change.op === 'reset' || change.op === 'snapshot-end') return [];
@@ -477,6 +484,10 @@ export function createSyncBackSink<V extends object>(
         );
       }
       await coordinator.applySyncBatch(entries);
+      for (const entry of entries) {
+        if ('deleted' in entry) synced.delete(entry.entityId);
+        else synced.add(entry.entityId);
+      }
     },
   };
 }

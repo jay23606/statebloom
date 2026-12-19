@@ -4,11 +4,8 @@
 // ``; this file is the jsdom half.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html, type TemplateResult } from 'lit-html';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from './form-associated-element.js';
+import { defineElement } from '../define-element.js';
+import { FormAssociatedElement, type FormSchemaResult } from './form-associated-element.js';
 import { defineRadioGroup, type RadioGroupElement } from '../radio-group.js';
 
 interface NoteDraft {
@@ -37,7 +34,7 @@ class NoteForm extends FormAssociatedElement<{ id: string }, NoteDraft, NoteDraf
     return this.draft.tags;
   }
 }
-defineFormElement('zz-restore-note-form', NoteForm);
+defineElement('zz-restore-note-form', NoteForm);
 
 /** A {@link NoteForm} that submits through its own `<form>` and offers no restorable state, the way a
  * password control does. */
@@ -54,7 +51,7 @@ class SecretNoteForm extends NoteForm {
     this.updateDraft({ note });
   }
 }
-defineFormElement('zz-restore-secret-note-form', SecretNoteForm);
+defineElement('zz-restore-secret-note-form', SecretNoteForm);
 
 /** A form over the same draft whose commit value is the note text alone, a string, and one whose
  * commit value is a bigint, so the submit path is exercised with primitive commit values. */
@@ -81,7 +78,7 @@ class NoteTextForm extends FormAssociatedElement<{ id: string }, NoteDraft, stri
     this.updateDraft({ note });
   }
 }
-defineFormElement('zz-restore-note-text-form', NoteTextForm);
+defineElement('zz-restore-note-text-form', NoteTextForm);
 
 class NoteCountForm extends FormAssociatedElement<{ id: string }, NoteDraft, bigint> {
   protected commitValue(): void {}
@@ -101,7 +98,7 @@ class NoteCountForm extends FormAssociatedElement<{ id: string }, NoteDraft, big
     this.updateDraft({ note });
   }
 }
-defineFormElement('zz-restore-note-count-form', NoteCountForm);
+defineElement('zz-restore-note-count-form', NoteCountForm);
 
 /** A {@link NoteForm} that counts its `serializeFormValue` calls. */
 class CountingNoteForm extends NoteForm {
@@ -114,7 +111,7 @@ class CountingNoteForm extends NoteForm {
     this.updateDraft({ note });
   }
 }
-defineFormElement('zz-restore-counting-note-form', CountingNoteForm);
+defineElement('zz-restore-counting-note-form', CountingNoteForm);
 
 /** A {@link CountingNoteForm} that opts out of restorable state and counts `restorableState` calls. */
 class UnrestoredNoteForm extends CountingNoteForm {
@@ -127,7 +124,7 @@ class UnrestoredNoteForm extends CountingNoteForm {
     return super.restorableState(draft, formValue);
   }
 }
-defineFormElement('zz-restore-unrestored-note-form', UnrestoredNoteForm);
+defineElement('zz-restore-unrestored-note-form', UnrestoredNoteForm);
 
 /** Submit `el`'s own `<form>`. `handleSubmit` stores the form value before its first `await`. */
 function submitOwnForm(el: HTMLElement): void {

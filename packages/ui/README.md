@@ -1189,7 +1189,7 @@ hard-code these ids; query a control by `name` or `data-testid`.
 
 ## `DeclarativeFormElement`: errors, submitting and focus
 
-A field is validated on submit. An `input` field with `inputMode: 'email'`, or with
+A field is validated on submit. An `input` field with `type: 'email'`, or with
 `liveValidate: true`, is also validated when it loses focus, and from then on at every edit, so its
 error clears as soon as the value is fixed. Editing a field clears that field's error and any
 form-level message; the other fields keep their errors until they are edited or the form is
@@ -1498,6 +1498,6 @@ The site's [API reference](https://docs.statebloom.dev/api/ui/) lists the export
 
 ## Dependencies
 
-- **`@statebloom/view`** (dependency): `html`/`render`/`defineElement`/`defineFormElement`, the
+- **`@statebloom/view`** (dependency): `html`/`render`/`defineElement`, the
   forms base classes, and the generic `icon` mechanism. The core UI runtime.
 - **`tailwind-merge`** (dependency): backs `cn`'s last-wins class merge; loads only through `@statebloom/ui/merge`. `cn`'s join is `cx` from `@statebloom/view`.

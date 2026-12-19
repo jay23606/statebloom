@@ -37,11 +37,13 @@ import type { Intent } from '@statebloom/boundaries';
 import {
   acknowledgeReject as acknowledgeRejectTx,
   applyServerResult,
+  clearConflict as clearConflictTx,
   collectGarbage,
   createIntent,
   createLog,
   project,
   submit,
+  syncBase,
   syncBaseBatch,
   type BaseRow,
   type IntentLog,
@@ -105,6 +107,17 @@ export interface LocalStore<V extends object> {
   /** Acknowledge (dismiss) a surfaced reject once its calm notice has shown. Thin wrapper over machine
    *  `acknowledgeReject`; drops the `IntentReject` and its rejected intent. No-op if unknown. */
   acknowledgeReject(intentId: IntentId): void;
+  /** Adopt a surfaced conflict's server row, then clear the conflict: the row (`serverValue` at
+   *  `serverRevision`) becomes the entity's base, as the synced tier's sync-back does, and the
+   *  conflict and its rejected intent leave the log. A row older than the base already held is not
+   *  adopted (the conflict is still cleared). Writes still unsettled for the entity keep overlaying
+   *  the new base. No-op if the id is not a surfaced conflict. */
+  adoptConflict(intentId: IntentId): void;
+  /** Clear a surfaced conflict without adopting its server row (discard): drops the `IntentConflict`
+   *  and its rejected intent, and leaves the base as it is. Thin wrapper over machine
+   *  `clearConflict`. To keep the user's change instead, `update` again with the conflict's
+   *  `serverRevision` as `expectedRevision`, then clear. No-op if the id is not a surfaced conflict. */
+  clearConflict(intentId: IntentId): void;
   /** Append + submit an already-built intent spec (the escape hatch that shares the synced tier's own
    *  `NewIntent` builders verbatim). Returns the intent id. */
   dispatch(spec: NewIntent<V>): IntentId;
@@ -301,6 +314,24 @@ export function createLocalStore<V extends object>(options: LocalStoreOptions<V>
     return { base: historyBase, intents: steps.map((step) => step.intent), conflicts, rejects };
   }
 
+  // Clear a surfaced conflict, first adopting its server row into base when `adopt`. The conflict's
+  // rejected intent leaves the history with it, as an acknowledged reject's does.
+  function dropConflict(intentId: IntentId, adopt: boolean): void {
+    const conflict = latest.conflicts.find((c) => c.intentId === intentId);
+    if (conflict === undefined) return;
+    const adopted = adopt
+      ? syncBase(latest, conflict.entityId, conflict.serverValue, conflict.serverRevision)
+      : latest;
+    const next = clearConflictTx(adopted, intentId);
+    const step = stepOf.get(intentId);
+    if (step !== undefined) {
+      steps.splice(steps.indexOf(step), 1);
+      stepOf.delete(intentId);
+    }
+    record(next);
+    commit(next);
+  }
+
   // Defined as a closure (not a `this`-bound method) so it stays correct under destructuring.
   function dispatch(spec: NewIntent<V>): IntentId {
     // The same contract the synced tier enforces, so an intent recorded here plugs into
@@ -369,6 +400,14 @@ export function createLocalStore<V extends object>(options: LocalStoreOptions<V>
       const next = submitReleased(applyServerResult(latest, intentId, result));
       record(next);
       commit(compact(next));
+    },
+
+    clearConflict(intentId) {
+      dropConflict(intentId, false);
+    },
+
+    adoptConflict(intentId) {
+      dropConflict(intentId, true);
     },
 
     acknowledgeReject(intentId) {

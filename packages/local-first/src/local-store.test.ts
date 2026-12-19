@@ -669,3 +669,97 @@ describe('the live log lets go of settled intents', () => {
     expect([a, b]).toEqual([1, 1]);
   });
 });
+
+describe('surfaced conflicts (clearConflict / adoptConflict)', () => {
+  const seeded = () =>
+    createLocalStore<Doc>({
+      signalFactory: plainSignalFactory,
+      base: { 'doc-1': { revision: 1, value: { title: 'base', status: 'open' } } },
+    });
+  const conflict = (store: LocalStore<Doc>, title = 'mine') => {
+    const id = store.update(DOC, { title });
+    store.resolve(id, {
+      type: 'conflict',
+      currentRevision: 5,
+      currentValue: { title: 'theirs', status: 'done' },
+    });
+    return id;
+  };
+
+  it('clearConflict drops the conflict and its intent and keeps the base', () => {
+    const store = seeded();
+    const id = conflict(store);
+    expect(store.log.conflicts).toHaveLength(1);
+    store.clearConflict(id);
+    expect(store.log.conflicts).toHaveLength(0);
+    expect(store.log.intents).toHaveLength(0);
+    expect(store.project(DOC)).toEqual({
+      value: { title: 'base', status: 'open' },
+      revision: 1,
+      optimistic: false,
+    });
+    expect(store.logAt(store.stepCount()).intents.some((it) => it.id === id)).toBe(false);
+  });
+
+  it('adoptConflict makes the server row the base and clears the conflict', () => {
+    const store = seeded();
+    const id = conflict(store);
+    store.adoptConflict(id);
+    expect(store.log.conflicts).toHaveLength(0);
+    expect(store.log.intents).toHaveLength(0);
+    expect(store.project(DOC)).toEqual({
+      value: { title: 'theirs', status: 'done' },
+      revision: 5,
+      optimistic: false,
+    });
+  });
+
+  it('a later write after adopting is computed against the adopted revision', () => {
+    const store = seeded();
+    store.adoptConflict(conflict(store));
+    const next = store.update(DOC, { title: 'again' });
+    expect(store.log.intents.find((it) => it.id === next)?.expectedRevision).toBe(5);
+    expect(store.project(DOC)?.value).toEqual({ title: 'again', status: 'done' });
+  });
+
+  it('is a no-op for an unknown id or a second call, keeping the log identity', () => {
+    const store = seeded();
+    const id = conflict(store);
+    store.clearConflict(id);
+    const before = store.log;
+    store.clearConflict(id);
+    store.adoptConflict(id);
+    store.adoptConflict(asIntentId('unknown'));
+    expect(store.log).toBe(before);
+  });
+
+  it('adoptConflict does not regress a base that is already newer', () => {
+    const store = seeded();
+    const id = conflict(store);
+    // Move doc-1 past the conflict's revision through a confirmed write.
+    const ahead = store.update(DOC, { status: 'later' }, { expectedRevision: 1 });
+    store.resolve(ahead, { type: 'ack', serverRevision: 7, rebaseSiblings: false });
+    store.adoptConflict(id);
+    expect(store.log.conflicts).toHaveLength(0);
+    expect(store.project(DOC)?.revision).toBe(7);
+  });
+
+  it('an unsettled write for the entity keeps overlaying the adopted row', () => {
+    const store = seeded();
+    const id = conflict(store);
+    const other = store.update(DOC, { status: 'draft' });
+    store.adoptConflict(id);
+    expect(store.log.intents.map((it) => it.id)).toEqual([other]);
+    expect(store.project(DOC)?.value).toEqual({ title: 'theirs', status: 'draft' });
+    expect(store.project(DOC)?.optimistic).toBe(true);
+  });
+
+  it('notifies subscribers once per clear', () => {
+    const store = seeded();
+    const id = conflict(store);
+    let calls = 0;
+    store.subscribe(() => (calls += 1));
+    store.clearConflict(id);
+    expect(calls).toBe(1);
+  });
+});

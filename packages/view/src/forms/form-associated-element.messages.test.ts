@@ -5,9 +5,9 @@
 // change is for the consuming application to check.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html } from 'lit-html';
+import { defineElement } from '../define-element.js';
 import {
   configureDefaultFormMessages,
-  defineFormElement,
   FormAssociatedElement,
   refreshMountedForms,
   type FormSchemaResult,
@@ -46,7 +46,7 @@ class MessagesProbeFormElement extends FormAssociatedElement<
     `;
   }
 }
-defineFormElement('sb-messages-probe-form', MessagesProbeFormElement);
+defineElement('sb-messages-probe-form', MessagesProbeFormElement);
 
 function mountProbe(): MessagesProbeFormElement {
   const element = document.createElement('sb-messages-probe-form') as MessagesProbeFormElement;

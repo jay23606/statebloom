@@ -81,9 +81,9 @@ const contextSample = exampleFromText(samplesSource, SAMPLES, 'context');
   </p>
 
   <p>
-    A consumer has to connect after its provider. One that the provider's own template renders gets
-    no value on the provider's first render, so place consumers between the provider's tags, as in
-    the sample. <a href="/context/">Where's context?</a> maps React's <code>createContext</code>,
+    A provider answers requests from the moment its element is built, so a consumer its own
+    template renders gets the value as well as one between its tags.
+    <a href="/context/">Where's context?</a> maps React's <code>createContext</code>,
     <code>Provider</code> and <code>useContext</code> onto these calls and explains the
     <code>getElement</code> argument.
   </p>

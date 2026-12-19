@@ -1,15 +1,12 @@
 /** @vitest-environment jsdom */
 // A host that assigns `.configuration`/`.readOnly` before the form element's class is registered (a
-// lazy chunk, a late `defineFormElement` call) creates an own data property on the not-yet-upgraded
+// lazy chunk, a late `defineElement` call) creates an own data property on the not-yet-upgraded
 // element. jsdom implements the real upgrade algorithm (the same object is upgraded in place), so it
 // reproduces the shadowing without a simulation.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html, type TemplateResult } from 'lit-html';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from './form-associated-element.js';
+import { defineElement } from '../define-element.js';
+import { FormAssociatedElement, type FormSchemaResult } from './form-associated-element.js';
 
 interface NameConfiguration {
   readonly name: string;
@@ -54,7 +51,7 @@ describe('FormAssociatedElement — inputs assigned before upgrade', () => {
     el.configuration = { name: 'Ada' }; // the host renders the form while its chunk still loads
 
     class LateForm extends NameForm {}
-    defineFormElement(tag, LateForm); // the chunk arrives: the same element is upgraded in place
+    defineElement(tag, LateForm); // the chunk arrives: the same element is upgraded in place
 
     expect(Object.getPrototypeOf(el)).toBe(LateForm.prototype); // sanity: really upgraded
     expect(el.querySelector('input')?.value).toBe('Ada'); //
@@ -70,7 +67,7 @@ describe('FormAssociatedElement — inputs assigned before upgrade', () => {
     el.readOnly = true;
     el.configuration = { name: 'Ada' };
 
-    defineFormElement(tag, class extends NameForm {});
+    defineElement(tag, class extends NameForm {});
 
     expect(el.readOnly).toBe(true); //
     expect(el.hasAttribute('data-readonly')).toBe(true); //
@@ -82,7 +79,7 @@ describe('FormAssociatedElement — inputs assigned before upgrade', () => {
     const el = document.createElement(tag) as PreUpgradeForm; // never connected
     el.configuration = { name: 'Ada' };
     class LateForm extends NameForm {}
-    defineFormElement(tag, LateForm); // does not touch a detached element...
+    defineElement(tag, LateForm); // does not touch a detached element...
     customElements.upgrade(el); // ...until it is upgraded explicitly: no connectedCallback follows
     expect(Object.getPrototypeOf(el)).toBe(LateForm.prototype);
 

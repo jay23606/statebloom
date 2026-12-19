@@ -121,8 +121,28 @@ export type ViewProps = Record<string, ViewPropEntry>;
  * declaration's `default` field type) for use in {@link PropAccessors}. Not a value-level function;
  * a private type-only extraction, so `ReadonlySignal<...>` always wraps the resolved `T`, never the
  * declaration object itself. */
-type ViewPropValueOf<E> =
-  E extends ViewPropDeclaration<infer T> ? T : E extends ViewPropValue ? E : never;
+type ViewPropValueOf<E> = WidenPropLiteral<
+  E extends ViewPropDeclaration<infer T> ? T : E extends ViewPropValue ? E : never
+>;
+
+/** Widens a default's inferred type to the type the input accepts: a lone literal (`false`, `'x'`,
+ * `0`, as `props: { active: false }` infers) becomes its primitive (`boolean`, `string`, `number`),
+ * so `el.active = true` type-checks. A union of literals (`'sm' as 'sm' | 'lg'`) is a deliberate
+ * value set and is kept; `boolean` (`true | false`) stays `boolean`. `U` holds the whole type while
+ * `T` distributes over its members: `[U] extends [T]` holds only when `T` is the sole member. */
+type WidenPropLiteral<T, U = T> = [T] extends [never]
+  ? never
+  : [T] extends [boolean]
+    ? boolean
+    : T extends unknown
+      ? [U] extends [T]
+        ? T extends string
+          ? string
+          : T extends number
+            ? number
+            : T
+        : U
+      : never;
 
 // --- Declared custom-event and CSS-state channels
 // -------------------------------------------------

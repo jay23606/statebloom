@@ -1161,6 +1161,22 @@ describe('createSyncBackSink reset handling against a real coordinator', () => {
     expect(baseIds(coordinator)).toEqual(['B']);
   });
 
+  it('a reset of one table leaves the base rows of another table on the same coordinator', async () => {
+    const { coordinator } = setup();
+    const sink = createSyncBackSinks<Task>(noopBase, [
+      { coordinator, overlayTable: 'tasks' },
+      { coordinator, overlayTable: 'comments' },
+    ]);
+    await sink.applyChanges('tasks', [
+      { op: 'upsert', row: row('A', 1) },
+      { op: 'upsert', row: row('B', 1) },
+    ]);
+    await sink.applyChanges('comments', [{ op: 'upsert', row: row('C', 1) }]);
+    await sink.applyChanges('tasks', [{ op: 'reset' }, { op: 'upsert', row: row('B', 2) }]);
+    expect(baseIds(coordinator)).toEqual(['B', 'C']);
+    expect(coordinator.snapshot().base.get(B)?.revision).toBe(2);
+  });
+
   it('a reset on a table that is not the overlay table leaves base unchanged', async () => {
     const { coordinator, sink } = setup();
     await sink.applyChanges('tasks', [{ op: 'upsert', row: row('A', 1) }]);

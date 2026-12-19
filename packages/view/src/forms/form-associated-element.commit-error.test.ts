@@ -4,8 +4,8 @@
 // field it names.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html, type TemplateResult } from 'lit-html';
+import { defineElement } from '../define-element.js';
 import {
-  defineFormElement,
   FormAssociatedElement,
   type FormSchemaIssue,
   type FormSchemaResult,
@@ -67,7 +67,7 @@ class CommitErrorProbe extends FormAssociatedElement<TitleDraft, TitleDraft, Tit
     return html`${this.validationSummary()}<input name="title" .value=${this.draft.title} />`;
   }
 }
-defineFormElement('sb-commit-error-probe', CommitErrorProbe);
+defineElement('sb-commit-error-probe', CommitErrorProbe);
 
 function mount(element: CommitErrorProbe): CommitErrorProbe {
   document.body.append(element);

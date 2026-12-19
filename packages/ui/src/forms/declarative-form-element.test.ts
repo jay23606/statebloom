@@ -109,7 +109,7 @@ describe('DeclarativeFormElement — live email validation (reward early, punish
     const config: DeclarativeFormConfiguration = {
       cancelLabel: 'Cancel',
       fields: [
-        { inputMode: 'email', kind: 'input', label: 'Email', name: 'email' },
+        { type: 'email', kind: 'input', label: 'Email', name: 'email' },
         { kind: 'input', label: 'Name', name: 'name' },
       ],
       initialValues: { email: '', name: '' },
@@ -166,12 +166,12 @@ describe('DeclarativeFormElement — live email validation (reward early, punish
 // lagging the other. `setValidity`/`validationIssuesByField` stays the one source of truth; this
 // only proves the native reflection tracks it.
 describe('DeclarativeFormElement — native constraint validity mirrors aria-invalid', () => {
-  // Deliberately plain `kind: 'input'` with no `inputMode`/`type`, so the rendered `<input>` stays
+  // Deliberately plain `kind: 'input'` with no `type`, so the rendered `<input>` stays
   // `type="text"` and carries no native format constraint of its own (jsdom, like real browsers,
   // evaluates `type="email"`'s own format check independently of anything this file does, which
   // would confound "is `:invalid` true because of our setCustomValidity mirroring" with "is it true
   // because of the native email-format check"). `liveValidate: true` opts the field into the same
-  // blur-then-live behavior `inputMode: 'email'` gets automatically, without that confound.
+  // blur-then-live behavior `type: 'email'` gets automatically, without that confound.
   function mountLiveValidatedForm(): DeclarativeFormElement {
     const config: DeclarativeFormConfiguration = {
       cancelLabel: 'Cancel',
@@ -294,7 +294,7 @@ describe('DeclarativeFormElement — native constraint validity mirrors aria-inv
 });
 
 // Browser-assistance metadata on the declarative form's `input` fields. One subtlety worth pinning:
-// this spec's `inputMode` property is rendered as the input's `type=`, not as `inputmode=`, so a
+// this spec's `type` property is rendered as the input's `type=`, not as `inputmode=`, so a
 // numeric keypad needs the separate `inputmode` property. The login verification-code field is the
 // case that needs both halves: `type="text"` (accepts a leading zero, no spinner UI) with
 // `inputmode="numeric"` (digit keypad on touch devices).
@@ -325,7 +325,7 @@ describe('DeclarativeFormElement — browser-assistance metadata', () => {
     ).toBe('one-time-code');
   });
 
-  it('forwards inputmode to the rendered input, independently of the type-selecting inputMode', () => {
+  it('forwards inputmode to the rendered input, independently of `type`', () => {
     const input = mountAssistanceForm({ inputmode: 'numeric' });
     expect(input.getAttribute('inputmode')).toBe('numeric');
     // The digit keypad must not come at the cost of number-input semantics.
@@ -338,8 +338,8 @@ describe('DeclarativeFormElement — browser-assistance metadata', () => {
     expect(input.hasAttribute('inputmode')).toBe(false);
   });
 
-  it('keeps inputMode driving type= (a deliberately confusing contract)', () => {
-    expect(mountAssistanceForm({ inputMode: 'email' }).getAttribute('type')).toBe('email');
+  it('renders type as the input type=', () => {
+    expect(mountAssistanceForm({ type: 'email' }).getAttribute('type')).toBe('email');
   });
 });
 
@@ -385,7 +385,6 @@ describe('DeclarativeFormElement — delegates input/textarea to the @statebloom
       fields: [
         {
           autocomplete: 'email',
-          inputMode: 'email',
           inputmode: 'email',
           kind: 'input',
           label: 'Email',
@@ -393,6 +392,7 @@ describe('DeclarativeFormElement — delegates input/textarea to the @statebloom
           name: 'email',
           placeholder: 'you@example.com',
           testId: 'input.email',
+          type: 'email',
         },
         { kind: 'textarea', label: 'Reason', name: 'reason', rows: 5, testId: 'input.reason' },
       ],

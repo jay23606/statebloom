@@ -17,7 +17,8 @@ import {
   DeclarativeFormElement,
   type DeclarativeFormConfiguration,
 } from './declarative-form-element.js';
-import { defineFormElement, type FormSchemaResult } from '@statebloom/view/forms';
+import { type FormSchemaResult } from '@statebloom/view/forms';
+import { defineElement } from '@statebloom/view/view';
 
 defineDeclarativeForm('sb-declarative-form-a11y-test');
 
@@ -33,7 +34,7 @@ class ExposedFieldErrorIdForm extends DeclarativeFormElement {
     return this.validationSummaryId;
   }
 }
-defineFormElement('sb-declarative-form-field-error-id-test', ExposedFieldErrorIdForm);
+defineElement('sb-declarative-form-field-error-id-test', ExposedFieldErrorIdForm);
 
 /** A form whose `parse` fails for every field left blank, so a test picks how many are invalid. */
 /** The per-field error id and the summary id this exact instance generates. */
@@ -273,7 +274,7 @@ describe('DeclarativeFormElement — fieldErrorId stays validity-independent', (
     element.configuration = {
       cancelLabel: 'Cancel',
       fields: [
-        { inputMode: 'email', kind: 'input', label: 'Email', name: 'email' },
+        { type: 'email', kind: 'input', label: 'Email', name: 'email' },
         { kind: 'input', label: 'Full name', name: 'fullName' },
       ],
       initialValues: { email: 'not-an-email', fullName: '' },

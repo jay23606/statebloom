@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { html } from '@statebloom/view';
 import { InputElement, type InputAddon, type InputConfiguration } from './input.js';
 
-// Guard registration: the transform may prune the module-level `defineFormElement` side effect when
+// Guard registration: the transform may prune the module-level `defineElement` side effect when
 // the element is only referenced in erased type positions, leaving an un-upgraded element
 //. `input.a11y.test.ts` carries the identical guard.
 beforeAll(() => {

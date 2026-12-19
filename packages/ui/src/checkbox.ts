@@ -1,5 +1,5 @@
 // Checkbox primitive: a `FormAssociatedElement` wrapping one `<button type="button" role="checkbox">`,
-// registered through `defineFormElement('sb-checkbox', …)`. A sibling of `switch.ts`, built the same
+// registered through `defineElement('sb-checkbox', …)`. A sibling of `switch.ts`, built the same
 // way; read that file's header for what they share (the `<button>` choice, the double-toggle
 // suppression, `name` on the host, the label wiring). Design reasoning: packages/ui/DESIGN.md,
 // "checkbox.ts".
@@ -41,9 +41,9 @@ import {
 } from '@statebloom/view/view';
 import { cn } from './cn.js';
 import { fieldErrorMessage, fieldLabel, requiredMarker } from './field-label.js';
+import { defineElement } from '@statebloom/view/view';
 import {
   type ConstraintViolation,
-  defineFormElement,
   FormAssociatedElement,
   type FormSchemaResult,
 } from '@statebloom/view/forms';
@@ -391,10 +391,10 @@ export const CHECKBOX_DEFAULT_TAG = 'sb-checkbox';
  * Register {@link CheckboxElement} under `tag` (default {@link CHECKBOX_DEFAULT_TAG}). Registration
  * is caller-invoked rather than a module-load side effect, so the module stays tree-shakeable;
  * mirrors @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via
- * `defineFormElement` (the form-associated variant is required; see the file header).
+ * `defineElement` (the form-associated variant is required; see the file header).
  */
 export function defineCheckbox(tag: `${string}-${string}` = resolveTag('checkbox')): void {
-  defineFormElement(tag, CheckboxElement);
+  defineElement(tag, CheckboxElement);
 }
 
 // The default-prefix tag (see `avatar.ts`).

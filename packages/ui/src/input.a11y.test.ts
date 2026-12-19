@@ -4,7 +4,7 @@ import { html } from '@statebloom/view';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InputElement, type InputConfiguration } from './input.js';
 
-// Guard registration: the transform may prune the module-level `defineFormElement` side effect when the
+// Guard registration: the transform may prune the module-level `defineElement` side effect when the
 // element is only referenced in erased type positions (the un-upgraded-element trap).
 beforeAll(() => {
   if (!customElements.get('sb-input')) {

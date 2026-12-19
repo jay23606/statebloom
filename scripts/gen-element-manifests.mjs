@@ -21,7 +21,7 @@
 // be found by position. A scanner would need its own brace and string tracking to get those right.
 //
 // What is read, per `export function define…` in a module:
-//   - the element: each `defineElement(tag, Class)` / `defineFormElement(tag, Class)` call in the
+//   - the element: each `defineElement(tag, Class)` call in the
 //     body gives the tag (a `${prefix}-name` template or the parameter's `resolveTag('name')`
 //     default, with the default prefix `sb`) and the class, which must be declared in the same
 //     file. A tag expression it cannot evaluate throws, so a new registration style fails here
@@ -234,7 +234,7 @@ function findRegistrations(ts, sf) {
       if (
         ts.isCallExpression(n) &&
         ts.isIdentifier(n.expression) &&
-        (n.expression.text === 'defineElement' || n.expression.text === 'defineFormElement') &&
+        n.expression.text === 'defineElement' &&
         n.arguments.length >= 2 &&
         ts.isIdentifier(n.arguments[1]) &&
         classes.has(n.arguments[1].text)

@@ -1,6 +1,6 @@
 // Switch primitive: an on/off control. A `FormAssociatedElement` (`formAssociated = true`) that
 // wraps one `<button type="button" role="switch">`, registered through
-// `defineFormElement('sb-switch', …)`. Design reasoning: packages/ui/DESIGN.md, "switch.ts".
+// `defineElement('sb-switch', …)`. Design reasoning: packages/ui/DESIGN.md, "switch.ts".
 //
 // Pattern: WAI-ARIA APG "Switch" (https://www.w3.org/WAI/ARIA/apg/patterns/switch/): `role="switch"`
 // with `aria-checked="true"|"false"`.
@@ -33,9 +33,9 @@ import {
 import { cn } from './cn.js';
 import { fieldErrorMessage, fieldLabel } from './field-label.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS } from './target-size.js';
+import { defineElement } from '@statebloom/view/view';
 import {
   type ConstraintViolation,
-  defineFormElement,
   FormAssociatedElement,
   type FormSchemaResult,
 } from '@statebloom/view/forms';
@@ -348,11 +348,11 @@ export const SWITCH_DEFAULT_TAG = 'sb-switch';
 /**
  * Register {@link SwitchElement} under `tag` (default {@link SWITCH_DEFAULT_TAG}). Registration is
  * caller-invoked rather than a module-load side effect, so the module stays tree-shakeable; mirrors
- * @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via `defineFormElement`
+ * @statebloom/view's `defineTooltip()`/`defineMenu()`. Guarded and idempotent via `defineElement`
  * (the form-associated variant is required; see the file header).
  */
 export function defineSwitch(tag: `${string}-${string}` = resolveTag('switch')): void {
-  defineFormElement(tag, SwitchElement);
+  defineElement(tag, SwitchElement);
 }
 
 // The default-prefix tag (see `avatar.ts`).

@@ -14,7 +14,7 @@
 // primitive of its own.
 //
 // Registration: this file is side-effect-free; the class does not register itself. A module-load
-// `defineFormElement(...)` call would force callers to `import './…'` purely for the side effect,
+// `defineElement(...)` call would force callers to `import './…'` purely for the side effect,
 // and a bundler can legitimately drop a module imported only for effect, leaving the element
 // un-upgraded (see define-view.ts's "registration is explicit and caller-driven, never a module
 // side-effect" header). Callers invoke {@link defineDeclarativeForm} explicitly (as with
@@ -30,6 +30,7 @@
 // variants. `40rem` equals Tailwind's `sm:` viewport threshold (640px), measured against the form's
 // own box instead of the viewport.
 import {
+  defineElement,
   html,
   ifDefined,
   nothing,
@@ -37,7 +38,6 @@ import {
   type TemplateResult,
 } from '@statebloom/view/view';
 import {
-  defineFormElement,
   FormAssociatedElement,
   formClasses,
   type FormSchemaIssue,
@@ -101,14 +101,8 @@ export type DeclarativeField =
         | 'url'
         | 'username';
       /**
-       * Note this names the input's **`type`**, not its `inputmode` attribute; see the render below,
-       * where it feeds `type=`. The name is kept for compatibility with existing call sites. For the
-       * on-screen-keyboard hint, use {@link inputmode}.
-       */
-      inputMode?: 'email' | 'text' | 'url';
-      /**
        * The real `inputmode` attribute: which on-screen keyboard a touch device should show.
-       * Separate from `inputMode` above, which despite its name selects the input's `type`. One
+       * Separate from {@link type}, which selects the input's `type=`. One
        * property cannot express both: a six-digit code field wants `type="text"` (so it accepts a
        * leading zero and is not spun by number-input UI) with `inputmode="numeric"` (so phones show a
        * digit pad).
@@ -117,10 +111,13 @@ export type DeclarativeField =
       kind: 'input';
       /** Opt this field into live "reward early, punish late" validation (validate on blur, then
        * re-validate on every edit so the error clears as it is fixed). Defaults on for
-       * `inputMode: 'email'` (the canonical case), off otherwise; set explicitly to override. */
+       * `type: 'email'` (the canonical case), off otherwise; set explicitly to override. */
       liveValidate?: boolean;
       maxLength?: number;
       placeholder?: string;
+      /** The input's `type=`. Defaults to `'text'`. For the on-screen-keyboard hint, use
+       * {@link inputmode}. */
+      type?: 'email' | 'text' | 'url';
     })
   | (FieldBase & {
       kind: 'number';
@@ -447,9 +444,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
    * can opt in/out explicitly via `liveValidate`. Other kinds stay submit-only. */
   protected override liveValidatedFields(): readonly string[] {
     return this.currentConfiguration.fields
-      .filter(
-        (field) => field.kind === 'input' && (field.liveValidate ?? field.inputMode === 'email')
-      )
+      .filter((field) => field.kind === 'input' && (field.liveValidate ?? field.type === 'email'))
       .map((field) => field.name);
   }
 
@@ -842,7 +837,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         label: field.label,
         name: field.name,
         onInput: (next: string) => this.updateDraft({ [field.name]: next }),
-        type: field.inputMode ?? 'text',
+        type: field.type ?? 'text',
         value: typeof value === 'string' ? value : '',
         ...(field.autocomplete === undefined ? {} : { autocomplete: field.autocomplete }),
         ...(field.inputmode === undefined ? {} : { inputMode: field.inputmode }),
@@ -951,7 +946,7 @@ export const DECLARATIVE_FORM_DEFAULT_TAG = 'sb-declarative-form';
  *
  * Registration is caller-invoked rather than a module-load side effect, so the module stays
  * tree-shakeable; mirrors `defineInput()`. Guarded and idempotent via
- * `defineFormElement`, so calling it more than once no-ops after the first.
+ * `defineElement`, so calling it more than once no-ops after the first.
  *
  * Registration-on-compose mirrors `dialog()`'s `defineOverlay(tag)`: a consumer that only ever
  * calls this function gets working nested primitives without separately remembering to register
@@ -971,7 +966,7 @@ export function defineDeclarativeForm(
   }
   defineInput(nestedInputTag());
   defineTextarea(nestedTextareaTag());
-  defineFormElement(tag, DeclarativeFormElement);
+  defineElement(tag, DeclarativeFormElement);
 }
 
 // The default-prefix tag (see `../avatar.ts`).

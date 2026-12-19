@@ -18,7 +18,7 @@
 //     untouched.
 //   - Tag ownership: `tag` names the tag `CheckboxElement` is registered under. A host that bound it
 //     to its own tag must pass that tag (one constructor, one tag per registry). Registration goes
-//     through the guarded, idempotent `defineFormElement`.
+//     through the guarded, idempotent `defineElement`.
 //   - It returns an imperative handle, not a template: the item tag is a runtime value, which a
 //     lit-html template cannot render, so items are built with `document.createElement(tag)`.
 import { tag as resolveTag } from '@statebloom/view/view';

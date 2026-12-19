@@ -3,7 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TextareaElement, type TextareaConfiguration } from './textarea.js';
 
-// Guard registration: the transform may prune the module-level `defineFormElement` side effect when
+// Guard registration: the transform may prune the module-level `defineElement` side effect when
 // the element is only referenced in erased type positions (the un-upgraded-element trap;
 // same guard `input.a11y.test.ts` uses).
 beforeAll(() => {
