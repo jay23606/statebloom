@@ -104,6 +104,31 @@ A missing or malformed `trace` yields no parent and never throws (`traceParent`)
 the field ignores it. The `intents` row is unchanged: it has no trace column, so a row rehydrated by a
 later boot starts its own trace.
 
+## Boot timing
+
+A store core times its boot with `createBootTimer` (from `@statebloom/local-first/internal`): it
+marks `engine-ready` when the engine is open, `schema-loaded` when the boot schema is applied and
+`first-query` when the first query has returned, then sends `finish()`'s `BootTiming` (each phase's
+time since the timer started, and `totalMs`) as the `ready` event's `timing`, with `warm` saying
+whether the engine was already open. The package sets no boot budget: your schema, engine and
+the devices you target decide what a boot should cost, so measure them and check the timing in
+your core.
+
+```ts
+import { createBootTimer } from '@statebloom/local-first/internal';
+
+const BUDGET_MS = { cold: 2000, warm: 300 }; // measured for this application, not a default
+
+const timer = createBootTimer();
+// … open the engine, then timer.mark('engine-ready'); apply the schema, then
+// timer.mark('schema-loaded'); run the first query, then timer.mark('first-query').
+const timing = timer.finish();
+emit({ kind: 'ready', timing, warm });
+if (timing.totalMs > (warm ? BUDGET_MS.warm : BUDGET_MS.cold)) {
+  console.warn('[store] boot over budget', timing.phases, timing.totalMs);
+}
+```
+
 ## Several tabs on one data directory
 
 When several tabs open the same `dataDir`, the worker that holds the Web Lock for it leads and runs

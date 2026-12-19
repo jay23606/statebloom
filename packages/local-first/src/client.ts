@@ -338,8 +338,8 @@ interface Channel {
 // interrupt, or a slow `engine.close()`) is still waited for.
 const DESTROY_ACK_TIMEOUT_MS = 8000;
 
-// Default upper bound on waiting for `ready`. Far above the cold-boot budget (`BOOT_BUDGET_MS`), so
-// it trips only on a worker or a leader tab that will not answer.
+// Default upper bound on waiting for `ready`. Far above any plausible boot time, so it trips only
+// on a worker or a leader tab that will not answer.
 const BOOT_TIMEOUT_MS = 60_000;
 
 // Liveness watchdog defaults. A 5s ping cadence with a 3-consecutive-miss threshold reports
