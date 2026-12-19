@@ -803,8 +803,11 @@ date-picker's month-nav chevrons mirror under right-to-left.
 The calendar popup is a `role="dialog"` with `aria-modal="true"`, as in the WAI-ARIA Date Picker
 Dialog pattern. Keyboard focus stays inside it while it is open:
 
-- **Tab and Shift+Tab wrap.** Tab from the last control (Clear, or the last preset in range mode)
-  moves to the first (Previous month), and Shift+Tab from the first moves to the last. A Tab pressed
+- **Tab and Shift+Tab cycle through its controls and wrap.** The picker moves focus itself on every
+  press, so this holds whichever controls the platform's Tab would reach (Safari's Tab with macOS
+  keyboard navigation off skips buttons; inside the calendar it reaches them, as Option+Tab does).
+  Tab from the last control (Clear, or the last preset in range mode) moves to the first (Previous
+  month), and Shift+Tab from the first moves to the last. A Tab pressed
   with nothing focused, for example after a click on the month heading, enters the dialog instead
   of the page.
 - **Escape closes it wherever focus is.** The listener is on `document` while the dialog is open, so
@@ -1148,8 +1151,10 @@ restored that way, and these controls follow the same rule:
 The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
 never refills such a field, including one stored before the field became a secret: the check reads
 the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
-once. A field behind a show/hide-password toggle is `type: 'text'` while revealed, so give it
-`autocomplete: 'current-password'` or `'new-password'` to keep it secret in both states.
+once. The secret is latched: once a configuration has made an `input` a secret, it stays one for the
+element's lifetime. A field behind a show/hide-password toggle therefore stays unrestorable while
+revealed as `type: 'text'`, with or without a credential `autocomplete`, and a field reused as plain
+text after it was a password never restores.
 
 A subclass of `FormAssociatedElement` chooses its own restorable state by overriding the protected
 `restorableState(draft, formValue)` hook and reads it back in `restoreDraft(draft, state)`. The

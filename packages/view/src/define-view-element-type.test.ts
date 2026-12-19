@@ -140,4 +140,40 @@ describe('defineView — the returned class is typed from the definition', () =>
     mountElement(el, { parent: document.body });
     expect([el.active, el.open, el.label, el.count, el.volume]).toEqual([true, false, 'y', 1, 75]);
   });
+
+  it('types an inline validate, parse and stringify from the default', () => {
+    const Inline = defineView({
+      tag: freshTag('sb-typed-inline'),
+      props: {
+        n: { default: 5, validate: (v) => v > 0, parse: Number },
+        s: { default: 'a', validate: (v) => v.length > 0, parse: (raw) => raw.trim() },
+        b: { default: false, validate: (v) => v === !v, parse: (raw) => raw === 'on' },
+        r: { default: 1, stringify: (v) => v.toFixed(1) },
+      },
+      state: () => ({}),
+      template: () => html``,
+    });
+    const el = new Inline();
+    const n: number = el.n;
+    const s: string = el.s;
+    const b: boolean = el.b;
+    const neverRun = (): void => {
+      defineView({
+        props: {
+          // @ts-expect-error — `v` is `number` from `default: 5`, so `.length` does not exist.
+          n: { default: 5, validate: (v) => v.length > 0 },
+          // @ts-expect-error — `v` is `string` from `default: 'a'`, so it is not a number.
+          s: { default: 'a', validate: (v) => v > 0 },
+        },
+        state: () => ({}),
+        template: () => html``,
+      });
+    };
+    void neverRun;
+    const sameNumber: Equals<typeof n, number> = true;
+    const sameString: Equals<typeof s, string> = true;
+    const sameBoolean: Equals<typeof b, boolean> = true;
+    void [sameNumber, sameString, sameBoolean];
+    expect([n, s, b]).toEqual([5, 'a', false]);
+  });
 });

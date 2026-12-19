@@ -18,45 +18,5 @@
     "section": "breadcrumb",
     "wcag": "spacing",
     "reason": "Breadcrumb links are text-sized (20px line height) and separated by the separator glyphs; the spacing exception is verified per link."
-  },
-  {
-    "check": "keyboard",
-    "section": "dialog",
-    "target": "contain:",
-    "issue": 232,
-    "when": "macos-default-tab",
-    "reason": "With macOS keyboard navigation off, Safari's Tab skips the dialog's buttons, so it never lands on the first or last stop where the focus trap intercepts it, and one Tab leaves the modal."
-  },
-  {
-    "check": "keyboard",
-    "section": "drawer",
-    "target": "contain:",
-    "issue": 232,
-    "when": "macos-default-tab",
-    "reason": "The drawer is a modal dialog with button controls: same focus-trap gap as the dialog section under Safari's default Tab."
-  },
-  {
-    "check": "keyboard",
-    "section": "nested-layers",
-    "target": "contain:",
-    "issue": 232,
-    "when": "macos-default-tab",
-    "reason": "The outer layer is a modal dialog with button controls: same focus-trap gap as the dialog section under Safari's default Tab."
-  },
-  {
-    "check": "keyboard",
-    "section": "date-picker",
-    "target": "contain:",
-    "issue": 232,
-    "when": "macos-default-tab",
-    "reason": "The calendar's month, day and Clear controls are skipped by Safari's default Tab, so Tab leaves the calendar for the next text field on the page."
-  },
-  {
-    "check": "keyboard",
-    "section": "date-picker",
-    "target": "return:",
-    "issue": 232,
-    "when": "macos-default-tab",
-    "reason": "Follows from the containment gap above: Escape is pressed after Tab has already moved focus out of the calendar, so focus is not returned to the trigger."
   }
 ]

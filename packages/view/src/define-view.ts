@@ -58,6 +58,8 @@ import type {
   ViewPropDeclaration,
   ViewProps,
   ViewPropValue,
+  InlinePropContext,
+  ViewPropsOf,
 } from './define-view-types.js';
 
 export { DefineViewFlushLoopError, DefineViewInvalidAttributeError } from './define-view-errors.js';
@@ -77,6 +79,7 @@ export type {
   ElementOf,
   HotReloadInstanceControls,
   InputAccessors,
+  InlinePropContext,
   InputDescriptor,
   InspectionValue,
   PropAccessors,
@@ -90,6 +93,7 @@ export type {
   ViewPropDeclaration,
   ViewPropEntry,
   ViewProps,
+  ViewPropsOf,
   ViewPropValue,
 } from './define-view-types.js';
 
@@ -161,13 +165,18 @@ export function defineView<
   R extends ViewProperties = Record<never, never>,
   E extends ViewEvents = Record<never, never>,
   C extends ViewCssStates = Record<never, never>,
->(options: DefineViewOptions<S, P, R, E, C>): DefinedViewConstructor<P, R, E> {
-  const definition = resolveViewDefinition(options);
+  V extends Record<string, unknown> = Record<never, never>,
+>(
+  options: DefineViewOptions<S, P, R, E, C> & InlinePropContext<V>
+): DefinedViewConstructor<P & ViewPropsOf<V>, R, E> {
+  // `V` only types the result and the inline callbacks; the definition is built from `P` alone.
+  const definition = resolveViewDefinition<S, P, R, E, C>(options);
   // No DOM (SSR, a node-environment test): a component module that calls `defineView` at module
   // scope must still import. Validate the definition (above), register nothing, and hand back an
   // inert class whose construction (a real use of the element) names the cause instead of the bare
   // `ReferenceError: HTMLElement is not defined` the generated class would raise here.
-  if (typeof HTMLElement === 'undefined') return inertViewClass<P, R, E>(options.tag);
+  if (typeof HTMLElement === 'undefined')
+    return inertViewClass<P & ViewPropsOf<V>, R, E>(options.tag);
   const DefinedView = createDefinedViewClass(definition);
   const { eventDeclarationOf, propEntries, propertyEntries } = definition;
 
@@ -217,13 +226,13 @@ export function defineView<
     // first-seen tag falls through to the normal `defineElement` path below. `viewHotReload` is
     // `undefined` in a production build, which compiles this step out.
     const hotClass = viewHotReload?.define(options.tag, definition, DefinedView);
-    if (hotClass !== undefined) return hotClass;
+    if (hotClass !== undefined) return hotClass as DefinedViewConstructor<P & ViewPropsOf<V>, R, E>;
     // Delegates to the shared registration authority (ADR-0006 §2, G4): idempotent re-registration of
     // this exact `DefinedView` class no-ops, and a different constructor already holding `options.tag`
     // warns and no-ops instead of throwing `NotSupportedError`.
     defineElement(options.tag, DefinedView);
   }
-  return DefinedView;
+  return DefinedView as DefinedViewConstructor<P & ViewPropsOf<V>, R, E>;
 }
 
 /** What {@link defineView} returns without a DOM. */

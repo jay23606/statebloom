@@ -113,6 +113,36 @@ export interface ViewPropDeclaration<T extends ViewPropValue = ViewPropValue> {
  * top-level `props` shape. */
 export type ViewPropEntry<T extends ViewPropValue = ViewPropValue> = T | ViewPropDeclaration<T>;
 
+/** `true`/`false` to `boolean`; any other type unchanged. Inference keeps the literal of a boolean
+ * `default` (a string or number default is widened), and a callback typed from it would otherwise
+ * take `false`. */
+type WidenBoolean<T> = T extends boolean ? boolean : T;
+
+/** The shape of {@link ViewPropDeclaration} over a value type `T` that is not bounded by
+ * {@link ViewPropValue}: what `defineView` infers `T` from, so that each key's `default` fixes `T`
+ * before an inline `validate`/`parse`/`stringify` is checked against it. Boolean literals widen. */
+interface InlinePropDeclaration<T> {
+  readonly attribute?: string;
+  readonly default: T;
+  parse?(raw: string): WidenBoolean<T>;
+  readonly reflect?: boolean;
+  stringify?(value: WidenBoolean<T>): string;
+  validate?(value: WidenBoolean<T>): boolean;
+}
+
+/** Intersected onto `defineView`'s options so an inline callback gets its parameter type from the
+ * same entry's `default`. The whole-`props` generic `P` cannot supply it: an inline callback makes
+ * the object non-inferable, so `P` has no candidates when the callback is checked. */
+export type InlinePropContext<V> = {
+  props?: { [K in keyof V]: V[K] | InlinePropDeclaration<V[K]> };
+};
+
+/** The `props` map an {@link InlinePropContext} contributes to the element's type, for the entries
+ * `P` could not be inferred from. */
+export type ViewPropsOf<V> = {
+  [K in keyof V]: ViewPropEntry<WidenBoolean<V[K]> & ViewPropValue>;
+};
+
 /** A `defineView` `props` declaration: named inputs mapped to their default values, or to a richer
  * {@link ViewPropDeclaration}. */
 export type ViewProps = Record<string, ViewPropEntry>;

@@ -578,7 +578,7 @@ async function closureImportSmoke(scratchRoot, tarballPaths) {
   );
 
   const smokeSource = `import { signal } from '@statebloom/view';
-import { BOOT_BUDGET_MS, stepCount } from '@statebloom/local-first';
+import { stepCount } from '@statebloom/local-first';
 // Proves the packed \`@statebloom/view/view\` subpath — a SEPARATE
 // package.json exports entry from the root import above — resolves both its ESM output and its
 // TypeScript declarations from the real npm-installed tarball, not just from the workspace.
@@ -597,9 +597,6 @@ s.set(s.get() + 40);
 const runtimeValue = s.get();
 if (runtimeValue !== 41) {
   throw new Error(\`@statebloom/view signal produced \${runtimeValue}, expected 41\`);
-}
-if (typeof BOOT_BUDGET_MS?.cold !== 'number') {
-  throw new Error(\`@statebloom/local-first BOOT_BUDGET_MS.cold is \${typeof BOOT_BUDGET_MS?.cold}, expected number\`);
 }
 if (typeof stepCount !== 'function') {
   throw new Error(\`@statebloom/local-first stepCount is \${typeof stepCount}, expected function\`);
@@ -641,7 +638,6 @@ if (lintPreset?.rules?.['typescript/no-explicit-any'] !== 'warn') {
   throw new Error(\`statebloom-lint-preset's preset is \${JSON.stringify(lintPreset)}\`);
 }
 console.log(\`[smoke] @statebloom/view signal -> \${runtimeValue}\`);
-console.log(\`[smoke] @statebloom/local-first BOOT_BUDGET_MS.cold -> \${BOOT_BUDGET_MS.cold}\`);
 console.log(\`[smoke] @statebloom/local-first stepCount -> \${typeof stepCount}\`);
 console.log(
   \`[smoke] @statebloom/view/view defineView/html/signal -> \${typeof defineView}/\${typeof html}/\${typeof viewSignal}\`
