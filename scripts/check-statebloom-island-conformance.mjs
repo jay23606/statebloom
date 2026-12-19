@@ -23,7 +23,7 @@
 // import. The build step is `pnpm --filter @statebloom/ui... run build`, which builds the
 // workspace dependencies first, so it also works on a fresh checkout.
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`) and on demand as
+// Runs in CI (`.github/workflows/ci.yml`, job `browser-checks`) and on demand as
 // `pnpm check:island`. It needs a real package build, a real `pnpm pack`, and Chromium:
 // `pnpm exec playwright install chromium`.
 //

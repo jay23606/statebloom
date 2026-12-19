@@ -27,7 +27,7 @@
 // `pnpm exec playwright install chromium firefox webkit`).
 //
 // Runs in CI (`.github/workflows/ci.yml`): job `docs-site` after `build:site`, and job
-// `macos-webkit` against that build. Playwright's WebKit on Linux is the GTK/WPE port, which focuses
+// `macos-webkit-keyboard-off` against that build. Playwright's WebKit on Linux is the GTK/WPE port, which focuses
 // a clicked link as Chromium does, so only the macOS run (the Cocoa port Safari uses) reproduces
 // Safari for the click cases.
 import { chromium, firefox, webkit } from '@playwright/test';

@@ -65,29 +65,35 @@
 // the macOS WebKit checks once with the setting on and once with it off.
 //
 // Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]]
-//                           [--section <id>[,<id>...]] [--skip-build]
+//                           [--section <id>[,<id>...]] [--skip-build] [--report <file>]
 //   --browser     engines to check in: chromium, firefox, webkit; default all three
 //   --theme       themes to check; default all eight
 //   --section     sections to check and to scope axe to; default all
 //   --skip-build  serve the existing examples/gallery/dist without rebuilding it
+//   --report      write what the run covered and each exception's match count to this JSON file;
+//                 scripts/check-gallery-stale.mjs merges the files of per-engine runs and judges
+//                 the exception lists for all of them (scripts/lib/gallery-stale.mjs)
 // To check one section quickly: pnpm check:gallery --browser chromium --section <id> --theme light
 // Exit code: 0 pass, 1 check failures, 2 usage or setup error (for example an engine is not
 // installed: `pnpm exec playwright install chromium firefox webkit`).
 //
-// Runs in CI (`.github/workflows/ci.yml`): job `browser-conformance` in all three engines on Linux,
-// and job `macos-webkit` with `--browser webkit` on macOS. Nothing is written to disk.
+// Runs in CI (`.github/workflows/ci.yml`): job `gallery`, one runner per engine on Linux, with
+// `--report`; job `gallery-exceptions` then judges the three reports together. Jobs
+// `macos-webkit-keyboard-on` and `macos-webkit-keyboard-off` run `--browser webkit` on macOS.
+// Nothing is written to disk but the `--report` file.
 // The server and browser closed on every exit path (pass, fail, interrupt) are the exact handles
 // this script started, never a `pkill` pattern match.
 import AxeBuilder from '@axe-core/playwright';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { constants as osConstants } from 'node:os';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCliArgsOrExit } from './lib/cli-args.mjs';
+import { staleFailures } from './lib/gallery-stale.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GALLERY_DIR = join(repoRoot, 'examples/gallery');
@@ -230,7 +236,7 @@ function runCondition(engine) {
   return (mode & 2) === 0 ? 'macos-default-tab' : null;
 }
 
-const USAGE = `Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build]
+const USAGE = `Usage: pnpm check:gallery [--browser <name>[,<name>...]] [--theme <id>[,<id>...]] [--section <id>[,<id>...]] [--skip-build] [--report <file>]
   browsers: ${Object.keys(ENGINES).join(', ')}
   themes: ${THEMES.join(', ')}`;
 
@@ -1410,6 +1416,7 @@ async function main() {
       theme: { type: 'string' },
       section: { type: 'string' },
       'skip-build': { type: 'boolean' },
+      report: { type: 'string' },
     },
     { usage: USAGE }
   );
@@ -1484,30 +1491,25 @@ async function main() {
       browser = null;
     }
 
-    // An exception may match in one engine only, so an axe exception is judged stale only on a full
-    // run in all three. A check exception applies to the light-theme checks: it is judged on a run
-    // of every section with the light theme, in all three engines, or, for one with `when`, in an
-    // engine run under that condition.
-    const everySection = values.section === undefined;
-    if (values.browser === undefined && values.theme === undefined && everySection) {
-      const stale = exceptions.filter((entry) => entry.matched === 0);
-      for (const entry of stale) {
-        failed = true;
-        console.error(
-          `FAIL stale exception: ${JSON.stringify({ rule: entry.rule, section: entry.section, themes: entry.themes, target: entry.target })} matched nothing; remove it from scripts/gallery-axe-exceptions.json`
-        );
-      }
+    // An exception may match in one engine only, so an entry is judged stale only on a run that
+    // covers every engine (lib/gallery-stale.mjs has the rules). A sharded CI run judges the
+    // reports of its engines together instead (scripts/check-gallery-stale.mjs).
+    const report = {
+      universe: { engines: Object.keys(ENGINES), themes: THEMES },
+      engines,
+      themes,
+      everySection: values.section === undefined,
+      conditions: [...conditions],
+      exceptions,
+      checkExceptions,
+    };
+    for (const line of staleFailures(report)) {
+      failed = true;
+      console.error(line);
     }
-    if (everySection && themes.includes('light')) {
-      const judged = (entry) =>
-        entry.when === undefined ? values.browser === undefined : conditions.has(entry.when);
-      for (const entry of checkExceptions.filter((e) => e.matched === 0 && judged(e))) {
-        failed = true;
-        const owner = entry.issue === undefined ? `wcag ${entry.wcag}` : `issue #${entry.issue}`;
-        console.error(
-          `FAIL stale exception: ${JSON.stringify({ check: entry.check, section: entry.section, target: entry.target, when: entry.when })} (${owner}) matched nothing; remove it from scripts/gallery-check-exceptions.json`
-        );
-      }
+    if (values.report !== undefined) {
+      await mkdir(dirname(values.report), { recursive: true });
+      await writeFile(values.report, `${JSON.stringify(report)}\n`);
     }
   } finally {
     await closeAll();

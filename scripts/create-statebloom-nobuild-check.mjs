@@ -11,7 +11,7 @@
 // that the emitted graph never reaches `@floating-ui/dom`/`motion` through that entry,
 // with an actual browser load.
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`) and on demand as
+// Runs in CI (`.github/workflows/ci.yml`, job `browser-checks`) and on demand as
 // `pnpm check:create-statebloom-nobuild`. It needs Playwright's Chromium and esm.sh for `lit-html`.
 // It is independent of `create-statebloom-smoke`: its own package script, no shared state.
 //
