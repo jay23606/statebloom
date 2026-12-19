@@ -115,6 +115,35 @@ describe('InputElement restorable state', () => {
     expect(el.querySelector('input')!.value).toBe('');
   });
 
+  it('stays secret after a show/hide toggle reconfigures a password field as text', () => {
+    const el = mount({ type: 'password' });
+    typeValue(el, 'hunter2');
+    expect(lastCall(el)).toEqual(['hunter2', null]);
+    // The reveal toggle: same field, no credential autocomplete, now `type: 'text'`.
+    el.configuration = { label: 'Field', type: 'text' };
+    expect(lastCall(el)).toEqual(['hunter2', null]);
+    typeValue(el, 'hunter22');
+    expect(lastCall(el)).toEqual(['hunter22', null]);
+    // Hiding it again changes nothing.
+    el.configuration = { label: 'Field', type: 'password' };
+    expect(lastCall(el)).toEqual(['hunter22', null]);
+  });
+
+  it('ignores a restore after a password field was toggled to text', () => {
+    const el = mount({ type: 'password' });
+    el.configuration = { label: 'Field', type: 'text' };
+    el.formStateRestoreCallback(JSON.stringify({ value: 'hunter2' }), 'restore');
+    expect(el.querySelector('input')!.value).toBe('');
+    expect(el.isDirty).toBe(false);
+  });
+
+  it('a field reused as plain text after it was a password never restores', () => {
+    const el = mount({ autocomplete: 'one-time-code' });
+    el.configuration = { label: 'Field', type: 'text' };
+    typeValue(el, 'abc');
+    expect(lastCall(el)).toEqual(['abc', null]);
+  });
+
   it('a text input still restores its draft', () => {
     const el = mount({ autocomplete: 'email', type: 'email' });
     typeValue(el, 'ada@example.com');
