@@ -1,5 +1,5 @@
 // The headless modal-overlay shell: a plain `HTMLElement` + lit-html over a native `<dialog>` opened
-// with `showModal()`. Focus trap (native to `showModal`, plus a Tab-wrap boundary fix), initial focus
+// with `showModal()`. Focus trap (`showModal` plus a trap that moves focus on every Tab), initial focus
 // and focus restore with a fallback, Escape/backdrop close (gated by `dismissable`), `role="dialog"` +
 // `aria-labelledby`/`aria-describedby`. Rationale for each rule below is in packages/view/DESIGN.md.
 //
@@ -17,8 +17,8 @@
 //   - `overflow-y-auto` is on `[data-overlay-content]`, not the `<dialog>`: the dialog is a flex
 //     column of a `shrink-0` header and a `flex-1 min-h-0 overflow-y-auto` content region. `min-h-0`
 //     is required, or the region overflows the cap instead of scrolling.
-//   - The content region has `tabindex="0"` so it is keyboard-scrollable. It is part of the Tab-wrap
-//     boundary (which re-reads the Tab stops, `tabbable.ts`, on every Tab keydown) but never the
+//   - The content region has `tabindex="0"` so it is keyboard-scrollable. It is one of the stops the
+//     focus trap moves through (it re-reads them, `tabbable.ts`, on every Tab keydown) but never the
 //     initial-focus target.
 //   - The close button keeps a fixed `h-8 w-8` (32×32 px) hit area, above the WCAG 2.2 SC 2.5.8
 //     24×24 minimum. Do not loosen it to `min-h`/`min-w`.
@@ -49,7 +49,7 @@ import { render } from '../render.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import { addOpenModal, removeOpenModal } from '../open-modals.js';
-import { firstTabbable, tabbableElements } from './tabbable.js';
+import { firstTabbable, nextTabStop, tabOrder } from './tabbable.js';
 import {
   registerMountedOverlay,
   resolveDefaultOverlayMessages,
@@ -676,33 +676,28 @@ export class OverlayElement extends HTMLElementBase {
   };
 
   // Native `showModal()` does not trap Tab-cycling on its own: enough Tab presses walk focus straight
-  // out of the dialog and onto `document.body`. Intercept only the two boundary cases (Tab past the
-  // last Tab stop, Shift+Tab past the first) and wrap around inside the dialog; every other Tab
-  // press is left to the browser's native forward/backward traversal. The ends are the real Tab
-  // stops (`tabbable.ts`): an end that Tab skips, such as a combobox's `<input type="hidden">`, would
-  // never be the active element, and Tab would leave the dialog.
+  // out of the dialog and onto `document.body`. So the dialog moves focus itself on every Tab and
+  // Shift+Tab (`preventDefault()`, then the next or previous stop in its own list, wrapping at the
+  // ends) instead of intercepting only Tab past the last stop. Intercepting only the ends relied on
+  // the browser's Tab landing on them, and it does not always: with macOS keyboard navigation off
+  // (the default), Safari's Tab reaches only text fields, so in a dialog of buttons it never lands on
+  // an end and one Tab leaves the dialog (#232). The list is the real Tab stops (`tabbable.ts`) in
+  // the browser's sequential order (`tabOrder`): positive `tabindex` first, one stop per radio group.
+  // Consequences: in Safari with keyboard navigation off, Tab inside a dialog reaches its buttons
+  // too, as Option+Tab does (and Option+Tab is handled the same way); Ctrl+Tab and Cmd+Tab are left
+  // to the browser. A press an inner trap already claimed (`defaultPrevented`, such as a date
+  // picker's calendar inside the dialog) is left alone. Controls inside a shadow root are not in
+  // the list; nothing in StateBloom renders into one.
   private readonly handleKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Tab') {
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.defaultPrevented) {
       return;
     }
     const dialog = this.querySelector('dialog');
     if (!dialog) {
       return;
     }
-    const focusable = tabbableElements(dialog);
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) {
-      return;
-    }
-    const active = document.activeElement;
-    if (event.shiftKey && active === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    event.preventDefault();
+    nextTabStop(tabOrder(dialog, event.shiftKey), document.activeElement, event.shiftKey)?.focus();
   };
 
   private template(config: OverlayConfiguration) {

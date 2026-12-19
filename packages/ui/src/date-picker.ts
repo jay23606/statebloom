@@ -22,8 +22,11 @@
 //   Escape                               close without committing, focus the trigger
 //
 // Dialog containment. The popup is a modal-ish dialog as in the APG pattern: it carries
-// `aria-modal="true"` and Tab wraps at its first and last control. While it is open a `keydown`
-// listener on `document` handles Escape wherever focus is (inside the picker, or on `<body>` after a
+// `aria-modal="true"`, and a `keydown` listener on the dialog moves focus itself on every Tab and
+// Shift+Tab, to the next or previous control in its own list, wrapping at the ends. It does not
+// leave any press to the browser, whose Tab may skip the buttons (Safari's with macOS keyboard
+// navigation off, #232), and it listens on the dialog so it claims the press before an enclosing
+// modal's trap. While it is open a `keydown` listener on `document` handles Escape wherever focus is (inside the picker, or on `<body>` after a
 // click on the dialog's own text) and pulls a Tab pressed with nothing focused back into the dialog.
 // The page behind it is not made inert, so a press outside still closes it, and so does focus that
 // reaches an element outside the picker some other way (a `focusout` whose `relatedTarget` is
@@ -67,8 +70,9 @@ import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
-// The dialog's Tab stops: its native buttons (month navigation, presets, Clear) and the one grid day
-// with `tabindex="0"`. The dialog's own markup is the whole population, so a fixed selector is exact;
+// The dialog's Tab stops, in order: its native buttons (month navigation, presets, Clear) and the one
+// grid day with `tabindex="0"`. The dialog's own markup is the whole population (no positive
+// `tabindex`, no radio group), so a fixed selector in document order is exact;
 // the overlay modules' `tabbable.ts` handles arbitrary slotted content and is not exported.
 const DIALOG_TAB_STOPS = 'button:not(:disabled), [tabindex="0"]';
 
@@ -1564,9 +1568,9 @@ export class DatePickerElement extends HTMLElementBase {
    * Escape closes it and returns focus to the trigger. `preventDefault` claims the key, so an
    * enclosing `<dialog>` does not also cancel and an outer layer does not handle it twice; a key an
    * inner layer already claimed is left alone, and so is one pressed while focus is on an unrelated
-   * control outside the picker (a modal dialog above it keeps its Escape). Tab wraps at the first and
-   * last control, and a Tab pressed with nothing focused (focus on `<body>` or another element that
-   * contains the picker) enters the dialog rather than the page.
+   * control outside the picker (a modal dialog above it keeps its Escape). A Tab pressed with nothing
+   * focused (focus on `<body>` or another element that contains the picker) enters the dialog rather
+   * than the page; a Tab inside the dialog is handled by {@link #onDialogKeydown} first.
    */
   readonly #onDocumentKeydown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) return;
@@ -1578,18 +1582,50 @@ export class DatePickerElement extends HTMLElementBase {
       this.#closeDialog(true);
       return;
     }
-    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-    const dialog = this.querySelector<HTMLElement>('[data-dp-dialog]');
-    if (!dialog || (!unfocused && !dialog.contains(active))) return;
-    const stops = Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_TAB_STOPS));
-    const first = stops.at(0);
-    const last = stops.at(-1);
-    if (!first || !last) return;
-    const from = event.shiftKey ? first : last;
-    if (!unfocused && active !== from) return;
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
+    if (unfocused) this.#moveTabFocus(event);
   };
+
+  /** Tab and Shift+Tab inside the open dialog: always moves focus to the next or previous control,
+   * wrapping at the ends (see "Dialog containment" at the top of the file). On the dialog element, so
+   * it runs before an enclosing modal's trap, which leaves a press already claimed alone. */
+  readonly #onDialogKeydown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    this.#moveTabFocus(event);
+  };
+
+  /** Claims a Tab or Shift+Tab (not Ctrl+ or Cmd+Tab, which belong to the browser; Option+Tab is
+   * handled like Tab) and focuses the next or previous of the dialog's stops after the active
+   * element, wrapping; from outside the dialog, the first or last. */
+  #moveTabFocus(event: KeyboardEvent): void {
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;
+    const dialog = this.querySelector<HTMLElement>('[data-dp-dialog]');
+    if (!dialog) return;
+    const stops = Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_TAB_STOPS));
+    if (stops.length === 0) return;
+    event.preventDefault();
+    const backward = event.shiftKey;
+    const active = document.activeElement;
+    const index =
+      active !== null && dialog.contains(active) ? stops.indexOf(active as HTMLElement) : -2;
+    let target: HTMLElement | undefined;
+    if (index === -2) {
+      // Focus is outside the dialog (on `<body>` or an ancestor): enter it at the matching end.
+      target = backward ? stops.at(-1) : stops[0];
+    } else if (index === -1) {
+      // Focus is on something in the dialog that is not a stop (the dialog, a day being re-rendered):
+      // the nearest stop after it, or before it, in document order.
+      const position = backward
+        ? Node.DOCUMENT_POSITION_PRECEDING
+        : Node.DOCUMENT_POSITION_FOLLOWING;
+      const after = stops.filter(
+        (stop) => (active!.compareDocumentPosition(stop) & position) !== 0
+      );
+      target = (backward ? after.at(-1) : after[0]) ?? (backward ? stops.at(-1) : stops[0]);
+    } else {
+      target = stops[(index + (backward ? -1 : 1) + stops.length) % stops.length];
+    }
+    target?.focus();
+  }
 
   readonly #onGridKeydown = (event: KeyboardEvent): void => {
     const focused = this.#focused;
@@ -2084,6 +2120,7 @@ export class DatePickerElement extends HTMLElementBase {
         data-state="open"
         id=${dialogId}
         role="dialog"
+        @keydown=${this.#onDialogKeydown}
       >
         <div class="mb-2 flex items-center justify-between">
           <button
