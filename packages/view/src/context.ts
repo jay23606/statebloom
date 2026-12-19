@@ -259,12 +259,22 @@ export class ContextProvider<T> implements ReactiveController {
     private readonly source: ContextValueSource<T>
   ) {
     host.addController(this);
+    // Listen from construction, not only from `hostConnected`: a `defineView` provider is built in
+    // `state()`, before its first render, and `hostConnected` fires after it. A consumer its own
+    // template renders connects during that render and would otherwise find no listener. Repeated
+    // `addEventListener` calls with this one handler are no-ops, so `hostConnected` re-arming it
+    // is harmless.
+    this.listen();
+  }
+
+  private listen(): void {
+    this.element = this.getElement();
+    this.element?.addEventListener(CONTEXT_REQUEST, this.onRequest);
   }
 
   hostConnected(): void {
-    const element = this.getElement();
-    this.element = element;
-    element?.addEventListener(CONTEXT_REQUEST, this.onRequest);
+    this.listen();
+    const element = this.element;
     // Signal-valued source: re-notify every subscribed consumer whenever it changes. The effect's
     // mandatory first run serves two cases. On a first connect `subscriptions` is empty (consumers
     // dispatch after this), so it is a no-op. On a reconnect after a DOM re-parent, `subscriptions`

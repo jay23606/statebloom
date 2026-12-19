@@ -520,6 +520,31 @@ describe('authoring paths', () => {
 
     expect(received).toBe('from-define-view');
   });
+
+  it('answers a defineView consumer its own provider renders, on the first render', () => {
+    const ctx = createContext<string>(Symbol('theme'));
+    const consumerTag = freshTag();
+    const providerTag = freshTag();
+    defineView({
+      tag: consumerTag,
+      state: (_props, host) => ({ theme: consume(host, () => host, ctx) }),
+      template: ({ theme }) => html`${theme()}`,
+    });
+    defineView({
+      tag: providerTag,
+      state: (_props, host) => {
+        new ContextProvider(host, () => host, ctx, 'from-own-template');
+        return {};
+      },
+      template: () => html`<div>${document.createElement(consumerTag)}</div>`,
+    });
+    const providerEl = document.createElement(providerTag);
+    document.body.append(providerEl);
+
+    // The consumer connects during the provider's first render, before the provider's `hostConnected`;
+    // it is answered synchronously, with no wait for a `context-provider` announcement.
+    expect(providerEl.querySelector(consumerTag)!.textContent).toBe('from-own-template');
+  });
 });
 
 describe('community-protocol wire-format interop', () => {
