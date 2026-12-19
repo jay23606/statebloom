@@ -720,4 +720,31 @@ describe('OverlayElement — closes the element did not initiate', () => {
       Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal);
     }
   });
+
+  it('reports two closes for close, re-open, close before either close event fires', () => {
+    // A browser fires the `close` event in a later task, so both own closes are pending at once.
+    const { element, onClose } = mount();
+    const dialog = dialogOf(element);
+    const pending: Event[] = [];
+    dialog.close = function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+      pending.push(new Event('close'));
+    };
+    const closed = vi.fn();
+    element.addEventListener('overlay-close', closed);
+
+    closeButtonOf(element).click();
+    element.configuration = {
+      content: document.createElement('div'),
+      onClose: onClose as () => void,
+      title: 'Again',
+    };
+    expect(dialog.hasAttribute('open')).toBe(true);
+    closeButtonOf(element).click();
+    expect(pending).toHaveLength(2);
+    for (const event of pending) dialog.dispatchEvent(event);
+
+    expect(closed).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });
