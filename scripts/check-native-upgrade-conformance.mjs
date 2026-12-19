@@ -18,7 +18,7 @@
 // actions; see the fixture's header comment. This script is the harness: it builds the real
 // runtime package, serves it, drives each engine, and asserts every recorded scenario passed.
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `native-upgrade`) on every push and pull request, and
+// Runs in CI (`.github/workflows/ci.yml`, job `browser-checks`) on every push and pull request, and
 // on demand as `pnpm check:native-upgrade`. It needs the three Playwright engines:
 // `pnpm exec playwright install chromium firefox webkit`.
 //

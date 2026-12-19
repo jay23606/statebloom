@@ -68,7 +68,7 @@ index's WebAssembly with `'wasm-unsafe-eval'` in `script-src`.
 
 `pnpm run check:docs-search` (CI's `docs-site` job, after `build:site`) serves `dist/` in Chromium
 and searches for `SB201`, `keyedRepeat` and `createLocalStore`, then clicks results with the mouse
-in Chromium, Firefox and WebKit. CI's `macos-webkit` job runs it again on macOS, because only macOS
+in Chromium, Firefox and WebKit. CI's `macos-webkit-keyboard-off` job runs it again on macOS, because only macOS
 WebKit, like Safari, leaves a clicked link unfocused. `check:docs-site-build-output` fails when the
 index is missing from `dist/`.
 

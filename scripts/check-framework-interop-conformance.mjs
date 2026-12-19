@@ -17,7 +17,7 @@
 //     from outside the page. This script implements that handshake: the page pauses, this script
 //     presses Enter through Playwright, the page resumes.
 //
-// Runs in CI (`.github/workflows/ci.yml`, job `browser-conformance`, with the native-upgrade and
+// Runs in CI (`.github/workflows/ci.yml`, job `browser-checks`, with the native-upgrade and
 // island checks) and on demand as `pnpm check:framework-interop`; it needs the three Playwright
 // engines (`pnpm exec playwright install chromium firefox webkit`). The happy-dom leg covers
 // sixteen of the eighteen cases; this one covers all eighteen.

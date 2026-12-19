@@ -785,8 +785,9 @@ has no live experience to preserve motion for, so this is always on, not env-gat
 
 ### Testing (`pnpm check:gallery`)
 
-`scripts/check-gallery.mjs` (`pnpm check:gallery`, run in CI by the `browser-conformance` job, and
-in WebKit on macOS by the `macos-webkit` job) builds `examples/gallery`, serves its `dist/` and
+`scripts/check-gallery.mjs` (`pnpm check:gallery`, run in CI by the `gallery` job, one runner per
+engine, and in WebKit on macOS by the `macos-webkit-keyboard-on` and `macos-webkit-keyboard-off`
+jobs) builds `examples/gallery`, serves its `dist/` and
 loads it in headless Chromium, Firefox and WebKit. Every check below runs in each engine. Its header
 comment is the full description. It checks:
 
