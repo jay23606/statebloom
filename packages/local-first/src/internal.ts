@@ -31,7 +31,7 @@ export {
   type ProjectScopedResolution,
 } from './evict.js';
 
-// Boot timer (the budget constants/type are public via ./index).
+// Boot timer (the `BootTiming` type is public via ./index).
 export { createBootTimer } from './boot.js';
 
 // Inspection snapshot builder + subscription info (the snapshot type is public via ./index).

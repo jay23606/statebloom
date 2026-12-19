@@ -84,8 +84,8 @@ export {
   type PgCastType,
 } from './projection/entity-overlay.js';
 
-// ── Boot budget ─────────────────────────────────────────────────────────────
-export { BOOT_BUDGET_MS, withinBudget, type BootTiming } from './boot.js';
+// ── Boot timing ─────────────────────────────────────────────────────────────
+export type { BootTiming } from './boot.js';
 
 // ── Sync source/sink contracts + sync replication ──────────────────────
 export type { RowChange, SyncSink, SyncSource } from './sync/sync-source.js';
