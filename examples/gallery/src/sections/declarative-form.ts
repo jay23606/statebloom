@@ -58,7 +58,7 @@ export const section: GallerySection = {
           label: 'Email',
           name: 'email',
           autocomplete: 'email',
-          inputMode: 'email',
+          type: 'email',
           placeholder: 'ada@example.com',
         },
         {

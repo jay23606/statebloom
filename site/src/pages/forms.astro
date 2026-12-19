@@ -53,7 +53,7 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
   <p>
     To make your own element submit a value with a surrounding <code>&lt;form&gt;</code>, reset with
     it and report its validity to the browser, extend <code>FormAssociatedElement</code> and register
-    the class with <code>defineFormElement(tag, Class)</code>. It uses
+    the class with <code>defineElement(tag, Class)</code>. It uses
     <code>ElementInternals</code>, so the form, <code>:invalid</code> and the browser's own validity
     messages see the element as they see an <code>&lt;input&gt;</code>.
   </p>

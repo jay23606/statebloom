@@ -6,8 +6,8 @@
 // to the consuming application's tests.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit-html';
+import { defineElement } from '../define-element.js';
 import {
-  defineFormElement,
   FormAssociatedElement,
   type FormSchemaIssue,
   type FormSchemaResult,
@@ -112,7 +112,7 @@ class TwoFieldFormElement extends FormAssociatedElement<
     return this.fieldErrorEntries();
   }
 }
-defineFormElement('sb-two-field-form-test', TwoFieldFormElement);
+defineElement('sb-two-field-form-test', TwoFieldFormElement);
 
 function mountTwoField(config: TwoFieldConfig): TwoFieldFormElement {
   const element = document.createElement('sb-two-field-form-test') as TwoFieldFormElement;
@@ -315,7 +315,7 @@ class LiveFieldFormElement extends TwoFieldFormElement {
       : { data: draft, success: true };
   }
 }
-defineFormElement('sb-live-field-form-test', LiveFieldFormElement);
+defineElement('sb-live-field-form-test', LiveFieldFormElement);
 
 function mountLive(): LiveFieldFormElement {
   const element = document.createElement('sb-live-field-form-test') as LiveFieldFormElement;

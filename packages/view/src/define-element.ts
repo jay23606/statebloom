@@ -1,7 +1,7 @@
 // Custom-element registration guard and tag prefix, per ADR-0006 §2 ("G4 default is configurable
 // prefix + registration guard"). `customElements.define` writes to the one global registry and
 // throws `NotSupportedError` on a second `define` of a held tag. `defineElement` is the single
-// registration path in this repo (used by `defineFormElement` and `defineView`): one idempotent,
+// registration path in this repo (used by `defineView` and the form elements): one idempotent,
 // collision-aware function, plus the prefix resolver `tag()` that keeps the tag namespace a single
 // source of truth.
 //

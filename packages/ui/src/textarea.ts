@@ -10,12 +10,12 @@
 // class that does not force one of the two to be wrong.
 //
 // What is shared with `input.ts`, and reused rather than re-derived, is `composeDescribedBy`
-// (`./aria.js`) and the `FormAssociatedElement` + `defineFormElement` machinery. The label/hint/error
+// (`./aria.js`) and the `FormAssociatedElement` + `defineElement` machinery. The label/hint/error
 // markup block is not extracted into a shared "field chrome" helper: it is ~12 lines, and factoring
 // it out would couple two otherwise independent elements for a duplication small enough that the
 // coupling costs more than it saves.
 //
-// Registers through the same guarded `defineFormElement(...)` path (ADR-0006 §2) as `input.ts` and
+// Registers through the same guarded `defineElement(...)` path (ADR-0006 §2) as `input.ts` and
 // every other form element in this package.
 import {
   html,
@@ -28,11 +28,8 @@ import {
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
 import { fieldLabel } from './field-label.js';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from '@statebloom/view/forms';
+import { defineElement } from '@statebloom/view/view';
+import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
 
 /** Configuration for `<sb-textarea>`. */
 export interface TextareaConfiguration {
@@ -373,10 +370,10 @@ export const TEXTAREA_DEFAULT_TAG = 'sb-textarea';
 /**
  * Register {@link TextareaElement} under `tag` (default {@link TEXTAREA_DEFAULT_TAG}). Like
  * `input.ts`'s `defineInput()`: caller-invoked and tree-shake-safe (guarded and idempotent via
- * `defineFormElement`).
+ * `defineElement`).
  */
 export function defineTextarea(tag: `${string}-${string}` = resolveTag('textarea')): void {
-  defineFormElement(tag, TextareaElement);
+  defineElement(tag, TextareaElement);
 }
 
 // The default-prefix tag (see `avatar.ts`).

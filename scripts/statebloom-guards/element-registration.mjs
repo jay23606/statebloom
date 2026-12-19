@@ -8,10 +8,9 @@
 // missing, or a scan produced no JSON).
 //
 // Detection is structural (ast-grep), so a tag named in a comment or an unrelated string is not a
-// registration. Three call shapes are registration sites, each scanned in .ts and .tsx:
+// registration. Two call shapes are registration sites, each scanned in .ts and .tsx:
 //   customElements.define('x-foo', Foo)   @statebloom/lint-preset's custom-element-registration rule
 //   defineElement('x-foo', Foo)           @statebloom/view's registration authority (ADR-0006 §2)
-//   defineFormElement('x-foo', Foo)       the form-associated wrapper
 // Only a string-literal tag is compared: a helper's own body that forwards a variable has no tag.
 // The cross-site comparison is the lint preset's bin/find-duplicate-tags.jq logic, done here in
 // JavaScript so the guard needs no jq. Test and spec files are skipped: they re-register elements
@@ -46,18 +45,16 @@ function scans() {
   return [
     ['scan', '-r', join(RULES, 'custom-element-registration.yml'), '--json', ...globs, '.'],
     ['scan', '-r', join(RULES, 'custom-element-registration.tsx.yml'), '--json', ...globs, '.'],
-    ...['defineElement', 'defineFormElement'].flatMap((fn) =>
-      ['ts', 'tsx'].map((lang) => [
-        'run',
-        '-p',
-        `${fn}($TAG, $CLASS)`,
-        '--lang',
-        lang,
-        '--json',
-        ...globs,
-        '.',
-      ])
-    ),
+    ...['ts', 'tsx'].map((lang) => [
+      'run',
+      '-p',
+      'defineElement($TAG, $CLASS)',
+      '--lang',
+      lang,
+      '--json',
+      ...globs,
+      '.',
+    ]),
   ];
 }
 
@@ -116,7 +113,7 @@ function main(argv) {
     for (const d of duplicates)
       console.log(`  - tag ${d.tag} registered in: ${d.files.join(', ')}`);
     console.log(
-      '     Every customElements.define()/defineElement()/defineFormElement() tag must be unique. Rename one.'
+      '     Every customElements.define()/defineElement() tag must be unique. Rename one.'
     );
     return 1;
   }

@@ -20,7 +20,7 @@
 # literal-tag call" test the cross-file duplicate aggregator's jq filter applies
 # (`packages/statebloom-lint-preset/bin/find-duplicate-tags.jq` / the `SITE_COUNT` filter in
 # `pnpm run check:element-registration`) — so this rule does not fire on
-# `defineElement`'s (or `defineFormElement`'s) own internal `customElements.define(name, ctor)` call,
+# `defineElement`'s own internal `customElements.define(name, ctor)` call,
 # where `name`/`ctor` are function parameters, not literals: that is the registration authority's own
 # implementation, not a call site that should be rerouted through itself. There is no path-based
 # `ignores:` list: one naming `packages/view/src/define-element.ts` would mean nothing in an adopter's
@@ -30,7 +30,7 @@ language: TypeScript
 severity: error
 message: >-
   Bare `customElements.define($TAG, $CLASS)` call site. Route registration through @statebloom/view's
-  `defineElement($TAG, $CLASS)` (or the `defineFormElement`/`defineView` wrappers) instead — it is the
+  `defineElement($TAG, $CLASS)` (or the `defineView` wrapper) instead — it is the
   single registration authority (ADR-0006 §2) with collision handling that fails loud in dev/test and
   warns-and-keeps-the-first-registration in production, rather than leaving every call site to
   either hand-roll its own guard or throw `NotSupportedError` reactively on a collision.

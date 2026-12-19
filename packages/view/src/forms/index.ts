@@ -19,7 +19,6 @@ export {
 export {
   FormAssociatedElement,
   configureDefaultFormMessages,
-  defineFormElement,
   formClasses,
   refreshMountedForms,
   type ConstraintViolation,

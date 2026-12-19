@@ -21,7 +21,7 @@ const ts = await loadTypeScript();
 const scan = (text: string, path = 'src/x.ts') => scanElements(ts, [{ path, text }]);
 
 const SOURCE = `
-import { defineElement, defineFormElement, getTagPrefix, resolveTag } from './define-element.js';
+import { defineElement, getTagPrefix, resolveTag } from './define-element.js';
 
 interface BoxConfiguration { readonly size?: BoxSize }
 type BoxSize = 'sm' | 'lg';
@@ -65,7 +65,7 @@ export function defineBox(prefix: string = getTagPrefix()): void {
 }
 
 export function defineField(tag: \`\${string}-\${string}\` = resolveTag('field')): void {
-  defineFormElement(tag, FieldElement);
+  defineElement(tag, FieldElement);
 }
 `;
 

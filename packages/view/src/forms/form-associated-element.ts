@@ -21,7 +21,6 @@ import { html, nothing, type TemplateResult } from 'lit-html';
 // The package's own batching `render()` wrapper (auto-batched template-bound `@event=` handlers),
 // not lit-html's raw export; the same `render` exported via `@statebloom/view`.
 import { render } from '../render.js';
-import { defineElement } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 
 /** One validation failure, in the shape `FormAssociatedElement.parseDraft` returns issues in (a Zod
@@ -453,7 +452,7 @@ export abstract class FormAssociatedElement<
   // A blur of a live-validated field whose validation render is waiting for the press to end.
   private blurRefreshPending = false;
   // `readOnly`/`configuration` written on the element before its class was registered (a lazy chunk,
-  // a late `defineFormElement`): captured by the constructor, replayed by `replayPreUpgradeWrites`.
+  // a late `defineElement`): captured by the constructor, replayed by `replayPreUpgradeWrites`.
   private preUpgradeReadOnly: PreUpgradeWrite | undefined;
   private preUpgradeConfiguration: PreUpgradeWrite | undefined;
 
@@ -1350,19 +1349,4 @@ function takeOwnProperty(el: HTMLElement, key: string): PreUpgradeWrite | undefi
   const value: unknown = Reflect.get(el, key);
   Reflect.deleteProperty(el, key);
   return { value };
-}
-
-/** Thin, form-named alias of `defineElement`: registers `constructor` as `name`, idempotent on a
- * repeat call with the same constructor, dev/test-throwing (production-warns) on a name collision
- * with a different constructor. It exists so concrete form subclasses' registration call sites read
- * as form registration. */
-export function defineFormElement(
-  name: `${string}-${string}`,
-  constructor: CustomElementConstructor
-): void {
-  // Delegates to the shared registration authority (ADR-0006 §2, G4): idempotent re-registration of
-  // the same constructor no-ops; a different constructor already holding `name` throws in dev/test
-  // (the default) or warns-and-no-ops in production, rather than throwing `customElements.define`'s
-  // own `NotSupportedError`.
-  defineElement(name, constructor);
 }

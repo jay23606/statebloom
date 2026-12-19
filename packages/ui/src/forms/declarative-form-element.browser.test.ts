@@ -39,7 +39,7 @@ const form = document.getElementById('form');
 form.configuration = {
   cancelLabel: 'Cancel',
   fields: [
-    { inputMode: 'email', kind: 'input', label: 'Email', name: 'email' },
+    { type: 'email', kind: 'input', label: 'Email', name: 'email' },
     { kind: 'input', label: 'Name', name: 'name' },
   ],
   initialValues: { email: '', name: '' },

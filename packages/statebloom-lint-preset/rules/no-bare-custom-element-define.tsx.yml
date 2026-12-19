@@ -10,7 +10,7 @@ language: TSX
 severity: error
 message: >-
   Bare `customElements.define($TAG, $CLASS)` call site. Route registration through @statebloom/view's
-  `defineElement($TAG, $CLASS)` (or the `defineFormElement`/`defineView` wrappers) instead — it is the
+  `defineElement($TAG, $CLASS)` (or the `defineView` wrapper) instead — it is the
   single registration authority (ADR-0006 §2) with collision handling that fails loud in dev/test and
   warns-and-keeps-the-first-registration in production, rather than leaving every call site to
   either hand-roll its own guard or throw `NotSupportedError` reactively on a collision.

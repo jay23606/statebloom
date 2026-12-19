@@ -84,12 +84,12 @@ expressible as a single ast-grep rule (ast-grep matches within one syntax tree a
 The `.tsx.yml` companion exists because ast-grep's TypeScript parser silently skips `.tsx` files,
 so each rule that has to match `.tsx` ships as a `.tsx.yml` file next to its `.yml`.
 
-A wrapped-registration-helper shape (a project's own `defineFormElement(tag, ctor)` that itself calls
+A wrapped-registration-helper shape (a project's own `defineWidget(tag, ctor)` that itself calls
 `customElements.define(name, ctor)` with a non-literal name) is common but app-specific: this generic
 rule only matches the direct, literal-tag call shape. A consumer with its own wrapper adds a second,
 local ast-grep invocation for that shape and merges its matches into the same aggregator.
 `pnpm run check:element-registration` is a worked example: it scans with this rule plus local
-patterns for `defineElement` and `defineFormElement`, and compares the literal tags across every match.
+pattern for `defineElement`, and compares the literal tags across every match.
 
 **Tested via `ast-grep test`** for the structural half (`rule-tests/custom-element-registration-test.yml`):
 a file with no registration call is `valid`; a file with one literal-tag `customElements.define(...)`
@@ -114,11 +114,11 @@ the single registration authority — it wraps the same platform call with colli
 fail-loud in dev/test and fail-soft (warn, keep the first registration) in production, instead of every
 call site hand-rolling its own guard or leaving `customElements.define`'s `NotSupportedError` to throw
 reactively on a collision. Call sites should register through `defineElement` directly, or through a
-wrapper that itself calls `defineElement` (`defineFormElement`, `defineView`'s `tag` option).
+wrapper that itself calls `defineElement` (`defineView`'s `tag` option).
 
 The rule constrains its `$TAG` capture to a string-literal argument (`constraints: TAG: kind: string`)
 — the same "is this a literal-tag call" test the duplicate aggregator's own jq filter applies
-— so it does not fire on `defineElement`'s (or `defineFormElement`'s) own internal
+— so it does not fire on `defineElement`'s own internal
 `customElements.define(name, ctor)` call, where the arguments are function parameters, not literals:
 that is the registration authority's own implementation, not a call site that should route through
 itself. That constraint is the whole exemption: the rule carries no path-based `ignores:` list, so

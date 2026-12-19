@@ -1,60 +1,8 @@
 /** @vitest-environment jsdom */
-// ADR-0006 §2 (adrs/0006-reactive-controller-protocol-scoped-registry.md, G4):
-// `defineFormElement` delegates to `@statebloom/view`'s shared `defineElement` registration authority.
-// This covers the one behavior visible at `defineFormElement`'s call sites: a collision (a different
-// constructor already holding the tag) throws in dev/test (warns in production) instead of silently
-// no-op'ing.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit-html';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from './form-associated-element.js';
-
-let tagSeq = 0;
-const freshName = (): `${string}-${string}` => `sb-form-associated-test-${tagSeq++}`;
-
-describe('defineFormElement', () => {
-  it('registers a not-yet-defined tag and does not warn', () => {
-    const name = freshName();
-    class FirstCtor extends HTMLElement {}
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    defineFormElement(name, FirstCtor);
-
-    expect(customElements.get(name)).toBe(FirstCtor);
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
-  });
-
-  it('re-registering the same constructor under the same tag stays a silent no-op', () => {
-    const name = freshName();
-    class SameCtor extends HTMLElement {}
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    defineFormElement(name, SameCtor);
-    defineFormElement(name, SameCtor);
-
-    expect(customElements.get(name)).toBe(SameCtor);
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
-  });
-
-  // `defineFormElement` delegates its collision behavior straight to `defineElement`'s shared default
-  // (dev/test throw, prod warn); `define-element.test.ts` has the full default-posture coverage. This
-  // checks the delegation holds through the form-named alias.
-  it('throws by default (dev/test) when a different constructor already holds the tag', () => {
-    const name = freshName();
-    class FirstCtor extends HTMLElement {}
-    class SecondCtor extends HTMLElement {}
-
-    defineFormElement(name, FirstCtor);
-    expect(() => defineFormElement(name, SecondCtor)).toThrow(name);
-
-    expect(customElements.get(name)).toBe(FirstCtor); // first registration wins
-  });
-});
+import { defineElement } from '../define-element.js';
+import { FormAssociatedElement, type FormSchemaResult } from './form-associated-element.js';
 
 // isDirty / data-dirty state exposure. A minimal concrete subclass, not one of the production forms,
 // so this suite stays independent of their fixtures.
@@ -105,7 +53,7 @@ class DirtyProbeFormElement extends FormAssociatedElement<
   }
 }
 
-defineFormElement('sb-dirty-probe-form', DirtyProbeFormElement);
+defineElement('sb-dirty-probe-form', DirtyProbeFormElement);
 
 function renderDirtyProbe(): DirtyProbeFormElement {
   const element = document.createElement('sb-dirty-probe-form') as DirtyProbeFormElement;
@@ -221,7 +169,7 @@ class ValueProbeFormElement extends FormAssociatedElement<ValueDraft, ValueDraft
   }
 }
 
-defineFormElement('sb-value-probe-form', ValueProbeFormElement);
+defineElement('sb-value-probe-form', ValueProbeFormElement);
 
 function renderValueProbe(configuration: ValueDraft): ValueProbeFormElement {
   const element = document.createElement('sb-value-probe-form') as ValueProbeFormElement;
@@ -347,8 +295,8 @@ describe('draftChanged on every draft replacement', () => {
       this.updateDraft(patch);
     }
   }
-  const tag = freshName();
-  defineFormElement(tag, MirrorProbe);
+  const tag = 'sb-mirror-probe-form';
+  defineElement(tag, MirrorProbe);
   const make = (): MirrorProbe => {
     const el = document.createElement(tag) as MirrorProbe;
     document.body.append(el);

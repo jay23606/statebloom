@@ -17,7 +17,7 @@
 //     focus-moving code. The "active box" highlight is derived from `draft.value.length` and is
 //     display only.
 //
-// Built on `FormAssociatedElement` + `defineFormElement`, and uses `composeDescribedBy`
+// Built on `FormAssociatedElement` + `defineElement`, and uses `composeDescribedBy`
 // (`./aria.js`). The code lives only in the in-memory `draft`: never persisted, never logged. It is
 // submitted, but never handed to the browser as restorable form state (`restorableState`), and a
 // restored state is ignored (`restoreDraft`).
@@ -31,11 +31,8 @@ import {
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
 import { fieldLabel } from './field-label.js';
-import {
-  defineFormElement,
-  FormAssociatedElement,
-  type FormSchemaResult,
-} from '@statebloom/view/forms';
+import { defineElement } from '@statebloom/view/view';
+import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
 
 /** Configuration for `<sb-input-otp>`. */
 export interface InputOtpConfiguration {
@@ -388,10 +385,10 @@ export const INPUT_OTP_DEFAULT_TAG = 'sb-input-otp';
 /**
  * Register {@link InputOtpElement} under `tag` (default {@link INPUT_OTP_DEFAULT_TAG}). Like
  * `input.ts`/`textarea.ts`'s `defineInput()`/`defineTextarea()`: caller-invoked and tree-shake-safe
- * (guarded and idempotent via `defineFormElement`).
+ * (guarded and idempotent via `defineElement`).
  */
 export function defineInputOtp(tag: `${string}-${string}` = resolveTag('input-otp')): void {
-  defineFormElement(tag, InputOtpElement);
+  defineElement(tag, InputOtpElement);
 }
 
 // The default-prefix tag (see `avatar.ts`).

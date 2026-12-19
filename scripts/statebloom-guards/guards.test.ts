@@ -463,7 +463,7 @@ describe('element-registration', () => {
   });
 
   it.each([
-    ['packages/view/src/c.ts', "defineFormElement('sb-alpha', AlphaForm);\n"],
+    ['packages/view/src/c.ts', "defineElement('sb-alpha', AlphaForm);\n"],
     ['examples/demo/src/c.tsx', "customElements.define('sb-alpha', AlphaAgain);\n"],
   ])('fails on a tag registered twice (%s)', (rel, content) => {
     const result = guard('element-registration', ['--root', fixture({ ...ok, [rel]: content })]);
