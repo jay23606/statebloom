@@ -146,8 +146,10 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
       returns each one with the fields whose attempted value differs from the server's, the
       server's revision and the revision gap. To keep the user's change, write it again at the
       server's revision: <code>update</code> takes it as <code>expectedRevision</code> in its third
-      argument. The synced store's coordinator removes a conflict with
-      <code>resolveConflict(intentId)</code>; the in-memory store keeps it.
+      argument. <code>store.clearConflict(intentId)</code> dismisses the conflict and keeps the
+      base; <code>store.adoptConflict(intentId)</code> makes the server's row the base, then
+      clears it. The synced store's coordinator removes a conflict with
+      <code>resolveConflict(intentId)</code>.
     </li>
     <li>
       A plain refusal is recorded in <code>store.log.rejects</code> until
