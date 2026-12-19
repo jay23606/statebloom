@@ -604,6 +604,95 @@ feed.close();
   collect a confirmed create whose row the base table lacks, since that is also the state of a
   create whose row has not synced yet.
 
+## Online-first hosts on `memory://`
+
+An application that is online-first opens its engine on `memory://` (`openEngine({ dataDir:
+'memory://' })`, or `createStore` with that `dataDir`). The engine starts empty on every open and
+nothing outlives it, so the durable model of the sections above has nothing to act on. This section
+says which parts do nothing there, what the host still has to provide, and what keeps working. It is
+about the worker store (`createStore`, `bootCoordinator`); `createLocalStore` takes none of these
+options (see "In-memory store"). Paths are relative to `src/`.
+
+### What does nothing on an in-memory engine
+
+Each of these compares or reads something an earlier session left behind. A fresh `memory://`
+engine holds nothing from an earlier session, so each finds nothing to act on:
+
+- **The owner stamp.** `claimStoreOwner` reads `owner_user_id` from `statebloom_meta` and, when
+  there is none, writes the booting `userId` (`schema-loader.ts`). The engine is new, so there is no
+  other owner: `StoreOwnerError` and `takeOver` never apply.
+- **The schema stamps and the stale-schema discard.** `discardStaleSchema` reads the stamped version
+  and DDL hash through `storedSchemaVersion`; with no stamp it discards nothing, and `bootSchema`
+  then writes the stamps with `stampSchema` (`schema-loader.test.ts`, "leaves a fresh DB and a
+  same-version DB untouched"). Nothing is preserved, and no row is copied to the intent
+  quarantine.
+- **Downgrade refusal.** `SchemaDowngradeError` needs a stamped version higher than the booting
+  schema's, and the stamp of a new engine is empty.
+- **Rehydration.** `bootCoordinator` still calls `rehydrateLog`, which deletes the workspace's
+  `superseded` and `abandoned` rows and reads the `queued`, `pending`, `confirmed` and `rejected`
+  ones (`intent/store.ts`); on a new engine the `intents` table is empty, so the log starts empty. No
+  `pending` write is returned to `queued`, no conflict or reject is restored, and the boot's
+  `flush` sends nothing.
+- **Quarantine.** Rows that fail the row contract are moved to `statebloom_intent_quarantine`
+  during that rehydrate; an empty table has none, and `onBootReport` reports `quarantinedAtLoad: 0`.
+
+All of these run in the one boot transaction (`bootSchema`) and the rehydrate that follows, on empty
+tables. Leaving them on is safe, and the host needs no flag to switch them off: the stamps are
+written once at boot and never mismatch. Keep them on, because the same code serves a host that
+passes a non-empty engine, for example one opened with `loadDataDir` from a dump. A dump carries its
+stamps, owner and intent log, and all of the above applies to it again.
+
+### The minimum wiring
+
+- **`userId`.** `createStore` and `bootCoordinator` require it (see "Users and sign-out"). Pass the
+  signed-in user's id. It becomes the owner stamp of an engine that lives as long as the page, so it
+  is the one value on this list with no effect other than being required. Call `wipe()` on sign-out
+  as for a durable store if the application wants the engine closed and its data deleted.
+- **A schema `version`.** `ClientSchema` is `{ sql, version }`. Any number works, and the same
+  number can ship with every build: a `memory://` engine never carries a stamp from a previous build
+  to compare it with, so the version never needs bumping when the DDL changes. The loader stamps
+  it next to the DDL hash all the same.
+- **The `intents` table, with `conflict_snapshot`.** The DDL must declare the `intents` table
+  (`BOOT_CRITICAL_TABLES` in `schema-loader.ts`), and that table needs the `conflict_snapshot jsonb`
+  column. The coordinator writes it with a surfaced conflict (`intent/store.ts`) and the boot-time `loadConflicts` selects it, so a table without it fails the boot with
+  `column "conflict_snapshot" does not exist` even when the engine is empty. Copy the table from
+  [`examples/reference-consumer/src/schema.ts`](../../examples/reference-consumer/src/schema.ts).
+- **Eviction.** `evict(workspaceId)` defaults to `'teardown'`. On a `memory://` engine a teardown
+  drops the coordinator's log in memory and keeps the durable rows, and there is no next boot to send
+  them: unsent writes are lost with the engine (`intent/coordinator.test.ts`, "teardown drops the log
+  in memory and keeps every durable row, unsent writes included"). Use `'teardown'` for a workspace
+  switch or an application dispose. Pass `'revoked'` only for a confirmed access withdrawal: it also
+  deletes the workspace's rows and its `intents` rows from the engine, which matters when the engine
+  stays open afterwards. With several tabs, the leader skips a `'teardown'` while another tab is
+  attached and always honours `'revoked'` (`multitab/leader.ts`). The `'revoked'` delete is a
+  mistake on a workspace the user can still read, since it removes data other tabs are using.
+
+### What still matters in memory
+
+The in-memory log and the `intents` rows are written by the same code on every engine, so the write
+path behaves as described in "Sync and conflict policy":
+
+- **Supersede and rebase.** A later write replaces an earlier one only when it writes every key the
+  earlier one wrote and the earlier one was never sent (`intent/machine.ts`, `supersededBy`). A write
+  queued behind another to the same entity is rebased onto the earlier write's revision only when
+  the ack proves it (`readAck` with `rebaseSiblings: true`). Both rules decide which writes reach the
+  server, whether or not the log survives a reload.
+- **Project and workspace eviction.** `evictWorkspace` with `'revoked'` and `evictProject` delete
+  rows and drop writes in the engine and in the coordinator, so a revoked workspace or project
+  stops showing in projections and none of its writes is sent (`evict.test.ts` opens its engine on
+  `memory://`). Revocation applies to whatever the page can still read, and an in-memory engine
+  holds that data until it closes.
+- **The outbox does not block on one write.** A `submit` that throws returns its intent to `queued`
+  and the flush goes on with other entities' writes; later writes to the same entity wait behind it
+  (`intent/coordinator.test.ts`, "sends the other entity in the same flush and holds the later write
+  to its own entity"). A write that fails three times in a flush in which the server answered
+  another is listed by `listRejects` as `'unanswered'` until the user retries or discards it.
+- **`emit` rejects with `EmitError`.** `emit` resolves once the store core has stored the write in
+  the engine. Resolving does not mean the write survives a reload on `memory://`: it means the
+  write is in the log and will be sent. It rejects with `EmitError` when the write was not stored
+  (`failure` `'not-stored'`), when the store closed first (`'closed'`) or when the worker stopped
+  answering (`'unresponsive'`). Emitting again is the application's choice (`client.emit.test.ts`).
+
 ## What this package does _not_ do
 
 No concrete projection, mutation adapter, or schema is baked in. `SYNC_TABLES`, the client DDL, and
