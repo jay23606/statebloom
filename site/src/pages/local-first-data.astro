@@ -229,6 +229,14 @@ const snapshotSample = exampleFromText(referenceTestSource, REFERENCE_TEST, 'sna
       nothing is sent anywhere.
     </li>
     <li>
+      An application that is online-first can open the synced store's engine on
+      <code>memory://</code>. The owner stamp, schema stamps, rehydration, quarantine and downgrade
+      refusal then find nothing to act on, and the host still passes a <code>userId</code>, a schema
+      <code>version</code> and an <code>intents</code> table with a <code>conflict_snapshot</code>
+      column. The package README lists what stays inert and what still matters, in
+      <a href={publicSourceUrl('packages/local-first/README.md', { suffix: '#online-first-hosts-on-memory' })}>Online-first hosts on <code>memory://</code></a>.
+    </li>
+    <li>
       Nothing is merged. Every stale write comes back as a conflict for your application to show,
       and a conflict is per row: two users editing different fields of one row still conflict.
     </li>
