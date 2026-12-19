@@ -374,11 +374,12 @@ export class OverlayElement extends HTMLElementBase {
   /** Whether this instance currently holds one count of the page scroll lock. */
   private holdsScrollLock = false;
   /**
-   * Set just before this element calls `dialog.close()` itself and consumed by the `close` event that
-   * call produces, so {@link handleNativeClose} ignores it. The browser fires that event in a later
-   * task, so the flag outlives the call. Cleared on open, so it never swallows a later native close.
+   * Counts this element's own `dialog.close()` calls whose `close` event has not arrived yet; each
+   * event consumes one, so {@link handleNativeClose} ignores it. The browser fires that event in a
+   * later task, so a close, re-open and close before either event arrives leaves two pending. Not
+   * reset on open: the earlier events are still queued.
    */
-  private closeEventExpected = false;
+  private pendingOwnCloseEvents = 0;
   /** The dialog this element opened with `showModal()` and recorded with {@link addOpenModal}, until
    * it closes. */
   private openModal: HTMLDialogElement | null = null;
@@ -438,7 +439,7 @@ export class OverlayElement extends HTMLElementBase {
     const dialog = this.querySelector('dialog');
     if (!dialog?.open) return;
     if (typeof dialog.close === 'function') {
-      this.closeEventExpected = true;
+      this.pendingOwnCloseEvents++;
       dialog.close();
     } else {
       dialog.removeAttribute('open');
@@ -484,7 +485,6 @@ export class OverlayElement extends HTMLElementBase {
       return;
     }
     this.previousFocus = (document.activeElement as HTMLElement | null) ?? document.body;
-    this.closeEventExpected = false;
     const modal = typeof dialog.showModal === 'function';
     if (modal) {
       dialog.showModal();
@@ -611,8 +611,8 @@ export class OverlayElement extends HTMLElementBase {
   // `finishClose` completes the close once; only the hosted toast stack and live regions leave the
   // hidden dialog now.
   private readonly handleNativeClose = (): void => {
-    if (this.closeEventExpected) {
-      this.closeEventExpected = false;
+    if (this.pendingOwnCloseEvents > 0) {
+      this.pendingOwnCloseEvents--;
       return;
     }
     const config = this.config;
