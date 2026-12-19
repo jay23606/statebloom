@@ -51,15 +51,23 @@ export interface ProjectPivot {
  *   is unreachable. Anything narrower leaves the client holding an edge that names a row it can no
  *   longer see.
  *
- * The rows of a `self`, `direct` or `via-pivot` table are entities the intent log may hold writes
- * for, keyed by `idColumn` (for `direct` and `via-pivot`, default `'id'`, the overlay's default
- * key). An edge table's rows are not. A create the server has not synced yet has no row, so its
+ * The entity key is opt-in. The rows of a `self` table, and of a `direct` or `via-pivot` table that
+ * names an `idColumn`, are entities the intent log may hold writes for, keyed by that column. A
+ * `direct` or `via-pivot` entry without `idColumn` is still deleted but contributes no entities and
+ * no unsynced-create condition, and an edge table's rows never do. The key is not defaulted to
+ * `'id'`: a link table with no single id column (a `(task_id, user_id)` follower table, say) has
+ * none, and selecting a guessed column from it fails the query and rolls back the whole eviction
+ * on every revocation. A create the server has not synced yet has no row, so its
  * project is read from its intent's `change` instead, which carries the full row under the same
  * column names, as the create overlay reads it.
  */
 export type ProjectScopedResolution =
   | { readonly idColumn: string; readonly kind: 'self' }
-  | { readonly column: string; readonly idColumn?: string; readonly kind: 'direct' }
+  | {
+      readonly column: string;
+      readonly idColumn?: string;
+      readonly kind: 'direct';
+    }
   | {
       readonly column: string;
       readonly idColumn?: string;
@@ -160,18 +168,19 @@ function projectRows(resolution: ProjectScopedResolution): string {
   }
 }
 
-/** The entity key of an entry's rows; `undefined` for an edge table, whose rows are not entities. */
+/** The entity key of an entry's rows; `undefined` when the entry names none (always so for an edge table). */
 function entityKey(resolution: ProjectScopedResolution): string | undefined {
-  return resolution.kind === 'pivot-endpoints' ? undefined : (resolution.idColumn ?? 'id');
+  return resolution.kind === 'pivot-endpoints' ? undefined : resolution.idColumn;
 }
 
 /**
  * The condition matching an unsynced create of the project in the `intents` table, read from its
  * `change` as the create overlay reads a create (`expected_revision = 0`): for `direct`, its
  * project column; for `via-pivot`, a foreign key naming a pivot row of the project or a pivot
- * create of it; for `self`, the project's own create. `undefined` for an edge table.
+ * create of it; for `self`, the project's own create. `undefined` for an entry with no entity key.
  */
 function projectCreates(resolution: ProjectScopedResolution): string | undefined {
+  if (entityKey(resolution) === undefined) return undefined;
   switch (resolution.kind) {
     case 'self':
       return `entity_id::text = $1`;

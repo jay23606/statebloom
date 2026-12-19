@@ -87,10 +87,20 @@ const TASK_PIVOT: ProjectPivot = {
  * construction" claim as data.
  */
 const SCOPED_TABLES: EvictProjectScopedTables = {
-  tasks: { kind: 'direct', column: 'project_id' },
+  tasks: { kind: 'direct', column: 'project_id', idColumn: 'id' },
   projects: { kind: 'self', idColumn: 'id' },
-  comments: { kind: 'via-pivot', column: 'task_id', pivot: TASK_PIVOT },
-  task_status_events: { kind: 'via-pivot', column: 'task_id', pivot: TASK_PIVOT },
+  comments: {
+    kind: 'via-pivot',
+    column: 'task_id',
+    idColumn: 'id',
+    pivot: TASK_PIVOT,
+  },
+  task_status_events: {
+    kind: 'via-pivot',
+    column: 'task_id',
+    idColumn: 'id',
+    pivot: TASK_PIVOT,
+  },
   task_dependencies: {
     kind: 'pivot-endpoints',
     columns: ['blocker_task_id', 'blocked_task_id'],
@@ -186,9 +196,10 @@ describe('evictProject', () => {
     expect(survivingTasks.rows.map((r) => r.id)).toEqual([T2A, T2B]);
     const survivingProjects = await engine.query<{ id: string }>(`SELECT id FROM projects`);
     expect(survivingProjects.rows.map((r) => r.id)).toEqual([PROJECT_KEPT]);
-    const survivingEdges = await engine.query<{ blocked_task_id: string; blocker_task_id: string }>(
-      `SELECT blocker_task_id, blocked_task_id FROM task_dependencies`
-    );
+    const survivingEdges = await engine.query<{
+      blocked_task_id: string;
+      blocker_task_id: string;
+    }>(`SELECT blocker_task_id, blocked_task_id FROM task_dependencies`);
     expect(survivingEdges.rows).toEqual([{ blocker_task_id: T2A, blocked_task_id: T2B }]);
 
     await engine.close();
@@ -198,9 +209,10 @@ describe('evictProject', () => {
     const engine = await seed();
     // Evicting the other project must remove the same crossing edge, from its other endpoint.
     await evictProject(engine, PROJECT_KEPT, SCOPED_TABLES);
-    const edges = await engine.query<{ blocked_task_id: string; blocker_task_id: string }>(
-      `SELECT blocker_task_id, blocked_task_id FROM task_dependencies`
-    );
+    const edges = await engine.query<{
+      blocked_task_id: string;
+      blocker_task_id: string;
+    }>(`SELECT blocker_task_id, blocked_task_id FROM task_dependencies`);
     expect(edges.rows).toEqual([{ blocker_task_id: T1A, blocked_task_id: T1B }]);
     await engine.close();
   });
@@ -345,6 +357,62 @@ describe('evictProject and the intent log', () => {
   });
 });
 
+describe('evictProject — the entity key is opt-in', () => {
+  const FOLLOWERS = `CREATE TABLE task_followers (workspace_id uuid NOT NULL, task_id uuid NOT NULL, user_id uuid NOT NULL);`;
+  const USER = '0000000f-1111-4111-8111-111111111111';
+
+  async function seedFollowers(): Promise<PgliteEngine> {
+    const engine = await seed();
+    await engine.exec(FOLLOWERS);
+    await engine.query(
+      `INSERT INTO task_followers (workspace_id, task_id, user_id) VALUES ($1, $2, $4), ($1, $3, $4)`,
+      [WS, T1A, T2A, USER]
+    );
+    return engine;
+  }
+
+  it('evicts a via-pivot table with no id column and no idColumn, without throwing', async () => {
+    const engine = await seedFollowers();
+    const tables: EvictProjectScopedTables = {
+      ...SCOPED_TABLES,
+      task_followers: {
+        kind: 'via-pivot',
+        column: 'task_id',
+        pivot: TASK_PIVOT,
+      },
+    };
+    await expect(evictProject(engine, PROJECT_EVICTED, tables)).resolves.toBeDefined();
+    const left = await engine.query<{ task_id: string }>(`SELECT task_id FROM task_followers`);
+    expect(left.rows).toEqual([{ task_id: T2A }]);
+    await engine.close();
+  });
+
+  it('returns entities only from entries that name an idColumn', async () => {
+    const engine = await seed();
+    const keyed = await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    expect([...keyed].sort()).toEqual(
+      [
+        PROJECT_EVICTED,
+        T1A,
+        T1B,
+        '0000000a-1111-4111-8111-111111111111',
+        '0000000c-1111-4111-8111-111111111111',
+      ].sort()
+    );
+
+    const unkeyedEngine = await seed();
+    const unkeyed = await evictProject(unkeyedEngine, PROJECT_EVICTED, {
+      tasks: { kind: 'direct', column: 'project_id' },
+      projects: { kind: 'self', idColumn: 'id' },
+      comments: { kind: 'via-pivot', column: 'task_id', pivot: TASK_PIVOT },
+    });
+    expect(unkeyed).toEqual([PROJECT_EVICTED]);
+    expect(await countRows(unkeyedEngine, 'comments')).toBe(1);
+    await engine.close();
+    await unkeyedEngine.close();
+  });
+});
+
 describe('projectEvictionOrder — the ordering constraint, enforced by construction', () => {
   it('deletes every table that resolves through `tasks` BEFORE `tasks` itself', () => {
     // `tasks` is declared first in SCOPED_TABLES. Taking the map's declaration order would delete
@@ -369,7 +437,11 @@ describe('projectEvictionOrder — the ordering constraint, enforced by construc
     // literal carries no meaning.
     const withAppendedEntry: EvictProjectScopedTables = {
       ...SCOPED_TABLES,
-      task_followers: { kind: 'via-pivot', column: 'task_id', pivot: TASK_PIVOT },
+      task_followers: {
+        kind: 'via-pivot',
+        column: 'task_id',
+        pivot: TASK_PIVOT,
+      },
     };
     const order = projectEvictionOrder(withAppendedEntry);
     expect(order.indexOf('task_followers')).toBeLessThan(order.indexOf('tasks'));
