@@ -551,12 +551,19 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
   }
 
   /** Whether the value is a secret (`type: 'password'`, or a `current-password`/`new-password`/
-   * `one-time-code` autocomplete token), read from the current configuration so a reconfiguration
-   * takes effect at once. */
+   * `one-time-code` autocomplete token). Latched: once any configuration has made the field a
+   * secret it stays one for the element's lifetime, so a show/hide toggle that switches a password
+   * field to `type: 'text'` does not make the typed password restorable. Every configuration
+   * assignment reads this (through `syncFormValue` and `restoreDraft`), so each one is seen. */
   #holdsSecret(): boolean {
     const config = this.currentConfiguration;
-    return config.type === 'password' || isSecretAutocomplete(config.autocomplete);
+    if (config.type === 'password' || isSecretAutocomplete(config.autocomplete)) {
+      this.#secretLatched = true;
+    }
+    return this.#secretLatched;
   }
+
+  #secretLatched = false;
 
   /** The host submits the raw string, like a native text control: an empty value is an empty
    * entry, and a configuration-disabled control contributes nothing. */

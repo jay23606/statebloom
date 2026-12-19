@@ -1148,8 +1148,10 @@ restored that way, and these controls follow the same rule:
 The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
 never refills such a field, including one stored before the field became a secret: the check reads
 the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
-once. A field behind a show/hide-password toggle is `type: 'text'` while revealed, so give it
-`autocomplete: 'current-password'` or `'new-password'` to keep it secret in both states.
+once. The secret is latched: once a configuration has made an `input` a secret, it stays one for the
+element's lifetime. A field behind a show/hide-password toggle therefore stays unrestorable while
+revealed as `type: 'text'`, with or without a credential `autocomplete`, and a field reused as plain
+text after it was a password never restores.
 
 A subclass of `FormAssociatedElement` chooses its own restorable state by overriding the protected
 `restorableState(draft, formValue)` hook and reads it back in `restoreDraft(draft, state)`. The
