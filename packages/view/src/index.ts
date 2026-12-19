@@ -256,6 +256,7 @@ export {
   type DefineViewOptions,
   type ElementOf,
   type InputAccessors,
+  type InlinePropContext,
   type InputDescriptor,
   type InspectionValue,
   type PropAccessors,
@@ -269,6 +270,7 @@ export {
   type ViewPropDeclaration,
   type ViewPropEntry,
   type ViewProps,
+  type ViewPropsOf,
   type ViewPropValue,
 } from './define-view.js';
 // ADR-0006 §2: the shared registration authority (idempotent and collision-aware, so callers need
