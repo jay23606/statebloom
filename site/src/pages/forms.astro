@@ -43,7 +43,7 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
 
   <p>
     Show an error once the user can act on it, after a submit as above or after the field loses
-    focus, not before the first keystroke. <code>formErrorSummary()</code> lists all errors with
+    focus. Avoid showing errors before the first keystroke. <code>formErrorSummary()</code> lists all errors with
     links to their fields, for the top of a long form, and <code>fieldArray()</code> renders a list
     of repeated fields. All three come from <code>@statebloom/view/forms</code>.
   </p>
@@ -63,7 +63,7 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
     <code>configuration</code> (<code>createDraft</code>), changes it with <code>updateDraft</code>,
     and on submit validates it in <code>parseDraft</code>, which returns a result in the shape of Zod's
     <code>safeParse</code>; <code>commitValue</code> runs only for a valid draft. Each field's error is
-    reported on its own (<code>fieldError</code>), not as one error object, and
+    reported separately through <code>fieldError</code> rather than collected in one error object, and
     <code>isDirty</code>, read-only and submitting states are set as <code>data-*</code> attributes
     for your styles. A form schema needs no Zod dependency: any function that returns that shape works.
   </p>

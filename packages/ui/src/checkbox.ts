@@ -50,8 +50,8 @@ import {
 
 /** `'inline'` (label and box as siblings) or `'card'` (the whole rendered control is the
  * label/click target; see the file header). Purely visual; changes no role, ARIA, keyboard, or form
- * behavior. A `layout` axis, not a `variant`: `variant` is the naming spine's visual weight
- * (`primary`/`outline`/`ghost`/`subtle`), and this picks the markup arrangement instead. */
+ * behavior. The `layout` axis selects arrangement; `variant` is the naming spine's visual weight
+ * (`primary`/`outline`/`ghost`/`subtle`). */
 export type CheckboxLayout = 'card' | 'inline';
 
 /** Configuration for `<sb-checkbox>`. */
@@ -201,7 +201,7 @@ export class CheckboxElement extends FormAssociatedElement<
    * `name` is not part of it: `template()` re-applies it to the host on every render, and the
    * same-identity path still renders, so it is correct without forcing a draft rebuild.
    *
-   * Returns a primitive, not an object: the base compares with `Object.is`, so an object literal would
+   * Returns a primitive because the base compares with `Object.is`; an object literal would
    * be reference-unequal on every call and force the full path unconditionally, losing the cheap
    * in-place update for cosmetic-only changes (label/layout/testId) that `checkbox-group.ts` relies on.
    * The leading segments are booleans, so a `|` inside the caller-supplied `value` (the last segment)

@@ -92,8 +92,8 @@ html\`<a href=\${safe}>profile</a>\`;`;
     <code>document.write</code>.
   </p>
   <p>
-    An audit searches for each of these names. The list is the platform's, not StateBloom's, so it
-    grows as the platform adds sinks.
+    An audit searches for each of these names. The platform defines the list, which grows as it adds
+    sinks independently of StateBloom.
   </p>
   <p>
     Bindings that carry a URL or code rather than markup are not checked either. A template binding
@@ -110,7 +110,7 @@ html\`<a href=\${safe}>profile</a>\`;`;
   <h2 id="reporting">Reporting a vulnerability</h2>
   <p>
     Report a vulnerability privately through
-    <a href={`${PUBLIC_REPO}/security/advisories/new`}>GitHub's vulnerability reporting</a>, not in
+    <a href={`${PUBLIC_REPO}/security/advisories/new`}>GitHub's vulnerability reporting</a>. Do not open
     a public issue. The <a href={`${PUBLIC_REPO}/blob/main/SECURITY.md`}>security policy</a> says
     what to include and what is in scope.
   </p>

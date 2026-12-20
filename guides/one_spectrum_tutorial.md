@@ -20,7 +20,7 @@ inside itself, and its host framework may rerender everything around it without 
 hosts. [ADR-0017](../adrs/0017-progressive-custom-element-ownership.md) is the background.
 
 StateBloom's low-ceremony `defineView` path and its audited element + `mount*` + eject path are two
-ends of **one** spectrum, not rival frameworks. The way to show that is to watch the **same
+ends of **one** spectrum. The way to show that is to watch the **same
 component**, unmodified in its essentials, move along that spectrum with no paradigm switch.
 This page does that with one component: **a filterable member picker** (a list you type into, with
 keyboard navigation), taken through three stages:
@@ -112,8 +112,8 @@ the Solid-style colocation `defineView` is built around (the signal **is** the w
 **Test** (`member-picker.test.ts`, "stage 1" describe block): mounts the element, asserts all five
 members render, types `"ada"` into the input, and asserts the list narrows to `Ada Lovelace`. A second
 case asserts stage 1 applies **no** `role="listbox"`/`role="option"` attributes — the negative
-control the stage 2 test below contrasts against, proving those roles come from the controller, not
-from anything already in this template.
+control the stage 2 test below contrasts against, proving those roles come from the controller and
+from nothing already in this template.
 
 ---
 
@@ -463,7 +463,7 @@ boundary:
    `onSelect`. A click on an `<li>` alone would leave keyboard users, whom the picker's arrow-key
    navigation serves, unable to choose. The controller's `onActivate` option calls the same
    `select(index)` on Enter and Space. `select` reads the filtered list, so the member chosen is the one
-   shown at that position, not the one at that index in the full member list. The `<li>` also carries
+   shown at that position, whatever its index in the full member list. The `<li>` also carries
    `role="option"` in the template (the controller sets the same role at runtime): the
    `click-on-non-interactive` lint rule reads only the template, and it reports a `@click` on a bare
    `<li>`.
@@ -520,8 +520,8 @@ lowest to highest ceremony:
    that mounted it (see the callback-vs-event decision in
    [`statebloom_runtime_authoring_contract.md`](./statebloom_runtime_authoring_contract.md)).
 4. **Controllers** — for cross-cutting _behavior_/lifecycle (stage 2's
-   `RovingTabindexController`), not input values at all; a controller is how a component acquires a
-   capability, not how a caller hands it data.
+   `RovingTabindexController`). Controllers never carry input values: a controller is how a component
+   acquires a capability.
 5. **Eject cases** — with `properties` covering rich inputs, stage 3 is for: a contract complex
    enough that a named `configuration` type reviewed at a call site is clearer than either a closure
    or a flat set of `properties` entries; a component that must extend a specific base class, which
@@ -529,12 +529,12 @@ lowest to highest ceremony:
    needs that fall outside `defineView`'s light-DOM rendering model.
 
 **Referential stability.** Because rich `properties` dedupe by `Object.is`, pass _stable_ references
-for logically unchanged inputs (a memoized array/object, not a fresh literal recomputed every render)
+for logically unchanged inputs (a memoized array/object; a fresh literal recomputed every render defeats the dedupe)
 to avoid needless re-renders. A `configuration` blob, by contrast, is usually re-allocated on every
 parent update and cannot skip a re-render at all. Do not hand-roll deep equality or a custom `equals`
 to chase this: use the render profiler to find out whether a component is over-rendering before
 optimizing for it, and use `defineView`'s `schedule` option to coalesce commits on high-frequency
-surfaces. The feedback lever is the profiler, not the type system.
+surfaces. The profiler is the feedback lever.
 
 **Authoring gotcha.** A `properties` (or `props`) name must not collide with a built-in `HTMLElement`
 member (`slot`, `id`, `title`, `hidden`, and similar), nor with `defineView`'s own reserved
@@ -542,16 +542,16 @@ member (`slot`, `id`, `title`, `hidden`, and similar), nor with `defineView`'s o
 paragraph is the canonical description of the rule; `define-view.ts`'s `RESERVED_VIEW_FIELDS` guard
 and its `define-view.test.ts` coverage are its executable form. `defineView` rejects a colliding
 `props`/`properties` name at **definition time**, throwing an `Error` before the element is
-registered; it does not silently shadow the native property. Pick a distinct name (`label`, not
-`slot` or `content`).
+registered; it does not silently shadow the native property. Pick a distinct name such as `label`, never
+`slot` or `content`.
 
 ---
 
 ## What each stage costs
 
 Counted from the real files (imports through the closing brace; file-header comment blocks excluded,
-in the same way for every stage). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once, not per
-stage.
+in the same way for every stage). `member-data.ts` (28 authoring LOC) is shared infrastructure, counted once for all
+stages.
 
 |                                      | Stage 1 — `defineView`                       | Stage 2 — `defineView` + controller                                                                                            | Stage 3 — eject                                                                                                                                                 |
 | ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -566,8 +566,8 @@ The stage 1 → 2 delta is the smallest possible: **+10 LOC**, zero new lifecycl
 `defineView` absorbs the controller-hosting machinery. The stage 2 → 3 delta is the real cost of
 ejecting: LOC roughly **2.6×**, and the author needs the full custom-element lifecycle plus
 `ReactiveControllerHost`/`MountHost`, while the state primitive, the template, the event wiring, and
-the controller usage are unchanged. That is the concrete shape of "one spectrum, not two frameworks":
-the cost that changes is lifecycle ceremony, not the mental model of state/rendering/behavior.
+the controller usage are unchanged. That is the concrete shape of "one spectrum":
+the cost that changes is lifecycle ceremony, while the mental model of state/rendering/behavior stays the same.
 
 ---
 

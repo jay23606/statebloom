@@ -46,8 +46,8 @@ function installIsContentEditableShim(): void {
 
 /**
  * `HTMLDialogElement.prototype.showModal`/`close` — jsdom does not implement the `<dialog>` API. A
- * minimal open-attribute-toggling stand-in: enough to test open/close state transitions, not real
- * modal focus-trapping/top-layer behavior (a real browser only — see the README).
+ * minimal open-attribute-toggling stand-in tests open/close state transitions. Real modal
+ * focus-trapping/top-layer behavior requires a real browser (see the README).
  */
 function installDialogShim(): void {
   if (typeof HTMLDialogElement === 'undefined') return; // environment has no <dialog> constructor at all

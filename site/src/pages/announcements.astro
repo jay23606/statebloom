@@ -12,7 +12,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h1>Announcements, toasts and focus</h1>
 
   <p>
-    A screen reader reads where the user is, not everything that changes on the page. A save
+    A screen reader reads where the user is; changes elsewhere on the page can go unnoticed. A save
     confirmation, a validation summary or a sync notice that appears elsewhere has to be announced,
     and a message the user must act on has to stay where they can find it again.
   </p>
@@ -66,7 +66,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p>
-    A persistent toast is a second notice, not the place the failure lives. Show the failure where
+    A persistent toast supplements the failure's lasting display. Show the failure where
     it happened as well, as an inline field error, an <code>errorState()</code> banner or a dialog,
     with a way to recover when there is one. If the toast is the only place a critical error
     appears, the page lacks that surface.

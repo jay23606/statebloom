@@ -32,8 +32,8 @@ export interface BreadcrumbItem {
    * untrusted URL; validate it (for example against an http(s)/relative allowlist) before it gets here.
    */
   readonly href: string;
-  /** The crumb's visible and accessible label: plain text, not a `TemplateResult` (a breadcrumb
-   * label is never more than a name/title). */
+  /** The crumb's visible and accessible label accepts only plain text because a breadcrumb
+   * label is never more than a name/title. `TemplateResult` is unsupported. */
   readonly label: string;
   /**
    * Optional click handler, e.g. to route through an app-owned navigator instead of a full page

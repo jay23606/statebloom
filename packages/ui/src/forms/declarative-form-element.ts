@@ -83,7 +83,7 @@ export type DeclarativeField =
        * `<input autocomplete>`, so browsers and password managers can offer a stored value and
        * platforms can offer an emailed one-time code for one-tap fill.
        *
-       * A closed union, not a free string: the same allow-list contract as `@statebloom/ui`'s
+       * A closed union that excludes arbitrary strings: the same allow-list contract as `@statebloom/ui`'s
        * `Input` (`InputAutocomplete`). A passthrough would let any typo through silently, and a
        * wrong autofill token is worse than none because the browser will confidently fill the wrong
        * value. Extend the union when a consumer needs another WHATWG autofill token; never widen it

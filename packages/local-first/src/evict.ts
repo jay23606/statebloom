@@ -26,7 +26,7 @@ export async function evictWorkspace(
  * `evictWorkspace`'s `Record<table, column>` does not generalise to project scope, for a structural
  * reason: in a project-scoped map, one table is the project itself (`id`), some tables carry a
  * project column, and others reach one only through another table (a comment through its task, for
- * example). So a project-scoped entry has to declare a resolution strategy, not a column name.
+ * example). So a project-scoped entry has to declare a resolution strategy; a column name is insufficient.
  *
  * The pivot table is declared per entry rather than hard-coded, for the same reason
  * `EvictScopedTables` is injected: this routine names no app table.

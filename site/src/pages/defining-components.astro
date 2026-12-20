@@ -145,8 +145,8 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
 
   <ul>
     <li>
-      The children are taken once, when the element first connects, and moved into the template,
-      not copied: listeners, ids and ARIA attributes stay on the same nodes.
+      The children are taken once, when the element first connects, and moved into the template.
+      The original nodes keep their listeners, ids and ARIA attributes; no copies are made.
     </li>
     <li>
       Children added or replaced later are not picked up. For content that changes, use a

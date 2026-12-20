@@ -383,13 +383,13 @@ export class ToasterElement extends HTMLElementBase {
     }
   }
 
-  /** Whether focus is now on an element outside this toaster (not `<body>`, not a toast). */
+  /** Whether focus is now on an element outside this toaster (neither `<body>` nor a toast). */
   private focusIsOutside(): boolean {
     const active = document.activeElement;
     return active !== null && active !== document.body && !this.contains(active);
   }
 
-  /** Puts focus back where it was before the stack was entered; when that is gone, not reachable
+  /** Puts focus back where it was before the stack was entered; when that is gone, unreachable
    * (outside the modal hosting the stack) or refuses focus, on the hosting dialog, else the `main`
    * landmark, else leaves it on `<body>`. */
   private restoreFocus(): void {

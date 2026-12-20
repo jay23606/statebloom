@@ -144,7 +144,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     </li>
   </ul>
 
-  <h2 id="no-ssr">Islands, not server rendering</h2>
+  <h2 id="no-ssr">Client-rendered islands</h2>
 
   <p>
     StateBloom does not render on a server and has no hydration. To use an element in a page that
@@ -254,7 +254,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     on upgrade. A conditional block (<code>&#123;#if&#125;</code>, <code>v-if</code>, a React
     conditional) <em>re-creates</em> the element with fresh state when it comes back; the reconnect
     contract that preserves state applies to the same node being re-inserted, which no vdom host does
-    on its own. A changed identity key is likewise replacement, not state loss. Content projection
+    on its own. A changed identity key likewise replaces the element with a fresh instance. Content projection
     is one-time: children you author between the tags are moved into the rendered region on first
     connect and never re-captured. Nothing here ships an adapter or wrapper library; where a
     framework needs an escape hatch, it is the three lines above.

@@ -101,8 +101,8 @@ export type {
  * Constructor for the common "constrained string enum" case: a strictly typed alternative to
  * hand-writing `{ default: ..., validate: (v): v is 'a' | 'b' => ... } satisfies
  * ViewPropDeclaration<'a' | 'b'>`. `values` is inferred as a literal tuple via a `const` type
- * parameter, so the returned declaration's type parameter is the literal union of `values`, not a
- * bare `string`, with no `any`/`as` widening anywhere in this path.
+ * parameter, so the returned declaration's type parameter is the literal union of `values` (never a
+ * bare `string`), with no `any`/`as` widening anywhere in this path.
  *
  * ```ts
  * props: { status: enumProp(['active', 'inactive'] as const, 'active') }
@@ -132,7 +132,7 @@ export function enumProp<const T extends readonly [ViewPropValue, ...ViewPropVal
  * }
  * ```
  *
- * Two overloads, not one signature with `D = void`. The `events` property is contextually typed by
+ * Two overloads exist because one signature with `D = void` fails. The `events` property is contextually typed by
  * `E`'s constraint, `Record<string, ViewEventDeclaration<unknown>>`, and a contextual return type
  * is
  * an inference site, so a single `<D = void>` signature resolves `D` to `unknown` from the context

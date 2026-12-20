@@ -55,7 +55,7 @@ const matches = matchRoutes(table, location.pathname); // RouteMatch<AppRouteDep
 
 `deps` is inert metadata to this engine — the matcher carries it through untouched. A host's own
 binder reads it to wrap `mount`/`layout` with exactly those dependencies. That binder, and the closed
-set of valid keys, live with the host's route table, not here.
+set of valid keys, live with the host's route table and are absent from this package.
 
 ## Route param validation: the host owns the posture
 
@@ -65,20 +65,20 @@ branch a non-match, so `matchRoutes` falls through to the next-ranked branch (ty
 catch-all) — the same mechanism as any routing miss. The package holds no zod runtime import (the
 type is referenced type-only; `.safeParse` is called on the _host-constructed_ schema object), which
 is why `zod` is an optional peer dependency (`^4.6.6`; `paramsSchema` is optional, so an app that
-never uses it need not install zod at all), not a bundled one: the host authors the schemas with its
-own zod, and a second copy here would be dead weight and risk dual-instance brand mismatches. The
+never uses it need not install zod at all) and zod is never bundled: the host authors the schemas
+with its own zod, and a second copy here would be dead weight and risk dual-instance brand
+mismatches. The
 fail-loud-in-dev / fail-soft-in-prod policy (the host project's rules) is the host's to apply around this
 seam; the engine's own contract is simply "a rejected schema means this branch does not match".
 
 ## Route-transition accessibility contract
 
-A navigation is not only a URL change — it is an event a keyboard or screen-reader user has to be
-told about. `createRouteTransition` is the framework default for the three things every SPA has to do
+A navigation changes the URL and must also notify keyboard and screen-reader users. `createRouteTransition` is the framework default for the three things every SPA has to do
 and most forget: move focus into the new view (SC 2.4.3), announce the change (SC 4.1.3), and update
 `document.title` (SC 2.4.2).
 
-It is host-invoked, not self-wiring: consistent with the rest of this package, nothing here
-subscribes to a navigator on your behalf:
+It is host-invoked: consistent with the rest of this package, nothing here subscribes to a
+navigator on your behalf:
 
 ```ts
 const transition = createRouteTransition({
@@ -165,7 +165,7 @@ contract.
 `pushState`/`navigation.navigate()` is called. That covers a network-path reference (`//host/x`,
 and `/\host/x` or `\\host/x`, which the URL parser reads the same way), an absolute URL on another
 origin (`https://other.example/x`), and a non-http scheme (`javascript:`, `data:`). The message names
-the origin the target resolves to, not the target, so credentials in it are not repeated. The
+the origin the target resolves to and omits the target, so credentials in it are not repeated. The
 current origin is `window.location.origin` for the History and Navigation API navigators, with the
 target resolved against `document.baseURI` as the browser resolves it, and `http://memory.invalid`
 for `createMemoryNavigator`, which applies the check to its initial entries too. A value taken
@@ -248,7 +248,8 @@ the host app's is `unsavedWritesGuard.ts` in the web app.
 
 ## Maturity
 
-Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Pre-publish. Version `0.1.0` and `private: true`; it is not published to any npm registry under any
+name.
 The package is exercised by full routing test suites (unit + typed-param + e2e). There is no
 external adopter yet and the shape has not been through a public
 breaking-change cycle: treat every export as subject to change without a deprecation window until the

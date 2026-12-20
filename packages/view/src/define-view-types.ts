@@ -36,7 +36,7 @@ export interface ViewPropDeclaration<T extends ViewPropValue = ViewPropValue> {
    * Override the observed attribute name (default: the auto camelCase→kebab-case conversion,
    * `camelToKebab`, as for the bare-default shape). Two props in one `defineView` call resolving to
    * the same attribute name (whether by custom `attribute` or by coincidence) is a definition-time
-   * error, not a silent last-write-wins.
+   * error (never a silent last-write-wins).
    */
   readonly attribute?: string;
   /** The prop's default value, and the type `T` every other field below is checked against. Also
@@ -51,29 +51,30 @@ export interface ViewPropDeclaration<T extends ViewPropValue = ViewPropValue> {
    * `parse` (a converter failure) is handled by the same malformed-input policy as a `validate`
    * rejection, below.
    *
-   * A method-shorthand signature (`parse?(raw): T`) on purpose, not a `readonly parse?: (raw) => T`
-   * function-typed property: TS compares method-shorthand parameters bivariantly, which is what
+   * A method-shorthand signature (`parse?(raw): T`) on purpose, instead of a `readonly parse?: (raw)
+   * => T` function-typed property: TS compares method-shorthand parameters bivariantly, which is what
    * lets `defineView`'s `P extends ViewProps` generic inference accept a heterogeneous `props`
    * object (one key's declaration narrowed to `ViewPropDeclaration<number>`, another's to
    * `<string>`) against the single, T-erased `ViewProps` constraint. A strict (contravariant)
    * function-property type would reject that same object at the constraint-check step (each key's
    * narrower `parse`/`validate` couldn't satisfy a wider `(value: ViewPropValue) => ...` bound).
    * This is the standard, narrowly scoped TS idiom for this shape (the same reasoning behind
-   * `Array.prototype.forEach`'s method-shorthand callback signature), not a loosening of this
+   * `Array.prototype.forEach`'s method-shorthand callback signature), and it loosens nothing in this
    * file's "no `any`" rule; every call site still gets the fully narrowed `T` inferred from
    * `default`.
    */
   parse?(raw: string): T;
   /**
    * Opt into property→attribute reflection: writing the settable instance property (`el.foo = x`)
-   * also writes the DOM attribute (visible in devtools, usable by a CSS attribute selector), not
-   * just the internal signal. Defaults to `false`: a property write updates only the signal.
+   * also writes the DOM attribute (visible in devtools, usable by a CSS attribute selector) alongside
+   * the internal signal. Defaults to `false`: a property write updates only the signal.
    *
    * Loop safety: reflecting calls `this.setAttribute(...)`, which synchronously fires
    * `attributeChangedCallback` for that same attribute, but that callback writes the backing signal
    * directly (`propSignals.get(key)?.set(...)`), never through this property's own setter/reflect
    * path, so there is no re-entrant `setAttribute` call and therefore no infinite loop, by
-   * construction, not because `signal.set`'s `Object.is` dedup happens to break a cycle. What the
+   * construction (it does not rely on `signal.set`'s `Object.is` dedup happening to break a cycle).
+   * What the
    * round trip does determine is which value survives: with the built-in (or any faithful)
    * `parse`/`stringify` pair, parsing the just-written string reproduces the assigned value, so the
    * follow-up `signal.set` is a same-value no-op (no extra render). A `parse`/`stringify` pair that
@@ -109,7 +110,7 @@ export interface ViewPropDeclaration<T extends ViewPropValue = ViewPropValue> {
 }
 
 /** One `props` entry: a bare default (shorthand for `{ default }`) or the richer {@link
- * ViewPropDeclaration}. A per-key union within the one `props` record shape, not a separate
+ * ViewPropDeclaration}. A per-key union within the one `props` record shape; there is no separate
  * top-level `props` shape. */
 export type ViewPropEntry<T extends ViewPropValue = ViewPropValue> = T | ViewPropDeclaration<T>;
 
@@ -433,7 +434,7 @@ export interface InputDescriptor {
    * default }`, so it reports `constraint: 'none'`) and absent for a `property`-channel input
    * (which has no attribute-facing contract at all). The declared attribute contract, read from the
    * same `declarationOf`/`keyToAttr`/`reflectSet` maps `attributeChangedCallback` and the property
-   * setter consult, not a second, parallel description.
+   * setter consult, so there is no second, parallel description.
    */
   readonly attribute?: {
     /** `'none'` for a declaration with neither `parse` nor `validate` (only `attribute`/`reflect`/
@@ -484,7 +485,7 @@ export interface DefineViewInstrumentationTarget {
  * plus `addDisposer`, a component-lifetime-scoped teardown registration for raw disposables (an
  * `effect()` call, a `setInterval`, an `AsyncResource.dispose`) created directly inside `state()`.
  * Ownership interval: `state()` runs once per element, so a registered disposer is scoped to the
- * element's whole lifetime, not each connect/disconnect cycle. It runs when the element is
+ * element's whole lifetime and survives every connect/disconnect cycle. It runs when the element is
  * disconnected and still disconnected at the end of that microtask (a move, which reconnects within
  * the microtask, does not run it), and that teardown is terminal. Use a `ReactiveController` for
  * reacquire-on-reconnect semantics. A 1-arg `state(inputs)` factory, and a 2-arg one that only
@@ -506,7 +507,7 @@ export interface DefineViewHost<
    * disposer throws during teardown, the failures are aggregated into one `AggregateError` (like
    * `ControllerRegistry`'s controller-hook error isolation) so a single failing disposer never
    * prevents its siblings from running; the error is reported from that microtask (the global error
-   * handler), not thrown out of the removing call.
+   * handler); it is never thrown out of the removing call.
    */
   addDisposer(dispose: Dispose): void;
   /**
@@ -532,7 +533,7 @@ export interface DefineViewHost<
    * is
    * `never` and there is nothing to call.
    *
-   * The states live in `ElementInternals.states`, not a `data-*` attribute, so a consumer cannot
+   * The states live in `ElementInternals.states` instead of a `data-*` attribute, so a consumer cannot
    * forge them (packages/view/DESIGN.md, `custom-states.ts`, has the full argument). The handle is the element's one
    * handle, owned by {@link DefineViewHost.ariaDefaults} and attached lazily on the first write from
    * either writer; an element that touches neither attaches nothing.
@@ -540,7 +541,7 @@ export interface DefineViewHost<
   readonly cssStates: ViewCssStateWriter<C>;
   /**
    * Dispatch one of this element's declared custom events, built from that declaration's
-   * `bubbles`/`cancelable`/`composed` (defaults: bubbling, composed, not cancelable). The detail
+   * `bubbles`/`cancelable`/`composed` (defaults: bubbling, composed, non-cancelable). The detail
    * argument is required exactly when the declaration carries a detail type, and is checked against
    * it. Returns `dispatchEvent`'s own result: `false` when a listener called `preventDefault()` on
    * a `cancelable` event.
@@ -570,7 +571,7 @@ export interface DefineViewOptions<
    * side of a pair (`open`, never `closed`) and let the base rule style the absent case.
    *
    * Every name must be a CSS `<custom-ident>` (throws at definition time otherwise: a name no
-   * `:state()` selector could match is a dead hook, not a style choice). Omit for a component with
+   * `:state()` selector could match is a dead hook). Omit for a component with
    * no
    * consumer-stylable state; nothing is allocated and no `ElementInternals` handle is attached.
    */
@@ -643,7 +644,7 @@ export interface DefineViewOptions<
   state: (inputs: InputAccessors<P, R>, host: DefineViewHost<E, C>) => S;
   /**
    * Optional custom-element tag to register the generated class under. Registration happens inside
-   * this call (reachable, not a module side effect), routed through `defineElement` (ADR-0006 §2,
+   * this call (a reachable step with no module side effect), routed through `defineElement` (ADR-0006 §2,
    * G4): a tag another constructor already holds throws in dev/test (the default) or
    * warns-and-no-ops in production, instead of throwing `customElements.define`'s own
    * `NotSupportedError`. Each `defineView` call builds a new class, so calling it twice for the

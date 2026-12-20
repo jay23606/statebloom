@@ -39,8 +39,8 @@ export interface InstallStatebloomDevtoolsOptions {
    * Distinguishes this installation's panels when more than one is mounted on the page at once,
    * surfaced in each panel's accessible name (`aria-label`) and, where the panel has one, its
    * visible heading. The ⌥⇧I/⌥⇧P/⌥⇧T/⌥⇧G hotkeys are `window`-level, so one keypress toggles that tool
-   * in every installation; `label` is what lets a user tell two simultaneously-open panels apart,
-   * not a per-installation keybinding. Omit for a single-root page — multiple concurrent installations
+   * in every installation; `label` lets a user tell two simultaneously-open panels apart without
+   * assigning per-installation keybindings. Omit for a single-root page — multiple concurrent installations
    * without a label remain functionally correct, just visually/accessibly indistinguishable.
    */
   label?: string;

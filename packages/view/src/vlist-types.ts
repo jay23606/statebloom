@@ -58,7 +58,7 @@ export interface VirtualListOptions<Row> {
   /** Scroll viewport; the list builds its spacer/layer inside it. */
   container: HTMLElement;
   /**
-   * Fired when a row is activated (Enter while the row itself, not one of its editable cells, has
+   * Fired when a row is activated (Enter while the row itself (excluding its editable cells) has
    * focus, or a pointer tap); the host opens its detail. A mouse press activates on `pointerdown`.
    * A touch or pen tap activates on `pointerup`, and only when the contact moved at most 10 CSS px
    * and the list did not scroll: a pan never activates.
@@ -87,13 +87,13 @@ export interface VirtualListOptions<Row> {
    *
    * After `selectAll()` with `rowId`, every row of the result is selected, including
    * rows that join it later, until the next selection gesture; the user's deselections are the
-   * exceptions. The selection is then reported as that flag, not as a list of ids: `all` is
+   * exceptions. The selection is then reported as that flag and never as a list of ids: `all` is
    * `{ except }`, where `except` holds the ids of the rows deselected since the select-all. `ids`
    * does not name the selection: like `ranks`/`rows`, it covers only the selected rows of the
    * current window. A host that acts on the selection resolves "every row of the result except
    * `except`" against its own data, since no list of ids handed over here could cover rows never
    * loaded. The callback fires when that selection changes (select-all, a deselection or
-   * reselection, an excepted row leaving the result), not when the window moves. A rank deselected
+   * reselection, an excepted row leaving the result), and stays silent when the window moves. A rank deselected
    * before its row was delivered has no id yet; it joins `except` once its row is delivered.
    * `all` is undefined outside select-all.
    *
@@ -120,7 +120,7 @@ export interface VirtualListOptions<Row> {
    * Test seam: derive arbitrary attributes (e.g. `data-task-id` / `data-task-title`) from a row.
    * Each returned entry with a defined value is set on the row host element; entries whose value
    * is undefined (and any key no longer returned when a pooled host is reused for another row)
-   * are removed so attributes never leak across rows. Generic, not task-specific.
+   * are removed so attributes never leak across rows. Generic across tasks.
    */
   rowAttrs?: (row: Row) => Record<string, string | undefined>;
   rowHeight: number;
@@ -154,8 +154,8 @@ export interface VirtualListOptions<Row> {
   /**
    * Test seam: derive a `data-testid` attribute value from a row. When provided and the function
    * returns a non-undefined string, the row host element receives `data-testid="<value>"`. When
-   * the row is hidden or the function returns undefined, the attribute is removed. Generic, not
-   * task-specific.
+   * the row is hidden or the function returns undefined, the attribute is removed. Generic across
+   * tasks.
    */
   rowTestId?: (row: Row) => string | undefined;
   /**

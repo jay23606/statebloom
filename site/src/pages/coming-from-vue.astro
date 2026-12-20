@@ -11,7 +11,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h1>Coming from Vue</h1>
 
   <p>
-    This is a short translation, not a second tutorial: it maps Vue's Composition API idioms onto
+    This short translation maps Vue's Composition API idioms onto
     StateBloom's concepts, each linked back to <a href="/concepts/">StateBloom Concepts</a>, the canonical,
     framework-neutral source of truth for what each one actually is. StateBloom is not a Vue dialect;
     where the idioms genuinely diverge, this page says so plainly.
@@ -54,7 +54,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
           <td><code>&lt;script setup&gt;</code> + <code>&lt;template&gt;</code></td>
           <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
           <td>One factory call in place of the two-block SFC split; templates are
-            <code>lit-html</code> tagged templates, not Vue's template-compiler DSL.</td>
+            written with <code>lit-html</code> tagged templates. Vue's template-compiler DSL does not apply.</td>
         </tr>
         <tr>
           <td><code>defineProps</code></td>
@@ -76,8 +76,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td><code>provide</code> / <code>inject</code></td>
           <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
-          <td>Same DI-down-the-tree shape; StateBloom's is the Web Components CG Context Protocol, not
-            Vue-internal.</td>
+          <td>Same DI-down-the-tree shape; StateBloom uses the Web Components CG Context Protocol,
+            while Vue uses its own internal protocol.</td>
         </tr>
         <tr>
           <td>a composable <code>useThing()</code></td>
@@ -101,7 +101,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td>Vue Router</td>
           <td><a href="/routing/"><code>@statebloom/router</code></a></td>
-          <td>A Navigation-API router with zero domain coupling, not a batteries-included router.</td>
+          <td>A Navigation-API router with zero domain coupling; the host supplies features such as data loading.</td>
         </tr>
         <tr>
           <td>Vue Test Utils</td>
@@ -129,7 +129,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     <li>
       <strong>Deep reactivity.</strong> Vue's <code>reactive()</code> Proxy tracks nested mutation
       automatically. StateBloom has no Proxy-based deep reactivity; <code>fromObject</code> is
-      shallow, and a nested value is one whole signal replaced on write, not walked field-by-field.
+      shallow, and a nested value is one whole signal replaced on write. Nested fields are not tracked individually.
     </li>
     <li>
       <strong>Named/multiple slots.</strong> Vue's <code>&lt;slot name="header"&gt;</code> has no
@@ -155,7 +155,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Verified interoperability</h2>
 
   <p>
-    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    One shared conformance specification runs eighteen cases against
     eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
     StateBloom element: a host rerender that must not reset the element's own state, a keyed
     replacement that is replacement rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a> with node
@@ -227,7 +227,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     on upgrade. A conditional block (<code>&#123;#if&#125;</code> / <code>v-if</code> / a React conditional)
     <em>re-creates</em> the element with fresh state when it comes back; the reconnect contract that
     preserves state applies to the same node being re-inserted, which no vdom host does on its own.
-    A changed identity key is likewise replacement, not state loss. Content projection is one-time:
+    A changed identity key likewise replaces the element with a fresh instance. Content projection is one-time:
     children you author between the tags are moved into the rendered region on first connect and
     never re-captured. Nothing here ships an adapter or wrapper library; where a framework needs an
     escape hatch, it is the three lines above.

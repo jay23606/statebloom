@@ -101,7 +101,8 @@ const CONTEXT_PROVIDER = 'context-provider';
 
 /** The community-protocol event shape as seen by a provider's listener: the fields are own
  * properties
- * on the event, not inside `.detail`. A boundary type for reading a `context-request` `Event` whether
+ * on the event itself, and `.detail` holds none of them. A boundary type for reading a
+ * `context-request` `Event` whether
  * it came from our {@link ContextRequestEvent} or a hand-written/foreign (e.g. Lit) consumer. */
 interface ContextRequestFields {
   readonly callback: ContextCallback<unknown>;
@@ -213,7 +214,7 @@ function containsComposed(ancestor: EventTarget, node: Node): boolean {
   return false;
 }
 
-/** True when `source` is a signal accessor (callable with a `.peek`), not a plain value. A plain value
+/** True when `source` is a signal accessor (callable with a `.peek`). A plain value
  * that happens to be a bare function without `.peek` is correctly treated as a static value. */
 function isSignalLike<T>(source: ContextValueSource<T>): source is Signal<T> | ReadonlySignal<T> {
   return (
@@ -235,7 +236,7 @@ function isSignalLike<T>(source: ContextValueSource<T>): source is Signal<T> | R
  * their own.
  *
  * Surviving a DOM re-parent: moving a provider's host in the DOM is a disconnect immediately
- * followed by a reconnect, not a teardown. Retained consumer subscriptions are not cleared on
+ * followed by a reconnect. Retained consumer subscriptions are not cleared on
  * `hostDisconnected`: they survive the round trip, and `hostConnected`'s re-armed effect
  * re-notifies every surviving subscriber with the current value on reconnect, then keeps delivering
  * later changes. A consumer that goes away for good still removes itself via the `unsubscribe`

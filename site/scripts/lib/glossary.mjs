@@ -9,8 +9,8 @@
 // site/scripts/lib/link-check.mjs resolves every `see` against src/pages (and the repository), so
 // the build fails, naming the entry, when a page or anchor it links is gone.
 //
-// Definitions are taken from the pages that teach each term and from the code they describe, not
-// written fresh: `see` is where to check one.
+// Definitions are taken from the pages that teach each term and from the code they describe;
+// none is written fresh. `see` is where to check one.
 
 import { PUBLIC_REPO } from './public-repo.mjs';
 
@@ -35,7 +35,7 @@ export const GLOSSARY = [
     id: 'content-projection',
     term: 'content projection',
     definition:
-      "The children an author writes between an element's tags, available to its template as `inputs.content`. The nodes are captured once when the element first connects and moved into the template, not cloned; later changes to the children are not observed.",
+      "The children an author writes between an element's tags, available to its template as `inputs.content`. The nodes are captured once when the element first connects and moved into the template without cloning; later changes to the children are not observed.",
     see: { title: 'Content & Slots', path: '/content-projection/#not-reactive' },
   },
   {

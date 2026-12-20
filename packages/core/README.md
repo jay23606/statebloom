@@ -6,7 +6,7 @@ The generic, app-agnostic domain-primitives foundation of StateBloom: the `Resul
 domain-error taxonomy, the branding primitive and the few branded identifiers StateBloom itself uses,
 `Result`-returning parse helpers (including a Zod-backed `Parser` implementation), and `AsyncState`.
 It holds only foundational, app-agnostic utilities. The host app's own domain code lives in the host app's own
-core package, not here: the Lexical rich-text helpers, the entity brands (`TaskId`, `UserId`,
+core package: the Lexical rich-text helpers, the entity brands (`TaskId`, `UserId`,
 `CrewId`, …), the coordination-signal policy (`evaluate*`, `COORDINATION_POLICY`) and the
 workspace-time helpers.
 
@@ -27,7 +27,7 @@ npm-resolvable units: `@statebloom/view`, `@statebloom/local-first`, `@statebloo
 `@statebloom/core` and `@statebloom/observe`. `@statebloom/local-first` imports branded-id
 constructors (`asEntityId`, `asIntentId`) and `conflictError` from this package at runtime, and
 `@statebloom/boundaries`'s published `.d.ts` type-imports `EntityId`/`IntentId` from it. So
-`@statebloom/core` is an independently installable package, not inlined into either dependent;
+`@statebloom/core` is an independently installable package that neither dependent inlines;
 otherwise the closure does not resolve outside the workspace (`pnpm pack`'s `workspace:*` rewrite
 would point at a package npm cannot find). Both dependents declare `@statebloom/core` as a real
 dependency rather than duplicating its branded-id, error and result primitives.
@@ -59,7 +59,8 @@ the closure builds on.
 
 ## Maturity
 
-Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Pre-publish. Version `0.1.0` and `private: true`; it is not published to any npm registry under any
+name.
 Every export is exercised by per-module unit tests (`src/errors.test.ts`, `src/ids.test.ts`,
 `src/parse.test.ts`), but there is no external adopter yet and the shape has not been through a
 public breaking-change cycle. Treat every export as subject to change without a deprecation window

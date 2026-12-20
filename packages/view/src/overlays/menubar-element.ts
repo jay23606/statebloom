@@ -225,7 +225,7 @@ export class MenubarElement extends HTMLElementBase {
 
   /** Steps out of submenu level `depth` (> 0): closes it and returns focus to the item that owns it
    * (`#openLevels[depth].owner`, e.g. closing the "Open Recent" submenu returns focus to the "Open
-   * Recent" item itself, not to File). Read before closing: `#closeFrom` truncates `#openLevels`. */
+   * Recent" item itself; File gets none). Read before closing: `#closeFrom` truncates `#openLevels`. */
   #stepOut(depth: number): void {
     const owner = this.#openLevels[depth]?.owner ?? this.#topItems()[this.#activeTopIndex];
     this.#closeFrom(depth);

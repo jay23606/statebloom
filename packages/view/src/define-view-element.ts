@@ -53,7 +53,8 @@ import { effect, signal, unowned, untrack, type Dispose, type Signal } from './s
  * `hostUpdated` unconditionally calls `requestUpdate()`, so every drained render immediately dirties
  * the next one and the loop never settles. Same value as `MountHost`'s `MAX_FLUSH_ITERATIONS`, but
  * a module-private constant of its own rather than a reach into that module's non-exported one: the
- * two hosts share the `ReactiveControllerHost` contract, not their internal loop-guard wiring. */
+ * two hosts share only the `ReactiveControllerHost` contract and keep their loop-guard wiring
+ * internal. */
 const MAX_RENDER_FLUSH_ITERATIONS = 100;
 
 /** `updateComplete` before any update is pending: one already-resolved promise shared by every
@@ -162,7 +163,7 @@ interface ViewElement<
    * The one-time captured light-DOM children backing `inputAccessors.content`. `undefined` means
    * "not yet captured"; set exactly once, on the element's first connect, with the same "set once,
    * survives disconnect/reconnect" guard shape as `viewState`. See the capture block in
-   * `connectView` for the rationale. An array of the nodes, not a `DocumentFragment`: lit-html
+   * `connectView` for the rationale. An array of the nodes is used instead of a `DocumentFragment`: lit-html
    * re-inserts live `Node` values on every commit, whereas a fragment is emptied by its first
    * insert, so a template that stops rendering `${content}` and renders it again would get nothing
    * back.
@@ -858,7 +859,7 @@ function hotInstancesOf(def: object): Set<HotReloadInstanceControls> {
 
 /**
  * `defineView`'s step before it registers a tagged definition. With the HMR hook installed, a
- * re-definition of an already-registered tag is a hot update, not a registration collision: the
+ * re-definition of an already-registered tag is a hot update and never a registration collision: the
  * hook swaps the live implementation behind the stable class (which the platform forbids
  * re-registering), and this returns that stable class for `defineView` to return instead. Returns
  * `undefined`, so `defineView` registers `stableClass` as usual, when the hook is not installed or
@@ -1024,8 +1025,9 @@ function deriveViewState<
  * commit (+ `hostUpdated`) goes through `scheduleCommit`, which is the same synchronous call when
  * no `schedule` option was given.
  *
- * The body is a bounded drain loop, not a single pass, like `MountHost.flush()`'s
- * `do/while (pendingFlush)`. A controller may legitimately `requestUpdate()` from `hostUpdate` or
+ * The body is a bounded drain loop like `MountHost.flush()`'s
+ * `do/while (pendingFlush)`, so it can take several passes. A controller may legitimately
+ * `requestUpdate()` from `hostUpdate` or
  * (under the synchronous scheduler, where `scheduleCommit` nests `commitRender` right here)
  * `hostUpdated`, off state it just derived. Both hooks therefore run inside this effect run under
  * sync, so their `requestUpdate()` cannot write `renderTick` (that would be the effect writing a
@@ -1396,7 +1398,8 @@ function scheduleTerminalTeardown<
  * connect (`disposersRan`), a registration (a straggling async `.then` resolving post-disconnect)
  * has nothing left to wait for, so it runs immediately rather than being dropped or leaking. The
  * counterpart of `requestUpdate()`'s post-disconnect straggler guard, though the outcome differs
- * (run now, not no-op) because a disposer, unlike a render, has real cleanup work to do.
+ * (it runs now instead of being a no-op) because a disposer, unlike a render, has real cleanup work
+ * to do.
  */
 function addViewDisposer<
   S,

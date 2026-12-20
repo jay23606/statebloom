@@ -15,9 +15,9 @@ import { cn } from './cn.js';
 /** One term/value pair in a `dataList()`. */
 export interface DataListItem {
   /**
-   * The term's visible and accessible label: plain text, not a `TemplateResult` (a data-list term is
-   * never more than a name/title, the same reasoning `breadcrumb.ts`'s `BreadcrumbItem.label` gives
-   * for its own crumb labels).
+   * The term's visible and accessible label accepts only plain text. `TemplateResult` is unsupported
+   * because a data-list term is never more than a name/title, the same reasoning
+   * `breadcrumb.ts`'s `BreadcrumbItem.label` gives for its own crumb labels.
    */
   readonly term: string;
   /**

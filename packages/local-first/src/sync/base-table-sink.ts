@@ -96,7 +96,7 @@ async function applyChange(
 
 /**
  * A SyncSink that writes the sync feed's rows into the listed store tables, in order, one
- * transaction per batch: the batch is applied whole or, if any statement throws, not at all.
+ * transaction per batch: the batch is applied whole; any statement throwing rolls back the entire batch.
  *
  * - `upsert` inserts the row, or replaces the stored one when the incoming revision is not lower
  *   than the stored revision. A lower revision is a row the feed delivered late (a replay, or a

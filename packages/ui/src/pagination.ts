@@ -31,8 +31,8 @@ import { buttonClass } from './button.js';
  * Behavior:
  *   - The first page (`1`) and last page (`pageCount`) are always included.
  *   - `siblingCount` pages are shown on each side of `page`: a "sliding window" of width
- *     `siblingCount * 2 + 1` centered on `page`. Near either boundary the window is shifted, not
- *     shrunk, to stay full width, so the visible block reads as a constant size regardless of where
+ *     `siblingCount * 2 + 1` centered on `page`. Near either boundary the window shifts without
+ *     shrinking, so the visible block stays full width regardless of where
  *     `page` sits (e.g. `page=1, pageCount=10, siblingCount=1` shows `[1, 2, 3]`, not just `[1, 2]`:
  *     the window that would have started before page 1 is shifted right by the deficit instead of
  *     clipped).
@@ -133,7 +133,7 @@ export interface PaginationOptions {
   readonly class?: string;
   /**
    * Compact current-page context shown in place of the numbered page range at narrow container
-   * widths: plain text, not a control, so its wording is context rather than an action.
+   * widths: plain text with no interactive control, so its wording supplies context rather than an action.
    * Defaults to a neutral `Page {page} of {pageCount}`.
    */
   readonly compactPageLabel?: (page: number, pageCount: number) => string;

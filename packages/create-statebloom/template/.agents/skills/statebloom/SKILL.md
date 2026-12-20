@@ -24,7 +24,7 @@ Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <expor
    - [Coming from Svelte](https://docs.statebloom.dev/coming-from-svelte/)
    - [Coming from Angular](https://docs.statebloom.dev/coming-from-angular/)
    - [Coming from Solid](https://docs.statebloom.dev/coming-from-solid/)
-   - [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not (not a CRDT library, not a database, not a full framework).
+   - [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not: a CRDT library, a database or a full framework.
 
 3. Open these when the work reaches them:
 
@@ -47,7 +47,7 @@ Before writing code, write a short plan and check it against the table below:
 1. Name each element you will define: its tag, the attributes and properties it accepts, and the events it emits.
 2. For each element, list its state as signals, what derives from that state (computed values), and which effects touch the outside world and how each is cleaned up.
 3. Say where data comes from: component state, an async resource, or a local-first store. Say which lists need stable identity and what the key is.
-4. Map every need to a row of the table, and use that row's exports and guide instead of inventing an equivalent. A need no row covers is a question for the docs or for `statebloom-help`, not a reason to reach for another framework.
+4. Map every need to a row of the table, and use that row's exports and guide instead of inventing an equivalent. A need no row covers is a question for the docs or for `statebloom-help`; do not reach for another framework instead.
 5. Name the test that will prove each behavior, keyboard and focus behavior included.
 
 ## What the framework handles for you

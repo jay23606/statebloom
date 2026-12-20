@@ -38,8 +38,8 @@ import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/f
 export interface InputOtpConfiguration {
   /**
    * Escape-hatch extra classes (**the override contract**, §2/§9), applied to the visible
-   * presentational surface (the boxes wrapper), not the real `<input>` (which is intentionally
-   * invisible; see the file header). Merged last through `cn`. Once `@statebloom/ui/merge` is
+   * presentational surface (the boxes wrapper). They leave the intentionally invisible real
+   * `<input>` unchanged (see the file header). Merged last through `cn`. Once `@statebloom/ui/merge` is
    * loaded, a conflicting consumer utility deterministically beats the primitive's own default
    * (e.g. `class: 'gap-4'` drops the `gap-2` default).
    */

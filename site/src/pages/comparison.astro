@@ -171,10 +171,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       and declares reactive properties with <code>@property</code> or <code>static properties</code>.
       A StateBloom component is one <code>defineView(&#123; state, template &#125;)</code> call, or a
       plain <code>HTMLElement</code> subclass you write yourself. Inputs are signals the template
-      reads, not properties that schedule an update.
+      reads; Lit's reactive properties schedule updates.
     </li>
     <li>
-      <strong>Signals are the reactivity model, not an add-on.</strong> Lit's
+      <strong>Signals drive reactivity.</strong> Lit's
       <code>@lit-labs/signals</code> is an experimental Labs package built on the TC39 polyfill. In
       StateBloom a template reads signals directly and re-renders when one it read changes;
       <code>lit-html</code> then writes only the bindings whose values changed, as it does in Lit.
@@ -218,7 +218,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <ul>
     <li>
-      <strong>Custom elements, not functions.</strong> A Solid component is a function that only
+      <strong>Custom elements work across frameworks.</strong> A Solid component is a function that only
       Solid can render. A StateBloom component is an element any page or framework can render; the
       interop suite runs the same element inside React, Vue, Svelte, Solid, Angular, Lit and Preact.
     </li>
@@ -250,7 +250,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2 id="preact-signals">Compared with Preact Signals</h2>
 
   <p>
-    Preact Signals is a signal library, not a component system. Its core,
+    Preact Signals provides reactivity without a component system. Its core,
     <code>@preact/signals-core</code>, works anywhere, and adapters make it render efficiently inside
     Preact and React. StateBloom's signals are the base of its own renderer instead.
   </p>

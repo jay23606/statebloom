@@ -26,7 +26,7 @@ import { TARGET_SIZE_MIN_BLOCK_CLASS } from './target-size.js';
 export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'subtle';
 /** One size scale everywhere (§1). */
 export type ButtonSize = 'sm' | 'md' | 'lg';
-/** Semantic intent: the **industry-norm** tone set (§1), not an app's own accents. */
+/** Semantic intent: the **industry-norm** tone set (§1); app-specific accents are excluded. */
 export type ButtonTone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive';
 
 /**

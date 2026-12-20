@@ -40,7 +40,7 @@ export interface Signal<T> {
   (): T;
   /** Same read (and same tracking behavior) as calling this signal, exposed as a method to align
    * with the TC39 Signals proposal's `Signal.State#get()` shape (see the reactivity gap-analysis
-   * doc §4), alongside, not instead of, the callable-accessor convention. */
+   * doc §4), alongside the callable-accessor convention. */
   get(): T;
   /** Read without subscribing the current effect. */
   peek(): T;
@@ -254,7 +254,7 @@ export function getNamedNodes(): NodeRef[] {
 
 /** Dev-only: call `listener` after every recorded change (a committed signal write, or a computed
  * evaluation), so a view of {@link inspectNode} knows when to refresh. Fires synchronously and
- * possibly mid-propagation: take the snapshot later (a microtask), not inside the listener. Returns
+ * possibly mid-propagation: take the snapshot later (a microtask), outside the listener. Returns
  * the unsubscribe; a no-op in a production build. */
 export function subscribeNodeChanges(listener: () => void): Dispose {
   return devNodes?.subscribe(listener) ?? (() => {});
@@ -464,7 +464,8 @@ function attach(node: ComputedNode): void {
 /** Run and clear a reaction's `onCleanup()`-registered cleanups, in registration order. Shared by
  * `effect()` (before each re-run and on dispose) and `computed()` (before each recompute and on
  * dispose) so both mirror the same shape. Cleared before running so a cleanup that itself calls
- * `onCleanup()` (if ever invoked mid-teardown) starts the next reaction's list fresh, not this one's. */
+ * `onCleanup()` (if ever invoked mid-teardown) starts the next reaction's list fresh and never
+ * extends this one's. */
 function runCleanups(reaction: Reaction): void {
   if (reaction.cleanups.length === 0) return;
   const fns = reaction.cleanups.splice(0, reaction.cleanups.length);
@@ -1104,7 +1105,7 @@ export function unowned<T>(fn: () => T): T {
 }
 
 /**
- * Wrap `fn` so it tracks only `deps`, not any signal read inside `fn`'s own body, and pass it to
+ * Wrap `fn` so it tracks only `deps` (a signal read inside `fn`'s own body is not tracked), and pass it to
  * `effect()` (its primary use) or `computed()`. The alternative is hand-wrapping every non-dep read
  * in `untrack()`, which is easy to get wrong and easy to silently regress when a new read is added.
  *

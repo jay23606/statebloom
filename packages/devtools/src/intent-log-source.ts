@@ -38,8 +38,8 @@ export interface FullIntentLogSource<V extends object> {
 
 /**
  * Redaction-boundary source over the synced worker store. Only the redacted `InspectedIntent`
- * metadata list is available (no `base`, no values), so it serves step-navigation + re-emit — not
- * projection-at-step. The panel renders an explicit notice for this arm.
+ * metadata list is available (no `base`, no values), so it serves step-navigation + re-emit.
+ * Projection-at-step is unavailable. The panel renders an explicit notice for this arm.
  */
 export interface RedactedIntentLogSource {
   readonly fidelity: 'redacted';
@@ -81,8 +81,8 @@ export function entityIdsInLog<V extends object>(log: IntentLog<V>): readonly En
  * Full-fidelity source over a {@link LocalStore}. `getLog` reads its step history (the live
  * `log` lets go of settled intents, so the history is what the scrubber steps through) and
  * `subscribe` fires on every `update`/`dispatch`, so the scrubber tracks new intents as they land.
- * No `replay`: a local store's intents are all applied on the main thread — time-travel is stepping,
- * not re-emit.
+ * No `replay`: a local store's intents are all applied on the main thread. Time-travel steps through
+ * history without re-emitting intents.
  */
 export function localStoreIntentLogSource<V extends object>(
   store: LocalStore<V>

@@ -50,7 +50,7 @@ export interface FieldArrayOptions<T> {
   readonly addLabel?: string | undefined;
   /** Escape-hatch extra classes on the `<fieldset>`, appended after the primitive's own (§9). */
   readonly class?: string | undefined;
-  /** The current array of row data, owned by the caller's `Draft`, not by this primitive. */
+  /** The current array of row data, owned by the caller's `Draft` and never by this primitive. */
   readonly items: ReadonlyArray<T>;
   /**
    * Identifies each row's item, so a row's DOM follows its item when rows are removed, inserted or

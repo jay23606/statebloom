@@ -117,7 +117,7 @@ export function callbackCollisionMessage(
  * development-only branch in `define-view.ts`.
  *
  * Each (property, derived name) pair warns at most once per definition, so a list of a hundred
- * mis-wired rows prints one warning, not a hundred.
+ * mis-wired rows prints one warning.
  */
 export function installCallbackCollisionCheck(
   ctor: CustomElementConstructor,

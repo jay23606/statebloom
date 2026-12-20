@@ -18,7 +18,7 @@ independent halves that compose but do not depend on each other beyond the share
 - **Owned renderer** (`virtual-list.ts`, `define-view.ts`, `define-element.ts`, the controller
   primitives): a recycled, keyed, virtualized row pool for large lists, plus the low-ceremony
   `defineView` authoring factory and the Reactive Controller protocol behavior attaches to. lit-html
-  sits on top of the signal core for templating; it is an implementation detail, not a public
+  sits on top of the signal core for templating as an implementation detail. It is not a public
   dependency surface (`html`/`svg`/`render`/`nothing`/`ifDefined`/`live`/`keyedRepeat`/`ref`/`createRef` are
   re-exported so consumers never import lit-html directly; see "Curated template directives" below).
 
@@ -81,8 +81,8 @@ run the test in a DOM environment (happy-dom, jsdom).
 - **motion**: animation engine for transitions and micro-interactions, referenced behind
   `AnimationController` (`animation-controller.ts`). The keyframe, transition and gesture types
   `AnimationController` takes (`DOMKeyframesDefinition`, `AnimationOptions`, `OnPressStartEvent`, …)
-  are this package's own, not re-exports of Motion's, so this package's `.d.ts` files never import
-  Motion's.
+  are this package's own definitions (none is a re-export of Motion's), so this package's `.d.ts`
+  files never import Motion's.
 
 `@statebloom/boundaries`'s boundary types (`ProjectionDelta`, `ProjectionSource`) are consumed as **type-only**
 imports, but the published `.d.ts` files import them, so `@statebloom/boundaries` is a regular `dependency` (a
@@ -121,7 +121,7 @@ What this package does not cover: a stylesheet you load needs a `style-src` that
 
 ## Public API surface story
 
-StateBloom's authoring surface is exactly **two idioms**, not three:
+StateBloom's authoring surface is exactly **two idioms**:
 
 1. **`defineView`** (`src/define-view.ts`): the low-ceremony factory for components. One call
    generates the custom-element class, its render effect, and its `props` external-input channel,
@@ -135,8 +135,8 @@ StateBloom's authoring surface is exactly **two idioms**, not three:
 **`mount*(container, …) => Dispose` is not part of the public authoring surface.** It is an internal
 adapter pattern: a five-line façade that creates a `MountHost`, attaches the relevant controllers, and
 returns a teardown. It is documented only in the eject-path/migration material (ADR-0006's "Worked
-examples" section), not presented to a new adopter as something to reach for. A new consumer of this
-package should use `defineView` for components and `ReactiveController` for behavior.
+examples" section) and is not presented to a new adopter as something to reach for. A new consumer
+of this package should use `defineView` for components and `ReactiveController` for behavior.
 
 ### `defineView`'s arguments
 
@@ -161,7 +161,7 @@ needs are covered here: identity-keyed lists, stable DOM references, inline styl
 allows, and `defineView.template`'s return type. **Do not import `lit-html` or
 `lit-html/directives/*` directly**: every curated helper below is re-exported through this
 package's own root barrel (`@statebloom/view`), as `html`/`ifDefined` are, so lit-html stays an
-implementation detail, not a dependency your code takes.
+implementation detail that your code never takes as a dependency.
 
 - **`keyedRepeat(items, keyFn, itemTemplate)`**: identity-keyed list rendering. React-style
   `key="..."` attributes are inert in lit-html; only a real keyed reconciler reorders/reuses DOM by
@@ -354,7 +354,7 @@ defineView({
 });
 ```
 
-**The declarations are load-bearing, not metadata.** `host.emit` is the only way to dispatch a
+**The declarations are load-bearing.** `host.emit` is the only way to dispatch a
 declared event and `host.cssStates` the only writer of a declared state, so the declared list cannot
 drift from what the component actually does. Emitting an undeclared name is a type error; a JS caller
 reaching the same path gets a throw in dev/test and a `console.warn` without a dispatch in production,
@@ -409,8 +409,8 @@ The elements this package registers (`defineSelect()`, `defineAccordion()` and t
 described the same way. The table is generated from their sources
 (`node scripts/check-statebloom-generated.mjs --write`), and `custom-elements.json` carries the same
 `:state()` names (`cssStates`) and events. `cssProperties` there lists the theme tokens
-(`var(--surface)`) an element's module reads: inputs from your theme, not properties the element
-declares. `data-*` lists every `data-` attribute the element's module writes or selects on. The
+(`var(--surface)`) an element's module reads: inputs from your theme, which the element does not
+declare. `data-*` lists every `data-` attribute the element's module writes or selects on. The
 tags, `:state()` names, events and `data-*` names in the table follow the stability rule in
 `@statebloom/ui`'s "Styling hooks" section.
 
@@ -474,8 +474,8 @@ utility or a docs recipe. Deduplication under concurrency, retry after failure, 
 are testable behavior, the same category as `createAsyncResource`/`createDebouncedCallback`, so it
 lives and is tested here. See [DESIGN.md](./DESIGN.md), `lazy-component.ts`, for the full reasoning, including
 why this is a _deduplicated_ `load()` rather than `createAsyncResource`'s cancel-and-restart `run()`:
-two overlapping callers must share one result (and one underlying registration), not have the second
-silently abort the first.
+two overlapping callers must share one result (and one underlying registration), and the second
+never silently aborts the first.
 
 `loader` is author-supplied and does both the dynamic import and the explicit registration, following
 the "explicit register over module side effect" convention of the devtools demo's `hello-counter.ts`
@@ -572,7 +572,7 @@ Key points:
   `@lit/context`'s `ContextRoot` also listens for. A consumer that disconnects first stops waiting.
   The waiting consumers of one document share a single `context-provider` listener, added with the
   first and removed with the last, so a part that never gets a provider (a standalone `sb-toggle`)
-  costs a set entry, not a listener.
+  costs a set entry and no listener.
 - **No state shared between trees**: the provider lives on the DOM tree, so two `createApp()` roots on one
   page resolve their own providers independently even when they share a context key.
 - **Signals compose**: provide a `Signal<T>` and every subscribed consumer is re-notified on change,
@@ -699,7 +699,7 @@ development-only too: a production bundle contains none of it, `installDefineVie
 effect there, and the cost is one `undefined` check per constructed element.
 
 `subscribeRenderStats` and `subscribeInspectable` call their listeners once per microtask turn with
-the state at the end of it, so mounting N views is one notification, not N. A `MountHost` without a
+the state at the end of it, so mounting N views is a single notification. A `MountHost` without a
 `name` gets a row named `unnamed-host-N`; that row is removed when the host disconnects. A named
 host's row stays, since the name is shared across instances.
 
@@ -767,7 +767,7 @@ and Jest environments (such as happy-dom or jsdom) where native implementations 
 
 The overlay primitives below have unit and a11y tests and a section in the component gallery
 (`examples/gallery`, checked by `pnpm check:gallery`), but no application in this repository uses
-them: their API has been shaped by a test and a gallery section, not by a caller, and no real view
+them: their API has been shaped only by a test and a gallery section, and no real view
 mounts and unmounts them. A primitive in this state can hide teardown defects that a gallery cannot
 show (for example shared attribute ownership, or a leaked listener per instance), which a real
 consumer would surface.
@@ -811,7 +811,7 @@ warning.
 
 ## Grid selection by row identity
 
-With `rowId` set, `createVirtualList`'s multi-selection is a set of row **ids**, not ranks. A selected
+With `rowId` set, `createVirtualList`'s multi-selection is a set of row **ids**. A selected
 row stays selected (as itself) while it is out of view, through any insert, delete or re-rank, and
 leaves the selection only when a delta delivers the whole result without it. `onSelectionChange`'s
 `ids` is therefore the selection; `ranks` and `rows` cover only the selected rows whose position the
@@ -822,8 +822,8 @@ including rows that join it later, and its cost does not grow with the result. W
 `onSelectionChange` reports the selection as that flag: its fourth argument `all` is
 `{ except }`, the ids deselected since the select-all, and `ranks`/`rows`/`ids` cover only the current
 window's selected rows. A host that acts on the selection resolves "every row of the result except
-`except`" against its own data. The callback fires when the selection changes, not when the window
-moves. `selectedRanks` then returns every rank of the result, built on each read.
+`except`" against its own data. The callback fires when the selection changes. It does not fire when
+the window moves. `selectedRanks` then returns every rank of the result, built on each read.
 
 ## Grid row activation by pointer type
 
@@ -987,7 +987,7 @@ seam is the whole composition:
    included, re-slicing as the user scrolls and as the container resizes. An in-memory host needs
    no `onWindowChange`; a host whose data lives elsewhere answers `onWindowChange` with that window
    instead. A list mounted at height 0 (a collapsed panel, an inactive tab) renders a fallback
-   window of 20 rows plus overscan, not the whole result, and renders the real viewport slice once
+   window of 20 rows plus overscan (never the whole result), and renders the real viewport slice once
    the container gains a height.
 4. Keep `aria-sort` truthful by mirroring the row model's sort state through `TableHandle.setSort()`,
    which reflects the attribute **without** re-firing `onSort`, so the two directions do not loop.
@@ -1059,7 +1059,7 @@ by `configureTagPrefix()` is safe; importing the package registers nothing.
 
 `configureTagPrefix` is process-/module-wide (there is no per-`createApp()`-instance prefix; see
 [DESIGN.md](./DESIGN.md), `define-element.ts`, for the multi-version reasoning), so call it once, early,
-at your app's own bootstrap, not per component. Full mechanism and the collision-safety contract:
+at your app's own bootstrap. Do not call it per component. Full mechanism and the collision-safety contract:
 [Custom-element registration safety](https://docs.statebloom.dev/diagnostics/#custom-element-registration-safety)
 and [ADR-0006 §2](../../adrs/0006-reactive-controller-protocol-scoped-registry.md).
 
@@ -1106,7 +1106,7 @@ _runtime behavior_.
 - No app-specific components, controllers, or business logic: the consuming application owns domain
   views and app components; this package only supplies the primitives they are built from.
 - No shadow DOM / encapsulation by default (the v0.1 headless verdict, ADR-0006 §2): light DOM only;
-  scoped registries are an explicit future opt-in tier, not shipped here.
+  scoped registries are an explicit future opt-in tier that this package does not ship.
 - No general-purpose data-grid row model: `applyTableQuery` is deliberately minimal and stops short
   of column resize/reorder/pin, grouping/aggregation, cell selection/spanning, and any server-side
   row-model contract. Compose a row model instead; see "Beyond `applyTableQuery`" above.

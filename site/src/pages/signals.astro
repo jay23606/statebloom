@@ -99,7 +99,7 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
   <CodeBlock lang="ts" code={sample('effect')} />
 
   <p>
-    The cleanup belongs to one run of the effect, not to a component. An effect created in a
+    The cleanup belongs to one run of the effect. Component disposal is separate: an effect created in a
     component's <code>state()</code> keeps running after the element is removed unless something
     stops it: hand its stop function to <code>host.addDisposer()</code>, or start the work in a
     <a href="/glossary/#controller">controller</a>'s <code>hostConnected</code>, as

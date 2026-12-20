@@ -46,8 +46,8 @@
       "patterns": 0
     },
     "guides/design_system_tokens.md": {
-      "emDashes": 41,
-      "per1000": 6.03,
+      "emDashes": 39,
+      "per1000": 5.7,
       "patterns": 1
     },
     "guides/one_spectrum_tutorial.md": {
@@ -62,7 +62,7 @@
     },
     "packages/boundaries/README.md": {
       "emDashes": 12,
-      "per1000": 21.94,
+      "per1000": 21.82,
       "patterns": 0
     },
     "packages/core/README.md": {
@@ -76,13 +76,13 @@
       "patterns": 0
     },
     "packages/local-first/README.md": {
-      "emDashes": 5,
-      "per1000": 0.79,
+      "emDashes": 4,
+      "per1000": 0.54,
       "patterns": 0
     },
     "packages/observe/README.md": {
       "emDashes": 19,
-      "per1000": 13.87,
+      "per1000": 13.84,
       "patterns": 0
     },
     "packages/router/DESIGN.md": {
@@ -91,13 +91,13 @@
       "patterns": 0
     },
     "packages/router/README.md": {
-      "emDashes": 20,
-      "per1000": 9.49,
-      "patterns": 1
+      "emDashes": 19,
+      "per1000": 9.03,
+      "patterns": 0
     },
     "packages/statebloom-lint-preset/README.md": {
-      "emDashes": 24,
-      "per1000": 11.32,
+      "emDashes": 20,
+      "per1000": 9.44,
       "patterns": 0
     },
     "packages/testing/DESIGN.md": {
@@ -106,8 +106,8 @@
       "patterns": 0
     },
     "packages/testing/README.md": {
-      "emDashes": 22,
-      "per1000": 12.11,
+      "emDashes": 21,
+      "per1000": 11.55,
       "patterns": 0
     },
     "packages/ui/DESIGN.md": {
@@ -118,7 +118,7 @@
     "packages/ui/README.md": {
       "emDashes": 2,
       "per1000": 0.19,
-      "patterns": 1
+      "patterns": 0
     },
     "packages/view/DESIGN.md": {
       "emDashes": 0,
@@ -132,7 +132,7 @@
     },
     "packages/vite-hmr/README.md": {
       "emDashes": 12,
-      "per1000": 14.64,
+      "per1000": 14.62,
       "patterns": 0
     },
     "site/README.md": {
@@ -191,8 +191,8 @@
       "patterns": 0
     },
     "site/src/pages/content-projection.astro": {
-      "emDashes": 27,
-      "per1000": 27.25,
+      "emDashes": 24,
+      "per1000": 24.2,
       "patterns": 0
     },
     "site/src/pages/context.astro": {
@@ -227,7 +227,7 @@
     },
     "site/src/pages/overrides.astro": {
       "emDashes": 8,
-      "per1000": 10.33,
+      "per1000": 10.29,
       "patterns": 0
     },
     "site/src/pages/security.astro": {

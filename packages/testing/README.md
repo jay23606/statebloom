@@ -145,7 +145,7 @@ import {
 - **`settle()`** — `await Promise.resolve()`. A no-op microtask drain for the default synchronous
   render schedule; drains a pending commit for an injected microtask-coalescing scheduler. An
   rAF-based scheduler needs your own fake timers (`vi.useFakeTimers()` +
-  `vi.advanceTimersToNextFrame()`) — not something a dependency-free helper can do generically.
+  `vi.advanceTimersToNextFrame()`). A dependency-free helper cannot do that generically.
 - **`renderSnapshot(root, { stableIds? })`** — captures a normalised text serialisation of a subtree
   and returns `{ text(), diff({ context? }) }`; `diff()` returns `''` when nothing changed since the
   last capture and advances the baseline, so `expect(view.diff()).toBe('')` proves "nothing else
@@ -333,7 +333,8 @@ None of these reproduce real browser behavior beyond attribute/state bookkeeping
   `contenteditable="inherit"` resolution does; it only reads the element's own attribute.
 
 If your test needs real layout, focus management, or inherited `contenteditable` resolution, that's
-a signal to test it in a real browser (Playwright/WebDriver), not a DOM-simulation unit test. The
+a signal to test it in a real browser (Playwright/WebDriver); a DOM-simulation unit test cannot cover
+it. The
 shims add no `ElementInternals` and do not change happy-dom's callback order; see "Where happy-dom
 differs from a browser" above. For tab order and focus containment, see "Keyboard checks in a real
 browser" above.
@@ -371,7 +372,7 @@ on every run.
 
 `--no` makes `npx` run the command only from the app's own `node_modules`. Where
 `@statebloom/testing` is not installed it stops instead of looking the name up on the registry:
-`statebloom-verify` is a command inside `@statebloom/testing`, not a package of its own.
+`statebloom-verify` is a command inside `@statebloom/testing` and has no package of its own.
 
 ## Testing this package
 

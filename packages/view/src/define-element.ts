@@ -31,8 +31,8 @@ import { isProductionEnvironment } from './environment.js';
  * a host wants structured logging instead of a console message/thrown error (e.g. routing through
  * its own telemetry), or to pin either behavior regardless of environment (always throw, or always
  * warn-and-keep-first). Never called for a not-yet-registered tag, or for a re-registration of the
- * same constructor under the same tag (those are a registration and a silent no-op, not
- * collisions).
+ * same constructor under the same tag (the first is a registration and the second a silent no-op;
+ * neither is a collision).
  *
  * The optional third parameter is populated only for the mirror collision direction: the same
  * constructor already registered under a different tag (`existingTagForCtor`) than the one just
@@ -160,7 +160,7 @@ let currentTagPrefix: string = DEFAULT_TAG_PREFIX;
  * the application; calling it again (e.g. in tests) changes the prefix for subsequent {@link
  * tag} calls.
  *
- * Scope: this is process-/module-wide, not per `createApp()` instance. All `createApp()` instances
+ * Scope: this is process-/module-wide; there is no per-`createApp()` prefix. All `createApp()` instances
  * sharing one loaded copy of this module share one prefix (and are the same component version, so
  * they want the same tags). Two different versions on one page are isolated only if each bundle's
  * own copy of this function picks a different prefix at its own bootstrap, an out-of-band
@@ -176,7 +176,7 @@ export function configureTagPrefix(prefix: string): void {
  * host calls {@link configureTagPrefix}. A read-only accessor over the module-private
  * `currentTagPrefix`: tooling that must reason about the tag namespace at call time (e.g. the dev
  * unregistered-element check in `define-unregistered-element-check.ts`, which needs the reconfigured
- * prefix, not a hardcoded literal) reads it here rather than duplicating the `'sb'` literal.
+ * prefix) reads it here rather than duplicating the `'sb'` literal.
  */
 export function getTagPrefix(): string {
   return currentTagPrefix;

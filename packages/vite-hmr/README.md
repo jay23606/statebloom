@@ -83,11 +83,11 @@ guard against a version mismatch:
    `~x.y.z` or `x.y.z`; a prerelease runtime such as `0.2.0-next.1` is compatible only when the range
    itself names a prerelease of the same release, as with npm's own peer check. A missing or
    incompatible install throws a named, actionable error into Vite's own
-   dev-server startup error surface — **before** any module transform runs, not at the moment of the
+   dev-server startup error surface — **before** any module transform runs, so it never waits for the
    first hot edit inside your own component code.
 
-This is a narrow version-range check scoped to what this one plugin needs, not a general plugin/
-runtime negotiation protocol.
+This is a narrow version-range check scoped to what this one plugin needs, and it implements no
+general plugin/runtime negotiation protocol.
 
 ## Production safety
 

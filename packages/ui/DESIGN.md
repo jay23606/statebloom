@@ -44,12 +44,12 @@ so the class padding returns with the content.
 
 ## breadcrumb.ts
 
-Breadcrumb is a template function, not a custom element: its whole render is a pure function of the
+Breadcrumb uses a template function because its whole render is a pure function of the
 caller-owned `items` trail, and a crumb click is reported outward through `onClick`, the same
 controlled idiom as `pagination.ts`'s `onPageChange`. It reuses `pagination.ts`'s `<nav>` convention
 with `aria-current="page"` on the active item rather than introducing a second one.
 
-The list is an `<ol>`, not a `<ul>`. In a pagination strip any page button could in principle come
+The list uses `<ol>` to express order. In a pagination strip any page button could in principle come
 first; in a breadcrumb trail the order is the information, the ancestry path from the root to the
 current page.
 
@@ -69,10 +69,10 @@ than a chevron (`›`, `>`): a chevron points toward the current page and would 
 
 Right-to-left needs no dedicated work. The trail is a flex row, and the flex main axis follows the
 writing mode, so under `dir="rtl"` the crumbs reverse and read start to end with no `ms-*`, `me-*`
-or `rtl:` authoring. There is no arrow-key navigation (each crumb is its own Tab stop, not a roving
-tabindex widget), so there is no keyboard inversion either.
+or `rtl:` authoring. Each crumb is its own Tab stop, with no roving tabindex or arrow-key
+navigation, so there is no keyboard inversion either.
 
-Crumb links are inline text in a sequence of short labels, not standalone tap targets, so the
+Crumb links form inline text in a sequence of short labels, so the
 "Inline" exception of WCAG 2.2 SC 2.5.8 covers them as it covers a link in a paragraph. Padding each
 crumb to `min-h-6 min-w-6` would fight the compact, text-like presentation GOV.UK, MDN and shadcn
 share, for a guarantee the criterion does not ask for here. The focus ring's presence is not
@@ -154,7 +154,7 @@ fieldset to form-associated custom elements exists (`checkbox.a11y.test.ts` cove
 Custom Elements specification is uneven. The fieldset attribute stays as defence in depth, and the
 explicit per-item flag is what the tests can assert.
 
-Toggle-all leaves disabled items alone: disabled items are inert, not overridden, the same posture as
+Toggle-all leaves disabled items inert without overriding their state, the same posture as
 `radio-group.ts`'s arrow navigation.
 
 A constructor can be registered under only one tag per `CustomElementRegistry` (a second
@@ -224,7 +224,7 @@ explicitly columned item on the next open row, so several `<dd>`s for one `<dt>`
 column. `26rem` is `pagination.ts`'s threshold: both answer whether there is room for the wider
 layout, and one shared threshold keeps reflow consistent instead of adding a breakpoint per primitive.
 Both use it as the `@sb-sm:` variant, the `--container-sb-sm` token in `tokens.json`.
-The query is on a wrapper's `@container`, not the viewport, so a data list in a narrow sidebar
+The query measures a wrapper's `@container`, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
 narrow-container demo shows it, and `pnpm check:gallery` fails a page that scrolls horizontally at
@@ -278,11 +278,11 @@ split keeps out of the generic layer. The application resolves the string and pa
 
 `alertDialog()` does not force `dismissable: false`, unlike shadcn's AlertDialog:
 
-- The APG Alert and Message Dialogs pattern says when to use the role, not that Escape is
-  suppressed, and the underlying Dialog (Modal) pattern still lists Escape as closing it.
+- The APG Alert and Message Dialogs pattern says when to use the role without requiring Escape
+  suppression, and the underlying Dialog (Modal) pattern still lists Escape as closing it.
 - Suppressing Escape is the ingredient of a keyboard trap (WCAG 2.1.2). It is defensible only because
-  `OverlayElement` always renders an explicit close control, which makes it a legitimate option, not
-  a safe default.
+  `OverlayElement` always renders an explicit close control. That makes suppression a legitimate
+  option, but unsafe as a default.
 - A destructive confirmation usually should stay dismissable with Escape: Escape means "cancel",
   the safe outcome.
 
@@ -329,8 +329,8 @@ the running animation cannot be observed in tests; keeping the placement-and-dir
 pure, exported function lets `drawer.a11y.test.ts` prove the mirroring directly.
 
 There is one primitive with a `placement` axis rather than shadcn's Drawer and Sheet. shadcn ships two
-because they sit on two libraries with different gesture capabilities (Vaul and Radix Dialog), not
-because a bottom sheet and a side panel are different primitives: both are a modal surface anchored
+because they sit on two libraries with different gesture capabilities (Vaul and Radix Dialog).
+A bottom sheet and a side panel are both a modal surface anchored
 to an edge. One `OverlayElement` backs every modal shape here, so there is no such asymmetry, and the
 smaller API wins.
 
@@ -407,12 +407,12 @@ controlled idiom, and passed to `button()`'s `loading`.
 keep focus uses `aria-disabled`, while native `disabled` is for controls that leave the tab order and
 the accessibility tree. A user who tabbed to Retry and pressed it must not have focus thrown to
 `<body>`, and the busy state must stay announceable. `button()`'s `loading` blocks the `@click`
-binding itself, which is what prevents a duplicate activation, not a `disabled` race or a debounce.
+binding itself, preventing duplicate activation without a `disabled` race or a debounce.
 
 Entering `pending` adds only an `aria-hidden` spinner and keeps the label text node in the DOM (at
 `opacity-0`, from `button()`'s no-layout-shift design). A live region's `aria-relevant` defaults to
 `"additions text"`, so attribute changes and an `aria-hidden` addition do not re-trigger the
-`role="alert"` announcement: the message is spoken once, not on every retry. Changing the label to
+`role="alert"` announcement: the message is spoken once and retries leave it silent. Changing the label to
 "Retrying…" would be a text change inside the alert and would re-announce the whole region, which is
 why the label must stay constant.
 
@@ -435,7 +435,7 @@ and the boxes are a presentational readout drawn under it.
 
 The real input cannot be `opacity-0`: opacity hides everything an element paints, including its own
 focus ring, and a rendered focus-indicator check reads the indicator on the element
-that holds focus, not a sibling (no automated check in this repository does so). The same SC 2.4.7
+that holds focus; a sibling's indicator does not count (no automated check in this repository does so). The same SC 2.4.7
 argument is why `input.ts`'s
 `inputGroupWrapperBase` keeps its ring on the `<input>`: a `focus-within:` ring on another element
 measures as no indicator on the focused control. So the input's own paint is made transparent piece
@@ -478,7 +478,7 @@ can sit in a separate surface or be the outermost node and add its own padding o
 through `class`. A primitive owning both the surface and the row shape would force every consumer into
 one shape.
 
-The root is a `<div>`, not an `<li>`, so it adds no list semantics to a parent that is not a list. A
+The root is a `<div>`, so it adds no list semantics to a parent that is not a list. A
 caller that builds a list supplies the `<li>`, the same "caller supplies the outer element" contract
 `card()` has. Item renders no heading because it repeats per row, where a fixed level is likely to
 clash with the page outline; see the README's
@@ -501,7 +501,7 @@ menu (a dropdown button, a right-click target area, a menubar and its items) and
 each for the popup, the item, the separator and the group label. Three modules would have repeated
 the popup and item strings three times and let them drift apart.
 
-The parts are consumer-authored nodes, not custom elements, so the hooks are attributes (ADR-0008):
+Consumers author the parts as ordinary nodes, so the hooks are attributes (ADR-0008):
 `aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
 roving item, and `aria-haspopup="menu"`, which the menubar writes only on an item that owns a
 submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
@@ -561,7 +561,7 @@ page" or "Page 3", never urgency. Every label is overridable because this is a f
 package.
 
 At a 320px viewport a page range plus Previous and Next would overflow (SC 1.4.10). Primitives use
-container queries, not viewport media queries (`design_system_authoring.md` §2.4), so pagination
+container queries (`design_system_authoring.md` §2.4), so pagination
 behaves the same in a narrow sidebar as in a narrow viewport. The `<nav>` is `flex w-full`, so its
 width is the space the caller gives it, and `@container` makes it the query container. Both the
 numbered range and a compact "Page N of M" item are always rendered, and container-query variants
@@ -680,8 +680,8 @@ The palette is the one a tab strip usually has, not `radio-card.ts`'s: a segment
 track with a raised active pill, while a radio card is a full-bleed outlined card. `tabs.ts` supplies no
 palette, because it renders no classes of its own. The `--surface-muted` track with a `--surface` pill is covered by the axe run of the
 `segmented-control` gallery section in `pnpm check:gallery`, in all eight themes, while an
-accent-soft pill on the muted track is unverified. Contrast is checked by that rendered run, not by
-unit tests.
+accent-soft pill on the muted track is unverified. That rendered run checks contrast; unit tests
+do not cover it.
 
 Under forced colors the background swap disappears. `state-on:font-semibold` applies unconditionally,
 since it also helps low-vision users who keep their own colours (as `radio-card.ts`'s
@@ -809,7 +809,7 @@ The switch is a custom element because it holds state and takes part in native f
 a checkbox (D2). It is a simple configuration primitive with one boolean and no compound parts, so it
 exposes no sub-part selectors.
 
-The OFF track is filled with `border-control` and bordered in it, not with `surface-muted`. `surface-muted`
+The OFF track uses `border-control` for its fill and border. The earlier `surface-muted` fill
 was 1.04:1 to 1.15:1 against the page, so the control's boundary failed SC 1.4.11; `border-control` is
 3.2:1 to 9.7:1 against `app-bg` and `surface` in the light, dark, high-contrast and dark-high-contrast
 themes (`tokens.test.ts` holds the 3:1 floor), and the surface-coloured thumb reaches the same ratio
@@ -819,8 +819,8 @@ borders, so the states name system colors: ON is `Highlight` with a `HighlightTe
 does the same: a `Highlight` fill on a `Canvas` track with a `CanvasText` outline (an outline, because a
 border would take 2px from the 4px `sm` track).
 
-The control is a native `<button>`, not a `tabindex` `div` as in `slider.ts` (whose drag and
-arrow-key model has no native analogue). A button gets `:focus-visible` and pointer activation for
+The control is a native `<button>`. `slider.ts` uses a `tabindex` `div` because its drag and
+arrow-key model has no native analogue. A button gets `:focus-visible` and pointer activation for
 free, and the HTML activation behaviour already turns Enter (keydown) and Space (keyup) into one
 `click`. The explicit `@keydown` handler exists for two reasons: jsdom does not synthesize the native
 click for script-dispatched key events, so relying on it would be untestable; and calling

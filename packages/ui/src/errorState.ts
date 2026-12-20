@@ -19,7 +19,7 @@ import { html, nothing, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 import { button } from './button.js';
 
-/** Layout of `errorState()`: an inline banner or a full page. A `layout` axis, not a `variant`:
+/** Layout of `errorState()`: an inline banner or a full page. The `layout` axis selects arrangement;
  * `variant` is the naming spine's visual weight (`primary`/`outline`/`ghost`/`subtle`). */
 export type ErrorStateLayout = 'banner' | 'page';
 
@@ -63,8 +63,8 @@ export interface ErrorStateOptions {
   /**
    * An optional secondary action, e.g. alternative navigation ("Go back"). Capped at exactly one by
    * being its own named field rather than an array: the hierarchy (rendered `variant: 'outline'`,
-   * lower visual weight than `action`) and the max count (one) are both structural, not a call-site
-   * convention. Rendered after `action` in DOM/keyboard order.
+   * lower visual weight than `action`) and the max count (one) are both enforced by the structure
+   * without relying on a call-site convention. Rendered after `action` in DOM/keyboard order.
    */
   readonly secondaryAction?: ErrorStateAction;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */

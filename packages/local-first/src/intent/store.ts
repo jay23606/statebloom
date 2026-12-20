@@ -162,7 +162,7 @@ export function intentFromRow<V extends object>(raw: Record<string, unknown>): I
  * IntentConflict. `change`/`expected_revision`/`entity_id` come off the intent row
  * itself; the authoritative `{ revision, value }` comes from `conflict_snapshot`, which is our own
  * opaque write (like `change`). Zod validates the row's outer shape but does not re-validate the
- * snapshot's inner shape, so a malformed snapshot is trusted as-is, not re-checked. Shared by
+ * snapshot's inner shape, so a malformed snapshot is trusted without further checks. Shared by
  * `loadConflicts` below.
  */
 export function conflictFromRow<V extends object>(raw: Record<string, unknown>): IntentConflict<V> {
@@ -202,8 +202,8 @@ export function rejectFromRow<V extends object>(raw: Record<string, unknown>): I
  * before the create it depends on, and `awaitsInsert`, the stranded-write rule and flush submit
  * order (all of which read position in the log) would send the edit first. `ts` is a millisecond
  * clock reading, so a create and its edit can tie; the tiebreak keeps the create first. No sequence
- * column exists, so two same-`ts` non-create rows are ordered by `id`: deterministic, not emit
- * order. `createIntent` keeps `ts` strictly increasing per log, so rows it writes never tie and
+ * column exists, so two same-`ts` non-create rows are ordered deterministically by `id` without
+ * preserving emit order. `createIntent` keeps `ts` strictly increasing per log, so rows it writes never tie and
  * replay in emit order; the tiebreaks cover rows persisted with tied timestamps. The SQL overlay
  * (`entity-overlay.ts`) folds in this same order.
  */

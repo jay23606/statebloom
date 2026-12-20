@@ -58,7 +58,8 @@ Published `.d.ts`-only size figures are recorded when the package is first publi
 
 ## Maturity
 
-Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Pre-publish. Version `0.1.0` and `private: true`; it is not published to any npm registry under any
+name.
 The host app is the only consumer. The interfaces are exercised by `boundary.test.ts` (an
 in-memory `ProjectionSource` implementation proving the contract is drivable with zero engine
 coupling) and by concrete projections in `@statebloom/local-first`/the host app, but there is no external adopter

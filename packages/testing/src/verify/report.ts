@@ -258,7 +258,7 @@ function firstLine(text: string): string {
 }
 
 /** Console output while the app starts: a coded diagnostic (`[SB203] ...`) or a `console.error`
- * fails; any other warning is a note. Repeats of one message are counted, not listed. */
+ * fails; any other warning is a note. Repeated messages share one listing with a count. */
 export function consoleFindings(
   entries: readonly ConsoleEntry[],
   lookup: HelpLookup

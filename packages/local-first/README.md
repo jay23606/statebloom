@@ -7,7 +7,7 @@ handle, projection registry, optimism-as-join intent machine, write-path coordin
 loader, and sync. It contains no app-specific code, so another app can build the same
 optimistic, local-first write path on it without forking any of it.
 
-The host app is the kernel's **first consumer, not its only intended one** — see
+The host app is the kernel's **first consumer**, and not the only intended one; see
 [`examples/reference-consumer`](../../examples/reference-consumer) for a second, structurally
 unrelated app ("Marks", a bookmark manager) built on this package alone.
 
@@ -140,7 +140,8 @@ sent to the other tabs and post requests, evictions included, as if it were one 
 The runtime parses each message it receives against the protocol schemas (`channelMessageSchema`
 in `multitab/protocol.ts`) and drops one that does not match with a `[multitab]` console warning,
 so a malformed message never reaches the leader or a follower. That protects against malformed
-messages, not against a hostile script on the same origin, which can post well-formed ones. Treat
+messages. It does not protect against a hostile script on the same origin, which can post
+well-formed ones. Treat
 every script the origin serves as able to read and change the local store.
 
 ## Users and sign-out
@@ -350,7 +351,7 @@ docs site as [Sync and conflict policy](https://docs.statebloom.dev/local-first-
 - Without that proof (an adapter with `readRevision` only, or `readAck` returning
   `rebaseSiblings: false`), the queued write keeps its own `expectedRevision`. Once the earlier
   write has advanced the row, the server answers it with a conflict that carries the row, the
-  earlier write included; the write is rejected, not retried, and the application resolves it like
+  earlier write included. The write is rejected and never retried, and the application resolves it like
   any conflict (`intent/bindings.test.ts`, "without a proven ack, is sent at its own revision and
   surfaces a resolvable conflict, once"). Supply `readAck` when the server can report the revision
   a write produced, also when it answers a replayed `intent_id`.
@@ -567,7 +568,7 @@ and `retrying` (`listRetrying()`). The coordinator's `subscribeSyncState(listene
 listener with the new state after each change, once per turn of the event loop, and not again for
 an equal state.
 
-On the worker tier the page holds the store handle, not the coordinator. The handle's
+On the worker tier the page holds the store handle and never the coordinator. The handle's
 `subscribeSyncState(listener)` delivers the same state: once the store core answers, then after
 each change, including the changes of a flush nobody asked for (the coordinator's own delayed
 retry). A listener added while another is subscribed receives the latest state at once, and the
@@ -609,7 +610,7 @@ feed.close();
 ### Open limitations
 
 - No automatic merge of concurrent edits; every stale write is surfaced to the application.
-- Conflicts are per row, not per field.
+- Conflicts are per row; there is no per-field conflict.
 - Schema changes discard and re-sync the local database. A client that is offline when its schema
   changes has nothing to read until it syncs again.
 - The package does not detect connectivity. Without `bootCoordinator`'s `schema` option the

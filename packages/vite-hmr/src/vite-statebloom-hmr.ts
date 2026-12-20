@@ -84,7 +84,7 @@ export function injectDefineViewHmr(code: string, id: string): string | null {
  *
  * On dev-server startup, `configResolved` resolves the consuming project's actually-installed
  * `@statebloom/view` and throws an actionable diagnostic if it is missing or version-incompatible
- * — before any module transform runs, not at the first hot edit.
+ * before any module transform runs, so detection does not wait for the first hot edit.
  */
 export function statebloomDefineViewHmr(): Plugin {
   return {

@@ -3,7 +3,8 @@
 //
 // What is measured, per file:
 //   - em-dash density: em-dashes per 1,000 words of prose (code, tags and front matter are masked);
-//   - pattern hits: a few constructions that read as boilerplate (`PATTERNS` below).
+//   - pattern hits: a few constructions that read as boilerplate (`PATTERNS` below), among them the
+//     rhetorical contrast "X, not Y" (rule `x-not-y`).
 //
 // How it is judged (the full rule is in the project's code-quality standards):
 //   - a file listed in the baseline may not get worse than its recorded ceiling;
@@ -35,9 +36,32 @@ const DENSITY_DECIMALS = 2;
 
 const EM_DASH = /—|&mdash;|&#8212;|&#x2014;/g;
 
+// A contrast whose "not" side is code names an identifier ("`dblclick`, not `onDoubleClick`"): the
+// contrast is the information, so the rule leaves it alone. `index` is the offset just after "not";
+// the match does not run on into the next words because `prose` has code spans blanked, so the side
+// is read from `text`, the file as written (offsets agree).
+const CODE_SIDE = /\s+(?:`|<code\b)/iy;
+const notSideIsCode = (text, index) => {
+  CODE_SIDE.lastIndex = index;
+  return CODE_SIDE.test(text);
+};
+
+// ADRs record a decision at a date and are not reworded.
+const isAdr = (path) => path.startsWith('adrs/');
+
 // Constructions that read as boilerplate. Matched over prose with line breaks kept as whitespace, so
-// a sentence wrapped across lines still matches; the reported line is the match's first line.
+// a sentence wrapped across lines still matches; the reported line is the match's first line. A rule
+// may carry `accept(match, text, path)`, which drops a match when it returns false.
 export const PATTERNS = [
+  {
+    rule: 'x-not-y',
+    // The match is a few characters; the report shows the whole line.
+    showLine: true,
+    // "Islands, not server rendering", "a suite — not a claim". "not just/only ..." belongs to
+    // `not-x-but-y`.
+    re: /(?:,|—|&mdash;|&#8212;|&#x2014;)\s*not(?=\s)(?!\s+(?:just|only|merely|simply)\b)/giu,
+    accept: (m, text, path) => !isAdr(path) && !notSideIsCode(text, m.index + m[0].length),
+  },
   {
     rule: 'n-things-and-the-one',
     // "Three tests, and the third ...", "five pieces, and the one that ..."
@@ -97,9 +121,27 @@ function maskCodeBlocks(text) {
   return out;
 }
 
+// The doc comments (`/** ... */`) of a TypeScript source, with the comment markers blanked and
+// everything else blanked too: what a reader sees on an API page or in an editor hover. Line
+// structure is kept.
+function docCommentsOf(text) {
+  let out = '';
+  let end = 0;
+  for (const m of text.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
+    out += blank(text.slice(end, m.index));
+    out += m[0]
+      .replace(/^\/\*\*/, '   ')
+      .replace(/\*\/$/, '  ')
+      .replace(/^([ \t]*)\*(?!\/)/gm, '$1 ');
+    end = m.index + m[0].length;
+  }
+  return out + blank(text.slice(end));
+}
+
 // The prose of `text`: code, markup, front matter and comments are blanked, line structure is kept.
+// A TypeScript source has only its doc comments left.
 export function proseOf(path, text) {
-  let out = text;
+  let out = path.endsWith('.ts') ? docCommentsOf(text) : text;
   // Front matter: Markdown `---` block, Astro component script fence `---`.
   out = out.replace(/^---\n[\s\S]*?\n---(?=\n|$)/, blank);
   if (path.endsWith('.astro')) {
@@ -154,15 +196,26 @@ const ceilDensity = (d) => {
   return Math.ceil(d * f - 1e-9) / f;
 };
 
-// Measure one file. `dashLines` lists the line of every em-dash, `hits` every pattern match.
-export function measure(path, text) {
+// Measure one file. `dashLines` lists the line of every em-dash, `hits` every pattern match. With
+// `rules`, only the patterns of those rules are matched and em-dashes are not counted.
+export function measure(path, text, rules) {
   const prose = proseOf(path, text);
   const dashLines = [];
-  for (const m of prose.matchAll(EM_DASH)) dashLines.push(lineOf(prose, m.index));
+  if (rules === undefined) {
+    for (const m of prose.matchAll(EM_DASH)) dashLines.push(lineOf(prose, m.index));
+  }
   const hits = [];
-  for (const { rule, re } of PATTERNS) {
+  const sourceLines = text.split('\n');
+  for (const { rule, re, accept, showLine } of PATTERNS) {
+    if (rules !== undefined && !rules.includes(rule)) continue;
     for (const m of prose.matchAll(re)) {
-      hits.push({ rule, line: lineOf(prose, m.index), text: m[0].replaceAll(/\s+/g, ' ') });
+      if (accept !== undefined && !accept(m, text, path)) continue;
+      const line = lineOf(prose, m.index);
+      hits.push({
+        rule,
+        line,
+        text: showLine ? sourceLines[line - 1].trim() : m[0].replaceAll(/\s+/g, ' '),
+      });
     }
   }
   hits.sort((a, b) => a.line - b.line);
@@ -254,6 +307,72 @@ export function corpusOf(root) {
   return new Map([...files].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+// --- contrast-only corpus --------------------------------------------------------------------------
+
+const SITE_PROSE_MODULES = ['glossary.mjs', 'how-do-i.mjs', 'intro.mjs', 'agent-prompt.mjs'];
+
+const listDir = (dir) => (existsSync(dir) ? readdirSync(dir).toSorted() : []);
+
+// The TypeScript sources under `dir` whose doc comments are published, as paths relative to `dir`:
+// not tests, not declaration files, not fixtures.
+function sourcesOf(dir) {
+  const found = [];
+  const walk = (rel) => {
+    for (const entry of readdirSync(join(dir, rel), { withFileTypes: true }).toSorted((a, b) =>
+      a.name < b.name ? -1 : 1
+    )) {
+      const next = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith('__')) walk(next);
+      } else if (/\.ts$/.test(entry.name) && !/\.(?:test|spec|d)\.ts$/.test(entry.name)) {
+        found.push(next);
+      }
+    }
+  };
+  if (existsSync(dir)) walk('');
+  return found;
+}
+
+// What a package user or a docs reader sees outside `corpusOf`: the agent guide and skills the
+// packages ship, the scaffold's own pages, llms.txt, the site modules whose strings are published
+// text (the glossary, the How-do-I rows, the intro sentence, the agent starter prompt) and the doc
+// comments of the package sources (API pages and editor hovers). Only the `x-not-y` rule is applied
+// to these (`CONTRAST_RULES`); em-dash density and the other patterns are not measured for them.
+export const CONTRAST_RULES = ['x-not-y'];
+
+export function contrastCorpusOf(root) {
+  const files = new Map();
+  const add = (key, abs) => {
+    if (existsSync(abs)) files.set(key, abs);
+  };
+  const packagesDir = join(root, 'packages');
+  for (const name of listDir(packagesDir)) {
+    const pkg = join(packagesDir, name);
+    add(`packages/${name}/AGENT_GUIDE.md`, join(pkg, 'AGENT_GUIDE.md'));
+    for (const skillRoot of ['skills', 'template/.agents/skills']) {
+      for (const skill of listDir(join(pkg, skillRoot))) {
+        add(
+          `packages/${name}/${skillRoot}/${skill}/SKILL.md`,
+          join(pkg, skillRoot, skill, 'SKILL.md')
+        );
+      }
+    }
+    if (name === 'create-statebloom') {
+      for (const file of ['README.md', 'AGENTS.md']) {
+        add(`packages/${name}/template/${file}`, join(pkg, 'template', file));
+      }
+    }
+    for (const rel of sourcesOf(join(pkg, 'src'))) {
+      add(`packages/${name}/src/${rel}`, join(pkg, 'src', rel));
+    }
+  }
+  add('site/public/llms.txt', join(root, 'site/public/llms.txt'));
+  for (const name of SITE_PROSE_MODULES) {
+    add(`site/scripts/lib/${name}`, join(root, 'site/scripts/lib', name));
+  }
+  return new Map([...files].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /** @param {(abs: string, key: string) => string} [read] reads a corpus file, given its path and published key */
 export function measureCorpus(root, read = (abs, _key) => readFileSync(abs, 'utf8')) {
   return [...corpusOf(root)].map(([key, abs]) => measure(key, read(abs, key)));
@@ -264,7 +383,7 @@ export function measureCorpus(root, read = (abs, _key) => readFileSync(abs, 'utf
 export const ceilingOf = (m) => ({
   emDashes: m.emDashes,
   per1000: ceilDensity(m.per1000),
-  patterns: m.hits.length,
+  patterns: m.hits.filter((hit) => hit.rule !== 'x-not-y').length,
 });
 
 export const baselineFrom = (measurements) => ({
@@ -298,6 +417,16 @@ export function evaluate(measurements, baseline) {
   const seen = new Set();
   for (const m of measurements) {
     seen.add(m.path);
+    const contrasts = m.hits.filter((hit) => hit.rule === 'x-not-y');
+    if (contrasts.length > 0) {
+      violations.push({
+        path: m.path,
+        kind: 'pattern',
+        message: `${contrasts.length} x-not-y hit(s), ceiling 0`,
+        hits: contrasts,
+      });
+    }
+    const patterns = m.hits.length - contrasts.length;
     const ceiling = baseline.files[m.path];
     if (ceiling === undefined) {
       if (m.per1000 > NEW_FILE_MAX_PER_1000 + 1e-9) {
@@ -308,30 +437,23 @@ export function evaluate(measurements, baseline) {
           lines: m.dashLines,
         });
       }
-      if (m.hits.length > 0) {
+    } else {
+      if (m.emDashes > ceiling.emDashes && m.per1000 > ceiling.per1000 + 1e-9) {
         violations.push({
           path: m.path,
-          kind: 'pattern',
-          message: `new file: ${m.hits.length} pattern hit(s), the limit is 0`,
-          hits: m.hits,
+          kind: 'em-dash-density',
+          message: `${describeDensity(m)}, ceiling ${ceiling.emDashes} em-dashes at ${ceiling.per1000.toFixed(2)} per 1,000 words`,
+          lines: m.dashLines,
         });
       }
-      continue;
     }
-    if (m.emDashes > ceiling.emDashes && m.per1000 > ceiling.per1000 + 1e-9) {
-      violations.push({
-        path: m.path,
-        kind: 'em-dash-density',
-        message: `${describeDensity(m)}, ceiling ${ceiling.emDashes} em-dashes at ${ceiling.per1000.toFixed(2)} per 1,000 words`,
-        lines: m.dashLines,
-      });
-    }
-    if (m.hits.length > ceiling.patterns) {
+    const limit = ceiling?.patterns ?? 0;
+    if (patterns > limit) {
       violations.push({
         path: m.path,
         kind: 'pattern',
-        message: `${m.hits.length} pattern hit(s), ceiling ${ceiling.patterns}`,
-        hits: m.hits,
+        message: `${patterns} pattern hit(s), ceiling ${limit}`,
+        hits: m.hits.filter((hit) => hit.rule !== 'x-not-y'),
       });
     }
   }

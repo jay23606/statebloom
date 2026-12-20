@@ -169,7 +169,7 @@ function requestParams(req: StoreRequest): Record<string, number> {
  * span ends when the request settles. A core must call `begin` for every request it runs; a request
  * it never begins has no span.
  *
- * The requests waiting (given to `handle`, not yet begun) are the `worker`/`queued` gauge
+ * The requests waiting (given to `handle` and awaiting `begin`) are the `worker`/`queued` gauge
  * (`recordGauge`), sampled when the count changes. A request the core begins inside the `handle`
  * call that gave it, as an idle core does, never shows as waiting.
  *

@@ -11,7 +11,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h1>Coming from Angular</h1>
 
   <p>
-    This is a short translation, not a second tutorial: it maps Angular's current, signals-based
+    This short translation maps Angular's current, signals-based
     APIs onto StateBloom's concepts, each linked back to <a href="/concepts/">StateBloom Concepts</a>, the
     canonical, framework-neutral source of truth. StateBloom is not an Angular dialect; where the
     idioms genuinely diverge (and Angular carries a lot that has no StateBloom equivalent at all: DI,
@@ -77,7 +77,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
         <tr>
           <td>Dependency Injection (<code>inject()</code>, providers, tokens)</td>
           <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
-          <td>The closest conceptual sibling, not an equivalent: Angular's injector is a
+          <td>The concepts differ in scope: Angular's injector is a
             whole hierarchical DI system resolved at compile/bootstrap time; StateBloom's context is a
             single DOM-tree-scoped request/response event with no injector, no providers array, no
             multi-token resolution.</td>
@@ -175,7 +175,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Verified interoperability</h2>
 
   <p>
-    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    One shared conformance specification runs eighteen cases against
     eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
     StateBloom element: a host rerender that must not reset the element's own state, a keyed
     replacement that is replacement rather than state loss, one-time content projection with node
@@ -204,7 +204,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </div>
 
   <p>
-    <strong>Add <code>CUSTOM_ELEMENTS_SCHEMA</code>; it is your obligation, not StateBloom's.</strong>
+    <strong>Your application must add <code>CUSTOM_ELEMENTS_SCHEMA</code>.</strong>
     Every component whose template uses a StateBloom tag needs
     <code>schemas: [CUSTOM_ELEMENTS_SCHEMA]</code>. Without it, Angular reports a tag that is not yet
     defined as an unknown element (NG0304) and each property binding on it as unknown (NG0303).
@@ -234,8 +234,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p>
-    <strong>Intentional limits, all asserted rather than assumed.</strong> Angular binds properties,
-    not attributes, so before the element's tag is defined a rich object becomes an own property
+    <strong>Limits covered by assertions.</strong> Angular uses property bindings,
+    so before the element's tag is defined a rich object becomes an own property
     StateBloom replays on upgrade instead of being stringified. An <code>@if</code> that hides the
     element and shows it again <em>re-creates</em> it with fresh state. Angular has no keyed block; a
     one-item <code>@for</code> tracked by your key gives you replacement on a key change; track a

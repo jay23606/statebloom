@@ -22,7 +22,7 @@ export class MountHostFlushLoopError extends Error {
  * `MountHostFlushLoopError`, whose name would misattribute the source to a `MountHost`: a
  * `defineView` element and a `MountHost` are two separate `ReactiveControllerHost` implementations,
  * and a loop-guard error must name the host that looped so the diagnostic points at the right code.
- * Like its `MountHost` sibling this is a hard error, not a dev warning: there is no defined
+ * Like its `MountHost` sibling this is a hard error and never a dev warning: there is no defined
  * recovery from a synchronous drain that never stops. */
 export class DefineViewFlushLoopError extends Error {
   constructor(message: string) {

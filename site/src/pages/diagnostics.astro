@@ -202,7 +202,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>--no</code> makes <code>npx</code> run the command only from the project's own
     <code>node_modules</code>. Where <code>@statebloom/view</code> is not installed it stops instead
     of looking the name up on the registry: <code>statebloom-help</code> is a command inside
-    <code>@statebloom/view</code>, not a package of its own.
+    <code>@statebloom/view</code>. It has no separate package.
   </p>
 
   <h2 id="registration-and-hosts">Registration and hosts</h2>
@@ -348,7 +348,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     <code>host.disconnect()</code> from the mount and its disposer. A host built with an empty
     callback inside the mount function, <code>new MountHost(() => {'{}'})</code>, silences the rule
     without composing anything: a no-op host is for an element class that needs a controller host
-    (see <a href="/content-projection/">content projection</a>), not for the mount function.
+    (see <a href="/content-projection/">content projection</a>). The mount function needs a working callback.
   </p>
 
   <h2 id="signals-and-templates">Signals and templates</h2>
@@ -359,7 +359,7 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     A StateBloom signal is a callable reactive cell: <code>count()</code> reads its value (and
     subscribes when read inside an <a href="/glossary/#effect">effect</a> or <a href="/glossary/#computed">computed</a>), and <code>count.set(v)</code> writes it. If
     you are used to React, Vue or Svelte, you may write <code>{'${count}'}</code> in an
-    <code>html</code> template. That inserts the signal function, not its value, and TypeScript does not
+    <code>html</code> template. That inserts the signal function without reading its value, and TypeScript does not
     report it, because a template interpolation accepts almost any type.
   </p>
   <CodeBlock lang="ts" code={bareSignal} />
