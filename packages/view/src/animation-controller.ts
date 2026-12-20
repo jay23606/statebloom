@@ -122,8 +122,9 @@ export const DEFAULT_SPRING_BOUNCE = 0.2;
  * The Motion One functions the controller depends on, behind an interface so tests inject a
  * deterministic fake (jsdom implements no WAAPI, so the real `animate()` cannot run and the
  * real `press`/`hover` cannot be exercised). Production always uses the real functions (the
- * module-level {@link defaultAnimationEngine}); this is a test seam, not a public strategy option,
- * because the single-import-site rule keeps Motion One an implementation detail of this file.
+ * module-level {@link defaultAnimationEngine}); this is a test seam and never a public strategy
+ * option, because the single-import-site rule keeps Motion One an implementation detail of this
+ * file.
  */
 export interface AnimationEngine {
   animate(
@@ -253,7 +254,7 @@ export class AnimationController implements ReactiveController {
    * Bind a press gesture. Motion One's `press` filters secondary/multitouch pointers and is
    * keyboard-accessible (Enter). Returns a cleanup that removes this one binding (idempotent); the
    * binding is also removed on `stop()`/`hostDisconnected`. Not gated by reduced motion: a gesture
-   * is an input binding, not an animation.
+   * is an input binding.
    */
   press(el: Element, onPressStart: OnPressStartEvent): () => void {
     return this.#bindGesture((engine) => engine.press(el, onPressStart));

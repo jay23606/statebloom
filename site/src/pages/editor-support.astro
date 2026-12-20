@@ -90,13 +90,13 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p>
-    This is a property of the format, not a gap in the manifest file: nothing CEM can express would
+    The format cannot represent this: nothing CEM can express would
     describe a function call. You get those primitives' options from their TypeScript types, which
     your editor already resolves from the package's own declarations, including their
     <code>variant</code>/<code>size</code>/<code>tone</code> axes.
   </p>
 
-  <h2>A recorded tag is the default, not a guarantee</h2>
+  <h2 id="a-recorded-tag-is-the-default-not-a-guarantee">Recorded tags can be overridden</h2>
 
   <p>
     Every registration factory in these packages takes its tag — or, for the compound families, a tag
@@ -177,7 +177,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
       <strong>VS Code:</strong> accept the prompt to use the workspace TypeScript version (or run
       <em>TypeScript: Select TypeScript Version</em> → <em>Use Workspace Version</em>). The scaffold's
       <code>.vscode/settings.json</code> points VS Code at <code>node_modules/typescript</code>; the
-      plugin loads into that TypeScript server only, not the one VS Code bundles.
+      plugin loads only into the workspace TypeScript server. VS Code's bundled server will not load it.
     </li>
     <li>
       <strong>Other editors:</strong> any editor running the project's own TypeScript server loads the
@@ -186,7 +186,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </ul>
 
   <p>
-    <strong>The scaffold uses TypeScript 6, not 7.</strong> The TypeScript 7 package has no classic
+    <strong>The scaffold requires TypeScript 6.</strong> The TypeScript 7 package has no classic
     compiler API and ships no <code>tsserver</code>, and both tools need them: the CLI loads
     <code>typescript</code> when it starts, and the plugin runs inside the TypeScript server. The
     scaffold moves to 7 once both tools support it.
@@ -230,8 +230,8 @@ declare global {
   <p>
     The element's members come from the definition, so there is no second copy of them to keep in
     step. Elements you register from <code>@statebloom/view</code> or <code>@statebloom/ui</code>
-    need a declaration too: their factories take the tag as an argument (see "A recorded tag is the
-    default, not a guarantee" above), so only your code knows which tags exist. Declare the ones you
+    need a declaration too: their factories take the tag as an argument (see "Recorded tags can be
+    overridden" above), so only your code knows which tags exist. Declare the ones you
     register.
   </p>
 

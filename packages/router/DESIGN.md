@@ -16,7 +16,7 @@ URL change. Without this module, focus stays on the link the user activated (oft
 view has removed), the route change is never announced, and `document.title` reads the same for
 every route, so history entries, tab titles and bookmarks cannot be told apart.
 
-The module is a plain factory the host calls, not a navigator subscriber. The package prescribes no
+The module is a plain factory the host calls. It does not subscribe to the navigator. The package prescribes no
 composition policy, and wiring `navigator.subscribe()` inside it would be such a policy, and a
 hidden one: it would decide when in the host's navigation pipeline the DOM effects fire, which is
 the one thing the host has to control, because the new view has to be mounted first. An explicit

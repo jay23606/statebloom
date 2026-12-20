@@ -24,7 +24,7 @@ import { setMountHostProfilerHook, type ReactiveController } from './reactive-co
 
 /** One host's aggregated render metrics. `frame time` here is the per-flush update duration — the
  *  wall-clock span from `hostUpdate` (before the render callback) to `hostUpdated` (after it) for a
- *  single {@link MountHost} flush, not a browser paint/compositor frame. */
+ *  single {@link MountHost} flush (no browser paint/compositor frame is involved). */
 export interface RenderStat {
   /** The mean flush update duration over `count` flushes, in milliseconds. */
   readonly avgMs: number;
@@ -93,7 +93,7 @@ export function recordRender(name: string, durationMs: number): void {
 }
 
 /** Notifies listeners once per microtask turn, however many renders were recorded in it, so a burst
- *  of renders (mounting N views) allocates one snapshot and drives one HUD render, not N. */
+ *  of renders (mounting N views) allocates one snapshot and drives one HUD render. */
 function scheduleNotify(): void {
   if (notifyQueued || listeners.size === 0) return;
   notifyQueued = true;
@@ -204,8 +204,9 @@ export type MountHostProfilerFactory = (host: NamedHost) => ReactiveController |
  *    return `null` to skip a host).
  *  - `installMountHostProfiler(false)` — uninstall; hosts built afterward attach nothing.
  *
- * Because `MountHost` reads the hook this sets rather than importing this module, not calling this
- * function (the production path) leaves the whole profiler subtree tree-shakeable.
+ * Because `MountHost` reads the hook this sets rather than importing this module, a build that
+ * never calls this function (the production path) leaves the whole profiler subtree
+ * tree-shakeable.
  */
 export function installMountHostProfiler(install: boolean | MountHostProfilerFactory = true): void {
   if (install === false) {

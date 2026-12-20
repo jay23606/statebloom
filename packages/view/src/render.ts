@@ -101,7 +101,7 @@ interface EventListenerObjectLike {
  *
  *   - `hostWrappers` is a `WeakMap` over the render `host` option, which is often a pooled or
  *     transient element (a list-row template, a repeatedly-opened overlay/form, a virtual-list cell),
- *     not a singleton that outlives the app. A plain `Map` would retain every host that ever
+ *     and so is not a singleton that outlives the app. A plain `Map` would retain every host that ever
  *     rendered a handler, plus the wrapper's own closure over that host, for as long as the handler
  *     function lives, i.e. forever for a stable module-level/prototype handler. In a long-session
  *     local-first app, creating and destroying such an element type N times would leak N detached
@@ -271,7 +271,7 @@ function wrapTemplateResult(result: TemplateResultLike, host: unknown): Template
  * handler is invoked as written, wrapped in `batch()`, so two `signal.set()` calls inside one
  * `@click` handler flush their dependent effects once instead of twice.
  *
- * `batch()` only defers *effect* runs, not value visibility: a read after a write inside the same
+ * `batch()` defers only *effect* runs and leaves value visibility alone: a read after a write inside the same
  * handler still observes the just-written value. Handler-internal semantics are unchanged; only the
  * number of times downstream effects re-run afterward differs.
  *

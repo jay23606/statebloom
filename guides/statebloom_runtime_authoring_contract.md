@@ -102,8 +102,7 @@ Tracing this through the two clocks:
 
 1. The `@click` handler runs. `packages/view/src/render.ts` wraps every `@event=`-bound plain
    function so the entire handler body executes inside `batch()`. If the handler makes several
-   `.set()` calls, their dependent effects flush only **once**, at the end of the handler, not once
-   per write. (With the single `count.set()` call here, batching changes nothing observable; it
+   `.set()` calls, their dependent effects flush only **once**, at the end of the handler. (With the single `count.set()` call here, batching changes nothing observable; it
    matters as soon as a handler writes more than one signal.)
 2. `count.set(count() + 1)` colors `count`'s observers `DIRTY`. The `effect(() => doubled.set(...))`
    above is one of them, so it is queued in `pending`.
@@ -138,15 +137,15 @@ returns. Neither clock introduces real wall-clock delay on its own. A **debounce
 kind: it holds a rapidly changing input value for a span of wall-clock time a human perceives before
 it is allowed to become a signal write at all. Once the delay elapses and the debounced call fires,
 Clocks A and B behave as described above; the debounce sits entirely _upstream_ of both, gating when
-the first signal write of the cascade happens, not how it propagates.
+the first signal write of the cascade happens and leaving its propagation untouched.
 
 `createDebouncedCallback` (`packages/view/src/debounce.ts`) is the shared primitive for this:
 a plain closure-based factory (the same shape as `createAbortHandle`) wrapping a callback so that
 a burst of `call()` invocations in quick succession collapses into exactly one `fn` call, `delayMs`
-after the _last_ call in the burst, with that call's argument. It is a **debounce, not a throttle**
-(a filter-as-you-type input should act once after a pause, not on a fixed cadence regardless of
-pauses), and it is **callback-shaped, not signal-shaped**: its call sites are callback props invoked
-from DOM event handlers (`onSearchChange`, `@input`), not signals read reactively, so a signal
+after the _last_ call in the burst, with that call's argument. It is a **debounce**
+(a filter-as-you-type input should act once after a pause, so a fixed-cadence throttle does not fit),
+and it is **callback-shaped**: its call sites are callback props invoked
+from DOM event handlers (`onSearchChange`, `@input`) and none is a signal read reactively, so a signal
 wrapper would add a read/subscribe step nothing uses.
 
 Because the held timer is a real `setTimeout`, it survives past a component's teardown unless
@@ -275,7 +274,7 @@ where the habitual spelling works, which is why it must not be generalised.
 
 ### Recipe
 
-Use `defineView`'s `events` declaration and `host.emit`, not raw `dispatchEvent`. The declaration
+Use `defineView`'s `events` declaration and `host.emit` to dispatch events and avoid raw `dispatchEvent`. The declaration
 is load-bearing rather than metadata: `emit` refuses a name the definition does not declare, so the
 manifest's `events[]` cannot drift from what the component dispatches, and the `.d.ts` generator
 recovers the detail type for the emitted declaration from the same source.
@@ -337,7 +336,7 @@ Two rules make the augmentation hold in practice:
   dispatches it (or any `HTMLElement`, since the map has no per-tag specialization in the DOM lib
   itself); augment `GlobalEventHandlersEventMap` only if the event is meant to be listened for on
   `document`/`window` as well as elements.
-- **Colocate the augmentation with the dispatching module**, not in a shared ambient-types file. The
+- **Colocate the augmentation with the dispatching module** and keep it out of a shared ambient-types file. The
   event name and its detail shape are that module's contract, and `declare global` merges correctly
   regardless of which file it lives in as long as it is included in the program.
 
@@ -347,7 +346,7 @@ kebab-cased HTML attributes and is limited to coercible primitives (`string | nu
 cannot carry a callback. `properties` is the rich, property-only channel (objects, arrays, callbacks,
 and `Renderable` content), never reflected as an attribute, never coerced, with updates deduped by
 `Object.is`. A callback-prop input on a `defineView` element is therefore always declared under
-`properties`, not `props`. The decision table for choosing between the two channels per input (and
+`properties` and never under `props`. The decision table for choosing between the two channels per input (and
 the reserved-name rule that makes a shadowing input name throw at definition time) is the authoring
 page's "Rich inputs" section (`site/src/pages/getting-started.astro#inputs`); this paragraph only
 states the callback-prop corollary.

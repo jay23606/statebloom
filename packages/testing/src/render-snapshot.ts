@@ -52,9 +52,9 @@ export interface RenderSnapshotDiffOptions {
 export interface RenderSnapshotView {
   /**
    * Diff the subtree's current serialization against the baseline, then advance the baseline to the
-   * current state — matching Bonsai's `Handle.show_diff`. This means `diff()` is a step, not an
-   * accumulator: `act(); view.diff();` twice in a row shows two independent one-step diffs, not the
-   * first diff repeated-and-grown. This is a surprising shape for a JS testing API (most "snapshot"
+   * current state — matching Bonsai's `Handle.show_diff`. Each `diff()` covers one step:
+   * `act(); view.diff();` twice in a row shows two independent one-step diffs without accumulating
+   * the first diff into the second. This is a surprising shape for a JS testing API (most "snapshot"
    * helpers compare against a single fixed baseline) — call it out at the call site if it is not
    * obvious from context.
    *
@@ -139,7 +139,7 @@ function normalizeWhitespace(text: string): string {
   return text.replaceAll(/\s+/g, ' ').trim();
 }
 
-/** Live form state lives in properties, not attributes: overlay `checked`/`selected`/`open`
+/** Properties hold live form state that attributes cannot reflect: overlay `checked`/`selected`/`open`
  * (boolean, rendered as presence) and `value` onto the attribute map so a user interaction is visible. */
 function liveStateOverrides(el: Element): Map<string, string | null> {
   const overrides = new Map<string, string | null>();
@@ -304,11 +304,11 @@ function formatDiff(ops: readonly DiffOp[], context: number): string {
 
 /**
  * Capture a render snapshot of `el` and its light-DOM subtree, eagerly, at call time — the returned
- * baseline is the subtree's state the moment `renderSnapshot()` runs, not whatever it becomes
- * later. Call it after mounting/connecting the element you want a baseline for: constructing it
+ * baseline fixes the subtree's state at the moment `renderSnapshot()` runs, before any later
+ * changes. Call it after mounting/connecting the element you want a baseline for: constructing it
  * against an unconnected or not-yet-rendered element captures an empty (or pre-render) baseline,
  * and the first `diff()` will then show the entire initial render as one large addition rather than
- * nothing — which is a caller ordering bug, not a bug in this helper. Capture is not lazy
+ * nothing because the caller captured the baseline too early. Capture is not lazy
  * (deferring the first read to the first `diff()` call) because that would make the moment a
  * baseline is fixed depend on when `diff()` happens to be called rather than on this call site,
  * which is a harder invariant to reason about than "capture happens here, on this line."

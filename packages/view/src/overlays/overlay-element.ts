@@ -153,7 +153,7 @@ export interface OverlayConfiguration {
    * element did not start (a `<form method="dialog">` submission, script calling `dialog.close()`).
    * Not called by {@link OverlayElement.dispose} or by removing the element while open.
    *
-   * Caller convention, not automatic. `finishClose` only closes the inner `<dialog>`; it never
+   * Caller convention (nothing does this automatically). `finishClose` only closes the inner `<dialog>`; it never
    * removes `this` (the overlay host element) from the DOM. Every caller must call the
    * open-function's returned handle's `destroy()` from inside this callback (e.g.
    * `onClose: () => { handle.destroy(); ... }`), or the `<sb-overlay>` element and its live

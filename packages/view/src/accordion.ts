@@ -574,8 +574,8 @@ function closestAccordionItem(el: HTMLElement): AccordionItemElement | null {
 /**
  * A single trigger. `role="button"` (see the module header's "Why not a literal <button> tag") +
  * `aria-expanded` + `aria-controls`, registers with the Root, and exposes the `:state(open)` +
- * `:state(disabled)` custom states. Click and Enter/Space (handled here on the trigger, not on the
- * Root, which owns only ArrowDown/Up/Home/End) toggle the enclosing item.
+ * `:state(disabled)` custom states. Click and Enter/Space (handled here on the trigger; the Root
+ * owns only ArrowDown/Up/Home/End) toggle the enclosing item.
  */
 export class AccordionTriggerElement extends AccordionPartElement {
   // The enclosing item, as a signal: it can arrive after this trigger joined (see
@@ -691,7 +691,7 @@ export class AccordionTriggerElement extends AccordionPartElement {
  * element defaults to `display: inline`, under which horizontal padding does not indent wrapped
  * lines, so the second line of a long panel would touch the container's left edge. This is the one
  * piece of layout the otherwise headless accordion ships, because it is a correctness default
- * (padding that only applies to the first line would trip up every consumer), not decoration. It is
+ * (padding that only applies to the first line would trip up every consumer). It is
  * set inline so a consumer needing a different display can override it with an inline style or
  * `!important`. While closed, `display: block` is also what lets the UA's `content-visibility:
  * hidden` (applied by `hidden="until-found"`) take effect: `content-visibility` computes to a no-op

@@ -62,8 +62,8 @@ const itemDescriptionClass = 'text-sm text-text-muted';
 
 /**
  * Compose the resolved class string for item's own root box (exported for callers and tests). This
- * is the container-establishing box only (`@container` plus the caller's override), not the row's
- * flex shape, which lives on a queryable descendant (see the file header).
+ * is the container-establishing box only (`@container` plus the caller's override). The row's
+ * flex shape lives on a separate queryable descendant (see the file header).
  */
 export function itemClass(options: ItemOptions): string {
   const { class: extra } = options;

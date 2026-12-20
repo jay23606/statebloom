@@ -41,7 +41,7 @@ import { ensureRenderHudStyles } from './styles.js';
  *    runtime in the last turn and in the worst turn (development builds only; a production build
  *    measures nothing and the HUD says so);
  *  - per `MountHost` (keyed by its name), the render count and the last/avg/max flush "frame time"
- *    (the per-flush `hostUpdate`→`hostUpdated` span, not a paint frame).
+ *    (the per-flush `hostUpdate`→`hostUpdated` span; paint frames are excluded).
  * The subscriptions and the input listeners run only while the HUD is open; closed, it holds
  * nothing. Input latency counts events after the HUD opened.
  *

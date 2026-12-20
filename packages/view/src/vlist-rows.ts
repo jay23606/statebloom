@@ -279,7 +279,7 @@ export function followViewport<Row>(s: VListState<Row>): void {
  * Assign the rows {@link computeRenderRange} picks from the data window to pooled hosts
  * (growing the pool as needed), hide the rest, and keep the shown hosts in rank order in the DOM.
  *
- * A host is bound to a rank (`rank % pool.length`), not to an offset in the window. A window that
+ * A host is bound to a rank (`rank % pool.length`) and never to an offset in the window. A window that
  * shifts by one row therefore moves one host to the rank that entered; every other host
  * keeps its rank and, when the source re-sends the same row object, its data, so its render effect
  * does not run. A range never holds more contiguous ranks than the pool has hosts, so no two of

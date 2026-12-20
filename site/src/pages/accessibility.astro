@@ -157,7 +157,7 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   <h2 id="live-regions">Announcements</h2>
 
   <p>
-    A screen reader reads where the user is, not everything that changes. To tell a screen reader
+    A screen reader reads where the user is; changes elsewhere can go unnoticed. To tell a screen reader
     user about something that happened elsewhere on the page, such as a save confirmation, call
     <code>announce(message)</code> from <code>@statebloom/view</code>. It keeps one polite and one
     assertive live region in the document, created before any text is written to them. Do not add

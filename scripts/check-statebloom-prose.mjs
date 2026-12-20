@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // scripts/check-statebloom-prose.mjs: fail when StateBloom's published prose (package READMEs, site
 // pages, guides, ADRs, the repository README and CONTRIBUTING) gets worse on the tells readers
-// associate with machine-written text: em-dash density and a few boilerplate constructions.
+// associate with machine-written text: em-dash density and a few boilerplate constructions, among
+// them the rhetorical contrast "X, not Y" (rule `x-not-y`; a contrast whose "not" side is code is
+// an identifier correction and passes, and ADRs are exempt). The agent guide, the skills, llms.txt,
+// the site's glossary modules and the doc comments of `packages/*/src` are checked for that one rule
+// only, at zero.
 //
 // It also fails when a shipped doc names a file or a `just` recipe the repository does not have
 // (scripts/lib/statebloom-doc-refs.mjs), against its own baseline of known misses, which only shrinks.
@@ -24,6 +28,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   baselineFrom,
+  CONTRAST_RULES,
+  contrastCorpusOf,
   corpusOf,
   evaluate,
   findingLines,
@@ -113,6 +119,15 @@ function main(argv) {
   if (corpus.size === 0) return usage(`no prose files found under ${root}`);
   const texts = new Map([...corpus].map(([key, abs]) => [key, readFileSync(abs, 'utf8')]));
   const measurements = [...texts].map(([key, text]) => measure(key, text));
+  // Doc comments, skills and the like: only the contrast rule applies, and they are not part of
+  // the references check.
+  const contrastTexts = new Map(
+    [...contrastCorpusOf(root)]
+      .filter(([key]) => !texts.has(key))
+      .map(([key, abs]) => [key, readFileSync(abs, 'utf8')])
+  );
+  for (const [key, text] of contrastTexts) measurements.push(measure(key, text, CONTRAST_RULES));
+  const sources = new Map([...texts, ...contrastTexts]);
 
   let baseline;
   if (existsSync(baselinePath)) {
@@ -153,7 +168,7 @@ function main(argv) {
       console.log(
         `${m.path}: ${m.emDashes} em-dashes, ${m.words} words, ${m.per1000.toFixed(2)} per 1,000 (${limit}), ${m.hits.length} pattern hit(s)`
       );
-      for (const line of findingLines(m, texts.get(m.path))) console.log(`  ${line}`);
+      for (const line of findingLines(m, sources.get(m.path))) console.log(`  ${line}`);
     }
   }
 
@@ -162,13 +177,17 @@ function main(argv) {
     const m = measurements.find((x) => x.path === v.path);
     if (m === undefined || report) continue;
     if (v.kind === 'em-dash-density') {
-      const lines = findingLines(m, texts.get(m.path), { hits: false });
+      const lines = findingLines(m, sources.get(m.path), { hits: false });
       for (const l of lines.slice(0, MAX_DASH_LINES_LISTED)) console.log(`  ${l}`);
       if (lines.length > MAX_DASH_LINES_LISTED) {
         console.log(`  … ${lines.length - MAX_DASH_LINES_LISTED} more (--report lists all)`);
       }
     } else if (v.kind === 'pattern') {
-      for (const l of findingLines(m, texts.get(m.path), { dashes: false })) console.log(`  ${l}`);
+      for (const l of findingLines({ ...m, hits: v.hits }, sources.get(m.path), {
+        dashes: false,
+      })) {
+        console.log(`  ${l}`);
+      }
     }
   }
 

@@ -115,7 +115,7 @@ export interface DialogOptions {
   readonly initialFocus?: string;
   /**
    * Supporting copy at the top of the body stack, rendered as a muted `<p data-dialog-message>`. This
-   * is body content, not the dialog's accessible description; use {@link DialogOptions.description}
+   * body content does not provide the dialog's accessible description; use {@link DialogOptions.description}
    * for that (and `alertDialog()` requires it).
    */
   readonly message?: string;
@@ -137,7 +137,7 @@ export interface DialogOptions {
    * `OVERLAY_DEFAULT_TAG` (`sb-overlay`).
    *
    * **A host that has already bound `OverlayElement` to its own tag must pass that tag.** This is a
-   * platform constraint, not a StateBloom one: `CustomElementRegistry`
+   * constraint imposed by the platform itself: `CustomElementRegistry`
    * rejects registering one constructor under a second name with `NotSupportedError`, and
    * `defineElement`'s idempotency guard only covers the reverse case (same name, same constructor).
    * So leaving this at its default on a page that already registered `sb-overlay` would throw on the

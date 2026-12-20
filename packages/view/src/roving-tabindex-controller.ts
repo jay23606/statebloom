@@ -26,7 +26,7 @@ export interface RovingTabindexOptions {
   items: () => HTMLElement[];
   /**
    * Called when Enter or Space is pressed on an item (the keyboard counterpart of a click on it),
-   * with that item and its index. It fires once per press, not on key repeat. With this option set,
+   * with that item and its index. It fires once per press and ignores key repeat. With this option set,
    * the controller also cancels the key's default (Space would otherwise scroll the page); without
    * it, Enter and Space are left alone. A key pressed in an element nested inside an item (a button
    * in the row, say) belongs to that element and does not activate the item.
@@ -50,7 +50,7 @@ export interface RovingTabindexOptions {
  * removed, filtered, or reordered after connect, and a re-render is the only signal this controller
  * gets that the set may have changed. It re-runs `applyRoles` (so newly-added items get
  * `role="option"`) and re-syncs the roving tabindex without moving focus or firing `onActiveChange`,
- * both of which are reserved for actual keyboard moves. The active item is tracked, not its index:
+ * both of which are reserved for actual keyboard moves. The controller tracks the active item and derives its index:
  * after a reorder or filter the tab stop stays on the same element and `active` re-resolves to its
  * new index; only when that element is gone does the old index (re-clamped) pick the next.
  */

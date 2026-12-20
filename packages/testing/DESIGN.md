@@ -28,7 +28,7 @@ Serializing them puts a per-render hash into every snapshot of a `defineView` su
 noise that cannot be told apart from a real change. This was checked against a real lit-rendered
 subtree in `render-snapshot-lit.test.ts` in `packages/view`.
 
-Shadow roots are a boundary, not a gap. StateBloom is light-DOM and owned-elements throughout
+Shadow roots mark the helper's intended boundary. StateBloom is light-DOM and owned-elements throughout
 (ADR-0006), so a subtree that attaches a shadow root is where the helper stops. Custom states are
 out of reach: the `ElementInternals` custom state set is not readable from outside the element that
 owns it, and jsdom's `matches(':state(...)')` returns `false` regardless of the actual state, so

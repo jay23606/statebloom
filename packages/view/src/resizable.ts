@@ -292,7 +292,7 @@ export class ResizableElement extends HTMLElementBase {
   }
 
   /** Step controls whose nearest resizable ancestor is this element: a nested resizable's own
-   * buttons belong to it. Matched by class, not tag name (the tag prefix is configurable). */
+   * buttons belong to it. Matched by class, since the tag prefix is configurable. */
   #ownStepControls(): HTMLElement[] {
     return [...this.querySelectorAll<HTMLElement>('[data-resizable-step]')].filter((control) => {
       let node = control.parentElement;

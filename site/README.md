@@ -155,8 +155,8 @@ and none of its own page chrome (`examples/gallery/README.md`).
 Astro inlining small scripts and stylesheets for the same reason. A script that must stay inline needs
 its `'sha256-...'` in the `script-src` of `_headers`. `check:docs-site-build-output` fails when a built
 page has an inline script, `<style>` element or event-handler attribute the policy does not cover, and
-prints the hash to add. The policy was checked against the built files only, not in a browser against
-a deployed copy.
+prints the hash to add. The policy was checked against the built files only. Browser checks against
+a deployed copy have not been run.
 
 ## Deploy
 

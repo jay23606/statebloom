@@ -338,7 +338,7 @@ function openDrawer(options: DrawerOptions): DrawerHandle {
  * });
  * ```
  *
- * See the file header for the anchor-naming (logical, not physical), sizing, rounding, and motion
+ * See the file header for the logical anchor-naming (instead of physical names), sizing, rounding, and motion
  * decisions, and for why this is one primitive with a `placement` axis rather than a separate
  * Drawer/Sheet split.
  */

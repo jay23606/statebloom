@@ -5,7 +5,7 @@ guardrails from the host app's app-specific `scripts/check-*.sh` gate, so the fr
 you the pattern" instead of every app that adopts StateBloom having to reinvent the same
 checks locally.
 
-## Why oxlint + ast-grep, not an ESLint plugin
+## Why oxlint + ast-grep
 
 The host app's own gate runs `oxlint` (see the repo root's `oxlint.config.ts`) plus a handful of
 hand-rolled `ast-grep`/regex checks under `scripts/`. Packaging these rules the same way
@@ -26,7 +26,7 @@ So `oxlint/preset.ts` does have a `tsc` build (`dist/oxlint/preset.js` +
 (e.g. `create-statebloom`'s template) get the compiled JS; relative-path consumers keep importing the
 `.ts` source directly, unaffected.
 
-The repo pins `ast-grep` as the root devDependency `@ast-grep/cli` (0.51.3 or later; it honours `// ast-grep-ignore`). `pnpm run` puts `node_modules/.bin` first on `PATH`, so the repo's scripts, and the justfile recipes that call them, use that pinned binary, not a system one.
+The repo pins `ast-grep` as the root devDependency `@ast-grep/cli` (0.51.3 or later; it honours `// ast-grep-ignore`). `pnpm run` puts `node_modules/.bin` first on `PATH`, so the repo's scripts, and the justfile recipes that call them, use that pinned binary and never a system one.
 
 ## Rules
 
@@ -67,8 +67,9 @@ import is the `invalid` (firing) fixture.
 `rules/custom-element-registration.tsx.yml`)
 
 **Pattern doc:** the MDN [`CustomElementRegistry.define()`](https://developer.mozilla.org/en-US/docs/Web/API/CustomElementRegistry/define)
-contract (a second `define()` call for an already-registered name throws `NotSupportedError`) — this
-is a platform-level fact, not a framework convention, so it applies to any custom-element-based app.
+contract (a second `define()` call for an already-registered name throws `NotSupportedError`). This
+is a platform-level fact rather than a framework convention, so it applies to any
+custom-element-based app.
 Catching it at build time beats finding out reactively, whenever the second `define()` call happens
 to execute.
 
@@ -93,11 +94,11 @@ pattern for `defineElement`, and compares the literal tags across every match.
 
 **Tested via `ast-grep test`** for the structural half (`rule-tests/custom-element-registration-test.yml`):
 a file with no registration call is `valid`; a file with one literal-tag `customElements.define(...)`
-call is `invalid` (fires — "found a registration site to feed the aggregator", not itself a
+call is `invalid` (it fires as "found a registration site to feed the aggregator", which is no
 violation in isolation; see the rule's own header comment). The cross-file duplicate behavior
 (the actual violation the guardrail as a whole exists to catch) is exercised end-to-end by the
-consuming script's own test coverage instead, since it is the aggregator — not a single ast-grep
-rule — that decides "duplicate", per the ast-grep limitation above.
+consuming script's own test coverage instead, since the aggregator, and no single ast-grep
+rule, decides "duplicate", per the ast-grep limitation above.
 
 ### `no-bare-custom-element-define` (ast-grep, `rules/no-bare-custom-element-define.yml` +
 
@@ -105,7 +106,7 @@ rule — that decides "duplicate", per the ast-grep limitation above.
 
 **Pattern doc:** ADR-0006 §2 (`adrs/0006-reactive-controller-protocol-scoped-registry.md`).
 
-A genuinely different check from `custom-element-registration` above, not a severity bump of it:
+A genuinely different check from `custom-element-registration` above, and no severity bump of it:
 `custom-element-registration` is a deliberately non-failing structural marker feeding the cross-file
 duplicate aggregator (changing its severity would break that pipeline — see its own section above).
 This rule is an actual, error-severity violation: a literal-tag `customElements.define($TAG, $CLASS)`
@@ -119,9 +120,9 @@ wrapper that itself calls `defineElement` (`defineView`'s `tag` option).
 The rule constrains its `$TAG` capture to a string-literal argument (`constraints: TAG: kind: string`)
 — the same "is this a literal-tag call" test the duplicate aggregator's own jq filter applies
 — so it does not fire on `defineElement`'s own internal
-`customElements.define(name, ctor)` call, where the arguments are function parameters, not literals:
-that is the registration authority's own implementation, not a call site that should route through
-itself. That constraint is the whole exemption: the rule carries no path-based `ignores:` list, so
+`customElements.define(name, ctor)` call, where the arguments are function parameters instead of
+literals: that is the registration authority's own implementation and no call site that should route
+through itself. That constraint is the whole exemption: the rule carries no path-based `ignores:` list, so
 it behaves the same in this monorepo and in an adopter's project.
 
 **Tested via `ast-grep test`** (`rule-tests/no-bare-custom-element-define-test.yml` +
@@ -197,7 +198,7 @@ template, so each rule trades some reach for precision:
   (`string_fragment`) with a regex: `key` must start an attribute name inside an open tag. A `key=`
   inside a quoted attribute value is a false positive.
 - `signal-polling` inspects only a callback written inline; `setInterval(tick, 1000)` is not read.
-  A callback that writes the signal it reads (a clock) is a timer, not a poll, and does not fire.
+  A callback that writes the signal it reads (a clock) is a timer and no poll, so it does not fire.
 - `store-data-any-cast` matches the store's read methods by name, so another object's `project()`
   matches too.
 
@@ -220,7 +221,7 @@ reimplementing it as an ast-grep pattern would just be a slower, parallel copy o
 you're already running does natively. This file is purely an oxlint config entry enabling that
 built-in rule at `warn` severity.
 
-Severity is `warn`, not `error`: this generic default only enables the rule with the mildest
+Severity is `warn` and never `error`: this generic default only enables the rule with the mildest
 useful severity; a consumer that wants a hard-blocking gate overrides it in their own `extends`
 chain (see [oxlint's `extends` docs](https://oxc.rs/docs/guide/usage/linter/config.html) — later
 entries in an `extends` array win). The host app itself keeps it at `warn` because the repo carries
@@ -244,7 +245,7 @@ export default defineConfig({
 
 From a real `statebloom-lint-preset` install (e.g. `create-statebloom`'s scaffolded template) — a
 bare-specifier deep import, which resolves to the compiled `dist/oxlint/preset.js` via this
-package's `exports` map, not the raw `.ts` source:
+package's `exports` map, and never the raw `.ts` source:
 
 ```ts
 // oxlint.config.ts

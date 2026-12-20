@@ -67,7 +67,7 @@ export interface KeyedMapOptions<T> {
 /** The live, identity-keyed collection produced by {@link keyedMap}. */
 export interface KeyedMap<K, V> {
   /** Tear down the source-watching effect and every live key's owner scope (mapper form only).
-   * Explicit, not auto-registered; see the module header. */
+   * Call it explicitly (nothing registers it automatically); see the module header. */
   dispose(): void;
   /** Tracked read: subscribes to structural change only (insert / remove / reorder), never to a
    * value change on an existing key. Reflects source order. */
@@ -256,7 +256,7 @@ export function keyedMap<T, K>(
 /**
  * Mapper form: each key's `ReadonlySignal<T>` is passed through `mapper` exactly once, in an owner
  * scope where `onCleanup()` works — see the module header's "DISPOSAL AND THE OWNER-SCOPE MECHANISM".
- * `entries()`/`get()` then hand back the mapper's `U`, not the raw signal.
+ * `entries()`/`get()` then hand back the mapper's `U`, never the raw signal.
  */
 export function keyedMap<T, K, U>(
   source: () => readonly T[],

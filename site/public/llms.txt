@@ -54,7 +54,7 @@ today.
 - [Coming from Svelte](https://docs.statebloom.dev/coming-from-svelte/)
 - [Coming from Angular](https://docs.statebloom.dev/coming-from-angular/)
 - [Coming from Solid](https://docs.statebloom.dev/coming-from-solid/)
-- [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not (not a CRDT library, not a database, not a full framework).
+- [Compared with Lit, Solid and Preact Signals](https://docs.statebloom.dev/comparison/): where StateBloom differs from each, where it deliberately matches them, when each is the better choice, and what StateBloom is not: a CRDT library, a database or a full framework.
 
 ## Optional
 

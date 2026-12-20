@@ -75,8 +75,8 @@ export interface TabsConfiguration {
   /**
    * Which arrow keys navigate the tablist. `'horizontal'` (the default) binds
    * `ArrowLeft`/`ArrowRight`; `'vertical'` binds `ArrowUp`/`ArrowDown`.
-   * Named `orientation`, not a bespoke `direction`/`axis`, to stay on-grammar with the WAI-ARIA APG
-   * "Tabs" pattern's own `aria-orientation` vocabulary and with `slider.ts`'s existing `orientation`
+   * Uses `orientation` instead of a bespoke `direction`/`axis` to match the WAI-ARIA APG
+   * "Tabs" pattern's own `aria-orientation` vocabulary and `slider.ts`'s existing `orientation`
    * concept in this same package, per the naming spine
    * (`guides/design_system_authoring.md` §1).
    *

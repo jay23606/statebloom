@@ -150,7 +150,7 @@ export interface TableOptions<Row> {
 /**
  * The handle a host drives a Table through. `apply`/`destroy` mirror the composed virtual-list;
  * `list` is the virtual-list handle itself, so the full selection/edit API (`selectIndex`,
- * `toggleSelection`, `selectAll`, `beginEdit`, …) is delegated, not reinvented. `sort`/`setSort`
+ * `toggleSelection`, `selectAll`, `beginEdit`, …) is delegated and never reimplemented. `sort`/`setSort`
  * and `filters`/`globalFilter`/`setFilters`/`setGlobalFilter` expose the query state Table owns on
  * top, composed for reading as one {@link TableQuery}.
  */

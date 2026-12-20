@@ -43,7 +43,7 @@ const HOVER_CLOSE_GRACE_MS = 200;
  * engine flips/shifts it into view. The content is styled by the consumer off `[data-state='open']`.
  *
  * `placement` is consumed as an HTML *attribute* (read via `getAttribute('placement')` in
- * `connectedCallback`), not a reactive property, so it is declared with an `@attr` JSDoc tag: that
+ * `connectedCallback`) and is not a reactive property, so it is declared with an `@attr` JSDoc tag: that
  * is what teaches `lit-analyzer`/`web-component-analyzer` the bare `placement="…"` template binding
  * is a known attribute (a public class field is auto-detected only as a `.property`, never an
  * attribute); `PopoverElement.align` documents the same reasoning.

@@ -17,7 +17,7 @@ Before you call a change done, run `npm run verify`. It type-checks, runs the te
 A StateBloom `signal` is a **callable reactive cell**: `count()` reads its value (and, inside an
 effect/computed, subscribes), `count.set(v)` writes. Developers arriving from React/Vue/Svelte reach
 for `${count}` in an `html` template out of muscle memory — but that interpolates the signal
-**function object**, not its value. lit-html renders it as `[object Object]`/`() => …`, and there is
+**function object** and never reads its value. lit-html renders it as `[object Object]`/`() => …`, and there is
 **no TypeScript error**: a lit-html child interpolation accepts almost anything, so `${count}` (type
 `Signal<number>`) type-checks exactly like `${count()}` (type `number`). This is the read-side
 companion to the write-side "Coming from React" footguns. Watch for it: write `${count()}`, never

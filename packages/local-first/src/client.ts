@@ -150,7 +150,7 @@ export interface StoreOptions {
   /**
    * The single workspace this store serves. Boot one store per workspace and user (a `dataDir`
    * holds one user's copy of one workspace, so name it after both) and tear it down when the
-   * active workspace changes; it is the store's identity, not a filter. Passed straight to the
+   * active workspace changes; it identifies the store and cannot filter it. Passed straight to the
    * worker's `boot`.
    */
   workspaceId: WorkspaceId;

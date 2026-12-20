@@ -411,8 +411,8 @@ function parseRange(value: DateRange | null | undefined): CivilRange | null {
  * Stricter than `parseISO` in one way: `parseISO` accepts any `day` in 1..31 (it only sees strings
  * this component itself produced, which are always real dates), whereas typed text can be
  * `2026-02-30`. Handing that to `utcInstant` would roll it forward to March 2, a different date than
- * the user typed, so the real days-in-month is checked here and an impossible day is a rejection,
- * not a rollover.
+ * the user typed, so the real days-in-month is checked here and an impossible day is rejected
+ * without rolling over.
  *
  * `new Date(text)` is never used: its parsing of non-ISO strings is implementation-defined, so it
  * produces silent wrong dates for exactly the inputs this function must reject.
@@ -1686,7 +1686,7 @@ export class DatePickerElement extends HTMLElementBase {
    * attribute cannot name an endpoint.
    *
    * The state-bearing node carries its own `data-invalid` as well (ADR-0008 §1: the attribute
-   * lives on the node that has the state, not a distant ancestor); that per-node attribute is what
+   * belongs directly to the node that has the state rather than a distant ancestor); that per-node attribute is what
    * `triggerBase`/`entryInputBase`'s `data-[invalid]:` utilities key off.
    */
   #syncHostInvalid(invalid: boolean): void {

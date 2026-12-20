@@ -197,7 +197,7 @@ reasons for each.
 Some READMEs, guides and code comments mention the host app. It is the application StateBloom was
 extracted from and that still consumes it. Its source is not part of this repository, so a mention
 names a consumer that exists but that you cannot open: read it as an example of one application using
-the package, not as something to depend on.
+the package. Do not depend on it.
 
 ## Layout
 
@@ -284,5 +284,5 @@ Contributions are accepted under the Developer Certificate of Origin: sign off e
 
 ## Security
 
-Report a vulnerability privately, not in a public issue. [SECURITY.md](SECURITY.md) says how and
-what is in scope.
+Report a vulnerability privately; never open a public issue for one. [SECURITY.md](SECURITY.md)
+says how and what is in scope.

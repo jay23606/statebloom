@@ -77,7 +77,7 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
   <h2 id="mount-host">Controllers without a component</h2>
 
   <p>
-    A controller needs a host, not a <code>defineView</code> element.
+    A controller needs a host; <code>defineView</code> is optional.
     <a href="/glossary/#mount-host"><code>MountHost</code></a> is a host with no DOM of its own: it
     passes connect, update and disconnect on to its controllers. Use it to add behavior to markup
     you did not render with a template, or to drive a controller in a test without defining an

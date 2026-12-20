@@ -156,8 +156,7 @@ export type DefineViewHotUpdateResult =
       readonly instances: number;
       /** The live implementation was swapped in place. */
       readonly kind: 'swapped';
-      /** State-field keys that were added or removed by the edit (their values reset, not
-       * preserved). */
+      /** State-field keys that were added or removed by the edit (their values are reset). */
       readonly resetStateKeys: readonly string[];
     }
   | {
@@ -332,7 +331,7 @@ export function applyDefineViewHotUpdate<
 // --- The hook `defineView` calls ------------------------------------------------------------------
 
 /** Reason queued for the next Vite `accept` handler to trigger a full reload (an incompatible edit
- * reached through the module-re-execution path, not a direct seam call). */
+ * reached through the module-re-execution path; a direct seam call does not queue one). */
 let pendingReloadReason: string | null = null;
 
 const hook: DefineViewHotReloadHook = (

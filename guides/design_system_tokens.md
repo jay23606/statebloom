@@ -281,7 +281,7 @@ app's `@theme` block, and both surfaces publish one typography scale:
   `base` already equal Tailwind's stock values, and the remaining steps have no Tailwind-stock
   counterpart to reconcile.
 
-**Unitless, not `rem`.** A `rem` line-height inherits into a descendant as a fixed length, while a
+**Unitless values.** A `rem` line-height inherits into a descendant as a fixed length, while a
 unitless value re-resolves per element against that element's own font-size, the behavior Tailwind
 itself relies on (its `tailwindcss/theme.css` scale is unitless). `calc()` (not a rounded decimal)
 preserves full float precision on ratios that don't terminate, e.g. `1 / 0.6875` = 1.4545…, matching
@@ -300,8 +300,8 @@ the paired declaration.
 `calc(1.75/1.125)` = 1.556 vs. this app's `calc(1.6/1.125)` = 1.422) and `xl` (stock
 `calc(1.75/1.25)` = 1.40 vs. this app's `calc(1.7/1.25)` = 1.36) differ, both authored tighter here,
 consistent with the "larger text, tighter leading" rule the rest of this ramp follows.
-`styles.entry.css` carries a minimal `@theme` override for exactly those two tokens, not the full app
-ramp: `2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to reconcile with, and
+`styles.entry.css` carries a minimal `@theme` override for exactly those two tokens and omits the rest of the
+app ramp: `2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to reconcile with, and
 declaring them would publish surface (a factory would then need `text-2xl` etc. to exist as an island
 utility) that nothing uses. Tailwind v4 tree-shakes `@theme` to what the compiled utilities
 reference, so an unused override costs nothing at build time, but it is still review and
@@ -312,8 +312,8 @@ documentation surface, which is the cost the two-token override avoids.
 (`packages/ui/styles.test.ts` asserts it). Its ratio (`1 / 0.6875` ≈ 1.4545) is looser than `--text-xs`'s
 (1.333), which reads like a "larger is tighter" violation but is intended: `--text-2xs` and `--text-xs`
 share the identical `1rem`/16px line box by design (dense table row rhythm needs one fixed row height
-regardless of which of the two sizes a cell uses), so its ratio is whatever `1 / 0.6875` computes to, not
-an independently chosen number. Do not tighten it to look monotonic: that would break the shared line box
+regardless of which of the two sizes a cell uses), so its ratio is whatever `1 / 0.6875` computes to and
+is not an independently chosen number. Do not tighten it to look monotonic: that would break the shared line box
 it exists for. The other steps this application's scale adds (`2xl` to `5xl`) are not published.
 
 **Adopter overrides win.** The island declares its theme block as
@@ -337,7 +337,7 @@ utilities do.
 
 One named typography hierarchy for the shared form primitives (`input`/`combobox`/`slider`/`date-picker`/
 `field`/`formClasses`) and the Card primitive's own docs/gallery. It is a **named convention over existing
-classes**, not new type-scale tokens.
+classes** and adds no new type-scale tokens.
 
 | Role    | Classes                                              | Use                         |
 | ------- | ---------------------------------------------------- | --------------------------- |
@@ -357,7 +357,7 @@ the `input` and `card` primitives and `packages/view/src/forms/field.ts`.
 
 Card is a generic container (no owned content typography); the `title`/`body` roles are a **documented
 convention** for what consumers put inside it (see `card.ts`'s own doc-comment example and the gallery's
-Card section), not rendering logic Card enforces itself.
+Card section). Card enforces none of it in its own rendering logic.
 
 <!-- site:omit -->
 
@@ -386,7 +386,7 @@ per-primitive props**, so no primitive freezes a spacing guess into its API:
 ```
 
 Scoped to **spacing only**: type sizes (`--text-*`), radii (`--radius-*`), and border widths are separate
-tokens and stay put, so compact reads as _denser_, not _smaller-everything_. Primitives (button, input, table, tabs)
+tokens and stay put, so compact only makes the layout denser. Primitives (button, input, table, tabs)
 respond automatically because they consume Tailwind spacing/size utilities.
 
 **One primitive opts out — `switch`.** Its `h-6` is exactly WCAG 2.2 SC 2.5.8's 24px floor, so it has zero
@@ -395,7 +395,7 @@ own track (`[--spacing:0.25rem]`, one declaration; inheritance carries it to the
 renders identically at both densities. The general criterion for exemption, the rejected alternatives (notably a
 stack of `min-*` floors, which lands on the same rendering without ever saying so), and the test that enforces it
 are in [`design_system_authoring.md` §5l](./design_system_authoring.md). The list is meant to stay very short:
-adding to it is a design decision, not a styling fix.
+adding to it is a design decision.
 
 **Plumbing** (mirrors the theme axis one-for-one):
 
@@ -453,8 +453,8 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
   reserved for destructive **actions** (delete, revoke) and form validation — an affordance, **never** a
   status-of-work verdict.
 - **`success`/`warning`** are bridged as-is.
-- **`info` and `neutral`** are first-class OKLCH families (`--info-*`/`--neutral-*`) in every theme, not
-  aliases. Their values are on the docs site's Token swatches page.
+- **`info` and `neutral`** are first-class OKLCH families (`--info-*`/`--neutral-*`) in every theme; neither
+  is an alias. Their values are on the docs site's Token swatches page.
 - **`attention` / `change`** exist only in the originating application's styled layer (theme-level,
   non-verdict emphasis). They are **not** renames of `danger-*`/`warning-*`, and `@statebloom/ui` defines
   neither.
@@ -468,9 +468,9 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
 > ships none of them. The public Tokens page leaves it out.
 
 `info` and `neutral` complete the five industry-norm generic tones (design_system_authoring.md §1) alongside
-`success`/`warning`/`destructive`. No other token maps to them: `accent` is a brand affordance, not an
-informational tone, and the surface/border/text families are structural grays, not a status tone. Both are
-perceptual OKLCH families with **their own values, not aliases**, in `ThemeVariables` and every theme object,
+`success`/`warning`/`destructive`. No other token maps to them: `accent` is a brand affordance and
+the surface/border/text families are structural grays, so none of them is a status tone. Both are
+perceptual OKLCH families with **their own values** (neither is an alias), in `ThemeVariables` and every theme object,
 bridged verbatim through the `@theme inline` block. In the originating application a bare
 `--color-info`/`--color-neutral` also aliases each tone's `-strong` variant. `@statebloom/ui` bridges only the
 suffixed names, so `bg-info` and `bg-neutral` are not utilities there; use `bg-info-strong` and
@@ -601,7 +601,7 @@ app's source is checked too, only its changed and untracked files are scanned. I
   checks the same classes against the compiled `styles.css`.
 - **Logical properties** — physical `ml-*`/`mr-*`/`pl-*`/`pr-*` utilities in the primitive layer
   (the host app's `ui` layer and `packages/ui/src`); use `ms-*`/`me-*`/`ps-*`/`pe-*`.
-  `packages/view/src` is excluded: it is headless behaviour, not the styled primitive layer.
+  `packages/view/src` is excluded: it is headless behaviour and holds no styled primitives.
 
 Every check matches against comment-blanked source (the comment/string-aware scanner in
 `scripts/lib/blank-js-comments.mjs`, shared with `check-html-sinks.mjs`), so a comment that merely
@@ -655,7 +655,7 @@ Six named tiers, ascending, with a single clear total order. `@statebloom/ui` de
 largest 32-bit z-index, because a debugging aid has to stay above host code that sets its own
 `z-[9999]` outside this scale; it is also the value `@statebloom/devtools` falls back to when
 `--z-index-dev` is not defined, so its panels stack the same with or without `tokens.css`. The
-devtools panels are plain CSS injected at runtime, not Tailwind classes, so they read
+devtools panels are plain CSS injected at runtime (they use no Tailwind classes), so they read
 `var(--z-index-dev, 2147483000)` rather than the `z-dev` utility.
 
 **Native `<dialog>` and the top layer.** `OverlayElement` (the modal element `dialog()` and `drawer()` build on) calls `.showModal()`, which renders the dialog in the browser's **top
@@ -683,21 +683,21 @@ built-in shadow scale (`shadow-sm`/`shadow-md`/`shadow-lg`) that existing compon
 `shadow-none` covers an explicit reset), and the dev inspector keeps its own bespoke `box-shadow` in
 `dev/inspector.css`, a debug-only affordance that is not part of the shared design language.
 
-**Adoption.** Existing `shadow-sm`/`shadow-md`/`shadow-lg` usages are Tailwind's own tokenized shadow scale, not
-magic numbers, so they are not a rule violation; move a component to the tier-named token when it is next
+**Adoption.** Existing `shadow-sm`/`shadow-md`/`shadow-lg` usages are Tailwind's own tokenized shadow scale and
+contain no magic numbers, so they are not a rule violation; move a component to the tier-named token when it is next
 touched, per design_system_authoring.md's "smallest API that works" philosophy. The shared primitives use the tier
 tokens: **card** (`shadow-raised`), the **date-picker** popover and **combobox** listbox (`z-overlay` +
 `shadow-overlay`), and the **toast** card (`z-toast` + `shadow-toast`). See "Dark-mode elevation policy:
-border-led, not shadow-led" below for why each of them keeps its border.
+border-led" below for why each of them keeps its border.
 
-### Dark-mode elevation policy: border-led, not shadow-led
+### Dark-mode elevation policy: border-led
 
-The four `--shadow-*` tokens above are a **single literal value per tier**, not per-theme data: unlike the color
+The four `--shadow-*` tokens above are a **single literal value per tier** and carry no per-theme data: unlike the color
 tokens, they are declared once in `tokens.css`'s `@theme` block and do not vary across the light,
 dark, high-contrast and Catppuccin themes. A `rgb(0 0 0 / X)` shadow has good contrast composited over a light canvas and very
 little over an already near-black dark canvas, so the shadow all but disappears in dark themes.
 
-What keeps an elevated surface legible in dark themes is a **border**, not the shadow. Each of the four shared
+What keeps an elevated surface legible in dark themes is a **border**. Each of the four shared
 primitives that use a shadow tier pairs it with a real, always-on border in every theme:
 
 - `card.ts`'s `cardBase` carries a bare `border` (tone-colored via `cardTones`, e.g. `border-border` for
@@ -729,7 +729,7 @@ Visual QA infrastructure: a standalone route for rendering isolated owned primit
 Playwright suite that screenshots them across the theme matrix, axe-scans them, and checks overlay focus
 containment + `prefers-reduced-motion`. This section is the "how do I add to it" reference.
 
-### Vehicle (D9) — a second Vite HTML entry, not Storybook
+### Vehicle (D9): a second Vite HTML entry
 
 The gallery is not Storybook: Storybook would need to replicate this repo's exact Vite + Tailwind v4 + token
 pipeline, a drift risk the host project's dependency policy avoids. The gallery is a **second Vite multi-page
@@ -761,7 +761,7 @@ Vite's docs:
    - **What the config does**: a targeted `build.rollupOptions.output.assetFileNames` function. It identifies the
      dev-inspector CSS asset by its `originalFileNames` (self-reports `src/dev/index.ts`) and leaves it
      untouched; every _other_ CSS asset (the shared `index.css` one) is pinned to `index-[hash].css`. This
-     changes naming only, not chunking, so `dev/inspector.css` stays out of the production bundle
+     changes naming only and leaves chunking alone, so `dev/inspector.css` stays out of the production bundle
      (`grep -c sb-inspector dist/assets/index-*.css` → `0`).
 
 **The gallery never calls `createApp()` and mounts zero `mount*` controllers.** Those need routing, the store,
@@ -781,7 +781,7 @@ for it.
 
 `src/gallery/main.ts` sets `[data-e2e-mode='true']` on `<html>` unconditionally, the same mechanism
 `index.css` uses to zero out animation/transition durations for the app's own E2E suite. The gallery route
-has no live experience to preserve motion for, so this is always on, not env-gated.
+has no live experience to preserve motion for, so this is always on and never env-gated.
 
 ### Testing (`pnpm check:gallery`)
 
@@ -836,11 +836,11 @@ it: each covered component carries an explicit forced-colors rule. `pnpm check:g
 gallery with forced colors emulated and checks the focus outline of every control Tab reaches (see
 "Focus indicators," below); the state channels are checked by unit tests of the classes each component
 emits, and no browser check renders them. This section is the policy; the implementation lives at the
-call sites cited below, not in one central file (see "Where the rules live," below).
+call sites cited below and in no single central file (see "Where the rules live," below).
 
 ### What forced-colors actually does
 
-`forced-colors: active` replaces the author's palette wholesale, not selectively: `background-
+`forced-colors: active` replaces the author's palette wholesale: `background-
 color`, `color`, non-`SystemColor` `border-color`, and `box-shadow` all resolve to a small, fixed
 system palette, regardless of the app's own `--*` theme tokens. Every ADR-0008 `data-*` state that
 is styled as a pure background/border color swap — `data-selected`, `data-invalid`, `data-disabled`,
@@ -851,7 +851,7 @@ indistinguishable system colors unless it also carries a channel the UA does not
 
 | Channel                                                                | Survives because                                                                                                                                                                                                                    | Used for                                                                                     |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `outline-style` + an explicit `SystemColor` keyword on `outline-color` | `outline` is a distinct CSS property from `box-shadow` (which forced-colors suppresses to `none`), and an author-specified `SystemColor` value (`Highlight`, `GrayText`, …) is a REQUEST for a system color, not an override target | Selection (`data-selected`), roving cursor, drag (`data-dragging`), focus (see below)        |
+| `outline-style` + an explicit `SystemColor` keyword on `outline-color` | `outline` is a distinct CSS property from `box-shadow` (which forced-colors suppresses to `none`), and an author-specified `SystemColor` value (`Highlight`, `GrayText`, …) is a REQUEST for a system color and so never overridden | Selection (`data-selected`), roving cursor, drag (`data-dragging`), focus (see below)        |
 | `border-style` (`solid`/`dashed`/`dotted`/`double`)                    | Not color-adjusted                                                                                                                                                                                                                  | Validity (`data-invalid`), tone distinction (badge/card/toast)                               |
 | `text-decoration-line`                                                 | Not color-adjusted                                                                                                                                                                                                                  | Selection reinforcement, tone distinction                                                    |
 | `font-weight`                                                          | Not color-adjusted                                                                                                                                                                                                                  | Severity reinforcement (destructive tone)                                                    |
@@ -866,7 +866,7 @@ for "an interactive state is happening now"), `GrayText` (disabled), `Canvas`/`C
 `GrayText` case above), and `box-shadow` (Tailwind's `ring-*` utilities). These are exactly the
 properties forced-colors overrides, so a rule or a test asserting on them is a false-positive trap.
 
-### Focus indicators (AC4) — system-color-aware, not a theme token alone
+### Focus indicators (AC4): system-color-aware
 
 Most focus styling in this codebase is `focus-visible:ring-focus focus-visible:ring-focus-ring`
 (Tailwind's `ring-*`, a `box-shadow`), exactly the property forced-colors suppresses, so those rings
@@ -893,7 +893,7 @@ StateBloom has two component shapes, and each carries its forced-colors rules di
   `toaster-element.ts`) carry their `forced-colors:` Tailwind classes **inline, in the same class
   string as the state they extend** — co-located with the normal-mode styling, and shipped in the
   package's own `dist/*.js` output. An adopter therefore gets forced-colors support without writing a
-  rule, the focus outline included (`outline-hidden`, above): it travels with the component, not with a
+  rule, the focus outline included (`outline-hidden`, above): it travels with the component and needs no
   stylesheet.
   (`badge.ts`/`card.ts` share one small map, `packages/ui/src/tone-forced-colors.ts`, since they key off
   the same 5-value `tone` union. The same map also carries the identical cues under Tailwind's built-in

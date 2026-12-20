@@ -157,14 +157,14 @@ export type InputEnterKeyHint = 'done' | 'enter' | 'go' | 'next' | 'previous' | 
 /**
  * A single prefix/suffix addon composed onto {@link InputConfiguration.prefixAddon} /
  * {@link InputConfiguration.suffixAddon}. See the file section above this type for the design
- * rationale: a discriminated union, not a `TemplateResult` plus a pile of booleans, because each
- * `kind` carries a different a11y contract.
+ * rationale: each `kind` carries a different a11y contract, so a discriminated union replaces
+ * the combination of a `TemplateResult` and separate booleans.
  */
 export type InputAddon =
   | {
       /** Plain text content, folded into `aria-describedby` via a generated id (see the file
-       * header's ordering note). Not a `TemplateResult`: a text addon is announced content, not
-       * arbitrary markup. */
+       * header's ordering note). A text addon provides announced text; arbitrary markup through
+       * a `TemplateResult` is unsupported. */
       readonly content: string;
       /** Meaningful text (`https://`, `USD`, `@`) that changes how the value should be read. */
       readonly kind: 'text';
@@ -178,8 +178,8 @@ export type InputAddon =
   | {
       /** A real interactive control the caller fully wires (accessible name, click handling, its
        * own focus styling, e.g. `button({ ariaLabel, on: { click }, variant: 'ghost', size: 'sm' },
-       * icon('X', { size: 'sm' }))`). This primitive only places it: not `aria-hidden`, not nested
-       * in the `<label>`. See the file header. */
+       * icon('X', { size: 'sm' }))`). This primitive only places it outside the `<label>` and
+       * leaves it exposed to assistive technology without `aria-hidden`. See the file header. */
       readonly content: TemplateResult;
       readonly kind: 'action';
     };
@@ -237,7 +237,7 @@ export interface InputConfiguration {
    * Visually hides the self-owned `label` (`sr-only`) while keeping it in the accessibility tree,
    * for dense inline/toolbar layouts where a visible label would crowd the row. Matches
    * `combobox`/`checkbox`/`switch`/`slider`/`date-picker`'s `hideLabel`. `class` cannot express
-   * this, since it lands on the `<input>`, not the label.
+   * this, since it applies only to the `<input>` and leaves the label unchanged.
    *
    * Not a licence to drop the label: {@link InputConfiguration.label} stays required, stays
    * `<label for>`-associated, and stays announced. A visible label is the default, and the better
@@ -280,7 +280,7 @@ export interface InputConfiguration {
    * **Authoring rule: always pair `maxLength` with a `hint` that states the limit.** A silently
    * swallowed keystroke with no explanation is a well-known accessibility complaint; `hint` is the
    * persistent, `aria-describedby`-wired channel that answers it, and it is visible *before* the user
-   * reaches the limit. Documented, not enforced: the same posture as the `invalid` + `errorMessage`
+   * reaches the limit. This rule is documented without enforcement, as with the `invalid` + `errorMessage`
    * pairing, so the primitive keeps one consistent authoring-rule model.
    */
   readonly maxLength?: number;
@@ -438,7 +438,7 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
   /**
    * Per-instance, monotonically unique id. **There is no caller-chosen id override in
    * `InputConfiguration`**: this id is internal wiring for `<label for>` and
-   * `aria-describedby`, not a public hook. A pinned caller id becomes a *duplicate-id* defect the
+   * `aria-describedby` and is unavailable as a public hook. A pinned caller id becomes a *duplicate-id* defect the
    * instant the same configuration renders twice (two mounts of one form, a list of rows, a
    * gallery), and duplicate ids silently break the label/description association this id
    * exists to make correct. The supported external hooks are `testId` (`data-testid`, for tests),
@@ -523,7 +523,7 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
    * `kind: 'action'` addon) would flip `type`, produce a new configuration, rebuild the draft, and
    * wipe the password the user just typed.
    *
-   * The composite's shape is a fixed leading segment, not the bare value. `value` alone would return
+   * The composite adds a fixed leading segment to the value. `value` alone would return
    * `undefined` for a controlled configuration that omits `value`, which is exactly the uncontrolled
    * sentinel: flipping uncontrolled -> controlled-with-no-value would then compare equal, take the
    * fast path, and silently ignore the caller's assertion of control. `controlled|…` is never
@@ -569,8 +569,8 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
   }
 
   /** The restorable state is the serialised draft, the shape `restoreDraft` reads back (and the one
-   * older versions stored), not the raw submission value. A secret is submitted but never handed
-   * to the browser as restorable state, like a native password input. */
+   * older versions stored). It excludes the raw submission value. A secret is submitted but never
+   * handed to the browser as restorable state, like a native password input. */
   protected override restorableState(draft: InputDraft): string | null {
     return this.#holdsSecret() ? null : JSON.stringify(draft);
   }

@@ -68,7 +68,8 @@ jobs:
 
   prose:
     # Em-dash density and boilerplate constructions in the published prose (package READMEs, site
-    # pages, guides, ADRs, this README and CONTRIBUTING), against scripts/statebloom-prose-baseline.json.
+    # pages, guides, ADRs, this README and CONTRIBUTING), against scripts/statebloom-prose-baseline.json,
+    # and the "X, not Y" contrast, also in doc comments, skills and llms.txt, at zero.
     # A file may not get worse than its ceiling and a new file is held to the limit in the script.
     # Remedy: reword the lines listed; after improving a file, `node scripts/check-statebloom-prose.mjs
     # --update-baseline` lowers its ceiling (it never raises one).

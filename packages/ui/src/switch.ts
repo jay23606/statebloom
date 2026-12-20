@@ -226,7 +226,7 @@ export class SwitchElement extends FormAssociatedElement<
    * `checkbox.ts`'s override for the full reasoning, and `input.ts` for the case the default is
    * right for). `disabled` and `value` are included because `serializeFormValue` reads them and the
    * same-identity path does not re-run `syncFormValue()`; `name` is excluded because `template()`
-   * re-applies it on every render. A primitive, not an object: the base compares with `Object.is`.
+   * re-applies it on every render. Returns a primitive to avoid object-identity comparisons with `Object.is`.
    */
   protected override configurationIdentity(configuration: SwitchConfiguration): unknown {
     return `${configuration.checked}|${configuration.disabled === true}|${configuration.value ?? 'on'}`;

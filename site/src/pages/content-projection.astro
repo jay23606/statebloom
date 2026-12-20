@@ -56,7 +56,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <aside class="notice" id="not-reactive">
-    <strong>Captured once at connect — not reactive.</strong> Unlike a live <code>&lt;slot&gt;</code>,
+    <strong>Captured once at connect.</strong> Unlike a live <code>&lt;slot&gt;</code>,
     which reprojects automatically whenever a consumer's light-DOM children change,
     <code>inputs.content</code> is a <strong>plain, non-signal value</strong> snapshotted at the
     element's first real connect. A later <code>el.appendChild(...)</code>, <code>el.innerHTML =
@@ -127,7 +127,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
           <td><code>inputs.content</code></td>
           <td>
             Exactly one unnamed zone, fixed on every generated element. Captured once at first
-            connect — <a href="#not-reactive">not reactive</a>. Content may itself be a compound
+            connect as a <a href="#not-reactive">non-reactive snapshot</a>. Content may itself be a compound
             primitive; <code>defineView</code> only relocates it, never coordinates with it.
           </td>
         </tr>
@@ -171,7 +171,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     declaratively and a one-time capture is fine; reach for a <code>Renderable</code>
     <code>properties</code> entry the moment that content needs to change after connect; reach for
     the compound-parts convention the moment you're building more than one coordinated
-    element, not accepting opaque content into one.
+    element. A single element accepting opaque content uses content projection.
   </p>
 
   <h2 id="ownership-profiles">Choosing an ownership profile</h2>
@@ -205,7 +205,7 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
   <p>
     A special case of profile 1 that also accepts declaratively-authored children, captured once at
     first connect. This is <code>inputs.content</code>, covered in full above — see
-    <a href="#not-reactive">"Captured once at connect — not reactive"</a>.
+    <a href="#not-reactive">"Captured once at connect"</a>.
   </p>
 
   <h3 id="profile-3">3. Behavior enhancement / controller</h3>

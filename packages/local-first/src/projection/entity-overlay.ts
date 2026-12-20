@@ -83,7 +83,7 @@ export interface EntityOverlayDescriptor<Passthrough extends string> {
    * ('YYYY-MM-DDTHH:MM:SS.mmmZ'): base as `to_char(<base>.<col> AT TIME ZONE 'UTC', …)`, synthesized
    * as the same formatting applied to `(change->>col)::timestamptz`. (Comments: occurred_at.)
    *
-   * Separate from `textColumns` for correctness, not style. A `timestamptz` put in `textColumns` is
+   * Correctness requires keeping this separate from `textColumns`. A `timestamptz` put in `textColumns` is
    * projected `::text`, which is wrong twice over: Postgres's timestamptz text output depends on the
    * session time zone (measured against PGlite 0.5.2, one instant reads '2026-01-01 00:00:00+00'
    * under UTC and '2025-12-31 17:00:00-07' under `Etc/GMT+7`), and it does not match what the create

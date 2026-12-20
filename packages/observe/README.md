@@ -159,7 +159,8 @@ and `createTraceBuffer()` in particular have zero dependencies at all.
 
 ## Maturity
 
-Pre-publish. Version `0.1.0`, `private: true`, not published to any npm registry under any name.
+Pre-publish. Version `0.1.0` and `private: true`; it is not published to any npm registry under any
+name.
 Exercised by the `src/*.test.ts` files beside each module. The host app is the only consumer (via
 `@statebloom/local-first`'s `src/inspect.ts` and the host app), and the shape has not been
 through a public breaking-change cycle. Treat every export as subject to change without a

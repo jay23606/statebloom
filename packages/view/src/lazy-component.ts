@@ -82,7 +82,7 @@ export interface LazyComponent<T> {
    * deduplicated attempt but swallows a rejection from it internally, so a caller who never awaits
    * `preload()` gets no unhandled-rejection warning. The shared `error` signal (and a later real
    * `load()` caller) still observes the failure and can retry: `preload()` hides the rejection from
-   * its own caller only, not from the rest of this instance's state.
+   * its own caller only; the rest of this instance's state still sees it.
    */
   preload(): void;
 }

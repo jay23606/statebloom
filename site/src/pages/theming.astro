@@ -29,7 +29,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     The <a href="/components/">Component Gallery</a>'s theme switcher is the live demonstration of
-    this system, not a separate mechanism from it. It offers every <code>data-theme</code> value
+    this same system. It offers every <code>data-theme</code> value
     <code>@statebloom/ui</code> ships: <code>system</code>, <code>light</code>, <code>dark</code>,
     <code>high-contrast</code> and <code>dark-high-contrast</code> from <code>tokens.css</code>,
     and the four
@@ -65,7 +65,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Light / dark handling</h2>
 
   <p>
-    Light and dark are properties of the theme matrix's members, not a separate axis:
+    Each member of the theme matrix determines whether it is light or dark:
     <code>light</code>, <code>high-contrast</code> and <code>latte</code> are light,
     <code>dark</code>, <code>dark-high-contrast</code>, <code>frappe</code>, <code>macchiato</code>
     and <code>mocha</code> are dark, and <code>system</code> follows the OS, picking

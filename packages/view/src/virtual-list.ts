@@ -79,7 +79,7 @@ function isReorderPatch<Row>(
 /**
  * True when a patch put a different row identity at any rank it changed (a re-rank, an insert, a
  * delete or a tombstone), false for a pure field edit. Only `changes` is read, so this costs O(k) for
- * k changes, not O(window). `next` is the window after the patch, which never moves its start, so
+ * k changes, independent of the window size. `next` is the window after the patch, which never moves its start, so
  * a later change to the same rank is already folded in.
  */
 function patchMovesRows<Row>(

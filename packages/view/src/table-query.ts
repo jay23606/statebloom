@@ -30,7 +30,7 @@ const hasValue = <Row>(column: TableColumn<Row>): column is ValueColumn<Row> =>
  * backend-resolved table gets from `NULLS LAST`. A naive
  * `descending ? -ascending(a, b) : ascending(a, b)` would move nulls from last to first on
  * descending (the same trap as Postgres's DESC-defaults-to-NULLS-FIRST); both branches must opt
- * out of that explicitly, which is why the null checks run before, not inside, the direction
+ * out of that explicitly, which is why the null checks run before the direction
  * negation. `NaN` is a missing value too: `NaN - x` is `NaN`, which `Array#sort` reads as "equal",
  * so treating it as a value would make the comparator inconsistent and leave finite values
  * unsorted.
@@ -79,13 +79,13 @@ function compareValues(
  *
  * ## What this does not do
  *
- * This is a scope boundary, not a backlog. The positive job is narrow: an adopter whose data is
+ * This is a scope boundary and lists no backlog. The positive job is narrow: an adopter whose data is
  * already in memory gets a working sorted/filtered/searched table without writing sort, filter, or
  * search logic, which is the right trade for a small table, where a general row-model library would
  * be overkill. Everything past that trade is out of scope, and this primitive will not grow toward
  * it:
  *
- * - **No column resize, reorder, or pinning.** Those are header/layout state, not a row model, and
+ * - **No column resize, reorder, or pinning.** Those are header/layout state and fall outside a row model, and
  *   `createTable`'s header is deliberately minimal (sort affordance + `data-filtered` only).
  * - **No grouping or aggregation.** No group rows, no subtotals, no aggregate accessors. The output
  *   is always a flat `Row[]` drawn from the input, never a synthesized row.

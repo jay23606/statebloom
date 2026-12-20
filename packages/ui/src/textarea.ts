@@ -95,8 +95,8 @@ export interface TextareaConfiguration {
   readonly label: string;
   /**
    * Forwarded verbatim to the native `maxlength` attribute: the browser **refuses** the keystroke
-   * past the limit. Like `input.ts`'s `maxLength`, native `maxlength` is a hard input truncation, not
-   * validation: the authoritative constraint lives in the consumer's schema and this attribute is the
+   * past the limit. Like `input.ts`'s `maxLength`, native `maxlength` truncates input without
+   * validating it: the authoritative constraint lives in the consumer's schema and this attribute is the
    * DOM's echo of it (e.g. a 20,000-code-point comment limit). Optional; omit it for no limit.
    *
    * **Authoring rule: always pair `maxLength` with a `hint` that states the limit**, as in
@@ -225,7 +225,7 @@ export class TextareaElement extends FormAssociatedElement<
   }
 
   /** The restorable state is the serialised draft, the shape `restoreDraft` reads back (and the one
-   * older versions stored), not the raw submission value. */
+   * older versions stored). It excludes the raw submission value. */
   protected override restorableState(draft: TextareaDraft): string | null {
     return JSON.stringify(draft);
   }
@@ -237,7 +237,7 @@ export class TextareaElement extends FormAssociatedElement<
    * the first assignment every `.configuration =` keeps the existing draft, and a re-render for an
    * unrelated reason cannot clobber in-progress typing.
    *
-   * The composite's shape (a fixed leading segment, not the bare value) has the same reason as
+   * The composite adds a fixed leading segment to the value for the same reason that
    * `input.ts` uses one: `value` alone would return `undefined` for a controlled configuration that
    * omits `value`, which is exactly the uncontrolled sentinel, so flipping uncontrolled ->
    * controlled-with-no-value would compare equal, take the fast path, and silently ignore the

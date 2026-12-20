@@ -11,7 +11,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h1>Coming from Svelte</h1>
 
   <p>
-    This is a short translation, not a second tutorial: it maps Svelte 5's runes onto StateBloom's
+    This short translation maps Svelte 5's runes onto StateBloom's
     concepts, each linked back to <a href="/concepts/">StateBloom Concepts</a>, the canonical,
     framework-neutral source of truth. StateBloom is not a Svelte dialect; where the idioms genuinely
     diverge, this page says so plainly.
@@ -48,7 +48,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
           <td><code>.svelte</code> file (script + markup)</td>
           <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
           <td>One factory call rather than a compiled single-file component; templates are
-            <code>lit-html</code> tagged templates, not Svelte's template syntax.</td>
+            written with <code>lit-html</code> tagged templates. Svelte's template syntax does not apply.</td>
         </tr>
         <tr>
           <td><code>let {'{'} x, y {'}'} = $props()</code></td>
@@ -154,7 +154,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <h2>Verified interoperability</h2>
 
   <p>
-    This is a suite, not a claim. One shared conformance specification runs eighteen cases against
+    One shared conformance specification runs eighteen cases against
     eight hosts (plain DOM as a control, plus React, Vue, Svelte, Solid, Angular, Lit and Preact) over the same
     StateBloom element: a host rerender that must not reset the element's own state, a keyed
     replacement that is replacement rather than state loss, one-time content <a href="/glossary/#content-projection">projection</a> with node
@@ -208,7 +208,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p>
-    <strong>Kebab-case here is a limit of what Svelte can express, not a style preference.</strong> A
+    <strong>Svelte's syntax requires kebab-case here.</strong> A
     colon is Svelte's directive separator, so a namespaced event name like
     <code>overlay:close</code> cannot be subscribed to at all: <code>onoverlay:close</code> parses as
     a directive <code>onoverlay</code> with a <code>close</code> modifier and is rejected at compile
@@ -234,7 +234,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     on upgrade. A conditional block (<code>&#123;#if&#125;</code> / <code>v-if</code> / a React conditional)
     <em>re-creates</em> the element with fresh state when it comes back; the reconnect contract that
     preserves state applies to the same node being re-inserted, which no vdom host does on its own.
-    A changed identity key is likewise replacement, not state loss. Content projection is one-time:
+    A changed identity key likewise replaces the element with a fresh instance. Content projection is one-time:
     children you author between the tags are moved into the rendered region on first connect and
     never re-captured. Nothing here ships an adapter or wrapper library; where a framework needs an
     escape hatch, it is the three lines above.

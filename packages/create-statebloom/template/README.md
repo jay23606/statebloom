@@ -16,7 +16,7 @@ This README writes `npm`; with pnpm, Yarn or Bun use that tool's own commands (`
 project needs Node.js `^22.18 || ^24 || >=26` and a browser at the StateBloom support floor (Baseline
 widely available; see `@statebloom/view`'s README).
 
-Use Yarn with `nodeLinker: node-modules`, not Yarn's Plug'n'Play default: the lint step's `sgconfig.yml` and the editor's TypeScript setup read `node_modules` directly.
+Use Yarn with `nodeLinker: node-modules` and leave Yarn's Plug'n'Play default off: the lint step's `sgconfig.yml` and the editor's TypeScript setup read `node_modules` directly.
 
 With pnpm, `pnpm-workspace.yaml` also sets a release-age cooldown: `minimumReleaseAge: 10080` stops
 an install from picking a version published less than 7 days ago, and strict mode fails the install
@@ -155,7 +155,7 @@ dev server applies its own module-resolution/transform pipeline, which is exactl
 build-time processing this file exists to demonstrate the absence of.
 
 **Verification method and CDN blocker.** `no-build.html` is verified
-against the real built `@statebloom/view` output — not a hand-copied fixture — via a local static
+against the real built `@statebloom/view` output (never a hand-copied fixture) via a local static
 server: `packages/view/dist/` is built and served locally, a Playwright-driven headless
 browser loads a copy of this file with its import map pointed at that local server, and asserts
 the counter both renders its initial count and increments on click (`pnpm run check:create-statebloom-nobuild`, which runs
@@ -188,8 +188,8 @@ the StateBloom repository): with the dev server running in headless Chromium, th
 to 2, `src/hello-counter.ts`'s template text is edited on disk, and the test requires a Vite `update`
 (no `full-reload`, no page load), the edited text on screen with the count still 2, and the next click
 counting on from it. The other bullets below (state derivation, props, the full-reload fallbacks)
-are covered by `@statebloom/view`'s and `@statebloom/vite-hmr`'s own tests, not by that browser
-check.
+are covered by `@statebloom/view`'s and `@statebloom/vite-hmr`'s own tests; that browser check does
+not cover them.
 
 Because a defined custom-element constructor can't be replaced, HMR swaps the _implementation behind
 the stable element_ rather than re-registering the tag. That makes the state-preservation contract
@@ -274,7 +274,7 @@ errors then appear inline as you type, marked `lit-plugin(<rule>)`.
 loads the plugin from `tsconfig.json` with no further setup. JetBrains IDEs also complete
 StateBloom's own elements from the `web-types.json` the packages ship.
 
-**Why TypeScript 6.** This scaffold pins `typescript` to `^6`, not 7. The TypeScript 7 package has no
+**Why TypeScript 6.** This scaffold pins `typescript` to `^6` and does not use 7. The TypeScript 7 package has no
 classic compiler API and no `tsserver`, and both tools need them: `lit-analyzer` loads `typescript`
 when it starts, and `ts-lit-plugin` runs inside the TypeScript server. Move to 7 once both support it.
 

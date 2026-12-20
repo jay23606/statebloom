@@ -48,8 +48,9 @@ type AnchorReference = HTMLElement | VirtualElement;
  * The two floating-ui functions the controller depends on, behind an interface so tests can inject a
  * deterministic fake (happy-dom/jsdom have no layout engine, so the real `computePosition` returns
  * zeroes and `autoUpdate`'s scroll/resize observation cannot be exercised). Production always uses the
- * real functions (the module-level {@link defaultAnchorEngine}); this is a test seam, not a public
- * strategy option, because floating-ui is meant to stay an implementation detail of this file.
+ * real functions (the module-level {@link defaultAnchorEngine}); this is a test seam and never a
+ * public strategy option, because floating-ui is meant to stay an implementation detail of this
+ * file.
  */
 export interface AnchorEngine {
   autoUpdate: typeof autoUpdate;

@@ -20,8 +20,8 @@ export interface BaseRow<V> {
 
 /**
  * The server's verdict on a submitted (pending) intent. `retry` is a distinct outcome from
- * `reject`: the server did not refuse the write, it is shedding load under pool pressure ("busy",
- * not "wrong"), so the intent must not revert, only requeue for a later replay.
+ * `reject`: the server is shedding load under pool pressure without refusing the write as invalid,
+ * so the intent must not revert, only requeue for a later replay.
  *
  * An `ack`'s `serverRevision` is the revision the intent confirms at. `rebaseSiblings` says whether
  * it is proven to be the revision this intent's own write produced, which on a replay is not the
@@ -250,7 +250,7 @@ export function awaitsInFlight<V extends object>(log: IntentLog<V>, intentId: In
  * A queued intent writing a key this change does not stays queued. An unacknowledged insert is
  * superseded only by another insert (see `supersededBy`). The stored `expectedRevision` is rebased
  * onto the entity's own confirmed write that still overlays (see `rebaseOnOwnConfirmed`); the
- * supersede rule keys off the caller's revision, not the rebased one.
+ * supersede rule uses the caller's original revision even after rebasing.
  *
  * The stored `ts` is strictly increasing across the log: a `ts` at or before the newest
  * intent's is bumped to one millisecond past it. Two writes in the same millisecond otherwise tie,
@@ -351,7 +351,7 @@ export function cancel<V extends object>(log: IntentLog<V>, intentId: IntentId):
  * like `requeue`'s offline/transport-failure path, preserving the optimistic overlay (a queued
  * intent still overlays in `project`) for the coordinator to replay within its bound, and marking it
  * sent the same way (a 408, 502 or 504 can answer a write the server applied). It is handled
- * here, not folded into the ack/else branch below, so it can never be misclassified as a
+ * here separately from the ack/else branch below, so it can never be misclassified as a
  * rejection.
  *
  * An insert the server refuses (reject or conflict) takes the writes queued behind it down with
@@ -656,7 +656,7 @@ export function findIntent<V extends object>(
  *     which `applySync`'s own per-call GC cannot have swept.
  * Excluded (the handoff invariant): `queued`/`pending` (always active overlays), `confirmed` above
  * base (still overlaying until its own handoff), and `rejected` (a plain reject or a surfaced
- * conflict; the latter's dead intent is GC'd by `clearConflict`, not here; a rejected row is never
+ * conflict; only `clearConflict` GCs the latter's dead intent; a rejected row is never
  * in this selector's output).
  */
 export function collectGarbage<V extends object>(log: IntentLog<V>): ReadonlyArray<IntentId> {
@@ -685,7 +685,7 @@ export function collectGarbage<V extends object>(log: IntentLog<V>): ReadonlyArr
  * entity twice before the first write syncs back leaves the second intent expecting a revision its
  * own predecessor has already moved the server past, and it 409s the user against their own
  * keystrokes. Nothing is lost (the conflict surfaces with its authoritative snapshot per I4), but a
- * conflict prompt should mean "someone else changed this", not "you typed twice".
+ * conflict prompt should indicate someone else's change without treating two local edits as a conflict.
  *
  * Why this cannot mask a foreign write: an ack at R is the server's statement that it applied this
  * intent to the revision this intent expected. Had a foreign write landed first, the revision check
@@ -703,8 +703,8 @@ export function collectGarbage<V extends object>(log: IntentLog<V>): ReadonlyArr
  *
  * Scoped to `queued` for the same reason `supersededBy` is: a `pending` sibling has already been
  * submitted with its `expectedRevision`, so rebasing it would change the client's record of a
- * question already asked, not the question itself. The `<` guard keeps this monotonic and makes a
- * late/out-of-order ack a no-op rather than a regression of the watermark.
+ * question already asked while leaving the submitted question unchanged. The `<` guard keeps this
+ * monotonic and makes a late/out-of-order ack a no-op rather than a regression of the watermark.
  *
  * The coordinator persists the rebased `expectedRevision` together with the ack (`rebasedIds`,
  * `IntentPersistence.update`), so a reload between the ack and the sibling's flush replays the

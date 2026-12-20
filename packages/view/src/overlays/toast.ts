@@ -25,7 +25,7 @@
 //     it.
 
 /** The two toast severities this API exposes; see packages/view/DESIGN.md for why only these two. Persistence
- * is a separate axis (`ToastOptions.persistent`), not a third value here. */
+ * is a separate axis (`ToastOptions.persistent`) and adds no third value here. */
 export type ToastType = 'error' | 'success';
 
 /** A one-shot affordance rendered alongside the dismiss button (e.g. "Undo"). */

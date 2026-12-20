@@ -14,7 +14,7 @@ const CANDIDATES =
 
 /**
  * Whether `element` is a Tab stop: its `tabIndex` is 0 or more (an editing host counts as 0), it is
- * not disabled, not `<input type="hidden">`, not inside an `inert` subtree, and it is rendered and
+ * enabled, it is neither `<input type="hidden">` nor inside an `inert` subtree, and it is rendered and
  * visible (`checkVisibility()`, which is false inside `hidden`, `display: none`, a closed
  * `<details>` and `visibility: hidden`).
  *
