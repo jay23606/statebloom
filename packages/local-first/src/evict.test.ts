@@ -378,6 +378,7 @@ describe('evictProject — the entity key is opt-in', () => {
       task_followers: {
         kind: 'via-pivot',
         column: 'task_id',
+        idColumn: null,
         pivot: TASK_PIVOT,
       },
     };
@@ -402,9 +403,9 @@ describe('evictProject — the entity key is opt-in', () => {
 
     const unkeyedEngine = await seed();
     const unkeyed = await evictProject(unkeyedEngine, PROJECT_EVICTED, {
-      tasks: { kind: 'direct', column: 'project_id' },
+      tasks: { kind: 'direct', column: 'project_id', idColumn: null },
       projects: { kind: 'self', idColumn: 'id' },
-      comments: { kind: 'via-pivot', column: 'task_id', pivot: TASK_PIVOT },
+      comments: { kind: 'via-pivot', column: 'task_id', idColumn: null, pivot: TASK_PIVOT },
     });
     expect(unkeyed).toEqual([PROJECT_EVICTED]);
     expect(await countRows(unkeyedEngine, 'comments')).toBe(1);
@@ -440,6 +441,7 @@ describe('projectEvictionOrder — the ordering constraint, enforced by construc
       task_followers: {
         kind: 'via-pivot',
         column: 'task_id',
+        idColumn: null,
         pivot: TASK_PIVOT,
       },
     };
@@ -453,11 +455,13 @@ describe('projectEvictionOrder — the ordering constraint, enforced by construc
       a: {
         kind: 'via-pivot',
         column: 'b_id',
+        idColumn: null,
         pivot: { idColumn: 'id', projectColumn: 'p', table: 'b' },
       },
       b: {
         kind: 'via-pivot',
         column: 'a_id',
+        idColumn: null,
         pivot: { idColumn: 'id', projectColumn: 'p', table: 'a' },
       },
     };
