@@ -205,9 +205,8 @@ plain `<a href>`. `resolveTo()` throws the same `TypeError` when its result star
 ## History entry state
 
 All three navigators keep a structured clone of `navigate(to, { state })`, as `history.pushState()`
-does, so changing the object afterwards does not change the entry. `createMemoryNavigator` and
-`createHistoryNavigator` throw a `DataCloneError` before any entry changes for a value that cannot
-be cloned, such as a function.
+does, so changing the object afterwards does not change the entry. They throw a `DataCloneError`
+before any entry changes for a value that cannot be cloned, such as a function.
 
 Read the state from `getLocation().state`. `createHistoryNavigator` stores it in `history.state`
 inside an envelope that also names the entry, which is how it knows where a traversal arrived.

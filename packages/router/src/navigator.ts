@@ -17,8 +17,8 @@ export interface NavigateOptions {
   readonly scroll?: 'auto' | 'preserve';
   /**
    * Stored as a structured clone, as `history.pushState()` stores it, so changing the passed object
-   * afterwards does not change the entry. The memory and History API navigators throw a
-   * `DataCloneError`, before the navigation, for a value that cannot be cloned.
+   * afterwards does not change the entry. A value that cannot be cloned throws a `DataCloneError`
+   * before the navigation.
    */
   readonly state?: unknown;
 }
@@ -625,12 +625,15 @@ export function createNavigationApiNavigator(
     subscribe,
     navigate(to, opts) {
       assertWindowSameOrigin(to);
+      // Cloned here: `nav.navigate()` reports a state that cannot be cloned by rejecting the promises
+      // it returns, not by throwing.
+      const state: unknown = structuredClone(opts?.state ?? null);
       // The platform's own scroll is done once the transition is over.
       const isDue = due?.position !== undefined || nav.transition !== null;
       const carried = opts?.replace && isDue ? due : null;
       nav.navigate(to, {
         history: opts?.replace ? 'replace' : 'push',
-        state: opts?.state ?? null,
+        state,
         ...(opts?.scroll === 'preserve' && { info: { carried, [PRESERVE_SCROLL]: true } }),
       });
     },

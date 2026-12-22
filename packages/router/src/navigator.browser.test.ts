@@ -344,6 +344,29 @@ describe('history entry state in a real browser', () => {
 type Under = typeof import('./navigator.js') & typeof import('./urlCodec.js');
 const DOM_NAVIGATORS = ['createHistoryNavigator', 'createNavigationApiNavigator'] as const;
 
+it.each(DOM_NAVIGATORS)(
+  '%s throws for a state that cannot be cloned, and does not navigate',
+  async (factory) => {
+    const seen = await page.evaluate(async (name) => {
+      const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+      const rejections: string[] = [];
+      addEventListener('unhandledrejection', (event) => rejections.push(event.reason.name));
+      const nav = under[name]();
+      const before = { href: location.href, length: history.length };
+      let thrown: string | null = null;
+      try {
+        nav.navigate('/next', { state: { onDone: () => {} } });
+      } catch (error) {
+        thrown = (error as Error).name;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+      const isUnchanged = location.href === before.href && history.length === before.length;
+      return { isUnchanged, rejections, thrown };
+    }, factory);
+    expect(seen).toEqual({ isUnchanged: true, rejections: [], thrown: 'DataCloneError' });
+  }
+);
+
 describe('a view that mounts after the navigation, in a real browser', () => {
   it.each(DOM_NAVIGATORS)(
     '%s restores back and forward positions once the promise a subscriber returned settles',
