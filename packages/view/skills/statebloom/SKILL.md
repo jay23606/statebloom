@@ -89,7 +89,7 @@ Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` 
 - [ ] Every effect and listener added outside a template is cleaned up when its element disconnects.
 - [ ] Interactive elements are native HTML first, have an accessible name, and work from the keyboard.
 - [ ] The project's type check, lint and tests pass.
-- [ ] No SB101 (Unregistered custom element in the DOM): Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.
+- [ ] No SB101 (Unregistered custom element in the DOM; tags with your prefix only): Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.
 - [ ] No SB102 (Custom-element registration safety): Give each component its own tag name, define a subclass for the second tag, or pass an onCollision option.
 - [ ] No SB103 (Duplicate runtime copies): Install one copy: declare @statebloom/view once in your app, let @statebloom/ui, router and devtools use it as a peer, and find the second copy with `pnpm why @statebloom/view`.
 - [ ] No SB104 (MountHost update loop): Make the controller request an update only in response to a state change, never unconditionally from hostUpdated().
