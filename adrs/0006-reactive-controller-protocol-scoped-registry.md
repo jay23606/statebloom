@@ -169,12 +169,11 @@ either extreme, in any environment.
 **Why a dev throw is safe.** The risk to rule out is HMR: if the Vite dev server hot-swapped a
 registered custom-element class in place, every edit of an element's file would re-evaluate its
 module, produce a **new** class reference for the same component, and hit `defineElement`'s collision
-path (`existing === ctor` is referential equality, and hot-swapped classes never satisfy it). In the host app
-that does not happen: the host app configures no
-custom-element-aware HMR, and no module in the host app or any `packages/*` uses
-`import.meta.hot`/`import.meta.hot.accept`. With no `accept()` in the propagation chain, Vite falls
-back to a **full page reload**; touching `CheckpointBadgeElement.ts` against a standalone dev server
-logs `[vite] (client) page reload src/elements/views/CheckpointBadgeElement.ts`. A full reload creates
+path (`existing === ctor` is referential equality, and hot-swapped classes never satisfy it). Without
+custom-element-aware HMR that does not happen: no module in `packages/*` uses
+`import.meta.hot`/`import.meta.hot.accept`, and with no `accept()` in the propagation chain Vite
+falls back to a **full page reload** when an element's file is touched (the dev server logs
+`[vite] (client) page reload <file>`). A full reload creates
 a brand-new realm with an empty `customElements` registry, so there is no cross-reload collision to
 trip. The gate is a plain `NODE_ENV !== 'production'` check (mirroring `icon.ts`, which reads
 `process.env.NODE_ENV` through an untyped `globalThis` cast rather than `import.meta.env`, for the
