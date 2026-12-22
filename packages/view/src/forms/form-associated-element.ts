@@ -377,7 +377,7 @@ export const formClasses = {
   // (step 3), where it measures 4.21:1 in the default theme and also fails Catppuccin Latte. Step 11
   // on step 3 is asserted >= 4.5:1 in light, dark, high-contrast, dark-high-contrast and the four
   // Catppuccin flavors by
-  // `packages/ui/src/catppuccin-contrast.test.ts` and measures 6.09:1 in the default theme;
+  // `packages/ui/src/catppuccin-contrast.node.test.ts` and measures 6.09:1 in the default theme;
   // `field.ts` and `errorState.ts` use the same pairing. The
   // border stays `--danger-strong`: a non-text pairing, so it keeps the error's visual prominence
   // without touching the readability guarantee.

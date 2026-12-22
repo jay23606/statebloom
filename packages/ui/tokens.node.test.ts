@@ -95,7 +95,7 @@ describe.each(['light', ...THEMES.map(({ name }) => name)])('%s theme: tone ladd
 
 // SC 1.4.3: body text (`app-fg`) and the secondary text of hints, labels, placeholders and
 // outside-month days (`text-muted`, `text-soft`) sit on the page and on both surfaces in every
-// screen. The Catppuccin flavors are not in tokens.json; src/catppuccin-contrast.test.ts checks
+// screen. The Catppuccin flavors are not in tokens.json; src/catppuccin-contrast.node.test.ts checks
 // these pairs for them, read from themes/catppuccin.css.
 const STRUCTURAL_TEXT = ['app-fg', 'text-muted', 'text-soft'];
 const TEXT_SURFACES = ['app-bg', 'surface', 'surface-muted'];

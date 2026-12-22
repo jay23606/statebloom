@@ -158,7 +158,7 @@ function generateOverrideContractPage() {
     'Every StateBloom primitive is built to be bent at the call site before it is forked, and forked',
     'before it is fought with `!important`. The two mechanisms below — the `class` override contract',
     'and the `data-*` state-styling contract — are both enforced by tests, not just documented by',
-    'prose: `override-contract.test.ts` asserts the tailwind-merge conflict resolution,',
+    'prose: `override-contract.node.test.ts` asserts the tailwind-merge conflict resolution,',
     '`override-cascade.browser.test.ts` asserts that an unlayered adopter rule beats the island',
     "stylesheet's layered utilities in either load order, and every primitive carries its own",
     '`*.a11y.test.ts` asserting the `data-*` attributes it emits.',

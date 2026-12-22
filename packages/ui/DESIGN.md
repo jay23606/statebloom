@@ -353,7 +353,7 @@ token (`MOTION_DURATION_BASE`, `MOTION_EASE_STANDARD` from `@statebloom/view/vie
 through `AnimationController` as `design_system_authoring.md` §5c asks: that controller is reachable
 only from `@statebloom/view`'s root barrel and loads `motion`, and a page without a bundler would
 fetch the whole `motion` graph for one transform tween as soon as it imported `@statebloom/ui`
-(`src/module-graph.test.ts` holds every ui module off it). `slide()` honours reduced motion the way
+(`src/module-graph.node.test.ts` holds every ui module off it). `slide()` honours reduced motion the way
 the controller does: under `prefers-reduced-motion: reduce`, or where `Element.animate` is missing
 (jsdom), it runs nothing and returns an already-resolved promise. On enter, `openDrawer()` animates
 the `<dialog>` right after `element.configuration = …` calls `showModal()`; under reduced motion the

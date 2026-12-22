@@ -303,7 +303,7 @@ describe('DatePickerElement a11y', () => {
   // (the `data-[today]:…`/`data-[selected]:…` Tailwind variants are always present in markup); what
   // varies per cell, and what a real browser's CSS engine keys its rules off, is which
   // `data-today`/`data-selected` boolean attributes that cell carries. jsdom does not resolve the
-  // Tailwind cascade (the same limitation `override-contract.test.ts` has), so the class-string
+  // Tailwind cascade (the same limitation `override-contract.node.test.ts` has), so the class-string
   // assertion proves the styling hooks exist, and the attribute assertions prove which cells receive
   // which state. Together they cover today-only, selected-only, and both at once never competing.
   describe('today vs. selected day-cell styling', () => {

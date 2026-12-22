@@ -811,7 +811,7 @@ const dialogBase =
 // `color-scheme` and puts the muted text below 4.5:1.
 const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
-// in every theme `catppuccin-contrast.test.ts` covers (light, dark, high-contrast,
+// in every theme `catppuccin-contrast.node.test.ts` covers (light, dark, high-contrast,
 // dark-high-contrast and the four Catppuccin flavors). It is used via `var()`
 // arbitrary values because, unlike `accent-soft`/`app-fg`, those two are not registered as bare
 // Tailwind color utilities in this config (the same reason `slider.ts` uses
@@ -830,7 +830,7 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // indicator. `border` is a different CSS property from both `box-shadow` (ring) and
 // `focus:outline-hidden`'s `outline-style`, so it cannot contend with either regardless of
 // generated-CSS order, and no `!important` is needed (the house style recorded in the sibling
-// `override-contract.test.ts`: "no `!important`, no reliance on fragile generated-CSS source order").
+// `override-contract.node.test.ts`: "no `!important`, no reliance on fragile generated-CSS source order").
 // It is also a separate property from `data-[selected]`'s `bg-[color:var(--accent-strong)]` fill, so a
 // day that is both today and selected shows the fill with the neutral border around it.
 //

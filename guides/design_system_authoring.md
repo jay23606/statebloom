@@ -199,7 +199,7 @@ append:
 - Need more than an override? Fork the primitive: copy its small template function. That is the last
   resort.
 
-Enforced by `packages/ui/src/override-contract.test.ts` (conflict resolution with the merge entry
+Enforced by `packages/ui/src/override-contract.node.test.ts` (conflict resolution with the merge entry
 loaded, no `!important`), `packages/ui/src/override-cascade.browser.test.ts` (an unlayered adopter rule
 beats the island stylesheet in both load orders), `pnpm run check:design-tokens` (guardrail scope) and
 each primitive's `*.a11y.test.ts`. No test in this repository checks a consumer's own `@layer` order.
@@ -578,7 +578,7 @@ fetched the whole `motion` graph for that one tween (issue #92). `slide()` keeps
 it is timed by the same motion tokens (`MOTION_DURATION_BASE`, `MOTION_EASE_STANDARD`, exported from
 `@statebloom/view/view`), and it honours reduced motion the same way, running nothing and resolving at
 once under `prefers-reduced-motion: reduce` or where `Element.animate` is missing. No `@statebloom/ui`
-module imports `motion` (`packages/ui/src/module-graph.test.ts`); a new ui animation follows the drawer
+module imports `motion` (`packages/ui/src/module-graph.node.test.ts`); a new ui animation follows the drawer
 or makes the case for reaching the controller through a narrower entry.
 
 Note that `drawer()` runs its exit through its own `slide()` rather than
