@@ -18,6 +18,20 @@ export interface EditingCell {
   rank: number;
 }
 
+/** The row an open preview shows, as `onPreview` was last told. */
+export interface PreviewedRow<Row> {
+  readonly rank: number;
+  readonly row: Row | null;
+}
+
+/** The preview key, while it is down. */
+export interface PreviewPress {
+  readonly at: number;
+  readonly code: string;
+  /** Its release closes the preview however short the press: it repeated, or one was already open. */
+  held: boolean;
+}
+
 export interface VListState<Row> {
   /**
    * The key of the cursor row's active cell, or null while the row itself has focus. Only an
@@ -34,7 +48,7 @@ export interface VListState<Row> {
    * Whether an empty explicit selection lets `aria-selected` fall back to the roving cursor (the
    * single-select parity rule in vlist-rows.ts). False only after a delta removed every member of a
    * non-empty explicit selection (the cursor then sits on a neighbour the user never picked), until
-   * the next selection gesture.
+   * the next selection gesture. Not read when {@link keepsSelection} is set.
    */
   readonly cursorSelects: Signal<boolean>;
   readonly disposers: Dispose[];
@@ -49,6 +63,11 @@ export interface VListState<Row> {
   readonly editing: Signal<EditingCell | null>;
   /** A single row's worth of vertical space reserved for the sticky header. */
   readonly headerHeight: number;
+  /**
+   * `VirtualListKeymap.keepSelection` of a selectable grid: a cursor move leaves the selection as it
+   * is, and the cursor row never counts as selected by itself.
+   */
+  readonly keepsSelection: boolean;
   /** The last range `onWindowChange` was told, null before the first (see `emitWindow`). */
   lastWindow: VisibleRange | null;
   /** The recycled data-row pool's parent. */
@@ -58,6 +77,9 @@ export interface VListState<Row> {
   readonly options: VirtualListOptions<Row>;
   readonly overscan: number;
   readonly pool: PoolEntry<Row>[];
+  /** What the open preview shows, or null while none is open (see vlist-keymap.ts). */
+  preview: PreviewedRow<Row> | null;
+  previewPress: PreviewPress | null;
   /**
    * The row slides the last re-rank started. Each is keyed to its host's layout slot,
    * so it is finished early when a newer re-rank replaces it, when the window moves, and on destroy.
@@ -67,6 +89,8 @@ export interface VListState<Row> {
   readonly rowDomId: (pos: number) => string;
   readonly rowHeight: number;
   rows: (Row | null)[];
+  /** False for a grid with a `keymap` and no `onSelectionChange`: it takes no selection gesture. */
+  readonly selectable: boolean;
   /** Roving cursor (focus): `aria-activedescendant`. */
   readonly selected: Signal<number>;
   /**

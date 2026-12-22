@@ -198,7 +198,7 @@ export const STYLE_PROPERTIES_POSITION = {
   name: 'STYLE_PROPERTIES_POSITION',
   rewrite:
     'Bind styleProperties() on the element itself, <div ${styleProperties(...)}>, never as an attribute value or child.',
-  sources: ['packages/view/src/template-directives.ts'],
+  sources: ['packages/view/src/style-properties.ts'],
   title: 'styleProperties outside element position',
   url: 'https://docs.statebloom.dev/diagnostics/#style-properties-position',
 } as const satisfies DiagnosticEntry;

@@ -5,6 +5,7 @@ import { emitDiagnostic } from './diagnostics.js';
 import { type BudgetOptions, type BudgetReport, measureBudget } from './latency-budget.js';
 import { beginEdit, moveActiveColumn, setActiveColumn } from './vlist-editing.js';
 import { isSelectionEmpty } from './vlist-identity.js';
+import { keymapAction, pressPreview } from './vlist-keymap.js';
 import {
   clearSelection,
   extendSelection,
@@ -22,9 +23,9 @@ const overrunReported = new WeakSet<object>();
 
 /**
  * Report the first over-budget key press of list `s` as SB601. The measured window includes the
- * adopter's `onActivate`, `onSelect` and `onSelectionChange`, so the library's own gate reports and
- * never throws, whatever `setBudgetMode` says: strict mode is for the gates an application measures
- * itself. Once per list, so a slow callback does not print on every key.
+ * adopter's `onActivate`, `onSelect`, `onSelectionChange` and `onPreview`, so the library's own gate
+ * reports and never throws, whatever `setBudgetMode` says: strict mode is for the gates an
+ * application measures itself. Once per list, so a slow callback does not print on every key.
  */
 function reportKeypressOverrun(s: object, report: BudgetReport): void {
   if (report.withinBudget || overrunReported.has(s)) return;
@@ -33,9 +34,10 @@ function reportKeypressOverrun(s: object, report: BudgetReport): void {
     code: LATENCY_BUDGET_EXCEEDED.code,
     message:
       `createVirtualList: a grid key press took ${report.durationMs.toFixed(1)}ms, over the ` +
-      `${report.budgetMs}ms "${report.name}" budget. The time includes onActivate, onSelect and ` +
-      'onSelectionChange. This gate belongs to the library: it reports the first overrun of each ' +
-      "list and never throws; setBudgetMode('strict') makes only your own measureBudget gates " +
+      `${report.budgetMs}ms "${report.name}" budget. The time includes onActivate, onSelect, ` +
+      'onSelectionChange and onPreview. This gate belongs to the library: it reports the first ' +
+      "overrun of each list and never throws; setBudgetMode('strict') makes only your own " +
+      'measureBudget gates ' +
       'throw. Fix: keep those callbacks short, and move slow work out of them. ' +
       `See: ${LATENCY_BUDGET_EXCEEDED.url}.`,
     severity: 'warn',
@@ -115,6 +117,9 @@ export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
   // A handler before this one (a cell control, or the application) already took the key.
   if (e.defaultPrevented) return;
   if (fromRowControl(e)) return;
+  // A keymap can bind letters, so it takes no key from any other element in the container (a search
+  // field beside the rows), nor one an input method is composing with (keyCode 229 in Safari).
+  if (s.options.keymap && (e.target !== s.container || e.isComposing || e.keyCode === 229)) return;
   // Keys on a header control (the sort button, or anything a consumer puts in `Column.header`)
   // stay with it; they are not row gestures.
   if ((e.target as Element | null)?.closest?.('[role="columnheader"]')) return;
@@ -137,8 +142,44 @@ export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
   measureBudget('grid-keypress-to-paint', 16, () => runGridKey(s, e), budget);
 }
 
+/**
+ * Runs the opt-in keymap for a key the grid owns. Returns true when the built-in key map must not
+ * see the key: the keymap took it, or it leaves the key to the browser (a Space it reassigned, and
+ * every selection key of a grid that is not selectable).
+ */
+function runKeymapKey<Row>(s: VListState<Row>, e: KeyboardEvent): boolean {
+  const { keymap } = s.options;
+  if (!keymap) return false;
+  // Repeats of the held preview key are its own whatever the modifiers: Shift may change mid-hold.
+  const press = s.previewPress;
+  if (e.repeat && press?.code === e.code) {
+    e.preventDefault();
+    press.held = true;
+    return true;
+  }
+  const action = keymapAction(keymap, e);
+  if (action === 'preview' || (action && s.selectable)) {
+    e.preventDefault();
+    if (e.repeat) return true;
+    if (action === 'preview') pressPreview(s, e);
+    else toggleSelection(s);
+    return true;
+  }
+  const chord = e.ctrlKey || e.metaKey;
+  if (e.key === ' ' && !chord && !e.shiftKey && keymap.toggleSelection) return true;
+  // Of the Ctrl/Cmd chords only the selection ones reach here.
+  return (
+    !s.selectable &&
+    (chord ||
+      e.key === ' ' ||
+      e.key === 'Escape' ||
+      (e.shiftKey && /^(Arrow[UD]|Page|Home|End)/.test(e.key)))
+  );
+}
+
 /** The grid's own key map, for a key {@link handleKeydown} decided the grid owns. */
 function runGridKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
+  if (runKeymapKey(s, e)) return;
   const modifier = e.ctrlKey || e.metaKey;
   // F2 begins editing the active cell, or the focused row's first editable cell (the
   // conventional spreadsheet edit key).
@@ -242,6 +283,7 @@ type PressModifiers = Pick<PointerEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>;
 function pressRow<Row>(s: VListState<Row>, rank: number, mods: PressModifiers): void {
   // The window may have shrunk since the rank was read (a deferred tap reads it at down time).
   if (rank < 0 || rank >= s.count) return;
+  if (!s.selectable && (mods.ctrlKey || mods.metaKey || mods.shiftKey)) return;
   // Modifier-clicks build a multi-selection without opening the row.
   if (mods.ctrlKey || mods.metaKey) {
     toggleSelectionFromPointer(s, rank);

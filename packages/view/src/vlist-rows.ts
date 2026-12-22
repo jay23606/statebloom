@@ -11,7 +11,7 @@ import { batch, computed, effect, signal, unowned } from './signals.js';
 import { cancelEdit, commitEdit, endEdit } from './vlist-editing.js';
 import { isSelectionEmpty, selectionHas } from './vlist-identity.js';
 import { computeRenderRange } from './vlist-layout.js';
-import { styleProperties } from './template-directives.js';
+import { styleProperties } from './style-properties.js';
 import { CELL_STYLE, layoutGridRow } from './vlist-scaffold.js';
 import {
   cellDomId,
@@ -157,7 +157,7 @@ function makeEntry<Row>(s: VListState<Row>): PoolEntry<Row> {
   // still marks the focused row, unless a delta just emptied the explicit set.
   const isSelected = computed(() => {
     const sel = s.selection();
-    if (isSelectionEmpty(sel)) return isCursor() && s.cursorSelects();
+    if (isSelectionEmpty(sel)) return !s.keepsSelection && isCursor() && s.cursorSelects();
     const row = entry.data();
     if (row === null) return false;
     return selectionHas(sel, entry.pos(), s.options.rowId?.(row));

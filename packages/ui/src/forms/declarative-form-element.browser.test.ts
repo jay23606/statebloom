@@ -36,8 +36,8 @@ import { defineDeclarativeForm } from ${JSON.stringify(formPath)};
 defineDeclarativeForm();
 window.calls = [];
 window.trail = [];
-for (const type of ['blur', 'click', 'focus', 'focusin', 'focusout', 'mousedown', 'mouseup',
-  'pointercancel', 'pointerdown', 'pointerup', 'resize']) {
+for (const type of ['blur', 'click', 'focus', 'focusin', 'focusout', 'mousedown', 'mousemove',
+  'mouseup', 'pointercancel', 'pointerdown', 'pointerup', 'resize']) {
   window.addEventListener(type, (event) => {
     const target = event.target === window ? 'window' : (event.target.dataset?.testid ??
       event.target.name ?? event.target.nodeName);
@@ -177,7 +177,9 @@ describe.each(engines)('sb-declarative-form pointer and focus in %s', (_name, ty
   let page: Page;
 
   beforeAll(async () => {
-    browser = await type.launch();
+    // Firefox saves what a submitted form held, even when the page prevents the submit, and shares
+    // it between contexts: "jane" from one test opens an autocomplete popup over the page in the next.
+    browser = await type.launch({ firefoxUserPrefs: { 'browser.formfill.enable': false } });
   }, scaled(60_000));
 
   afterAll(async () => {

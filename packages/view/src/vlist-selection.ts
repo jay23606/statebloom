@@ -11,6 +11,7 @@ import {
   trackSelection,
   windowIdentity,
 } from './vlist-identity.js';
+import { followPreview } from './vlist-keymap.js';
 import { clamp } from './vlist-layout.js';
 import { followViewport } from './vlist-rows.js';
 import {
@@ -145,7 +146,10 @@ export function trackSelectionByIdentity<Row>(
   return true;
 }
 
-/** Move the cursor to `rank`, scroll/announce it, and collapse any explicit multi-selection. */
+/**
+ * Move the cursor to `rank`, scroll/announce it, and collapse any explicit multi-selection (unless
+ * the keymap keeps it).
+ */
 export function selectIndex<Row>(s: VListState<Row>, rank: number): void {
   if (s.count === 0) return;
   const next = clamp(rank, 0, s.count - 1);
@@ -153,13 +157,14 @@ export function selectIndex<Row>(s: VListState<Row>, rank: number): void {
   s.cursorSelects.set(true);
   s.anchor = next;
   // Plain navigation collapses a multi-selection back to cursor-follow (single-select parity).
-  if (!isSelectionEmpty(s.selection.peek())) {
+  if (!s.keepsSelection && !isSelectionEmpty(s.selection.peek())) {
     s.selection.set(EMPTY_SELECTION);
     emitSelection(s);
   }
   scrollIntoView(s, next);
   announce(s, next);
   s.options.onSelect?.(next, rowAt(s, next));
+  followPreview(s);
   followViewport(s); // the cursor may have scrolled: re-slice the rows and re-request
 }
 
@@ -174,6 +179,7 @@ function moveCursor<Row>(s: VListState<Row>, rank: number): void {
     scrollIntoView(s, next);
     announce(s, next);
     s.options.onSelect?.(next, rowAt(s, next));
+    followPreview(s);
     followViewport(s);
   });
 }
@@ -201,7 +207,9 @@ export function moveFocus<Row>(s: VListState<Row>, rank: number): void {
 function keepCursorRow<Row>(s: VListState<Row>): boolean {
   const sel = s.selection.peek();
   const from = s.selected.peek();
-  if (!isSelectionEmpty(sel) || !s.cursorSelects.peek() || from >= s.count) return false;
+  if (s.keepsSelection || !isSelectionEmpty(sel) || !s.cursorSelects.peek() || from >= s.count) {
+    return false;
+  }
   const id = idAt(s, sel, from);
   s.selection.set(
     id === undefined

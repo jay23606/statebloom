@@ -620,8 +620,9 @@ reports and the interaction still completes). CI enforces these three interactio
 The mode applies to the gates your application calls with `measureBudget`, `measureBudgetAsync` and
 `assertWithinBudget`. The library's own gate, `grid-keypress-to-paint` around each
 `createVirtualList` and `createTable` key press, never throws in any mode, because its time includes
-your `onActivate`, `onSelect` and `onSelectionChange` callbacks. A development build reports its
-first overrun on each list as an `SB601` `console.warn`; a production build reports nothing.
+your `onActivate`, `onSelect`, `onSelectionChange` and `onPreview` callbacks. A development build
+reports its first overrun on each list as an `SB601` `console.warn`; a production build reports
+nothing.
 
 `observeInputLatency(options?)` from the same subpath measures what an fps counter hides: the time from
 an input event's timestamp to just after the next paint (default events `keydown` and `pointerdown`).
@@ -896,6 +897,55 @@ Left/Right, any chord with Shift) go to the browser and the system. Focus enteri
 `aria-activedescendant` to the cursor row and announces it. The inline editor is labelled with its
 column's `header`, else its `key`. Enter and Escape in the editor return focus to the grid; Tab or a
 click on another control commits the edit and leaves focus where it went.
+
+## Grid keymap
+
+The `keymap` option of `createVirtualList` and `createTable` changes the keys above. Without it they
+are as listed. This keymap previews the cursor row on Space, as a peek does, and moves selection to
+`x` and Shift + Space:
+
+```ts
+import { createVirtualList } from '@statebloom/view/virtual-list';
+
+const list = createVirtualList<Task>({
+  columns,
+  container,
+  rowHeight: 36,
+  rowId: (row) => row.id,
+  onSelectionChange: (_ranks, _rows, ids) => showBulkActions(ids),
+  keymap: {
+    preview: {
+      key: 'Space',
+      onPreview: (_rank, row, open) => (open ? showPreview(row) : hidePreview()),
+    },
+    toggleSelection: ['x', 'Shift+Space'],
+    keepSelection: true,
+  },
+});
+```
+
+- **`preview`**: a tap of `key` opens the preview and the next tap closes it. Holding the key (400 ms,
+  or until it auto-repeats) shows the preview until release, and the grid losing focus ends the hold.
+  `onPreview(rank, row, open)` is called with `open` true when the preview opens and each time it
+  should show something else: the cursor moved, or a delta changed the row, delivered it, or put
+  another row under the cursor. `row` is null while the row is not loaded. It is called with `open`
+  false when the preview closes. When your UI closes the preview itself (Escape, a close button),
+  call `list.closePreview()`, so the next tap opens it again. The preview must not take focus from the
+  grid: a hold would end at once.
+- **`toggleSelection`**: the keys that toggle the cursor row, in place of Space. Ctrl/Cmd + Space
+  still toggles it, and Shift + Space still selects a range unless you name it here.
+- **`keepSelection`**: when true, moving the cursor by key, press or `selectIndex` leaves the
+  selection alone, and the cursor row is not selected until it is toggled. Shift + a move key still
+  replaces the selection with a range, and Escape clears it.
+
+A key is named by its `KeyboardEvent.key` (`Space` for the space bar) with an optional `Shift+`
+prefix; letter case is ignored, and Ctrl, Cmd and Alt chords cannot be named.
+
+With a keymap and no `onSelectionChange`, the grid sets no `aria-multiselectable` and leaves Space,
+Escape, Ctrl/Cmd + A, Ctrl/Cmd + Space, Ctrl/Cmd + Arrow, Shift + a move key and Ctrl/Cmd/Shift +
+click alone. `aria-selected` then marks the cursor row, as in any single-select grid. With a keymap the
+grid also ignores keys from any other element inside the container, such as a search field beside the
+rows, and keys pressed during IME composition.
 
 ## Combobox, select and command keyboard
 

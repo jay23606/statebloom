@@ -10,7 +10,8 @@
 // renderer lives in the `vlist-*` modules, each taking the per-instance `VListState` (vlist-state.ts):
 // the DOM scaffold (vlist-scaffold.ts), the row pool (vlist-rows.ts), the cursor and selection
 // (vlist-selection.ts), inline editing (vlist-editing.ts), keyboard/pointer input (vlist-input.ts),
-// plus the pure layout (vlist-layout.ts) and identity-remap (vlist-identity.ts) cores.
+// the opt-in keymap and row preview (vlist-keymap.ts), plus the pure layout (vlist-layout.ts) and
+// identity-remap (vlist-identity.ts) cores.
 
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { VLIST_RANK_IDENTITY } from './diagnostic-registry.js';
@@ -26,6 +27,7 @@ import {
   handleKeydown,
 } from './vlist-input.js';
 import { EMPTY_SELECTION } from './vlist-identity.js';
+import { closePreview, endPreviewPress, followPreview } from './vlist-keymap.js';
 import {
   finishReorderAnimations,
   followViewport,
@@ -53,6 +55,7 @@ export type {
   Column,
   EditCommit,
   VirtualList,
+  VirtualListKeymap,
   VirtualListOptions,
 } from './vlist-types.js';
 
@@ -110,7 +113,7 @@ let vlistSeq = 0;
 /** Builds the recycled, keyed, virtualized row pool described in {@link VirtualListOptions} and
  * returns the {@link VirtualList} handle a host drives it through. */
 export function createVirtualList<Row>(options: VirtualListOptions<Row>): VirtualList<Row> {
-  const { container, rowHeight, columns } = options;
+  const { container, rowHeight, columns, keymap } = options;
 
   // Row ids are namespaced per instance, not only per position within this list. With a bare
   // `row-${pos}` (`pos` is the rank within this list), two lists on one page would both emit
@@ -150,7 +153,8 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     const noEnv = typeof process !== 'undefined' && process.env == null;
     if (!noProcess && !noEnv) throw error;
   }
-  const scaffold = mountVirtualListScaffold(container, columns, rowHeight);
+  const selectable = !keymap || options.onSelectionChange !== undefined;
+  const scaffold = mountVirtualListScaffold(container, columns, rowHeight, selectable);
   const s: VListState<Row> = {
     options,
     container,
@@ -176,16 +180,23 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     reorderAnimations: [],
     disposers: [],
     lastWindow: null,
+    selectable,
+    keepsSelection: selectable && keymap?.keepSelection === true,
+    preview: null,
+    previewPress: null,
   };
 
   const onScroll = (): void => followViewport(s);
   const onKeydown = (e: KeyboardEvent): void => handleKeydown(s, e);
   const onFocus = (e: FocusEvent): void => handleFocus(s, e);
   const onDoubleClick = (e: MouseEvent): void => handleDoubleClick(s, e);
+  const onPreviewEnd = (e: FocusEvent | KeyboardEvent): void => endPreviewPress(s, e);
   const pointer = createPointerInput(s, container);
   container.addEventListener('scroll', onScroll, { passive: true });
   container.addEventListener('keydown', onKeydown);
   container.addEventListener('focus', onFocus);
+  container.addEventListener('keyup', onPreviewEnd);
+  container.addEventListener('blur', onPreviewEnd);
   container.addEventListener('pointerdown', pointer.handlePointerDown);
   container.addEventListener('dblclick', onDoubleClick);
   // A measured viewport follows the container's height: a grown or shrunk container re-slices the
@@ -215,6 +226,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     beginEdit: (columnKey) => beginEdit(s, columnKey),
     cancelEdit: () => cancelEdit(s),
     clearSelection: () => clearSelection(s),
+    closePreview: () => closePreview(s),
     extendSelection: (delta) => extendSelection(s, delta),
     selectAll: () => selectAll(s),
     selectRange: (rank) => selectRange(s, rank),
@@ -235,6 +247,8 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
       container.removeEventListener('scroll', onScroll);
       container.removeEventListener('keydown', onKeydown);
       container.removeEventListener('focus', onFocus);
+      container.removeEventListener('keyup', onPreviewEnd);
+      container.removeEventListener('blur', onPreviewEnd);
       container.removeEventListener('pointerdown', pointer.handlePointerDown);
       container.removeEventListener('dblclick', onDoubleClick);
       pointer.cancel();
@@ -292,4 +306,5 @@ function applyDelta<Row>(s: VListState<Row>, delta: ProjectionDelta<Row>): void 
   renderWindow(s);
   // The re-rank is already committed; the slide only animates it, so input is never held back.
   if (reranked && !prefersReducedMotion()) slideReorderedRows(s, prevRows, rowId);
+  followPreview(s);
 }
