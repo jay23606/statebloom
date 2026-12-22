@@ -315,13 +315,23 @@ export function createLocalStore<V extends object>(options: LocalStoreOptions<V>
   }
 
   // Clear a surfaced conflict, first adopting its server row into base when `adopt`. The conflict's
-  // rejected intent leaves the history with it, as an acknowledged reject's does.
+  // rejected intent leaves the history with it, as an acknowledged reject's does. An adopted row
+  // has no step, so it goes into the history's base too (under the same no-regress rule), and
+  // `projectionAt(entity, stepCount())` agrees with `project(entity)`.
   function dropConflict(intentId: IntentId, adopt: boolean): void {
     const conflict = latest.conflicts.find((c) => c.intentId === intentId);
     if (conflict === undefined) return;
     const adopted = adopt
       ? syncBase(latest, conflict.entityId, conflict.serverValue, conflict.serverRevision)
       : latest;
+    if (adopt) {
+      historyBase = syncBase(
+        { base: historyBase, intents: [], conflicts: [], rejects: [] },
+        conflict.entityId,
+        conflict.serverValue,
+        conflict.serverRevision
+      ).base;
+    }
     const next = clearConflictTx(adopted, intentId);
     const step = stepOf.get(intentId);
     if (step !== undefined) {

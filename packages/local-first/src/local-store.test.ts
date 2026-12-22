@@ -712,6 +712,7 @@ describe('surfaced conflicts (clearConflict / adoptConflict)', () => {
       revision: 5,
       optimistic: false,
     });
+    expect(store.projectionAt(DOC, store.stepCount())).toEqual(store.project(DOC));
   });
 
   it('a later write after adopting is computed against the adopted revision', () => {

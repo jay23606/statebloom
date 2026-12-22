@@ -51,26 +51,23 @@ export interface ProjectPivot {
  *   is unreachable. Anything narrower leaves the client holding an edge that names a row it can no
  *   longer see.
  *
- * The entity key is opt-in. The rows of a `self` table, and of a `direct` or `via-pivot` table that
- * names an `idColumn`, are entities the intent log may hold writes for, keyed by that column. A
- * `direct` or `via-pivot` entry without `idColumn` is still deleted but contributes no entities and
- * no unsynced-create condition, and an edge table's rows never do. The key is not defaulted to
- * `'id'`: a link table with no single id column (a `(task_id, user_id)` follower table, say) has
- * none, and selecting a guessed column from it fails the query and rolls back the whole eviction
- * on every revocation. A create the server has not synced yet has no row, so its
+ * Every `direct` and `via-pivot` entry names its entity key. The rows of a `self` table, and of a
+ * `direct` or `via-pivot` table whose `idColumn` is a column name, are entities the intent log may
+ * hold writes for, keyed by that column. A `direct` or `via-pivot` entry with `idColumn: null` is
+ * still deleted but contributes no entities and no unsynced-create condition, and an edge table's
+ * rows never do. The key is required rather than defaulted: a default of `'id'` fails the query on
+ * a link table with no single id column (a `(task_id, user_id)` follower table, say) and rolls back
+ * the whole eviction, and no default leaves the writes of an omitted entity table in the log after
+ * a revocation. A create the server has not synced yet has no row, so its
  * project is read from its intent's `change` instead, which carries the full row under the same
  * column names, as the create overlay reads it.
  */
 export type ProjectScopedResolution =
   | { readonly idColumn: string; readonly kind: 'self' }
+  | { readonly column: string; readonly idColumn: string | null; readonly kind: 'direct' }
   | {
       readonly column: string;
-      readonly idColumn?: string;
-      readonly kind: 'direct';
-    }
-  | {
-      readonly column: string;
-      readonly idColumn?: string;
+      readonly idColumn: string | null;
       readonly kind: 'via-pivot';
       readonly pivot: ProjectPivot;
     }
@@ -170,7 +167,7 @@ function projectRows(resolution: ProjectScopedResolution): string {
 
 /** The entity key of an entry's rows; `undefined` when the entry names none (always so for an edge table). */
 function entityKey(resolution: ProjectScopedResolution): string | undefined {
-  return resolution.kind === 'pivot-endpoints' ? undefined : resolution.idColumn;
+  return resolution.kind === 'pivot-endpoints' ? undefined : (resolution.idColumn ?? undefined);
 }
 
 /**
