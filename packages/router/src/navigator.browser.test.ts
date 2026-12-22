@@ -533,3 +533,192 @@ describe("navigate(to, { scroll: 'preserve' }) in a real browser", () => {
     }
   );
 });
+
+/** Installs `codecFor(nav)`, a bound codec for `?q=` whose empty value is not canonical. */
+async function installCodec(): Promise<void> {
+  await page.evaluate(() => {
+    const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+    const codec = under.urlCodec<{ q: string }>({
+      q: {
+        key: 'q',
+        schema: {
+          safeParse: (raw: string | null) => ({ success: true, data: raw ?? '' }),
+        } as never,
+        encode: (value) => value || null,
+        samples: [''],
+      },
+    });
+    Object.assign(globalThis, {
+      codecFor: (nav: Parameters<Under['bindUrlCodec']>[1]) => under.bindUrlCodec(codec, nav),
+    });
+  });
+}
+type WithCodec = {
+  codecFor(nav: import('./urlCodec.js').UrlStateNavigator): import('./urlCodec.js').BoundUrlState<{
+    q: string;
+  }>;
+};
+
+describe('a replace of the current entry while its scroll is still due, in a real browser', () => {
+  beforeEach(installCodec);
+
+  // Going back to `from` (left at 2000) remounts it after 150ms; the listener ignores a change of
+  // the query alone, as a router loop may, so only the first notification waits for the view.
+  const goBack = (factory: (typeof DOM_NAVIGATORS)[number], from: string, during: string) =>
+    page.evaluate(
+      async ([name, start, action]) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const { codecFor } = globalThis as unknown as WithCodec;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const main = document.createElement('main');
+        document.body.replaceChildren(main);
+        const nav = under[name]();
+        const bound = codecFor(nav);
+        nav.navigate(start);
+        const mount = () => {
+          main.innerHTML = '<div style="height:5000px"></div>';
+        };
+        mount();
+        let shown = nav.getLocation().pathname;
+        nav.subscribe(() => {
+          const { pathname } = nav.getLocation();
+          if (pathname === shown) return undefined;
+          shown = pathname;
+          main.replaceChildren();
+          return wait(150).then(mount);
+        });
+        if (action === 'canonicalize') nav.subscribe(() => void bound.canonicalize());
+        await wait(50);
+        scrollTo(0, 2000);
+        await wait(50);
+        nav.navigate('/item');
+        await wait(250);
+        scrollTo(0, 700);
+        await wait(50);
+        history.back();
+        await wait(75);
+        if (action === 'update') bound.update({ q: 'b' }, { replace: true });
+        if (action === 'redirect') nav.navigate('/login', { replace: true });
+        await wait(300);
+        const { pathname, search } = nav.getLocation();
+        return { scrollY, url: pathname + search };
+      },
+      [factory, from, during] as const
+    );
+
+  it.each(DOM_NAVIGATORS)('%s: a bound replace update keeps the restore', async (factory) => {
+    expect(await goBack(factory, '/list?q=a', 'update')).toEqual({
+      scrollY: 2000,
+      url: '/list?q=b',
+    });
+  });
+
+  it.each(DOM_NAVIGATORS)(
+    '%s: canonicalize() in a subscriber keeps the restore',
+    async (factory) => {
+      expect(await goBack(factory, '/list?q=', 'canonicalize')).toEqual({
+        scrollY: 2000,
+        url: '/list',
+      });
+    }
+  );
+
+  it.each(DOM_NAVIGATORS)('%s: a redirect drops the restore', async (factory) => {
+    expect(await goBack(factory, '/list?q=a', 'redirect')).toEqual({ scrollY: 0, url: '/login' });
+  });
+
+  it.each(DOM_NAVIGATORS)(
+    '%s: canonicalize() keeps the scroll of the push it follows',
+    async (factory) => {
+      const result = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const { codecFor } = globalThis as unknown as WithCodec;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const nav = under[name]();
+        const bound = codecFor(nav);
+        nav.subscribe(() => void bound.canonicalize());
+        const top = () =>
+          Math.abs(Math.round(document.getElementById('target')!.getBoundingClientRect().top));
+        scrollTo(0, 800);
+        nav.navigate('/a?q=');
+        await wait(75);
+        const start = scrollY;
+        nav.navigate('/b?q=#target');
+        await wait(75);
+        const fragment = top();
+        const view = [...document.body.children];
+        nav.subscribe(async () => {
+          document.body.replaceChildren();
+          await wait(100);
+          document.body.replaceChildren(...view);
+        });
+        nav.navigate('/c?q=#target');
+        await wait(250);
+        return { fragment, lateFragment: top(), start, url: location.pathname + location.search };
+      }, factory);
+      expect(result).toEqual({ fragment: 0, lateFragment: 0, start: 0, url: '/c' });
+    }
+  );
+});
+
+describe('createHistoryNavigator beside code that calls history.pushState itself', () => {
+  // `/a` left at 1000, `/b` at 2000; other code adds `/x`, scrolled to 50, without the navigator.
+  const visit = (leave: 'back' | 'navigate', copyState: boolean) =>
+    page.evaluate(
+      async ([how, copy]) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const nav = under.createHistoryNavigator();
+        // Every view waits, so each position below is the navigator's own.
+        const main = document.createElement('main');
+        document.body.replaceChildren(main);
+        const mount = () => {
+          main.innerHTML = '<div style="height:5000px"></div>';
+        };
+        mount();
+        nav.subscribe(() => {
+          main.replaceChildren();
+          return wait(50).then(mount);
+        });
+        const at = async (y: number, go: () => void) => {
+          go();
+          await wait(120);
+          if (y >= 0) scrollTo(0, y);
+          await wait(50);
+          return scrollY;
+        };
+        await at(1000, () => nav.navigate('/a'));
+        await at(2000, () => nav.navigate('/b'));
+        await at(0, () => nav.navigate('/c'));
+        await at(-1, () => history.back());
+        await at(50, () => history.pushState(copy ? history.state : null, '', '/x'));
+        if (how === 'navigate') {
+          await at(0, () => nav.navigate('/d'));
+          const x = await at(-1, () => history.back());
+          return { x, b: await at(-1, () => history.back()) };
+        }
+        const a = await at(-1, () => history.go(-2));
+        return { a, b: await at(-1, () => history.forward()) };
+      },
+      [leave, copyState] as const
+    );
+
+  it.each([false, true])(
+    "keeps the foreign entry's position apart when navigating on (copied state: %s)",
+    async (copyState) => {
+      // `/b`'s position went unseen when it was left, so its last known one must not be the foreign's.
+      const { b, x } = await visit('navigate', copyState);
+      expect(x).toBe(50);
+      expect(b).not.toBe(50);
+    }
+  );
+
+  it.each([false, true])(
+    "does not record the foreign entry's position on a traversal (copied state: %s)",
+    async (copyState) => {
+      const { a, b } = await visit('back', copyState);
+      expect(a).toBe(1000);
+      expect(b).not.toBe(50);
+    }
+  );
+});

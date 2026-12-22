@@ -227,7 +227,9 @@ The three implementations deliberately differ, and the divergence is documented 
 scrolling, for a change that keeps the view: a filter, a sort order, a selected row.
 `bindUrlCodec(…).update(patch, { replace: true })` preserves by default. A push (`update(patch)`)
 starts at the top, which suits pagination. Pass `scroll: 'auto'` or `scroll: 'preserve'` to `update()`
-to choose the other. `canonicalize()` scrolls like any other `navigate()`.
+to choose the other. A preserving replace, `canonicalize()` included, does not cancel a scroll that is still due: when a
+subscriber canonicalizes the URL it was notified of, or a filter changes while a view loads, the
+navigator still goes to the top, the fragment or the restored position.
 
 **Views that mount later.** A position can be restored only once the page is tall enough. When a
 route is lazy or waits for data, return a promise from the `subscribe` listener that settles after the
@@ -242,7 +244,7 @@ navigator.subscribe(async () => {
 
 Both DOM navigators wait for the promises of all listeners, then restore the traversal's position or
 scroll to the fragment's target. A push or replace without a fragment goes to the top at once. A
-navigation that starts in the meantime cancels the pending scroll. A rejected promise ends the wait
+navigation that starts in the meantime cancels the pending scroll, except a preserving replace. A rejected promise ends the wait
 and is still reported as an unhandled rejection. Without a promise, a view that mounts late owns its
 own scroll. Two limits apply:
 
@@ -294,7 +296,7 @@ when several subscribers threw. Unsubscribing from inside a listener takes effec
 
 ## Disposing a navigator
 
-`createHistoryNavigator` adds a `popstate` listener to `window`, and `createNavigationApiNavigator`
+`createHistoryNavigator` adds a `popstate` and a `scroll` listener to `window`, and `createNavigationApiNavigator`
 adds `currententrychange` and `navigate` listeners to the `Navigation` object. `dispose()` removes
 them; a disposed navigator does not follow traversals. Call it when you replace a navigator (a
 test or a host remounting its app); otherwise every navigator created on one window keeps its

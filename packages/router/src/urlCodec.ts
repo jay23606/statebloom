@@ -250,7 +250,7 @@ export type UrlStateNavigator = Pick<RouterNavigator, 'getLocation' | 'navigate'
 export interface BoundUrlState<State> {
   /**
    * If the current URL is not canonical, replace it with its canonical form, keeping the history
-   * entry's `state`. Returns whether it navigated, so a caller can skip the render it would
+   * entry's `state` and its scroll position, also one that is still being restored. Returns whether it navigated, so a caller can skip the render it would
    * otherwise duplicate.
    */
   canonicalize(): boolean;
@@ -278,7 +278,7 @@ export function bindUrlCodec<State>(
   const navigateWith = (
     params: URLSearchParams,
     replace: boolean,
-    scroll: NavigateOptions['scroll'] = 'auto'
+    scroll: NonNullable<NavigateOptions['scroll']>
   ): void => {
     const loc = navigator.getLocation();
     navigator.navigate(
@@ -302,7 +302,7 @@ export function bindUrlCodec<State>(
       const { canonicalSearchParams, hasCanonicalChanges } = codec.parse(
         navigator.getLocation().search
       );
-      if (hasCanonicalChanges) navigateWith(canonicalSearchParams, true);
+      if (hasCanonicalChanges) navigateWith(canonicalSearchParams, true, 'preserve');
       return hasCanonicalChanges;
     },
   };

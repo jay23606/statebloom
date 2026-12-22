@@ -144,7 +144,7 @@ describe('bindUrlCodec', () => {
     expect(bindUrlCodec(sampleCodec, noisy.navigator).canonicalize()).toBe(true);
     expect(noisy.navigate).toHaveBeenCalledWith('/x', {
       replace: true,
-      scroll: 'auto',
+      scroll: 'preserve',
       state: null,
     });
 

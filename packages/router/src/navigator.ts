@@ -11,7 +11,8 @@ export interface NavigateOptions {
    * What the navigation does to the viewport. `'auto'` (the default) goes to the target's fragment,
    * or to the top of the document. `'preserve'` leaves the scroll position alone, also for a target
    * with a fragment: use it when the view stays and only its URL changes, as for a filter or a sort
-   * order. The memory navigator has no viewport and ignores it.
+   * order. With `replace`, a scroll the current navigation still has to do, such as the restore of a
+   * view that is loading, is kept too. The memory navigator has no viewport and ignores it.
    */
   readonly scroll?: 'auto' | 'preserve';
   /**
@@ -92,7 +93,9 @@ export interface RouterNavigator {
 //   • createMemoryNavigator — has no DOM and no viewport (it is the in-memory/test implementation),
 //     so scroll position is not a concept it can have. It must never touch `window`.
 //
-// `navigate(to, { scroll: 'preserve' })` turns the push/replace scroll off in both DOM navigators.
+// `navigate(to, { scroll: 'preserve' })` turns the push/replace scroll off in both DOM navigators. A
+// replace may interrupt a navigation whose own scroll is still due (a view is loading, or a
+// subscriber canonicalizes the URL); preserving then means taking that scroll over, not dropping it.
 //
 // Pinned by `navigator.scroll.test.ts` and, in a real page, `navigator.browser.test.ts`.
 function scrollToDocumentStart(): void {
@@ -157,31 +160,21 @@ function createPositionRecord(): {
   /** Where entry `key` was left; `undefined` when that is unknown, or when the host has turned
    * restoration off with `history.scrollRestoration = 'manual'`. */
   recall(key: string | null): ScrollPosition | undefined;
-  /** Scroll to `position` once `mounted` resolves, unless `isCurrent()` is false by then. */
-  restore(position: ScrollPosition, mounted: Mounted, isCurrent: () => boolean): Promise<void>;
 } {
   const positions = new Map<string, ScrollPosition>();
-  // While a restore waits for its view the viewport does not show the entry's position, so leaving
-  // the entry then must not overwrite the record.
-  let pending = false;
   return {
     leave(key) {
-      if (key !== null && !pending)
-        positions.set(key, { left: window.scrollX, top: window.scrollY });
-      pending = false;
+      if (key !== null) positions.set(key, { left: window.scrollX, top: window.scrollY });
     },
     recall: (key) =>
       key === null || window.history.scrollRestoration === 'manual'
         ? undefined
         : positions.get(key),
-    async restore(position, mounted, isCurrent) {
-      pending = true;
-      await mounted;
-      if (!isCurrent()) return;
-      pending = false;
-      window.scrollTo({ behavior: 'instant', ...position });
-    },
   };
+}
+
+function scrollToPosition(position: ScrollPosition): void {
+  window.scrollTo({ behavior: 'instant', ...position });
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -196,6 +189,10 @@ function settled(view: PromiseLike<unknown>): Promise<void> {
 
 /** Resolves when every view of a navigation is mounted; `null` when none of them is late. */
 type Mounted = Promise<unknown> | null;
+
+function bothMounted(a: Mounted, b: Mounted): Mounted {
+  return a === null || b === null ? (a ?? b) : Promise.all([a, b]);
+}
 
 /**
  * Listener set with a fan-out that survives a throwing subscriber: every listener is
@@ -328,14 +325,15 @@ interface HistoryEntryState {
   readonly statebloomEntry: string;
 }
 
-/** The current entry's key and state. An entry the navigator did not write (the first one, or one a
- * fragment link added) has no key, and its `history.state` is the state. */
-function readHistoryEntry(): { key: string | null; state: unknown } {
+/** The current entry. One the navigator did not write (the first one, or one a fragment link added) has
+ * no key, and its `history.state` is the state. */
+function readHistoryEntry(): { key: string | null; state: unknown; url: string } {
   const raw: unknown = window.history.state ?? null;
   const key = (raw as Partial<HistoryEntryState> | null)?.statebloomEntry;
+  const url = window.location.href;
   return typeof key === 'string'
-    ? { key, state: (raw as HistoryEntryState).state }
-    : { key: null, state: raw };
+    ? { key, state: (raw as HistoryEntryState).state, url }
+    : { key: null, state: raw, url };
 }
 
 /**
@@ -344,34 +342,81 @@ function readHistoryEntry(): { key: string | null; state: unknown } {
  * start, or to the fragment's target element once subscribers have mounted the new view. A
  * traversal keeps the browser's own scroll restoration, except to a view a subscriber mounts later:
  * the navigator then restores the position itself. `navigate()` and `createHref()` throw a
- * `TypeError` for a target on another origin. `dispose()` removes its `popstate` listener.
+ * `TypeError` for a target on another origin. `dispose()` removes its `popstate` and
+ * `scroll` listeners.
  *
  * `history.state` holds an envelope around the `state` passed to `navigate()`; read the state from
  * `getLocation().state`.
  */
 export function createHistoryNavigator(): RouterNavigator {
   const { subscribe, emit } = createEmitter();
-  let { key: entryKey, state: entryState } = readHistoryEntry();
-  let current = readWindowLocation(entryState);
-  // Bumped by every navigation and traversal; a queued fragment scroll runs only if no later
-  // one superseded it (a subscriber redirecting during `emit()` must not scroll the old fragment).
-  let navigationSeq = 0;
   const positions = createPositionRecord();
+
+  let entry = readHistoryEntry();
+  let current = readWindowLocation(entry.state);
+  // Set once the viewport scrolled for an entry other code added.
+  let isForeignScroll = false;
+  const readCurrent = (): void => {
+    entry = readHistoryEntry();
+    current = readWindowLocation(entry.state);
+    isForeignScroll = false;
+  };
+  /** Whether other code called `pushState` or `replaceState`, which notifies nobody. An entry it added
+   * may carry the key of `entry`, when it copied `history.state`. */
+  const isForeign = (actual: typeof entry): boolean =>
+    actual.key !== entry.key || actual.url !== entry.url;
+  // A traversal away from such an entry reports only where it arrives, so its scrolling is noticed
+  // while it is current.
+  const onScroll = (): void => {
+    isForeignScroll ||= isForeign(readHistoryEntry());
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  /** The scroll the current navigation still has to do, and the views it waits for. Every navigation
+   * and traversal replaces it, which cancels the one before. */
+  interface DueScroll {
+    mounted: Mounted;
+    readonly run: () => void;
+  }
+  let due: DueScroll | null = null;
+
+  /** Notify the subscribers, then run `scroll` once the views they are mounting, and those `carried`
+   * was waiting for, are there. `isLeftToBrowser` skips it when no view is late. */
+  const emitThenScroll = (
+    scroll: () => void,
+    { carried, isLeftToBrowser = false }: { carried?: DueScroll; isLeftToBrowser?: boolean } = {}
+  ): void => {
+    const own: DueScroll = { mounted: null, run: scroll };
+    due = own;
+    const finish = (): void => {
+      if (due !== own) return;
+      due = null;
+      scroll();
+    };
+    // Queued before the subscribers run, so it comes before the microtasks they queue.
+    queueMicrotask(() => {
+      // Read here: a replace made by a subscriber runs before the outer notification has collected
+      // the promises `carried` waits for.
+      own.mounted = bothMounted(own.mounted, carried?.mounted ?? null);
+      if (own.mounted !== null) void own.mounted.then(finish);
+      else if (!isLeftToBrowser) finish();
+      else if (due === own) due = null;
+    });
+    emit((mounted) => {
+      own.mounted = mounted;
+    });
+  };
 
   const onPopState = (): void => {
     // The browser fires `popstate` before it restores the scroll position, so the viewport still
-    // shows the entry being left.
-    positions.leave(entryKey);
-    ({ key: entryKey, state: entryState } = readHistoryEntry());
-    current = readWindowLocation(entryState);
-    const seq = (navigationSeq += 1);
-    const position = positions.recall(entryKey);
-    const isCurrent = (): boolean => seq === navigationSeq;
-    emit((mounted) => {
-      // A view that is mounted already is left to `history.scrollRestoration`.
-      if (mounted !== null && position !== undefined && isCurrent())
-        void positions.restore(position, mounted, isCurrent);
-    });
+    // shows the entry being left. While a scroll is due, it does not show the entry's position yet.
+    if (due === null && !isForeignScroll) positions.leave(entry.key);
+    readCurrent();
+    due = null;
+    const position = positions.recall(entry.key);
+    // A view that is mounted already is left to `history.scrollRestoration`.
+    if (position === undefined) emit();
+    else emitThenScroll(() => scrollToPosition(position), { isLeftToBrowser: true });
   };
   window.addEventListener('popstate', onPopState);
 
@@ -381,29 +426,31 @@ export function createHistoryNavigator(): RouterNavigator {
     navigate(to, opts) {
       assertWindowSameOrigin(to);
       const { pathname: fromPathname, search: fromSearch } = window.location;
-      const entry = (key: string, state: unknown): HistoryEntryState => ({
-        statebloomEntry: key,
+      // An entry other code added gets a key of its own, also when it copied one.
+      const actual = readHistoryEntry();
+      const foreign = isForeign(actual);
+      const key = foreign ? null : entry.key;
+      const pending = foreign ? null : due;
+      const envelope = (entryKey: string, state: unknown): HistoryEntryState => ({
+        statebloomEntry: entryKey,
         state,
       });
       if (opts?.replace) {
-        window.history.replaceState(entry(entryKey ?? nextKey(), opts.state ?? null), '', to);
-        positions.leave(entryKey);
+        window.history.replaceState(envelope(key ?? nextKey(), opts.state ?? null), '', to);
       } else {
         // Cloned first: a state that cannot be cloned must throw before the current entry changes.
-        const next = entry(nextKey(), structuredClone(opts?.state ?? null));
-        if (entryKey === null) {
-          entryKey = nextKey();
-          window.history.replaceState(entry(entryKey, entryState), '');
-        }
-        positions.leave(entryKey);
+        const next = envelope(nextKey(), structuredClone(opts?.state ?? null));
+        const leftKey = key ?? nextKey();
+        if (key === null) window.history.replaceState(envelope(leftKey, actual.state), '');
+        if (pending === null) positions.leave(leftKey);
         window.history.pushState(next, '', to);
       }
       // Read the platform's clone back: the caller's object is not the entry's state.
-      ({ key: entryKey, state: entryState } = readHistoryEntry());
-      current = readWindowLocation(entryState);
-      const seq = (navigationSeq += 1);
+      readCurrent();
+      due = null;
       if (opts?.scroll === 'preserve') {
-        emit();
+        if (opts.replace && pending !== null) emitThenScroll(pending.run, { carried: pending });
+        else emit();
         return;
       }
       const fragment = window.location.hash.slice(1);
@@ -417,17 +464,7 @@ export function createHistoryNavigator(): RouterNavigator {
       // scroll here, after `emit()` has let subscribers mount the destination view.
       const sameDocument =
         window.location.pathname === fromPathname && window.location.search === fromSearch;
-      let late: Mounted = null;
-      const scroll = (): void => {
-        if (seq === navigationSeq) scrollToFragment(fragment, sameDocument);
-      };
-      queueMicrotask(() => {
-        if (late === null) scroll();
-        else void late.then(scroll);
-      });
-      emit((mounted) => {
-        late = mounted;
-      });
+      emitThenScroll(() => scrollToFragment(fragment, sameDocument));
     },
     go(delta) {
       window.history.go(delta);
@@ -438,6 +475,7 @@ export function createHistoryNavigator(): RouterNavigator {
     },
     dispose() {
       window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('scroll', onScroll);
     },
   };
 }
@@ -447,9 +485,25 @@ function urlToLocation(url: string, state: unknown): Location {
   return { pathname: u.pathname, search: u.search, hash: u.hash, state, key: nextKey() };
 }
 
+/** The scroll a Navigation API navigation has to do: go to `position`, or (`undefined`) what the
+ * platform does for its type. `mounted` is known once the subscribers were notified. */
+interface NavigationScroll {
+  mounted: Mounted;
+  readonly position: ScrollPosition | undefined;
+}
+
 /** `navigation.navigate()`'s `info` for a navigation that keeps the scroll position: the `navigate`
- * listener reads it back from the event. */
+ * listener reads it back from the event. `carried` is the scroll of the navigation it interrupts. */
+interface PreserveScroll {
+  readonly carried: NavigationScroll | null;
+  readonly [PRESERVE_SCROLL]: true;
+}
 const PRESERVE_SCROLL = Symbol('statebloom.router.preserve-scroll');
+
+function readPreserveScroll(info: unknown): PreserveScroll | null {
+  const preserve = info as Partial<PreserveScroll> | null | undefined;
+  return preserve?.[PRESERVE_SCROLL] === true ? (preserve as PreserveScroll) : null;
+}
 
 /** Options of {@link createNavigationApiNavigator}. */
 export interface NavigationApiNavigatorOptions {
@@ -482,59 +536,81 @@ export function createNavigationApiNavigator(
   };
   let current = readCurrent();
 
-  // Passes the subscribers' wait to the handler of the navigation that is committing.
-  let onCommit: ((mounted: Mounted) => void) | undefined;
   const positions = createPositionRecord();
+  // The navigation that is about to commit: its scroll, if it has one, and what to call once the
+  // subscribers were notified.
+  let committing: { onNotified: () => void; scroll: NavigationScroll | null } | undefined;
+  // The scroll of the committed navigation, until it is done.
+  let due: NavigationScroll | null = null;
 
-  const onCurrentEntryChange = (): void => {
+  const onCurrentEntryChange = (event: Event): void => {
     current = readCurrent();
-    const committed = onCommit;
-    onCommit = undefined;
-    emit(committed);
+    // `navigation.updateCurrentEntry()` changes the entry's state without a navigation.
+    if ((event as NavigationCurrentEntryChangeEvent).navigationType === null) {
+      emit();
+      return;
+    }
+    const committed = committing;
+    committing = undefined;
+    const scroll = committed?.scroll ?? null;
+    due = scroll;
+    emit((mounted) => {
+      if (scroll !== null) scroll.mounted = mounted;
+      committed?.onNotified();
+    });
   };
   nav.addEventListener('currententrychange', onCurrentEntryChange);
 
   // Keep same-document navigations SPA without disabling default scroll restoration.
   const onNavigate = (event: Event): void => {
     const e = event as NavigateEvent;
-    positions.leave(nav.currentEntry?.key ?? null);
+    // While a recorded position waits for its view, the viewport does not show it yet.
+    if (due?.position === undefined) positions.leave(nav.currentEntry?.key ?? null);
     // A reload asks for a new document. `location.reload()` fires `navigate` with
     // `navigationType: 'reload'` and `canIntercept: true`; intercepting it would turn the reload into
     // a same-document navigation that loads nothing, leaving the tab on its old document.
     if (e.navigationType === 'reload') return;
     const destUrl = new URL(e.destination.url);
     if (options.isDocumentNavigation?.(destUrl)) return;
-    const preserveScroll = e.info === PRESERVE_SCROLL;
+    const preserve = readPreserveScroll(e.info);
     const intercept = shouldInterceptNavigateEvent({
       canIntercept: e.canIntercept,
       // The platform scrolls a fragment navigation it handles itself, so preserving means taking it.
-      hashChange: e.hashChange && !preserveScroll,
+      hashChange: e.hashChange && preserve === null,
       destinationSameDocument: e.destination.sameDocument,
       downloadRequest: e.downloadRequest,
       formData: e.formData,
       destinationSameOrigin: destUrl.origin === window.location.origin,
     });
+    committing = undefined;
     if (intercept) {
+      const carried = preserve?.carried ?? null;
       const position =
-        e.navigationType === 'traverse' ? positions.recall(e.destination.key) : undefined;
+        e.navigationType === 'traverse' ? positions.recall(e.destination.key) : carried?.position;
+      const scroll: NavigationScroll | null =
+        preserve === null || carried !== null ? { mounted: null, position } : null;
       // Subscribers run on `currententrychange`, which may come before or after the handler starts.
-      const committed = new Promise<{ mounted: Mounted }>((resolve) => {
-        onCommit = (mounted) => resolve({ mounted });
+      const notified = new Promise<void>((resolve) => {
+        committing = { onNotified: resolve, scroll };
       });
       const handler = async (): Promise<void> => {
-        const { mounted } = await committed;
-        if (position !== undefined) {
-          await positions.restore(position, mounted, () => !e.signal.aborted);
-          return;
-        }
-        if (mounted === null || e.signal.aborted) return;
+        await notified;
+        if (scroll === null) return;
+        // Read here: a replace made by a subscriber runs before the outer notification has collected
+        // the promises `carried` waits for.
+        const mounted = (scroll.mounted = bothMounted(scroll.mounted, carried?.mounted ?? null));
+        if (e.signal.aborted) return;
         // A push or replace to the top has nothing to wait for; a fragment target does.
-        if (!preserveScroll && e.navigationType !== 'traverse' && destUrl.hash === '') e.scroll();
+        const isToTop = e.navigationType !== 'traverse' && destUrl.hash === '';
+        if (position === undefined && mounted !== null && isToTop) e.scroll();
         await mounted;
+        if (position === undefined || e.signal.aborted) return;
+        scrollToPosition(position);
+        if (due === scroll) due = null;
       };
       // Without a `scroll` option the platform default, "after-transition", applies.
-      const manual = preserveScroll || position !== undefined;
-      e.intercept(manual ? { handler, scroll: 'manual' } : { handler });
+      const isManual = scroll === null || position !== undefined;
+      e.intercept(isManual ? { handler, scroll: 'manual' } : { handler });
     }
   };
   nav.addEventListener('navigate', onNavigate);
@@ -544,10 +620,13 @@ export function createNavigationApiNavigator(
     subscribe,
     navigate(to, opts) {
       assertWindowSameOrigin(to);
+      // The platform's own scroll is done once the transition is over.
+      const isDue = due?.position !== undefined || nav.transition !== null;
+      const carried = opts?.replace && isDue ? due : null;
       nav.navigate(to, {
         history: opts?.replace ? 'replace' : 'push',
         state: opts?.state ?? null,
-        ...(opts?.scroll === 'preserve' && { info: PRESERVE_SCROLL }),
+        ...(opts?.scroll === 'preserve' && { info: { carried, [PRESERVE_SCROLL]: true } }),
       });
     },
     go(delta) {
@@ -562,7 +641,7 @@ export function createNavigationApiNavigator(
       nav.removeEventListener('currententrychange', onCurrentEntryChange);
       nav.removeEventListener('navigate', onNavigate);
       // A traversal that has not committed yet would otherwise wait for a notification forever.
-      onCommit?.(null);
+      committing?.onNotified();
     },
   };
 }
