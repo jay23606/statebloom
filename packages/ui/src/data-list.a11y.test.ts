@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Data List primitive. This file asserts the `<dl>`/`<dt>`/`<dd>`
 // structure and pairing, the multiple-`<dd>`-per-`<dt>` case, the empty-list edge case, that no
 // wrapping `<div>` group element is used (see `data-list.ts`'s file header: a wrapping div would need

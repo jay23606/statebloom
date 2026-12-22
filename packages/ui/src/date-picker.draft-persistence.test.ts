@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The DatePicker keeps in-flight typed text (and its error) across a parent re-render that re-pushes
 // an unchanged `value`, and replaces it when the `value` really changes.
 import './test-setup.js';

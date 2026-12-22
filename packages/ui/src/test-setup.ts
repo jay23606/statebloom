@@ -4,10 +4,7 @@
 // and no application element, so none of those is set up here.
 //
 //   • jest-dom matchers  — the suites assert with `toHaveAttribute`, `toBeChecked`, etc.
-//   • jsdom polyfills    — jsdom omits `ResizeObserver` (slider track measurement), the
-//                          `contenteditable`→`isContentEditable` reflection, and
-//                          `HTMLDialogElement.showModal`/`close` (the date-picker popover).
-//   • lenient budget mode — synthetic jsdom wall-clock timing has no relation to real paint, so any
+//   • lenient budget mode — test wall-clock timing has no relation to real paint, so any
 //                          incidental `measureBudget` call stays non-throwing in the unit run.
 //   • a fixture icon catalog — `avatar` and `date-picker` render `icon('User' | 'Calendar' |
 //                          'ArrowLeft' | 'ArrowRight')` through `@statebloom/view`'s generic icon
@@ -35,39 +32,3 @@ registerIcons({
   Calendar: svg`<rect x="3" y="4" width="18" height="18" rx="2" />`,
   User: svg`<circle cx="12" cy="8" r="4" />`,
 });
-
-if (typeof window !== 'undefined') {
-  // Polyfill ResizeObserver: jsdom does not implement it.
-  class ResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  }
-  (window as unknown as { ResizeObserver: typeof ResizeObserver }).ResizeObserver = ResizeObserver;
-
-  // Polyfill isContentEditable: jsdom does not compute this from the contenteditable attribute.
-  if (!Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'isContentEditable')) {
-    Object.defineProperty(HTMLElement.prototype, 'isContentEditable', {
-      get(this: HTMLElement) {
-        const attr = this.getAttribute('contenteditable');
-        return attr === 'true' || attr === '';
-      },
-      configurable: true,
-    });
-  }
-
-  // Polyfill HTMLDialogElement: jsdom does not implement showModal/close.
-  if (typeof HTMLDialogElement !== 'undefined') {
-    if (!HTMLDialogElement.prototype.showModal) {
-      HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-        this.setAttribute('open', '');
-      };
-    }
-    if (!HTMLDialogElement.prototype.close) {
-      HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-        this.removeAttribute('open');
-        this.dispatchEvent(new Event('close'));
-      };
-    }
-  }
-}

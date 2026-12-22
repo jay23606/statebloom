@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `ToggleGroupElement`/`ToggleElement` from
 // `@statebloom/view` with `segmentedItemClass()`/`segmentedControlClass()` applied through the
 // `class` attribute passthrough, and proves the composition changes nothing about the primitive's

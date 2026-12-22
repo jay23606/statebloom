@@ -113,7 +113,7 @@ const NAMED_LAYER_UTILITY =
 
 /**
  * The named `z-*` / `shadow-*` classes in comment-blanked `code`, as `{ utility, line }`.
- * Shared with packages/ui/styles.test.ts, which checks each against the compiled styles.css.
+ * Shared with packages/ui/styles.node.test.ts, which checks each against the compiled styles.css.
  */
 export function namedLayerUtilities(code) {
   return [...code.matchAll(NAMED_LAYER_UTILITY)].map((m) => ({

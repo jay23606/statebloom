@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // First-picking a day in an already-committed range holds the pending anchor separately from the
 // committed range, so cancelling (Escape / outside click) leaves the committed range displayed and
 // submitted, while the start field still shows the anchor during the pending pick.

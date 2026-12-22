@@ -255,7 +255,7 @@ It registers `tailwind-merge` with `cn` (`setClassMerger`); `package.json` lists
 only**; the `@statebloom/view` core takes no `tailwind-merge` dependency (it ships the lighter
 `cx`). Consuming applications can re-consume this `cn`, so there is exactly one implementation across the app and package.
 
-**Per-component byte budget (gzip, `src/cn.test.ts`, ``).** Bundled with vite, minified ESM, browser:
+**Per-component byte budget (gzip, `src/cn.node.test.ts`, ``).** Bundled with vite, minified ESM, browser:
 `skeleton` 3,798 → ≤ 4,400; `badge` 4,033 → ≤ 4,700; `card` 4,025 → ≤ 4,700; `button` 5,758 → ≤ 6,600;
 `dialog` 9,667 → ≤ 11,100; the merge entry alone is 9,904. The test also fails if any of these
 entries contains `tailwind-merge`.
@@ -529,7 +529,7 @@ itself references. A utility whose `@theme` variable is not in `tokens.css` is n
 Tailwind's JIT scanner regardless of consumption path. The remedy is `tokens.css` coverage, and
 `styles.css` is unaffected. The micro type step `text-2xs` and the `duration-fast` / `ease-standard` motion
 tokens (the latter two used by `button()`) are defined in `tokens.json` (and so in `tokens.css` and
-`styles.css`); `styles.test.ts` fails if a slice factory emits a class with no rule, or if any
+`styles.css`); `styles.node.test.ts` fails if a slice factory emits a class with no rule, or if any
 named `z-*` or `shadow-*` class in either source tree has no rule.
 
 An app running its own Tailwind build uses `@source` as documented above in "Quick start" **instead
@@ -700,7 +700,7 @@ container query cannot read a custom property. In your own Tailwind build, redec
 **Motion.** `--transition-duration-fast` (120ms, `duration-fast`), `--transition-duration-base`
 (200ms, `duration-base`), `--transition-duration-slow` (300ms, `duration-slow`) and
 `--ease-standard`. `@statebloom/view`'s `MOTION_DURATION_FAST/BASE/SLOW` and `MOTION_EASE_STANDARD`
-are the same values in seconds for JavaScript animation; `tokens.test.ts` fails when they differ.
+are the same values in seconds for JavaScript animation; `tokens.node.test.ts` fails when they differ.
 
 **Tokens no component uses.** Kept so each tone family has the same names, or for adopters:
 

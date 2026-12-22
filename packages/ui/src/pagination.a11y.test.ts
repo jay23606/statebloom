@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y + rendering coverage for the generic Pagination primitive. The pure page-list algorithm
 // (`paginationRange`) has its own exhaustive, DOM-free coverage in ./pagination.test.ts; this file
 // asserts the DOM/ARIA contract: the `<nav>` landmark, `aria-current="page"` on exactly the current

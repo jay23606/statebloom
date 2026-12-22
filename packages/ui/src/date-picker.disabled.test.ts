@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // DatePicker: pushing `disabled: true` while the calendar is open closes the dialog, and no day /
 // preset / clear control can commit afterwards. The Slider counterpart lives in
 // `slider.disabled.test.ts`.

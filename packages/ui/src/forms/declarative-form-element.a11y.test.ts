@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Per-field validation messages on multi-field declarative forms (WCAG 2.2 SC 3.3.1 Error
 // Identification / SC 3.3.3 Error Suggestion).
 //

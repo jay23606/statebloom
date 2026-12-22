@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // iOS Safari zooms the page when a focused text field computes below 16px. Every text-entry control
 // is `text-base` (16px) below the `md` breakpoint and `md:text-sm` above it. A computed-size check
 // needs a real engine with the generated stylesheet; this pins the classes that produce it.

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `MenuElement`, `ContextMenuElement` and
 // `MenubarElement` from `@statebloom/view/overlays` with the `menu.ts` class functions applied
 // through `class`, and checks that the composition leaves the elements' roles, ARIA and keyboard

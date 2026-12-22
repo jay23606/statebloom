@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Progress primitive. Asserts the WAI-ARIA APG "progressbar" pattern
 // contract for both determinate and indeterminate modes: the `role="progressbar"` + `aria-label`
 // accessible-name pair always present, `aria-valuenow`/`aria-valuemin`/`aria-valuemax` present and

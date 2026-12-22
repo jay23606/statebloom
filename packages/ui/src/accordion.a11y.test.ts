@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified Accordion parts from `@statebloom/view` with the
 // `accordion.ts` class functions applied through `class`, and checks that the composition leaves
 // the primitive's roles, ARIA, custom states and keyboard untouched while carrying the styled

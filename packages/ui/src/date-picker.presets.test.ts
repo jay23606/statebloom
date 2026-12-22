@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Range presets honour `min`/`max` like the calendar and typed routes do: an out-of-bounds preset is
 // ARIA-disabled and commits nothing, and an in-bounds preset commits and closes the dialog.
 import './test-setup.js';

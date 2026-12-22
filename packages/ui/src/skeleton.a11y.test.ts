@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Skeleton primitive. A skeleton is purely decorative: the contract is
 // that it stays out of the accessibility tree entirely (aria-hidden), unlike Spinner, which is the
 // accessible loading announcement.

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The date picker's locale behaviour: the week start follows the configured locale (the runtime
 // default locale is in `date-picker.default-locale.test.ts`), typed dates are read in the order the locale writes them and
 // in any Unicode decimal digits, a `parse` hook replaces that reading, and the out-of-range message

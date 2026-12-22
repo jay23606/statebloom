@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A password or one-time code must never become restorable form state: the browser persists what
 // `ElementInternals.setFormValue` stores as `state` with the session-history entry and hands it back
 // through `formStateRestoreCallback`. jsdom's `attachInternals()` has no `setFormValue`, so the

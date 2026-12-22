@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // `size` sets the height, inline padding and type size of the trigger button, the text-entry fields
 // and the icon-only calendar button on the same `sm | md | lg` scale as `input`.
 import './test-setup.js';

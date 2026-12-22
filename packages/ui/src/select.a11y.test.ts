@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified Select parts from `@statebloom/view/overlays` with the
 // `select.ts` class functions applied through `class`, and checks that the composition leaves the
 // primitive's roles, ARIA, custom states and keyboard untouched, and that every hook the class

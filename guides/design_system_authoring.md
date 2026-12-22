@@ -521,7 +521,7 @@ controller's **default timing consumes the motion tokens** rather than inventing
 `MOTION_DURATION_FAST/BASE/SLOW` and `MOTION_EASE_STANDARD` are the seconds/bezier twins of
 `--transition-duration-fast/base/slow` and `--ease-standard` (@statebloom/view can't read the app's
 CSS custom properties at runtime, so the values are duplicated deliberately, with the CSS remaining
-the source of truth for hand-written CSS; `packages/ui/tokens.test.ts` fails when they disagree).
+the source of truth for hand-written CSS; `packages/ui/tokens.node.test.ts` fails when they disagree).
 
 The honest map: coming from Framer Motion:
 

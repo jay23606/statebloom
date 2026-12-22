@@ -40,7 +40,7 @@ export default defineConfig({
     include: [
       'src/**/*.{test,spec}.{ts,tsx}',
       'packages/*/src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
-      // A package-root test beside a generated artifact (e.g. `packages/ui/styles.test.ts`). Vite's
+      // A package-root test beside a generated artifact (e.g. `packages/ui/styles.node.test.ts`). Vite's
       // root is the cwd, which is the package directory for every per-package run.
       '*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
     ],

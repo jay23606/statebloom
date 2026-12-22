@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Sparkline scaling for negative, 0..1 ratio, non-finite and very large data.
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from '@statebloom/view';

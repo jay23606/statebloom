@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Checkbox Group: derivation, toggle-all, and structure coverage. Composes the real
 // `CheckboxElement` (via `checkboxGroup()`'s own `defineCheckbox()` call) rather than a stand-in, so
 // role/aria-checked/data-state assertions exercise the actual rendered primitive, like

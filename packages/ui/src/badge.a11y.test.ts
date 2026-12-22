@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Badge primitive. A Badge is a non-interactive inline label: it must
 // render as a plain <span> that stays out of the accessibility tree (no bogus role) and exposes its
 // text as content a screen reader reads inline.

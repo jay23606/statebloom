@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import './test-setup.js';
 import { html } from '@statebloom/view';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

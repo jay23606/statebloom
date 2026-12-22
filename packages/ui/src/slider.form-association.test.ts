@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // `sb-slider` is form-associated. A named slider submits its current value (a single thumb as
 // `name`, a range as `name-lower` / `name-upper`), restores its initial value on form reset, and
 // honours form-level disabling. See `date-picker.form-association.test.ts` for why the form

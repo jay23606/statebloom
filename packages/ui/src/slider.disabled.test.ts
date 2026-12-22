@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Slider: pushing `disabled: true` mid-drag ends the drag; later pointermoves commit nothing, for
 // single and range sliders. The DatePicker counterpart lives in `date-picker.disabled.test.ts`.
 import './test-setup.js';

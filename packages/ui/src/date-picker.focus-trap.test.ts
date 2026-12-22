@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The calendar dialog's focus trap moves focus itself on every Tab and Shift+Tab, so containment
 // does not depend on which controls the browser's own Tab visits (#232: with macOS keyboard
 // navigation off, Safari's Tab skips the month, preset and Clear buttons and left the calendar for

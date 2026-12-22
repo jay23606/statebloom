@@ -11,7 +11,7 @@
 // consumer's CSS custom properties at runtime, so the values are duplicated here as numbers on
 // purpose: this layer follows the token scale rather than defining a competing one. The CSS tokens
 // remain the source of truth for hand-written CSS; these are their programmatic counterparts, and
-// `packages/ui/tokens.test.ts` fails when the two disagree.
+// `packages/ui/tokens.node.test.ts` fails when the two disagree.
 
 /** `--transition-duration-fast` (120ms) in seconds. */
 export const MOTION_DURATION_FAST = 0.12;
