@@ -68,3 +68,6 @@ private.just
 /.ignore
 /CLAUDE.md
 __pycache__/
+
+# Raven guided-merge scratch artifacts
+.raven/merge/

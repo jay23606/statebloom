@@ -158,20 +158,27 @@ type ViewPropValueOf<E> = WidenPropLiteral<
 
 /** Widens a default's inferred type to the type the input accepts: a lone literal (`false`, `'x'`,
  * `0`, as `props: { active: false }` infers) becomes its primitive (`boolean`, `string`, `number`),
- * so `el.active = true` type-checks. A union of literals (`'sm' as 'sm' | 'lg'`) is a deliberate
- * value set and is kept; `boolean` (`true | false`) stays `boolean`. `U` holds the whole type while
- * `T` distributes over its members: `[U] extends [T]` holds only when `T` is the sole member. */
+ * so `el.active = true` type-checks. That includes a default written `'x' as const`, which is a
+ * lone literal too. A union of literals (`'sm' as 'sm' | 'lg'`) is a deliberate value set and is
+ * kept, as is a lone type that is not a literal: a branded primitive (`string & { __b: 1 }`) or a
+ * template literal (`` `a-${number}` ``) keeps its declared type. `boolean` (`true | false`) stays
+ * `boolean`. `U` holds the whole type while `T` distributes over its members: `[U] extends [T]`
+ * holds only when `T` is the sole member. A string or number is a true literal exactly when
+ * `Record<T, 1>` has a required key for it: the empty object extends it for `string`, `number`,
+ * a brand and a template literal (they key an index signature) and fails for a literal. */
 type WidenPropLiteral<T, U = T> = [T] extends [never]
   ? never
   : [T] extends [boolean]
     ? boolean
     : T extends unknown
       ? [U] extends [T]
-        ? T extends string
-          ? string
-          : T extends number
-            ? number
-            : T
+        ? T extends string | number
+          ? Record<never, never> extends Record<T, 1>
+            ? T
+            : T extends string
+              ? string
+              : number
+          : T
         : U
       : never;
 

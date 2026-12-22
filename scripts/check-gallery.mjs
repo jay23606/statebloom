@@ -54,6 +54,7 @@
 // `equivalent`. `when: "macos-default-tab"` limits an entry to WebKit on macOS with keyboard
 // navigation off (below). These entries are judged stale on a run that includes the light theme
 // and every section, in every engine for an entry without `when`, or in that mode for one with it.
+// The exceptions list currently has no `macos-default-tab` entries.
 //
 // Every check above runs once per engine, in Chromium, Firefox and WebKit by default. Playwright's
 // WebKit is the GTK/WPE port on Linux and the Cocoa port, the one Safari uses, on macOS; the two

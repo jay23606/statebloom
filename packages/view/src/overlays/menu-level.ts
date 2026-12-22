@@ -83,7 +83,7 @@ export function menuItemLabel(item: HTMLElement): string {
       text += node.textContent ?? '';
     }
   }
-  return text.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+  return text.replaceAll(/\s+/g, ' ').trim().toLocaleLowerCase();
 }
 
 /** True for a key press that types a character: one printable character, no Ctrl, Meta or Alt, and

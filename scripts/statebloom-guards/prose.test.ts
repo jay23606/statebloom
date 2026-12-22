@@ -98,6 +98,45 @@ describe('the x-not-y rule', () => {
     ).toEqual([4]);
   });
 
+  const docHitLines = (lines: string[]) =>
+    contrastHits('packages/x/src/run.ts', lines.join('\n'), CONTRAST_RULES).map(
+      (h: { line: number }) => h.line
+    );
+
+  it('starts no doc comment inside a line comment, a block comment or a literal', () => {
+    const lines = [
+      '// every src/** module: fast, not slow',
+      "const glob = 'src/**'; // fast, not slow",
+      'const path = `${dir}/** fast, not slow`;',
+      '/* /** fast, not slow */',
+      '/**/',
+      'const cost = 1; // fast, not slow',
+      '/** Resolves once, not twice. */',
+    ];
+    expect(docHitLines(lines)).toEqual([7]);
+  });
+
+  it('reads all of a doc comment that follows a glob in a line comment', () => {
+    const lines = [
+      '// every src/** module',
+      "const open = '<!--';",
+      '/** Resolves once, not twice, at the --> marker. */',
+    ];
+    expect(docHitLines(lines)).toEqual([3]);
+  });
+
+  it('keeps doc comments after quotes in a regex, a `//` in a string and nested templates', () => {
+    const lines = [
+      'const quote = /[\'"`]/g; const url = "https://example.com";',
+      '/** Resolves once, not twice. */',
+      'const half = total / 2; const nested = `a ${`http://x ${{ b }.b}`} c`;',
+      '/** Rejects once, not twice. */',
+      "const strip = (s: string) => { return /'/.test(s); };",
+      '/** Settles once, not twice. */',
+    ];
+    expect(docHitLines(lines)).toEqual([2, 4, 6]);
+  });
+
   it('with rules given, counts neither em-dashes nor other patterns', () => {
     const m = measure('SKILL.md', 'Seamless — really. Plain, not fancy.\n', CONTRAST_RULES);
     expect(m.emDashes).toBe(0);

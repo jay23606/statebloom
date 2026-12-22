@@ -141,14 +141,100 @@ describe('defineView — the returned class is typed from the definition', () =>
     expect([el.active, el.open, el.label, el.count, el.volume]).toEqual([true, false, 'y', 1, 75]);
   });
 
+  it('keeps a branded or template-literal prop default, widening only true literals', () => {
+    type Brand = string & { readonly __brand: 1 };
+    type NumBrand = number & { readonly __brand: 1 };
+    type Slug = `a-${number}`;
+    const Branded = defineView({
+      tag: freshTag('sb-typed-branded'),
+      props: {
+        br: 'x' as Brand,
+        nbr: 1 as NumBrand,
+        slug: { default: 'a-1' as Slug },
+        fixed: 'x' as const,
+        mixed: 'a' as 'a' | Brand,
+      },
+      state: ({ br, nbr, slug, fixed }) => {
+        const accessors: Equals<
+          [
+            ReturnType<typeof br>,
+            ReturnType<typeof nbr>,
+            ReturnType<typeof slug>,
+            ReturnType<typeof fixed>,
+          ],
+          [Brand, NumBrand, Slug, string]
+        > = true;
+        return { accessors };
+      },
+      template: () => html``,
+    });
+    type Branded = ElementOf<typeof Branded>;
+    const el = new Branded();
+
+    // A brand or a template literal is not a literal: the declared type is kept, so a plain string
+    // is rejected where the brand is required. A lone `as const` literal still widens.
+    const kept: Equals<
+      [Branded['br'], Branded['nbr'], Branded['slug'], Branded['fixed']],
+      [Brand, NumBrand, Slug, string]
+    > = true;
+    el.br = 'y' as Brand;
+    el.slug = 'a-2';
+    el.fixed = 'y';
+    // A union with a brand member is kept whole. The element type intersects the inferred props
+    // with the inline-callback context's, which leaves unreduced `'a' & { __brand }` members, so
+    // the check is mutual assignability rather than identity.
+    const mixedOut: 'a' | Brand = el.mixed;
+    el.mixed = 'a';
+    el.mixed = 'z' as Brand;
+    const neverRun = (): void => {
+      // @ts-expect-error — `br` is the brand, not a bare `string`.
+      el.br = 'y';
+      // @ts-expect-error — `slug` is `` `a-${number}` ``, not a bare `string`.
+      el.slug = 'b';
+      // @ts-expect-error — `nbr` is the number brand, not a bare `number`.
+      el.nbr = 2;
+      // @ts-expect-error — `mixed` is `'a' | Brand`, not a bare `string`.
+      el.mixed = 'b';
+    };
+    void [kept, mixedOut, neverRun];
+    expect([el.br, el.slug, el.fixed, el.mixed]).toEqual(['y', 'a-2', 'y', 'z']);
+  });
+
   it('types an inline validate, parse and stringify from the default', () => {
     const Inline = defineView({
       tag: freshTag('sb-typed-inline'),
       props: {
-        n: { default: 5, validate: (v) => v > 0, parse: Number },
-        s: { default: 'a', validate: (v) => v.length > 0, parse: (raw) => raw.trim() },
-        b: { default: false, validate: (v) => v === !v, parse: (raw) => raw === 'on' },
-        r: { default: 1, stringify: (v) => v.toFixed(1) },
+        n: {
+          default: 5,
+          validate: (v) => {
+            const typed: Equals<typeof v, number> = true;
+            return typed && v > 0;
+          },
+          parse: Number,
+        },
+        s: {
+          default: 'a',
+          validate: (v) => {
+            const typed: Equals<typeof v, string> = true;
+            return typed && v.length > 0;
+          },
+          parse: (raw) => raw.trim(),
+        },
+        b: {
+          default: false,
+          validate: (v) => {
+            const typed: Equals<typeof v, boolean> = true;
+            return typed && v === !v;
+          },
+          parse: (raw) => raw === 'on',
+        },
+        r: {
+          default: 1,
+          stringify: (v) => {
+            const typed: Equals<typeof v, number> = true;
+            return typed ? v.toFixed(1) : '';
+          },
+        },
       },
       state: () => ({}),
       template: () => html``,
@@ -157,19 +243,6 @@ describe('defineView — the returned class is typed from the definition', () =>
     const n: number = el.n;
     const s: string = el.s;
     const b: boolean = el.b;
-    const neverRun = (): void => {
-      defineView({
-        props: {
-          // @ts-expect-error — `v` is `number` from `default: 5`, so `.length` does not exist.
-          n: { default: 5, validate: (v) => v.length > 0 },
-          // @ts-expect-error — `v` is `string` from `default: 'a'`, so it is not a number.
-          s: { default: 'a', validate: (v) => v > 0 },
-        },
-        state: () => ({}),
-        template: () => html``,
-      });
-    };
-    void neverRun;
     const sameNumber: Equals<typeof n, number> = true;
     const sameString: Equals<typeof s, string> = true;
     const sameBoolean: Equals<typeof b, boolean> = true;

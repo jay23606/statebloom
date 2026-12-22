@@ -812,7 +812,7 @@ comment is the full description. It checks:
 A failure that another open issue owns, and a target-size exception that SC 2.5.8 allows, is listed
 in `scripts/gallery-check-exceptions.json` with the issue number or the exception and a reason. An
 entry with `"when": "macos-default-tab"` applies only to WebKit on macOS with the system's keyboard
-navigation off, where Safari's Tab skips buttons and links. In a full run an entry that matches
+navigation off, where Safari's Tab skips buttons and links. The list currently has no such entry. In a full run an entry that matches
 nothing fails, so the list shrinks as those issues are fixed.
 
 This repository has no screenshot (visual-regression) test: no committed baselines, no

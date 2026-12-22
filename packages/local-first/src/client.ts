@@ -608,6 +608,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       read.resolve(state);
     } else if (subscriptionId === syncStateSubId) {
       latestSyncState = state;
+      // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: a listener may (un)subscribe mid-delivery
       for (const listener of [...syncStateListeners]) listener(state);
     }
   }
