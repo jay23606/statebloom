@@ -517,12 +517,12 @@
     --tw-translate-x: calc(var(--spacing) * 0.5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
-  .translate-x-5\.5 {
-    --tw-translate-x: calc(var(--spacing) * 5.5);
+  .translate-x-5 {
+    --tw-translate-x: calc(var(--spacing) * 5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
-  .translate-x-\[22px\] {
-    --tw-translate-x: 22px;
+  .translate-x-\[20px\] {
+    --tw-translate-x: 20px;
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
   .-translate-y-0\.5 {
@@ -1362,8 +1362,8 @@
   .group-focus-within\:outline-focus-ring:is(:where(.group):focus-within *) {
     outline-color: var(--focus-ring);
   }
-  .group-data-\[state\=on\]\:translate-x-5\.5:is(:where(.group)[data-state='on'] *) {
-    --tw-translate-x: calc(var(--spacing) * 5.5);
+  .group-data-\[state\=on\]\:translate-x-5:is(:where(.group)[data-state='on'] *) {
+    --tw-translate-x: calc(var(--spacing) * 5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
   .selection\:bg-transparent ::selection {
