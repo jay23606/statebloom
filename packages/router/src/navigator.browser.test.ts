@@ -18,10 +18,17 @@ import { scaledTimeout as scaled } from './timeout-scale.test.support.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const navigatorPath = resolve(here, 'navigator.ts');
+const urlCodecPath = resolve(here, 'urlCodec.ts');
 
 const entry = `
 import { createHistoryNavigator, createNavigationApiNavigator } from ${JSON.stringify(navigatorPath)};
-globalThis.routerUnderTest = { createHistoryNavigator, createNavigationApiNavigator };
+import { bindUrlCodec, urlCodec } from ${JSON.stringify(urlCodecPath)};
+globalThis.routerUnderTest = {
+  bindUrlCodec,
+  createHistoryNavigator,
+  createNavigationApiNavigator,
+  urlCodec,
+};
 `;
 
 // Targets sit far below the fold. `ids` covers a plain id, a percent-encoded fragment whose decoded
@@ -286,4 +293,50 @@ describe('createHistoryNavigator — fragment navigation in a real browser', () 
     expectTargetReached(o);
     expect(o.hash).toBe('#target');
   });
+});
+
+describe('history entry state in a real browser', () => {
+  it.each(['createHistoryNavigator', 'createNavigationApiNavigator'] as const)(
+    '%s keeps a clone of the state through a bound canonicalize and replace update',
+    async (factory) => {
+      const states = await page.evaluate(async (name) => {
+        type Under = typeof import('./navigator.js') & typeof import('./urlCodec.js');
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const nav = under[name]();
+        const bound = under.bindUrlCodec(
+          under.urlCodec<{ q: string }>({
+            // `encode` drops the empty value, so `?q=` is not canonical.
+            q: {
+              key: 'q',
+              // The codec only calls `safeParse`, so the page needs no zod.
+              schema: {
+                safeParse: (raw: string | null) => ({ success: true, data: raw ?? '' }),
+              } as never,
+              encode: (value) => value || null,
+              samples: [''],
+            },
+          }),
+          nav
+        );
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        const state = { keep: [1] };
+        nav.navigate('/repro?q=', { state });
+        await frame();
+        state.keep.push(2);
+        const pushed = nav.getLocation().state;
+        const navigated = bound.canonicalize();
+        await frame();
+        const canonical = nav.getLocation().state;
+        bound.update({ q: 'x' }, { replace: true });
+        await frame();
+        return { pushed, navigated, canonical, updated: nav.getLocation().state };
+      }, factory);
+      expect(states).toEqual({
+        pushed: { keep: [1] },
+        navigated: true,
+        canonical: { keep: [1] },
+        updated: { keep: [1] },
+      });
+    }
+  );
 });

@@ -71,6 +71,28 @@ mismatches. The
 fail-loud-in-dev / fail-soft-in-prod policy (the host project's rules) is the host's to apply around this
 seam; the engine's own contract is simply "a rejected schema means this branch does not match".
 
+## Route params are untrusted text
+
+`matchPath` and `matchRoutes` percent-decode params, so a param can contain `/` even though its
+pattern segment matched none: matching `/users/:id` against `/users/..%2F..%2Fadmin` gives the `id`
+`../../admin`. Anyone who can make a user follow a link chooses that value. Concatenated into a
+request path, it can reach another endpoint: `new URL('/api/users/' + id, origin)` has the pathname
+`/admin`.
+
+Before putting a param in a path, encode it as one segment with `encodeURIComponent` and reject the
+values `.` and `..`, which encoding leaves as they are. For a splat (`*`) that spans several
+segments, split on `/`, then reject and encode each segment the same way. Or constrain the param
+with `paramsSchema`, written to reject `/`, `.` and `..`, so that such a URL does not match the
+route:
+
+```ts
+const userRoute = {
+  path: '/users/:id',
+  mount,
+  paramsSchema: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]+$/) }),
+} satisfies RouteObject;
+```
+
 ## Route-transition accessibility contract
 
 A navigation changes the URL and must also notify keyboard and screen-reader users. `createRouteTransition` is the framework default for the three things every SPA has to do
@@ -172,6 +194,18 @@ for `createMemoryNavigator`, which applies the check to its initial entries too.
 from the URL, such as `?next=//evil.example`, therefore cannot send the app to another site through
 the router. The router navigates within the app only: leave the site with `location.assign(url)` or a
 plain `<a href>`. `resolveTo()` throws the same `TypeError` when its result starts with `//` or `/\`.
+
+## History entry state
+
+All three navigators keep a structured clone of `navigate(to, { state })`, as `history.pushState()`
+does, so changing the object afterwards does not change the entry. `createMemoryNavigator` and
+`createHistoryNavigator` throw a `DataCloneError` before any entry changes for a value that cannot
+be cloned, such as a function.
+
+A navigation that passes no `state` leaves the entry's `state` `null`, including a replace.
+`bindUrlCodec` passes the current state through on `canonicalize()` and
+`update(patch, { replace: true })`, since both rewrite the current entry. A push
+(`update(patch)`) makes a new entry whose `state` is `null`.
 
 ## Scroll restoration across the three navigators
 

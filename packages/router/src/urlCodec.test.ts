@@ -112,7 +112,10 @@ describe('bindUrlCodec', () => {
       search: '?cursor=abc',
     });
     bindUrlCodec(sampleCodec, navigator).update({ view: 'board' }, { replace: true });
-    expect(navigate).toHaveBeenCalledWith('/x?cursor=abc&view=board#top', { replace: true });
+    expect(navigate).toHaveBeenCalledWith('/x?cursor=abc&view=board#top', {
+      replace: true,
+      state: null,
+    });
   });
 
   it('pushes by default and replaces only when asked', () => {
@@ -124,11 +127,24 @@ describe('bindUrlCodec', () => {
   it('canonicalizes a non-canonical URL exactly once', () => {
     const noisy = memoryNavigator({ pathname: '/x', search: '?view=bogus' });
     expect(bindUrlCodec(sampleCodec, noisy.navigator).canonicalize()).toBe(true);
-    expect(noisy.navigate).toHaveBeenCalledWith('/x', { replace: true });
+    expect(noisy.navigate).toHaveBeenCalledWith('/x', { replace: true, state: null });
 
     const clean = memoryNavigator({ pathname: '/x', search: '?view=board' });
     expect(bindUrlCodec(sampleCodec, clean.navigator).canonicalize()).toBe(false);
     expect(clean.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the entry's state on canonicalize and replace, and starts a push without it", () => {
+    const navigator = createMemoryNavigator();
+    const bound = bindUrlCodec(sampleCodec, navigator);
+    navigator.navigate('/x?view=bogus', { state: { keep: 1 } });
+
+    expect(bound.canonicalize()).toBe(true);
+    expect(navigator.getLocation().state).toEqual({ keep: 1 });
+    bound.update({ view: 'board' }, { replace: true });
+    expect(navigator.getLocation().state).toEqual({ keep: 1 });
+    bound.update({ q: 'next' });
+    expect(navigator.getLocation().state).toBeNull();
   });
 });
 
