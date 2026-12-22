@@ -33,6 +33,7 @@ import {
   defineElement,
   html,
   ifDefined,
+  live,
   nothing,
   tag as resolveTag,
   type TemplateResult,
@@ -368,7 +369,24 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     for (const control of this.#nestedControls.values()) {
       this.#resyncControls.add(control);
     }
+    this.#clearPartialNumbers();
     super.resetDraft();
+  }
+
+  /** The number inputs holding text that is not a number yet (`1e`, `-`). Their `value` is `''`, and
+   * so is the draft's, so neither shows that text is there. */
+  #partialNumbers(): HTMLInputElement[] {
+    return [...this.querySelectorAll<HTMLInputElement>('input[type="number"][name]')].filter(
+      (input) => input.validity.badInput
+    );
+  }
+
+  /** Empty the partial number inputs before the draft is replaced: a render would leave one alone
+   * whose new value is `''` too. */
+  #clearPartialNumbers(): void {
+    for (const input of this.#partialNumbers()) {
+      input.value = '';
+    }
   }
 
   /**
@@ -448,8 +466,19 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       .map((field) => field.name);
   }
 
+  /** The configuration's `parse`, plus an issue for each number field holding text that is not a
+   * number: `parse` sees `''` there, and could accept it as an empty optional field. */
   protected parseDraft(draft: DeclarativeDraft): FormSchemaResult<unknown> {
-    return this.currentConfiguration.parse(draft);
+    const parsed = this.currentConfiguration.parse(draft);
+    const partial = this.#partialNumbers();
+    if (partial.length === 0) {
+      return parsed;
+    }
+    const issues = partial.map(({ name }) => ({ message: 'not a number', path: [name] }));
+    return {
+      error: { issues: parsed.success ? issues : [...parsed.error.issues, ...issues] },
+      success: false,
+    };
   }
 
   /** The names of `input` fields whose `autocomplete` marks a password or one-time code. */
@@ -495,6 +524,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       for (const control of this.#nestedControls.values()) {
         this.#resyncControls.add(control);
       }
+      this.#clearPartialNumbers();
     }
     const secrets = this.#secretFields();
     if (restored === null || secrets.length === 0) {
@@ -911,6 +941,8 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     }
     // `kind: 'number'`: the only remaining raw `<input>` branch. `autocomplete`/`inputmode`/
     // `maxlength` apply only to `kind: 'input'`, which returns above, so they are not bound here.
+    // `live`: the input reports `''` for partial text such as `1e`, and writing that `''` back would
+    // erase it. Comparing with the input's own value writes only a draft changed from outside it.
     return html`
       <div class="space-y-2">
         ${label}
@@ -927,7 +959,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           ?readonly=${this.submitting}
           step=${ifDefined(field.step)}
           type="number"
-          .value=${typeof value === 'string' ? value : ''}
+          .value=${live(typeof value === 'string' ? value : '')}
           @input=${(event: Event) => this.updateDraft({ [field.name]: inputValue(event) })}
         />
         ${this.fieldErrorTemplate(field)}
