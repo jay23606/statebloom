@@ -99,8 +99,8 @@ interface SwitchDraft {
 // and its `[dir=rtl] *` arm also matches a switch inside a `dir="ltr"` island of an RTL page, whose
 // flexbox (rule 1) is LTR there. That switch would get the reverse and the flip with no mirroring
 // flexbox to cancel, and both thumbs would leave the track. `:dir(rtl)` follows the switch's own
-// directionality, so it flips exactly where flexbox mirrors (no automated check in this repository
-// renders the switch in a `dir="ltr"` island of an RTL page).
+// directionality, so it flips exactly where flexbox mirrors. `pnpm check:gallery`'s `rtl` check
+// measures the thumb in an RTL page and in a `dir="ltr"` island of it.
 //
 // Spacing pin: the switch keeps its own geometry when a consumer rescales `--spacing`, and this single
 // class is all of the mechanism:

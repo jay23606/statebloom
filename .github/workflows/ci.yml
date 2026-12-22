@@ -266,8 +266,10 @@ jobs:
     # focus outline; every interactive element must measure at least 24x24 CSS px; and the WCAG
     # 1.4.12 text-spacing values must not cut off or overlap any text. A keyboard pass presses Tab
     # through the page and opens each overlay from the keyboard (focus placement, containment
-    # in a modal, return on Escape, closing when Tab leaves). Failures owned by another open
-    # issue, and SC 2.5.8 exceptions, are in scripts/gallery-check-exceptions.json.
+    # in a modal, return on Escape, closing when Tab leaves). A right-to-left pass at `?dir=rtl`
+    # measures the 320px width, the skip link, switch thumbs, the toast stack and directional
+    # icons. Failures owned by another open issue, and SC 2.5.8 exceptions, are in
+    # scripts/gallery-check-exceptions.json.
     # The check is serial inside one browser (about 4 to 6 minutes an engine), so each engine gets
     # its own runner and the three run at once; `fail-fast` is off so one run reports every engine.
     # Each run writes a report of what it covered and what each exception matched. No one engine can

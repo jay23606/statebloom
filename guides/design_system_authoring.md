@@ -1399,13 +1399,20 @@ these icons; no selector can key on computed `direction`, and the posture above 
   bare-fragment entry with no mirror group, a directional one carrying the hook and the `:dir(rtl)`
   mirror group) and the host app pins which catalog entries are
   marked.
-- **Rendered: not checked in this repository.** `examples/gallery` has no `?dir=rtl` mode, and no
-  browser check renders a primitive right to left: not the page overflow, the skip link, the toast
-  stack's anchoring, the switch thumb's travel, tab arrow direction, slider and calendar geometry
-  under mirroring, the directional icons, or a `dir="ltr"` island inside an RTL page. What is pinned
-  is the markup and class contract above, in unit tests. When such a check is added, measure
-  geometry (`getBoundingClientRect`) rather than compare screenshots: "does this mirror?" has an
-  exact answer that a pixel baseline would only approximate.
+- **Rendered**: `pnpm check:gallery`'s `rtl` check loads the gallery at `?theme=light&dir=rtl` in
+  Chromium, Firefox and WebKit and measures geometry with `getBoundingClientRect` ("does this
+  mirror?" has an exact answer that a pixel baseline would only approximate). The page does not
+  scroll horizontally at 320 CSS px; the focused skip link is on screen; each switch thumb is inside
+  its track with "on" left of "off", and right of it inside a `dir="ltr"` island; the toast stack is
+  at the inline end; and directional icons are mirrored, the date picker's in its open calendar.
+  It does not render tab arrow direction, slider or calendar geometry, resizable panes or submenu
+  placement: for those, only the unit tests above hold.
+
+**Build targets.** `:dir()` needs Chrome or Edge 120, Firefox 49 or Safari 16.4. A CSS minifier set
+to an older target (Vite's default names Chrome 111) rewrites `:dir(rtl)` into a list of `:lang()`
+selectors, so a page with `dir="rtl"` and a `lang` outside that list mirrors none of the utilities
+above. An application sets its CSS target at or above those versions (Vite: `build.cssTarget`), as
+`examples/gallery/vite.config.ts` does.
 
 ---
 
