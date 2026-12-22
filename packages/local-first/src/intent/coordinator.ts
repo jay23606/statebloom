@@ -406,6 +406,7 @@ export function createWritePathCoordinator<V extends object>(
       const state = coordinator.syncState();
       if (toldSyncState !== undefined && sameSyncState(toldSyncState, state)) return;
       toldSyncState = state;
+      // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: a listener may (un)subscribe mid-delivery
       for (const listener of [...syncStateListeners]) listener(state);
     });
   }

@@ -132,7 +132,7 @@ function docCommentsOf(text) {
     out += m[0]
       .replace(/^\/\*\*/, '   ')
       .replace(/\*\/$/, '  ')
-      .replace(/^([ \t]*)\*(?!\/)/gm, '$1 ');
+      .replaceAll(/^([ \t]*)\*(?!\/)/gm, '$1 ');
     end = m.index + m[0].length;
   }
   return out + blank(text.slice(end));
