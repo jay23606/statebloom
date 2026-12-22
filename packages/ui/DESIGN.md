@@ -440,7 +440,9 @@ argument is why `input.ts`'s
 `inputGroupWrapperBase` keeps its ring on the `<input>`: a `focus-within:` ring on another element
 measures as no indicator on the focused control. So the input's own paint is made transparent piece
 by piece, and box-shadow is unaffected by a transparent colour, background or border, so the
-`input.ts` ring still renders around the whole box row. The per-box "active" outline points at the box
+`input.ts` ring still renders around the whole box row. Forced colors replaces the transparent text
+colour in Chromium, so the input also sets `forced-color-adjust: none` and draws its focus outline in
+`Highlight`. The per-box "active" outline points at the box
 the next character lands in.
 
 This split is why paste, auto-advance and Backspace need no code: a paste or SMS autofill sets one

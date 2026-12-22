@@ -1317,6 +1317,9 @@
     --tw-ease: var(--ease-standard);
     transition-timing-function: var(--ease-standard);
   }
+  .forced-color-adjust-none {
+    forced-color-adjust: none;
+  }
   .outline-none {
     --tw-outline-style: none;
     outline-style: none;
@@ -1353,6 +1356,18 @@
   .group-data-\[state\=on\]\:translate-x-5\.5:is(:where(.group)[data-state='on'] *) {
     --tw-translate-x: calc(var(--spacing) * 5.5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .selection\:bg-transparent ::selection {
+    background-color: transparent;
+  }
+  .selection\:bg-transparent::selection {
+    background-color: transparent;
+  }
+  .selection\:text-transparent ::selection {
+    color: transparent;
+  }
+  .selection\:text-transparent::selection {
+    color: transparent;
   }
   .placeholder\:text-\[color\:var\(--text-soft\)\]::placeholder {
     color: var(--text-soft);
@@ -2177,6 +2192,9 @@
       :where(.group)[data-state='on'] *
     ) {
       background-color: HighlightText;
+    }
+    .forced-colors\:focus\:\[outline-color\:Highlight\]:focus {
+      outline-color: Highlight;
     }
     :where(:is([disabled])) .forced-colors\:in-\[\[disabled\]\]\:border-dashed {
       --tw-border-style: dashed;

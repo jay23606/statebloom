@@ -13,6 +13,9 @@
 //     `border-0 bg-transparent text-base text-transparent caret-transparent` (`text-base`: a
 //     focused field below 16px makes iOS Safari zoom the page) and keeps
 //     `focus:ring-focus focus:ring-focus-ring` on the element that holds focus.
+//   - Forced colors would repaint that transparent text over the boxes (Chromium), so the input opts
+//     out with `forced-color-adjust-none` and names a system color for its focus outline itself.
+//     `selection:*-transparent` keeps the native selection highlight off the boxes in every mode.
 //   - Paste, auto-advance and Backspace are the native behaviour of that one input; there is no
 //     focus-moving code. The "active box" highlight is derived from `draft.value.length` and is
 //     display only.
@@ -329,7 +332,7 @@ export class InputOtpElement extends FormAssociatedElement<
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="one-time-code"
-          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-base text-transparent caret-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed"
+          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-base text-transparent caret-transparent forced-color-adjust-none selection:bg-transparent selection:text-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed forced-colors:focus:[outline-color:Highlight]"
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           id=${this.#otpId}
