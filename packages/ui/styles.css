@@ -997,6 +997,15 @@
   .py-6 {
     padding-block: calc(var(--spacing) * 6);
   }
+  .py-\[calc\(var\(--spacing\)\*1\.5-1px\)\] {
+    padding-block: calc(var(--spacing) * 1.5 - 1px);
+  }
+  .py-\[calc\(var\(--spacing\)\*2-1px\)\] {
+    padding-block: calc(var(--spacing) * 2 - 1px);
+  }
+  .py-\[calc\(var\(--spacing\)\*2\.5-1px\)\] {
+    padding-block: calc(var(--spacing) * 2.5 - 1px);
+  }
   .ps-5 {
     padding-inline-start: calc(var(--spacing) * 5);
   }
