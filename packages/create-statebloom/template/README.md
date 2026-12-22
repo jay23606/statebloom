@@ -213,6 +213,10 @@ precise:
 - Changing a component's declared **`props` or `properties` keys** (adding, removing, or renaming an
   input). A live element's property accessors and observed attributes are fixed when it was created,
   so they can't change in place — the plugin does a clean full reload instead.
+- Editing a component module that also **exports state created at module scope**, such as
+  `export const count = signal(0)`. The edit would give the component a new signal while other modules
+  keep the old one. Put shared state in its own module (as `src/todo-store.ts` does) to keep the
+  component's edits hot. Exported tag constants and the component itself do not cause a reload.
 
 **Reset (but the rest of the component is preserved):**
 

@@ -70,8 +70,17 @@ function makeApp(): string {
   return app;
 }
 
-async function editAndCollect(file: string): Promise<string[]> {
+/** The HMR payload types sent when `edited` changes, after `/src/<module>` for each of `loaded` was
+ * served. `extra` adds source files to the scaffold's. */
+async function editAndCollect(
+  edited: string,
+  loaded: readonly string[] = ['app.ts', edited],
+  extra: Readonly<Record<string, string>> = {}
+): Promise<string[]> {
   const app = makeApp();
+  for (const [name, source] of Object.entries(extra)) {
+    writeFileSync(path.join(app, 'src', name), source);
+  }
   const server = await createServer({
     root: app,
     configFile: false,
@@ -92,9 +101,8 @@ async function editAndCollect(file: string): Promise<string[]> {
     origSend(...args);
   }) as typeof hot.send;
   try {
-    await server.transformRequest('/src/app.ts');
-    await server.transformRequest(`/src/${file}`);
-    server.watcher.emit('change', path.join(app, 'src', file));
+    for (const module of loaded) await server.transformRequest(`/src/${module}`);
+    server.watcher.emit('change', path.join(app, 'src', edited));
     await new Promise((r) => setTimeout(r, 400));
   } finally {
     await server.close();
@@ -107,6 +115,48 @@ describe('statebloomDefineViewHmr() against the scaffold, real Vite HMR', () => 
     const sent = await editAndCollect('hello-counter.ts');
     expect(sent).toContain('update');
     expect(sent).not.toContain('full-reload');
+  });
+
+  // A re-evaluated module has new instances of its module-scope state, and an importer that is not
+  // re-evaluated keeps the old ones, so the page reloads instead.
+  describe('a component module that exports module-scope state', () => {
+    const counter = `import { defineView, html, signal } from '@statebloom/view';
+import { label } from './label';
+export const count = signal(0);
+export const Counter = defineView({ tag: 'x-counter', state: () => ({}), template: () => html\`\${label}\${count()}\` });
+`;
+    // Itself a hot boundary, so without the plugin's check an update to the counter would stop here.
+    const panel = `import { defineView, html } from '@statebloom/view';
+import { count } from './counter';
+export const Panel = defineView({ tag: 'x-panel', state: () => ({}), template: () => html\`\${count()}\` });
+`;
+    const extra = {
+      'counter.ts': counter,
+      'label.ts': `export const label = 'n: ';\n`,
+      'main.ts': `import { count } from './counter';\nimport './panel';\ncount();\n`,
+      'panel.ts': panel,
+      'panel-only.ts': `import './panel';\n`,
+    };
+
+    it('reloads the page on an edit', async () => {
+      const loaded = ['main.ts', 'counter.ts', 'panel.ts', 'label.ts'];
+      expect(await editAndCollect('counter.ts', loaded, extra)).toEqual(['full-reload']);
+    });
+
+    it('reloads although every importer accepts its own updates', async () => {
+      const loaded = ['panel-only.ts', 'panel.ts', 'counter.ts', 'label.ts'];
+      expect(await editAndCollect('counter.ts', loaded, extra)).toEqual(['full-reload']);
+    });
+
+    it('reloads when a module it imports is edited, which re-evaluates it too', async () => {
+      const loaded = ['panel-only.ts', 'panel.ts', 'counter.ts', 'label.ts'];
+      expect(await editAndCollect('label.ts', loaded, extra)).toEqual(['full-reload']);
+    });
+
+    it('keeps updating a component that only imports the state', async () => {
+      const loaded = ['main.ts', 'counter.ts', 'panel.ts', 'label.ts'];
+      expect(await editAndCollect('panel.ts', loaded, extra)).toEqual(['update']);
+    });
   });
 
   it('every scaffold component module is its own HMR boundary, so a new one needs no accept list', async () => {

@@ -14,7 +14,8 @@
 // own tree-shaking guarantee for the hook it installs). The proof is twofold: this file's `apply`
 // field (asserted directly in `vite-statebloom-hmr.test.ts`) and a production-build grep for the marker
 // string in `scripts/create-statebloom-smoke.mjs`'s scaffolded-project build step.
-import type { Plugin } from 'vite';
+import type { EnvironmentModuleNode, Plugin } from 'vite';
+import { exportedState } from './exported-state.js';
 import { assertRuntimeCompatibility } from './runtime-compatibility.js';
 
 // Two named runtime helpers the injected code references — imported under reserved `__statebloom*` aliases
@@ -58,20 +59,29 @@ function isTransformableModule(id: string): boolean {
   );
 }
 
+/** `injectDefineViewHmr` plus the names of the module-scope state that keeps the module from being its
+ * own HMR boundary (empty when none does). */
+function wrapModule(code: string, id: string): { code: string; state: string[] } | null {
+  if (!isTransformableModule(id)) return null;
+  if (!DEFINE_VIEW_CALL.test(code)) return null;
+  if (code.includes(INSTALL_MARKER)) return null; // already injected — do not double-wrap
+  const isTopLevel = TOP_LEVEL_DEFINE_VIEW.test(code);
+  const state = isTopLevel ? exportedState(code) : [];
+  return { code: `${HEADER}${code}${isTopLevel && state.length === 0 ? FOOTER : ''}`, state };
+}
+
 /**
  * The pure transform (string → string) at the plugin's heart, factored out so it is unit-testable
  * without booting Vite. Returns the wrapped source for a module that calls `defineView`, or `null` to
  * leave the module untouched (not a JS/TS module under a `src/` directory, in `node_modules`, does not call `defineView`, or is
  * already wrapped — the marker guard keeps the transform idempotent). The accept footer is added only
- * when `defineView(` is called at module top level (see `TOP_LEVEL_DEFINE_VIEW`). Stateless per call — safe to
+ * when `defineView(` is called at module top level (see `TOP_LEVEL_DEFINE_VIEW`) and the module exports
+ * no module-scope state (see `exportedState`): its importers would keep the old instances. Stateless per call — safe to
  * invoke repeatedly across many distinct modules within the same plugin instance/build (see the
  * "multiple component modules" coverage in `vite-statebloom-hmr.test.ts`).
  */
 export function injectDefineViewHmr(code: string, id: string): string | null {
-  if (!isTransformableModule(id)) return null;
-  if (!DEFINE_VIEW_CALL.test(code)) return null;
-  if (code.includes(INSTALL_MARKER)) return null; // already injected — do not double-wrap
-  return `${HEADER}${code}${TOP_LEVEL_DEFINE_VIEW.test(code) ? FOOTER : ''}`;
+  return wrapModule(code, id)?.code ?? null;
 }
 
 /**
@@ -79,7 +89,8 @@ export function injectDefineViewHmr(code: string, id: string): string | null {
  * `plugins: [...]` — by default in the `create-statebloom` scaffold, or directly in an existing Vite
  * app (see the package README). Supported edits (template, event handlers, controllers,
  * state-derivation) update in place with component-local state preserved; a change to a component's
- * declared `props`/`properties` keys falls back to a full page reload. See `@statebloom/view`'s
+ * declared `props`/`properties` keys falls back to a full page reload, and so does any edit that
+ * re-evaluates a component module which also exports module-scope state. See `@statebloom/view`'s
  * `define-view-hmr.ts` and the package README for the exact contract.
  *
  * On dev-server startup, `configResolved` resolves the consuming project's actually-installed
@@ -87,6 +98,27 @@ export function injectDefineViewHmr(code: string, id: string): string | null {
  * before any module transform runs, so detection does not wait for the first hot edit.
  */
 export function statebloomDefineViewHmr(): Plugin {
+  /** Component modules that export module-scope state, by module id, with the exported names. */
+  const stateful = new Map<string, readonly string[]>();
+
+  /** The stateful module an update to `module` would re-evaluate: itself, or one of the importers the
+   * update passes through on its way to the modules that accept it. */
+  const findStateful = (
+    module: EnvironmentModuleNode,
+    seen = new Set<EnvironmentModuleNode>()
+  ): EnvironmentModuleNode | undefined => {
+    if (seen.has(module)) return undefined;
+    seen.add(module);
+    if (module.id !== null && stateful.has(module.id)) return module;
+    if (module.isSelfAccepting) return undefined;
+    for (const importer of module.importers) {
+      if (importer.acceptedHmrDeps.has(module)) continue;
+      const found = findStateful(importer, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+
   return {
     name: 'statebloom-defineview-hmr',
     apply: 'serve',
@@ -95,11 +127,30 @@ export function statebloomDefineViewHmr(): Plugin {
       assertRuntimeCompatibility(config.root);
     },
     transform(code, id) {
-      const injected = injectDefineViewHmr(code, id);
-      if (injected === null) return null;
+      const wrapped = wrapModule(code, id);
+      if (wrapped !== null && wrapped.state.length > 0) stateful.set(id, wrapped.state);
+      else stateful.delete(id);
+      if (wrapped === null) return null;
       // A dev-only line-shift of two prepended lines; Vite regenerates a fallback map for the served
       // module. Precise mapping is unnecessary for this dev-convenience transform.
-      return { code: injected, map: null };
+      return { code: wrapped.code, map: null };
+    },
+    // Leaving the accept footer out is not enough: when every importer accepts its own updates, Vite
+    // would re-evaluate them and never reload, and whatever they handed on keeps the old instances.
+    hotUpdate({ modules }) {
+      if (this.environment.name !== 'client') return;
+      for (const changed of modules) {
+        const found = findStateful(changed);
+        if (found === undefined) continue;
+        const names = stateful.get(found.id!)!.join(', ');
+        this.environment.logger.info(
+          `page reload: ${found.url} defines a component and exports module-scope state (${names}). ` +
+            'Keep shared state in its own module to update the component in place.',
+          { timestamp: true }
+        );
+        this.environment.hot.send({ type: 'full-reload' });
+        return [];
+      }
     },
   };
 }
