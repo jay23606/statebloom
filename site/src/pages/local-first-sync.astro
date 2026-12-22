@@ -85,6 +85,8 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     every request to <code>createMultiTabRuntime</code> from
     <code>@statebloom/local-first/internal</code>: the tab that holds the Web Lock for the
     <code>dataDir</code> leads and runs the store core, and the others relay their requests to it.
+    Spellings of one browser directory (<code>idb://notes</code> and <code>idb://./notes</code>)
+    share a leader.
     <code>createStore</code> does not start the runtime. The package README has the worker, in
     "Several tabs on one data directory".
   </p>

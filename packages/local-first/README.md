@@ -188,8 +188,10 @@ waiting tab leads all the same.
 
 The worker that holds the Web Lock for the `dataDir` leads and runs the store core; the others relay
 their requests to it, and receive its events, over a `BroadcastChannel` named
-`statebloom:<dataDir>` (`multitab/`). The channel has no authentication. Every script on the same
-origin that knows the data directory name can read the deltas and acks sent to the other tabs and
+`statebloom:<dataDir>` (`multitab/`). Spellings of one browser directory, such as `idb://notes` and
+`idb://./notes`, share the lock and the channel, which the path without empty, `.` and `..` segments
+names (`multitab/runtime.data-dir.test.ts`). The channel has no authentication. Every script on the
+same origin that knows the data directory name can read the deltas and acks sent to the other tabs and
 post requests, evictions included, as if it were one of them.
 
 The runtime parses each message it receives against the protocol schemas (`channelMessageSchema`

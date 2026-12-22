@@ -248,6 +248,21 @@ describe('wipe() and what has the data directory open', () => {
     await expect.poll(() => leader.evaluate(() => harness.failures())).toEqual(['store-wiped']);
   });
 
+  it('reaches the leader from a tab that spells the directory differently', async () => {
+    const leader = await suite.tab();
+    const follower = await suite.tab();
+    await leader.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes' });
+      await harness.write();
+    });
+    await follower.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://./notes' });
+      await harness.wipe();
+    });
+    expect(await follower.evaluate(() => harness.stored())).toEqual(EMPTY);
+    await expect.poll(() => leader.evaluate(() => harness.failures())).toEqual(['store-wiped']);
+  });
+
   it('is removed by a takeover while tabs of the previous user are attached', async () => {
     const previous = await suite.tab();
     const next = await suite.tab();
