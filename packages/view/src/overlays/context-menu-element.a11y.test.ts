@@ -406,8 +406,10 @@ describe('ContextMenuElement show() and close()', () => {
   it('opens at the trigger or at a point, repositions, and returns focus to the trigger', async () => {
     const { content, items, trigger } = mount();
     const el = trigger.closest('sb-context-menu')!;
-    // Clear of the viewport edges, so collision padding does not move the menu.
+    // Clear of the viewport edges, so collision padding does not move the menu. Unstyled, the menu
+    // is as wide as the fonts make it and could be shifted back from a point further right.
     trigger.style.margin = '40px';
+    content.style.width = '120px';
     // The anchor leaves a 4px gap below its reference.
     const at = (x: number, y: number): Promise<void> =>
       vi.waitFor(() => {
