@@ -294,7 +294,7 @@ app's source is checked too, only its changed and untracked files are scanned. I
   `packages/view/src` is excluded: it is headless behaviour and holds no styled primitives.
 
 Every check matches against comment-blanked source (the comment/string-aware scanner in
-`scripts/lib/blank-js-comments.mjs`, shared with `check-html-sinks.mjs`), so a comment that merely
+`scripts/lib/blank-js-comments.mjs`), so a comment that merely
 _describes_ a banned pattern is not a violation. Every check has a negative control, a planted violation the
 guard must fail on (`pnpm run test:guards`).
 
