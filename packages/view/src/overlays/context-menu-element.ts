@@ -3,8 +3,8 @@
 // packages/view/DESIGN.md.
 //
 // Pattern: WAI-ARIA APG Menu Button (https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/), as in
-// `MenuElement`. The in-level keyboard model, roving highlight, disabled-item guard and content
-// listeners come from the shared `menu-level.ts`; this element owns its trigger wiring.
+// `MenuElement`. The keyboard model, roving highlight, disabled-item guard and content listeners
+// come from the shared `menu-tree.ts`; this element owns its trigger wiring.
 //
 // Light-DOM contract (attribute names differ from `<sb-menu>` so one page can host both):
 //
@@ -19,10 +19,21 @@
 // </sb-context-menu>
 // ```
 //
+// Submenus. An item whose direct child is a `[data-context-menu-content]` owns one, to any depth; an
+// owner is not a `<button>`. Keys, pointer and RTL are those of `sb-menubar` (`menu-tree.ts`).
+//
+// ```html
+// <div data-context-menu-item>Share
+//   <div data-context-menu-content><button data-context-menu-item>Email</button></div>
+// </div>
+// ```
+//
 // Pointer and touch access. The trigger is announced as a button, so a click on it opens the menu too
 // (a second click closes it). Touch has no right-click, and iOS Safari sends no `contextmenu` on a
 // long press, so a touch or pen contact held for `LONG_PRESS_MS` without moving more than
 // `LONG_PRESS_SLOP_PX` opens it at the contact point; the click that follows that press is swallowed.
+//
+// From code. `show(point?)` opens at a viewport point, else at the trigger's box; `close()` dismisses.
 //
 // Keyboard access. Right-click, the ContextMenu key and Shift+F10 all open the menu. `onContextMenu`
 // must tolerate being called while open (close, then reopen at the new reference), because browsers
@@ -39,13 +50,13 @@
 // trigger's own `aria-label` or `aria-labelledby`. Without one the author names the content with
 // `aria-label` or `aria-labelledby`.
 //
-// Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-level.ts` (see its header).
+// Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-tree.ts`.
 // No live region: moving focus into the menu is the announcement.
 import { AnchorController, type Placement, type VirtualElement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
+import { MenuTree } from './menu-tree.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -74,14 +85,18 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
 
 /**
  * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
- * packages/view/DESIGN.md; light-DOM contract example: the module header.
+ * packages/view/DESIGN.md; light-DOM contract example: the module header. An item whose direct child
+ * is a `[data-context-menu-content]` owns a submenu, to any depth, and is not a `<button>`.
+ *
+ * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
+ * `[data-context-menu-trigger]`, never to whatever control called them.
  */
 export class ContextMenuElement extends HTMLElementBase {
   private trigger: HTMLElement | null = null;
   private content: HTMLElement | null = null;
   private open = false;
   private disposeOutside: Dispose | null = null;
-  private disposeContent: Dispose | null = null;
+  private tree: MenuTree | null = null;
   private placement: Placement = 'bottom-start';
   // Set immediately before a right-click-invoked open, cleared (null) before a keyboard-invoked one.
   // The anchor's `reference` below reads it to pick pointer-point vs. trigger-box anchoring for this
@@ -153,11 +168,6 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-controls', id);
     this.trigger.setAttribute('aria-expanded', 'false');
 
-    for (const item of this.items()) {
-      ensureMenuItemRole(item);
-      item.setAttribute('tabindex', '-1');
-    }
-
     this.trigger.addEventListener('contextmenu', this.onContextMenu);
     this.trigger.addEventListener('keydown', this.onTriggerKeydown);
     this.trigger.addEventListener('click', this.onTriggerClick);
@@ -165,12 +175,15 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.addEventListener('pointermove', this.onPointerMove);
     this.trigger.addEventListener('pointerup', this.cancelPress);
     this.trigger.addEventListener('pointercancel', this.cancelPress);
-    this.disposeContent?.();
-    this.disposeContent = bindMenuContent(this.content, {
+    this.tree?.dispose();
+    this.tree = new MenuTree({
       close: (restoreFocus) => this.close(restoreFocus),
-      focusTrigger: () => this.trigger?.focus(),
+      contentSelector: '[data-context-menu-content]',
+      focusRoot: () => this.trigger?.focus(),
+      host: this,
+      idPrefix: 'sb-context-menu-content',
       itemSelector: '[data-context-menu-item]',
-      items: () => this.items(),
+      root: this.content,
     });
   }
 
@@ -184,17 +197,25 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger?.removeEventListener('pointercancel', this.cancelPress);
     this.cancelPress();
     this.swallowClick = false;
-    this.disposeContent?.();
-    this.disposeContent = null;
+    this.tree?.dispose();
+    this.tree = null;
     this.disposeOutside?.();
     this.disposeOutside = null;
     this.anchor.stop();
   }
 
-  private items(): HTMLElement[] {
-    return Array.from(
-      this.content?.querySelectorAll<HTMLElement>('[data-context-menu-item]') ?? []
-    );
+  /**
+   * Open the menu and focus its first item, at `point` (viewport coordinates, as `clientX`/`clientY`)
+   * or else against the trigger's box. An open menu is repositioned. A later close returns focus to
+   * this element's trigger, whichever control called `show()`. A no-op when the element is
+   * disconnected or lacks its trigger or content.
+   */
+  public show(point?: { x: number; y: number }): void {
+    const { content, trigger } = this;
+    if (!this.isConnected || !content || !trigger) return;
+    this.close(false);
+    this.pointerRef = point ? pointerReference(point.x, point.y, trigger) : null;
+    this.openMenu(0);
   }
 
   // Suppress the native context menu only on this trigger (never document-wide: a right-click
@@ -320,15 +341,19 @@ export class ContextMenuElement extends HTMLElementBase {
       },
       () => this.close(false)
     );
-    applyRovingHighlight(this.items(), focusIndex);
+    this.tree?.openRoot(focusIndex);
   }
 
-  /** Restore focus to the trigger only for keyboard/explicit closes; an outside click should not yank
-   * focus back to the trigger (the user is interacting elsewhere). */
-  private close(restoreFocus: boolean): void {
+  /**
+   * Dismiss the menu; a no-op when it is closed. `restoreFocus` (default `true`) moves focus to this
+   * element's trigger, whichever control opened the menu. Pass `false` when the user is already
+   * elsewhere, as an outside press does.
+   */
+  public close(restoreFocus = true): void {
     const { content, trigger } = this;
     if (!content || !trigger || !this.open) return;
     this.open = false;
+    this.tree?.closeFrom(0);
     trigger.setAttribute('aria-expanded', 'false');
     setPopoverVisible(content, false);
     this.anchor.stop();

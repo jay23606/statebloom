@@ -497,8 +497,8 @@ as `card.ts` does.
 ## menu.ts
 
 `menu-element.ts`, `context-menu-element.ts` and `menubar-element.ts` in `@statebloom/view` render
-nothing and emit no classes: every part is markup the consumer writes. They share `menu-level.ts`
-for the keyboard model, the roving highlight and the disabled-item guard, and they write the same
+nothing and emit no classes: every part is markup the consumer writes. They share `menu-tree.ts`
+for the keyboard model, submenus, the roving highlight and the disabled-item guard, and they write the same
 attributes on the same kinds of node, so their popups and items cannot look different without a
 reason, and none was found. One module covers all three, with one function per part that opens the
 menu (a dropdown button, a right-click target area, a menubar and its items) and one shared function
@@ -507,8 +507,8 @@ the popup and item strings three times and let them drift apart.
 
 Consumers author the parts as ordinary nodes, so the hooks are attributes (ADR-0008):
 `aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
-roving item, and `aria-haspopup="menu"`, which the menubar writes only on an item that owns a
-submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
+roving item, and `aria-haspopup="menu"`, which the three elements write on an item only when it
+owns a submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
 also the attribute the elements read to refuse activation, so the look cannot disagree with the
 behaviour; there is no other disabled hook on these nodes. The menubar item does not use
 `data-highlighted`: the menubar keeps it on exactly one top-level item at all times, as the roving
@@ -526,14 +526,15 @@ area whose border turns solid while the menu is open, which also survives forced
 
 The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
 attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`
-matches the margin `AnchorController` writes. In a menubar each popup is a child of the item that
-opens it, so it inherits that item's text styles; the popup and item set their own size, weight and
+matches the margin `AnchorController` writes. A submenu, like a menubar dropdown, is a child of the
+item that opens it, so it inherits that item's text styles; the popup and item set their own size, weight and
 colour. The `<button>` parts set `bg-transparent`, `border-0` and the font family explicitly because
 the island stylesheet has no reset. The family is written `font-[family-name:inherit]`: `cn` reads a
 bare `font-[inherit]` as a font weight and would drop the outline button's `font-medium`.
 
-The elements have no checkbox or radio items and `<sb-menu>` and `<sb-context-menu>` have no
-submenus, so the module has no classes for those.
+The elements have no checkbox or radio items of their own, so the module has no classes for those.
+A submenu needs none of its own: its popup takes `menuContentClass()` and its owner
+`menuItemClass()`.
 
 ## pagination.ts
 
@@ -779,10 +780,12 @@ fill needs no inset because an absolute box with both insets `auto` sits at the 
 unavoidable. `ArrowRight` means "toward the visual right", the minimum under RTL, so the horizontal
 pair inverts, while the block-axis arrows and Home/End (reading order) do not. Centring is the easily
 missed part: `translate` has no logical form, so `-translate-x-1/2` is paired with
-`[&:dir(rtl)]:translate-x-1/2`. A logical negative margin would work for the fixed-size thumb and mark
+an RTL `translate-x-1/2`. A logical negative margin would work for the fixed-size thumb and mark
 but not for a mark label, whose width is its text and whose percentage margins resolve against the
-containing block; one mechanism for all three is simpler. Tailwind's `rtl:` matches any `[dir=rtl]`
-ancestor and would flip the sign inside a `dir="ltr"` island, pushing every centred box off its value.
+containing block; one mechanism for all three is simpler. The variant keys on `dir` ancestors
+(§5j rule 7): `:dir()` does not survive an older CSS target, and Tailwind's `rtl:` matches any
+`[dir=rtl]` ancestor, flipping the sign inside a `dir="ltr"` island and pushing every centred box off
+its value.
 A `dir` option would let a consumer fork the direction posture, so there is none.
 
 Pressing the track jumps to that value and captures the pointer for dragging, as the native range

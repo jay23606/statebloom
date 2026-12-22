@@ -153,3 +153,27 @@ describe('long press', () => {
     expect(content.hidden).toBe(true);
   });
 });
+
+it('a long press opens a menu with submenus closed, and tapping an owner opens its submenu', () => {
+  const el = document.createElement('sb-context-menu');
+  el.innerHTML = `<div data-context-menu-trigger>Row</div>
+    <div data-context-menu-content>
+      <div data-context-menu-item>Share
+        <div data-context-menu-content><button data-context-menu-item>Email</button></div>
+      </div>
+    </div>`;
+  document.body.append(el);
+  const trigger = el.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
+  const [share, email] = [...el.querySelectorAll<HTMLElement>('[data-context-menu-item]')];
+  const submenu = share!.querySelector<HTMLElement>('[data-context-menu-content]')!;
+
+  pointer(trigger, 'pointerdown', { clientX: 20, clientY: 20 });
+  vi.advanceTimersByTime(500);
+  pointer(trigger, 'pointerup', { clientX: 20, clientY: 20 });
+  expect(submenu.hidden).toBe(true);
+
+  pointer(share!, 'pointerdown');
+  click(share!);
+  expect(submenu.hidden).toBe(false);
+  expect(document.activeElement).toBe(email);
+});

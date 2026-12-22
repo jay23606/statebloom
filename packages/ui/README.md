@@ -1414,9 +1414,11 @@ three.
   `contextMenuTriggerClass()` on the `[data-context-menu-trigger]` area of `<sb-context-menu>`, and
   `menubarClass()` on `<sb-menubar>` with `menubarTriggerClass()` on each `[data-menubar-item]`.
 - `menuContentClass()` on every popup (`[data-menu-content]`, `[data-context-menu-content]`) and
-  `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
-  that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
-  menubar writes.
+  `menuItemClass()` on every item. Write items as `<button type="button">`, except an item that
+  owns a submenu, which is a `<div>` holding its label and its popup:
+  `<div data-menu-item>Share<div data-menu-content>…</div></div>` (`data-context-menu-item` and
+  `data-context-menu-content` in a context menu). It gets its chevron from `aria-haspopup="menu"`,
+  which the element writes.
 - `<sb-menu>` names its popup after the trigger, and `<sb-menubar>` after the item that owns it. The
   trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
   area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on

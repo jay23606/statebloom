@@ -83,24 +83,19 @@ interface SwitchDraft {
 // `group` + `group-data-[state=…]` lets the child thumb react to the track's own `data-state` without
 // a second attribute write (Tailwind's arbitrary-variant group-data selector, same primitive as any
 // `group-hover:`/`group-focus:` composition).
-// `[&:dir(rtl)]:-scale-x-100`: a switch's thumb travel is direction-sensitive. In an RTL locale the
+// The RTL `-scale-x-100`: a switch's thumb travel is direction-sensitive. In an RTL locale the
 // control reads right-to-left, so "on" must move the thumb visually left. One inline-axis flip on the
 // track mirrors the whole control (track and thumb travel together); the track's own visuals are
 // horizontally symmetric (`rounded-full`, a flat fill, a ring), so the flip is invisible on them. See
 // `thumbBase` below for why the mirroring is not applied per utility on the thumb itself.
-// `[&:dir(rtl)]:flex-row-reverse` keeps that flip the only mirror. Flexbox follows the writing mode
-// (design_system_authoring.md §5j rule 1), so under `dir=rtl` this `inline-flex` track would place its
-// single child at the inline end: the thumb's static position would mirror before the scale flip
-// runs, and the two mirrors would compose into a double mirror that puts the thumb outside the track.
-// Reversing the main axis under RTL pins the thumb's static origin to the physical left in both
-// directions, leaving the scale flip as the one mirror. Nothing else in this class string sets
-// `scale` or `flex-direction`, so neither utility has a rival.
-// `:dir(rtl)`, not Tailwind's `rtl:`: `rtl:` compiles to `:where(:dir(rtl),[dir=rtl],[dir=rtl] *)`,
-// and its `[dir=rtl] *` arm also matches a switch inside a `dir="ltr"` island of an RTL page, whose
-// flexbox (rule 1) is LTR there. That switch would get the reverse and the flip with no mirroring
-// flexbox to cancel, and both thumbs would leave the track. `:dir(rtl)` follows the switch's own
-// directionality, so it flips exactly where flexbox mirrors (no automated check in this repository
-// renders the switch in a `dir="ltr"` island of an RTL page).
+// `[direction:ltr]` keeps that flip the only mirror. Flexbox follows the writing mode
+// (design_system_authoring.md §5j rule 1), so under `dir=rtl` this `inline-flex` track would
+// otherwise place the thumb at the inline end before the flip runs, and the two mirrors would put it
+// outside the track. With the track's own direction pinned, the thumb starts at the physical left
+// wherever the switch is, so even a direction the flip's selector misses leaves it inside.
+// The flip keys on `dir` ancestors (§5j rule 7), not `:dir()`, which a CSS minifier with an older
+// target rewrites into a `:lang()` list, and not Tailwind's `rtl:`, which ignores a `dir="ltr"`
+// island. `pnpm check:gallery`'s `rtl` check measures the thumb in an RTL page and in an island.
 //
 // Spacing pin: the switch keeps its own geometry when a consumer rescales `--spacing`, and this single
 // class is all of the mechanism:
@@ -109,8 +104,8 @@ interface SwitchDraft {
 // properties inherit, so re-pinning `--spacing` on the track restores the entire control's geometry
 // in one declaration: `h-6`, `w-11`, the thumb's `h-5 w-5`, and both `translate-x-*` steps below.
 // If a consumer's stylesheet rescales `--spacing` by 0.8 (`tokens.css` ships no such rescale), the
-// control with this class keeps every dimension (44×24 track, 20×20 thumb, 2px vertical gap, 1px
-// "on" clearance), versus 35.19×24 / 16×16 / 4px / 0.59px without it.
+// control with this class keeps every dimension (44×24 track, 20×20 thumb, 2px vertical gap, 3px end
+// insets), versus 35.19×24 / 16×16 / 4px / uneven insets of about 2.6px and 2.2px without it.
 //
 // Not used: stacking `min-w-[44px]` on the track plus floors on the thumb and on the travel. That
 // reaches the same rendering, but only as an emergent property of four separate floors, none of
@@ -156,31 +151,31 @@ const DENSITY_EXEMPT_CLASS = '[--spacing:0.25rem]';
 // explicit ones (a SystemColor the author names is left alone): ON is `Highlight` with a
 // `HighlightText` thumb, OFF is `Canvas` with a `CanvasText` border and thumb. The thumb position
 // still shows state without colour; the colours make the two states differ in contrast too.
-const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-fast ease-standard [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:flex-row-reverse focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:border-border-control data-[state=off]:bg-border-control data-[state=on]:border-transparent data-[state=on]:bg-[color:var(--accent-strong)] forced-colors:data-[state=off]:bg-[Canvas] forced-colors:data-[state=off]:[border-color:CanvasText] forced-colors:data-[state=on]:bg-[Highlight] forced-colors:data-[state=on]:[border-color:Highlight]`;
+const trackBase = `group relative inline-flex ${DENSITY_EXEMPT_CLASS} h-6 ${TARGET_SIZE_MIN_BLOCK_CLASS} w-11 shrink-0 cursor-pointer items-center rounded-full border p-0 transition-colors duration-fast ease-standard [direction:ltr] [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100 focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 data-[state=off]:border-border-control data-[state=off]:bg-border-control data-[state=on]:border-transparent data-[state=on]:bg-[color:var(--accent-strong)] forced-colors:data-[state=off]:bg-[Canvas] forced-colors:data-[state=off]:[border-color:CanvasText] forced-colors:data-[state=on]:bg-[Highlight] forced-colors:data-[state=on]:[border-color:Highlight]`;
 // RTL posture (design_system_authoring.md §5j): the thumb's `translate-x-*` travel is a justified
 // physical exception. CSS has no logical `translate`, and re-expressing the travel as an
 // `inset-inline-start` animation would give up `transition-transform`'s compositor-only animation.
-// The mirroring is handled once on the track instead (`[&:dir(rtl)]:-scale-x-100` above), which flips
+// The mirroring is handled once on the track instead (the RTL `-scale-x-100` above), which flips
 // the whole control's inline axis and carries the thumb's travel with it. That is why nothing here is
 // direction-qualified: a per-utility RTL `translate-x-*` override would contend with
 // `group-data-[state=on]:translate-x-*`, at equal specificity under `rtl:` (a zero-specificity
 // `:where(...)`), leaving the result decided by stylesheet order, and still a specificity contest
-// under `[&:dir(rtl)]:`. One flip on the parent has no such ambiguity.
+// under an attribute-selector variant. One flip on the parent has no such ambiguity.
 //
-// The travel is `translate-x-5.5`, not a literal `translate-x-[22px]`. Every other dimension in this
+// The travel is `translate-x-5`, not a literal `translate-x-[20px]`. Every other dimension in this
 // control is spacing-derived (`w-11`, `h-5 w-5`), so the travel must be too: a px travel would sit
 // outside the `--spacing` pin that holds the control's geometry, correct only while the pinned value
 // and the consumer's base happen to agree, and would push the "on" thumb outside the track whenever
-// the spacing scale shrinks. `5.5` is 22px in spacing units (5.5 x 0.25rem = 22px). It stays a
+// the spacing scale shrinks. `5` is 20px in spacing units (5 x 0.25rem = 20px). It stays a
 // `translate`, so the RTL posture above and `transition-transform`'s compositor-only path are
 // unaffected.
 //
-// The resting inset (`translate-x-0.5`) and the travel (`translate-x-5.5`) are not symmetric because
-// the track carries a 1px `border`, which is literal and does not rescale, so the thumb's static
-// origin starts one border-width in. Clearance at the "on" end is `0.5 x --spacing - 1px`, 1.00px with
-// the exemption's 0.25rem pin, and positive for any `--spacing` above 2px.
+// The thumb rests 3px inside the track's outer edge at both ends: the track's literal 1px `border`
+// plus `translate-x-0.5` when off, and `44 - (1 + 20) - 20` when on. `trackBase`'s `p-0` is part of
+// this: without a CSS reset (the island stylesheet ships none) a `<button>` keeps the browser's own
+// padding, which moves the thumb's static origin.
 const thumbBase =
-  'pointer-events-none inline-block h-5 w-5 translate-x-0.5 rounded-full bg-surface shadow ring-0 transition-transform duration-fast ease-standard group-data-[state=on]:translate-x-5.5 forced-colors:bg-[CanvasText] forced-colors:group-data-[state=on]:bg-[HighlightText]';
+  'pointer-events-none inline-block h-5 w-5 translate-x-0.5 rounded-full bg-surface shadow ring-0 transition-transform duration-fast ease-standard group-data-[state=on]:translate-x-5 forced-colors:bg-[CanvasText] forced-colors:group-data-[state=on]:bg-[HighlightText]';
 
 const isToggleKey = (key: string): boolean => key === ' ' || key === 'Spacebar' || key === 'Enter';
 

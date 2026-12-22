@@ -47,6 +47,11 @@ latency-budget gate (`measureBudget`, `setBudgetMode`, …) are exported only fr
 `@statebloom/view/overlays`, `@statebloom/view/forms` and `@statebloom/view/latency-budget`.
 The root barrel does not re-export them.
 
+`PopoverElement` and `ContextMenuElement` have `show()` and `close()`, to open and dismiss them from
+code. `ContextMenuElement`'s `show(point)` takes viewport coordinates; without one it opens at its
+trigger. Whichever control called, focus returns to
+the element's trigger.
+
 `/virtual-list`, `/table`, `/context`, `/announcer` and `/anchor` are the opposite: each re-exports
 one concern of the root barrel under the same names, so a page loading it with no bundler (an import
 map, a CDN) fetches that concern's module graph instead of the whole barrel, whose graph includes
@@ -426,7 +431,7 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 | `sb-command`           | none                                                    | none            | `data-index` `data-command-more`                                                                                                                                       | `--border` `--surface-muted` `--surface` `--app-fg` `--focus-ring` `--text-soft` `--text-muted` `--accent-soft` `--accent-soft-text` |
 | `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item`                                                                                       | none                                                                                                                                 |
 | `sb-menu`              | none                                                    | none            | `data-menu-trigger` `data-menu-content` `data-menu-item`                                                                                                               | none                                                                                                                                 |
-| `sb-menubar`           | none                                                    | none            | `data-menubar-item` `data-menu-item` `data-menu-content` `data-highlighted`                                                                                            | none                                                                                                                                 |
+| `sb-menubar`           | none                                                    | none            | `data-menubar-item` `data-menu-content` `data-menu-item` `data-highlighted`                                                                                            | none                                                                                                                                 |
 | `sb-overlay`           | none                                                    | `overlay-close` | `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                                                 | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
 | `sb-popover`           | none                                                    | none            | `data-popover-trigger` `data-popover-content` `data-state`                                                                                                             | none                                                                                                                                 |
 | `sb-radio`             | `:state(checked)` `:state(disabled)`                    | none            | `data-radio`                                                                                                                                                           | none                                                                                                                                 |
@@ -447,6 +452,25 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 those and leaves an authored button's own label alone. It is the element's to write: do not set it on
 your buttons.
 
+### Submenus
+
+`sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item whose
+direct child is a popup owns it. Use `data-context-menu-item` and `data-context-menu-content` in a
+context menu, and `data-menu-item` and `data-menu-content` in the other two. An owner is not a
+`<button>`, which cannot contain the popup.
+
+```html
+<div data-menu-item>
+  Share
+  <div data-menu-content><button type="button" data-menu-item>Email</button></div>
+</div>
+```
+
+ArrowRight, Enter, Space or a click open a submenu; ArrowLeft and Escape step out one level, Escape at
+the top closes and returns focus, and Tab closes every level. Under right-to-left the two arrows and
+the side the submenu opens on swap. Hovering moves the highlight and never opens a submenu. A
+disabled owner can be highlighted and never opens.
+
 ## Icons: directional entries under right-to-left
 
 `registerIcons` takes a host's catalog once at boot. Each value is a bare `svg` fragment or
@@ -461,15 +485,15 @@ registerIcons({
 });
 ```
 
-`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS
-`:dir(rtl)`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
+`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS under
+`dir="rtl"`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
 change with no call-site code and no re-render. A bare-fragment entry renders unmirrored. The
-mirror is the Tailwind utility `[&:dir(rtl)]:-scale-x-100`: a Tailwind host `@source`s this package as
+mirror is the Tailwind utility `[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100`: a Tailwind host `@source`s this package as
 for every other runtime utility (`@source '../node_modules/@statebloom/view/dist';`, relative to your CSS
 entry; Tailwind v4 does not scan `node_modules`), and `@statebloom/ui/styles.css` already carries it. `@statebloom/ui`'s
 date-picker relies on `ArrowLeft`/`ArrowRight` being registered directional. Why CSS rather than paired
-glyphs, which glyphs qualify, and the limits (a direction set only through the CSS `direction` property
-is not seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
+glyphs, which glyphs qualify, and the limits (`dir="auto"` and the CSS `direction` property are not
+seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
 
 ## Lazy loading and code-splitting
 

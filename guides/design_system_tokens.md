@@ -429,6 +429,10 @@ comment is the full description. It checks:
   must cycle inside a modal one, Escape must return focus to the trigger, and a non-modal one must
   close when Tab leaves it. The Tab walk and the containment check are `tabWalk` and
   `expectFocusContained` from `@statebloom/testing`.
+- **Right to left**: at `?dir=rtl` in the light theme, measured geometry: no horizontal scroll at
+  320 CSS px, the focused skip link on screen, each switch thumb inside its track with "on" left of
+  "off" (and the reverse inside a `dir="ltr"` island), the toast stack at the inline end and
+  directional icons mirrored.
 
 A failure that another open issue owns, and a target-size exception that SC 2.5.8 allows, is listed
 in `scripts/gallery-check-exceptions.json` with the issue number or the exception and a reason. An
