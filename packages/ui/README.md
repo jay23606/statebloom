@@ -1186,6 +1186,15 @@ given no state, `restorableState` is not called, and a state handed back is igno
 `input-otp` and `textarea` submit the raw string, so they do not use the default: `input` and
 `textarea` store the serialised draft as their state, and `input-otp` stores none.
 
+The default `restoreDraft` asks the protected `restoresMember(name, value, draft)` hook about each
+member of the saved state, because an older version of the page may have stored it. By default a
+member is used when the draft has that key and either its current value is `null` or `undefined` or
+both values have the same JSON type; any other member is ignored. Override the hook to accept an
+optional member that starts absent, to accept `null` for a member that starts with a value, or to
+validate what is inside an array or object. `__proto__` is never restored. A `DeclarativeFormElement`
+accepts every declared field except a secret one, listed in `initialValues` or not, when the value
+suits the field's kind.
+
 ## `checkboxGroup`: form participation
 
 Pass `name` and every item checkbox submits under it: inside a `<form>`, each checked, enabled item

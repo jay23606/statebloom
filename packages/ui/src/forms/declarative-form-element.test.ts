@@ -1225,6 +1225,68 @@ describe('DeclarativeFormElement — a restored state reaches the nested control
   });
 });
 
+describe('DeclarativeFormElement — which members of a restored state are used', () => {
+  const FIELDS: DeclarativeFormConfiguration['fields'] = [
+    { kind: 'input', label: 'Name', name: 'name' },
+    { kind: 'number', label: 'Count', name: 'count' },
+    { kind: 'checkbox', label: 'Done', name: 'done' },
+    {
+      kind: 'checkboxes',
+      label: 'Tags',
+      name: 'tags',
+      options: [
+        { label: 'a', value: 'a' },
+        { label: 'b', value: 'b' },
+      ],
+    },
+    { autocomplete: 'current-password', kind: 'input', label: 'Password', name: 'password' },
+  ];
+
+  function restoreOver(
+    initialValues: DeclarativeFormConfiguration['initialValues'],
+    state: string
+  ): DeclarativeDraftLike {
+    const element = document.createElement(
+      'sb-declarative-form-label-test'
+    ) as DeclarativeFormElement;
+    document.body.append(element);
+    const onDraftChange = vi.fn<(draft: DeclarativeDraftLike) => void>();
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: FIELDS,
+      initialValues,
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      onDraftChange,
+      parse: (draft): FormSchemaResult<unknown> => ({ data: draft, success: true }),
+      submitLabel: 'Save',
+    };
+    element.formStateRestoreCallback(state, 'restore');
+    return onDraftChange.mock.lastCall![0];
+  }
+
+  it('restores a field that initialValues leaves out, except a secret one', () => {
+    const state = { count: '3', done: true, name: 'Ada', password: 'hunter2', tags: ['b'] };
+    expect(restoreOver({}, JSON.stringify(state))).toEqual({
+      count: '3',
+      done: true,
+      name: 'Ada',
+      tags: ['b'],
+    });
+  });
+
+  it('ignores a value its field cannot hold and a member that is neither a field nor in the draft', () => {
+    const state = '{"name":5,"count":3,"done":"yes","tags":[1],"gone":"x","__proto__":{"p":1}}';
+    expect(restoreOver({}, state)).toEqual({});
+    const initialValues = { count: '1', done: false, hidden: 'h', name: 'Ada', tags: ['a'] };
+    expect(restoreOver(initialValues, state)).toEqual(initialValues);
+    expect(restoreOver(initialValues, '{"hidden":"kept"}')).toEqual({
+      ...initialValues,
+      hidden: 'kept',
+    });
+  });
+});
+
 describe('DeclarativeFormElement — field names', () => {
   const field = (name: string): DeclarativeFormConfiguration['fields'][number] => ({
     kind: 'number',

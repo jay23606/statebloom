@@ -526,9 +526,30 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     );
   }
 
-  /** A restored state repopulates the non-secret fields only; a secret field keeps its current value
-   * even when the state carries one (stored by an older version).
-   *
+  /** A field takes a restored value its kind can hold, also when `initialValues` leaves it out. A
+   * secret field keeps its current value even when the state carries one (stored by an older version).
+   * A draft member that is not a declared field follows the base rule. */
+  protected override restoresMember(
+    name: string,
+    value: unknown,
+    draft: DeclarativeDraft
+  ): boolean {
+    const field = this.currentConfiguration.fields.find((candidate) => candidate.name === name);
+    switch (field?.kind) {
+      case undefined:
+        return super.restoresMember(name, value, draft);
+      case 'checkbox':
+        return typeof value === 'boolean';
+      case 'checkboxes':
+        return Array.isArray(value) && value.every((item) => typeof item === 'string');
+      case 'input':
+        return typeof value === 'string' && !isSecretAutocomplete(field.autocomplete);
+      default:
+        return typeof value === 'string';
+    }
+  }
+
+  /**
    * §5k Rule 2: a restore that yields a draft is the third draft replacement, after `resetDraft()` and
    * a re-baseline, so every nested primitive is marked for a rebuild from the restored draft before the
    * base applies it; the primitive keeps its own stale text otherwise. `restoreDraft` is the single
@@ -547,14 +568,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       }
       this.#clearPartialNumbers();
     }
-    const secrets = this.#secretFields();
-    if (restored === null || secrets.length === 0) {
-      return restored;
-    }
-    return {
-      ...Object.fromEntries(Object.entries(restored).filter(([name]) => !secrets.includes(name))),
-      ...Object.fromEntries(Object.entries(draft).filter(([name]) => secrets.includes(name))),
-    };
+    return restored;
   }
 
   protected override draftChanged(draft: DeclarativeDraft): void {

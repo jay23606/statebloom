@@ -204,6 +204,156 @@ describe('formStateRestoreCallback', () => {
   });
 });
 
+interface TaskDraft {
+  assignee: { id: string } | null;
+  done: boolean;
+  due: string | null;
+  labels: string[];
+  name: string;
+  nickname?: string | undefined;
+  score: number;
+  size: bigint;
+}
+
+/** A draft with one member of each kind `restoresMember` decides on, using the default hook. */
+class TaskForm extends FormAssociatedElement<Partial<TaskDraft>, TaskDraft, TaskDraft> {
+  protected commitValue(): void {}
+  protected createDraft(configuration: Partial<TaskDraft>): TaskDraft {
+    return {
+      assignee: null,
+      done: false,
+      due: null,
+      labels: [],
+      name: 'a',
+      score: 1,
+      size: 1n,
+      ...configuration,
+    };
+  }
+  protected fieldLabel(field: string): string {
+    return field;
+  }
+  protected parseDraft(draft: TaskDraft): FormSchemaResult<TaskDraft> {
+    return { data: draft, success: true };
+  }
+  protected template(): TemplateResult {
+    return html``;
+  }
+  public get currentDraft(): TaskDraft {
+    return this.draft;
+  }
+}
+defineElement('zz-restore-task-form', TaskForm);
+
+/** A {@link TaskForm} that declares an optional member and validates a nullable one. */
+class DeclaredTaskForm extends TaskForm {
+  public readonly asked: string[] = [];
+  protected override restoresMember(name: string, value: unknown, draft: TaskDraft): boolean {
+    this.asked.push(name);
+    if (name === 'nickname') return typeof value === 'string';
+    if (name === 'due') return value === null || /^\d{4}-\d\d-\d\d$/u.test(String(value));
+    return super.restoresMember(name, value, draft);
+  }
+}
+defineElement('zz-restore-declared-task-form', DeclaredTaskForm);
+
+function mountTask<Form extends TaskForm = TaskForm>(
+  configuration: Partial<TaskDraft> = {},
+  tag = 'zz-restore-task-form'
+): Form {
+  const el = document.createElement(tag) as Form;
+  document.body.append(el);
+  el.configuration = configuration;
+  return el;
+}
+
+describe('which members of a restored state reach the draft', () => {
+  it('ignores a key the draft does not have', () => {
+    const el = mountTask();
+    el.formStateRestoreCallback('{"name":"b","extra":1,"toString":"x"}', 'restore');
+    expect(el.currentDraft.name).toBe('b');
+    expect(Object.hasOwn(el.currentDraft, 'extra')).toBe(false);
+    expect(Object.hasOwn(el.currentDraft, 'toString')).toBe(false);
+  });
+
+  it('ignores __proto__, even when the hook accepts every member', () => {
+    class AcceptAllForm extends TaskForm {
+      protected override restoresMember(): boolean {
+        return true;
+      }
+    }
+    defineElement('zz-restore-accept-all-form', AcceptAllForm);
+    for (const tag of ['zz-restore-task-form', 'zz-restore-accept-all-form']) {
+      const el = mountTask({}, tag);
+      el.formStateRestoreCallback('{"name":"b","__proto__":{"polluted":1}}', 'restore');
+      expect(el.currentDraft.name).toBe('b');
+      expect(Object.getPrototypeOf(el.currentDraft)).toBe(Object.prototype);
+      expect((el.currentDraft as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['a number over a string', { name: 5 }],
+    ['a string over a number', { score: '2' }],
+    ['a string over a boolean', { done: 'true' }],
+    ['an object over an array', { labels: { 0: 'x' } }],
+    ['an array over an object', { assignee: ['x'] }],
+    ['null over a string', { name: null }],
+    ['null over an array', { labels: null }],
+  ])('ignores a member of another JSON type: %s', (_case, saved) => {
+    const el = mountTask({ assignee: { id: '1' } });
+    const before = structuredClone(el.currentDraft);
+    el.formStateRestoreCallback(JSON.stringify(saved), 'restore');
+    expect(el.currentDraft).toEqual(before);
+    expect(el.isDirty).toBe(false);
+  });
+
+  it('restores members of the same JSON type', () => {
+    const el = mountTask({ assignee: { id: '1' } });
+    const saved = { assignee: { id: '2' }, done: true, labels: ['x'], name: 'b', score: 2 };
+    el.formStateRestoreCallback(JSON.stringify(saved), 'restore');
+    expect(el.currentDraft).toEqual({ ...saved, due: null, size: 1n });
+  });
+
+  it('restores any value into a member that is null or undefined in the draft', () => {
+    const el = mountTask({ nickname: undefined });
+    el.formStateRestoreCallback('{"due":"2026-01-02","nickname":"Al"}', 'restore');
+    expect(el.currentDraft.due).toBe('2026-01-02');
+    expect(el.currentDraft.nickname).toBe('Al');
+  });
+
+  it('applies the same rules to a state restored before the first configuration', () => {
+    const el = document.createElement('zz-restore-task-form') as TaskForm;
+    el.formStateRestoreCallback('{"name":5,"extra":1,"due":"2026-01-02"}', 'restore');
+    document.body.append(el);
+    el.configuration = {};
+    expect(el.currentDraft.name).toBe('a');
+    expect(Object.hasOwn(el.currentDraft, 'extra')).toBe(false);
+    expect(el.currentDraft.due).toBe('2026-01-02');
+  });
+
+  it('restoresMember() declares an absent member and validates a value', () => {
+    const tag = 'zz-restore-declared-task-form';
+    const el = mountTask<DeclaredTaskForm>({ due: '2026-01-01' }, tag);
+    el.formStateRestoreCallback('{"nickname":"Al","due":null,"extra":1,"name":5}', 'restore');
+    expect(el.currentDraft.nickname).toBe('Al');
+    expect(el.currentDraft.due).toBeNull(); // the default would keep the date over a null
+    expect(el.currentDraft.name).toBe('a');
+    expect(Object.hasOwn(el.currentDraft, 'extra')).toBe(false);
+
+    el.formStateRestoreCallback('{"nickname":7,"due":"soon"}', 'restore');
+    expect(el.currentDraft.nickname).toBe('Al');
+    expect(el.currentDraft.due).toBeNull();
+  });
+
+  it('never asks restoresMember() about a member JSON cannot round-trip', () => {
+    const el = mountTask<DeclaredTaskForm>({}, 'zz-restore-declared-task-form');
+    el.formStateRestoreCallback('{"name":"b","size":"9"}', 'restore');
+    expect(el.asked).toEqual(['name']);
+    expect(el.currentDraft.size).toBe(1n);
+  });
+});
+
 describe('setFormValue restorable state', () => {
   it('FormAssociatedElement stores the serialised draft as restorable state by default', () => {
     const calls = recordFormValues();
