@@ -108,6 +108,8 @@ export interface SelectContext {
   registerTrigger(element: HTMLElement): () => void;
   /** Commit a selection (single: replace + close; multiple: toggle + stay open). Emits `change`. */
   select(value: string): void;
+  /** The selected values as a set, for a part that tests membership in an effect. */
+  readonly selectedSet: ReadonlySignal<ReadonlySet<string>>;
   /** The selected values, in selection order (single mode holds 0 or 1). */
   readonly selectedValues: ReadonlySignal<readonly string[]>;
   /** Open or close the listbox (the root orchestrates anchoring/focus/aria as a side effect). */
@@ -160,6 +162,9 @@ export class SelectElement extends CompoundHostElement {
   // effect, so no `ReactiveCycleError` is possible).
   readonly #openSig: Signal<boolean> = signal(false);
   readonly #selectedSig: Signal<readonly string[]> = signal<readonly string[]>([]);
+  readonly #selectedSet: Computed<ReadonlySet<string>> = computed(
+    () => new Set(this.#selectedSig())
+  );
   readonly #highlightedSig: Signal<string | null> = signal<string | null>(null);
   readonly #itemsVersionSig: Signal<number> = signal(0);
   // The root's effective disabled state: the single guard every interaction path reads.
@@ -205,6 +210,7 @@ export class SelectElement extends CompoundHostElement {
     return {
       multiple: false, // updated to the resolved value in connectedCallback
       open: readonly(this.#openSig),
+      selectedSet: this.#selectedSet,
       selectedValues: readonly(this.#selectedSig),
       highlighted: readonly(this.#highlightedSig),
       itemsVersion: readonly(this.#itemsVersionSig),
@@ -216,8 +222,8 @@ export class SelectElement extends CompoundHostElement {
       },
       disabled: readonly(this.#disabledSig),
       optionId: (value) => this.#optionId(value),
-      isSelected: (value) => this.#selectedSig.peek().includes(value),
-      labelOf: (value) => this.#labelOf(value),
+      isSelected: (value) => this.#selectedSet.peek().has(value),
+      labelOf: (value) => this.#itemOf(value)?.label(),
       registerItem: (handle) => this.#registerItem(handle),
       registerTrigger: (element) => this.#registerTrigger(element),
       registerContent: (element) => this.#registerContent(element),
@@ -381,11 +387,6 @@ export class SelectElement extends CompoundHostElement {
     return id;
   }
 
-  #labelOf(value: string): string | undefined {
-    for (const item of this.#items) if (item.value() === value) return item.label();
-    return undefined;
-  }
-
   /** Registered items in DOM order (robust to registration order via `compareDocumentPosition`). */
   #orderedItems(): SelectItemHandle[] {
     return [...this.#items].sort((a, b) =>
@@ -471,11 +472,10 @@ export class SelectElement extends CompoundHostElement {
     if (next) {
       // Highlight the first enabled selected item (or the first enabled item) so the keyboard has a
       // start point; a disabled value is never highlighted.
-      const enabled = this.#enabledItems();
       const selected = this.#selectedSig
         .peek()
-        .find((value) => enabled.some((item) => item.value() === value));
-      const start = selected ?? enabled[0]?.value() ?? null;
+        .find((value) => this.#itemOf(value)?.disabled() === false);
+      const start = selected ?? this.#enabledItems()[0]?.value() ?? null;
       this.#highlightedSig.set(start);
       this.#disposeOutside ??= listenOutsidePointer(
         (target) => this.contains(target),
@@ -495,7 +495,7 @@ export class SelectElement extends CompoundHostElement {
   #select(value: string): void {
     if (this.#disabledSig.peek()) return;
     // A disabled (or no longer registered) item is inert for every caller, like the pointer path.
-    const item = [...this.#items].find((candidate) => candidate.value() === value);
+    const item = this.#itemOf(value);
     if (item === undefined || item.disabled()) return;
     const current = this.#selectedSig.peek();
     if (this.#multiple) {
@@ -534,8 +534,7 @@ export class SelectElement extends CompoundHostElement {
   #scrollHighlightedIntoView(): void {
     const value = this.#highlightedSig.peek();
     if (value === null) return;
-    const item = [...this.#items].find((candidate) => candidate.value() === value);
-    scrollActiveIntoView(item?.element ?? null);
+    scrollActiveIntoView(this.#itemOf(value)?.element ?? null);
   }
 
   #moveHighlight(delta: number): void {
@@ -775,6 +774,7 @@ export class SelectTriggerElement extends SelectPartElement {
   #labelNode: Text | null = null;
   // The author's own `tabindex` (or `null`), restored when the root is re-enabled.
   #authoredTabindex: string | null = null;
+  #labelText: Computed<string> | undefined = undefined;
 
   protected override onContext(context: SelectContext): () => void {
     if (this.#placeholder === null) {
@@ -804,16 +804,32 @@ export class SelectTriggerElement extends SelectPartElement {
     );
     this.addEventListener('click', this.#onClick);
     const unregister = context.registerTrigger(this);
+    // Show the selected label(s), or the authored placeholder when nothing is selected. In multiple
+    // mode the trigger reflects every selected value, comma-joined in selection order, so it does not
+    // look frozen after the first pick while the selection keeps changing. Single mode holds 0-or-1
+    // values, so the same join renders the one selected label. A computed, so a highlight move does
+    // not read every selected label again.
+    const labelText = computed(() => {
+      context.itemsVersion(); // late-registering items resolve a label
+      context.open(); // an option's text can change in place (a language switch) without a signal
+      const labels: string[] = [];
+      for (const value of context.selectedValues()) {
+        const label = context.labelOf(value);
+        if (label !== undefined) labels.push(label);
+      }
+      return labels.length > 0 ? labels.join(', ') : (this.#placeholder ?? '');
+    });
+    this.#labelText = labelText;
     return () => {
       this.removeEventListener('click', this.#onClick);
+      this.#labelText = undefined;
+      labelText.dispose();
       unregister();
     };
   }
 
   protected override sync(context: SelectContext): void {
     const open = context.open();
-    const selected = context.selectedValues();
-    context.itemsVersion(); // re-run when late-registering items resolve a label
     const highlighted = context.highlighted();
     // The content connects after the trigger and may bring its own id.
     this.setAttribute('aria-controls', context.contentId);
@@ -831,14 +847,7 @@ export class SelectTriggerElement extends SelectPartElement {
     } else {
       this.removeAttribute('aria-activedescendant');
     }
-    // Show the selected label(s), or the authored placeholder when nothing is selected. In multiple
-    // mode the trigger reflects every selected value, comma-joined in selection order, so it does not
-    // look frozen after the first pick while the selection keeps changing. Single mode holds 0-or-1
-    // values, so the same join renders the one selected label.
-    const labels = selected
-      .map((value) => context.labelOf(value))
-      .filter((label): label is string => label !== undefined);
-    const text = labels.length > 0 ? labels.join(', ') : (this.#placeholder ?? '');
+    const text = this.#labelText?.() ?? '';
     // Skip the write (and its text-node churn) when the label is unchanged.
     const node = this.#labelNode;
     if (node && node.data !== text) node.data = text;
@@ -948,7 +957,7 @@ export class SelectItemElement extends SelectPartElement {
       unregister();
       unregister = context.registerItem(handle);
     };
-    const isSelected = computed(() => context.selectedValues().includes(this.#valueSig()));
+    const isSelected = computed(() => context.selectedSet().has(this.#valueSig()));
     const isHighlighted = computed(() => context.highlighted() === this.#valueSig());
     this.#isSelected = isSelected;
     this.#isHighlighted = isHighlighted;
