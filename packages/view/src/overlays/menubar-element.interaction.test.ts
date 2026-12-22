@@ -1,0 +1,96 @@
+// Documented interactions of the menubar, driven with real input in each engine.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { defineMenubar } from './menubar-element.js';
+
+beforeAll(() => defineMenubar());
+afterEach(async () => {
+  document.body.replaceChildren();
+  // Park the pointer: an item opening under a resting pointer takes the highlight.
+  const corner = document.createElement('div');
+  document.body.append(corner);
+  corner.style.cssText = 'position:fixed;right:0;bottom:0;width:4px;height:4px';
+  await userEvent.hover(corner);
+  corner.remove();
+});
+
+function mount(dir = 'ltr') {
+  const chosen = vi.fn();
+  document.body.innerHTML = `<sb-menubar dir="${dir}" aria-label="Document">
+    <div data-menubar-item>File<div data-menu-content>
+      <button type="button" data-menu-item>New</button>
+      <div data-menu-item>Recent<div data-menu-content><button type="button" data-menu-item>Budget</button></div></div>
+    </div></div>
+    <div data-menubar-item>Edit<div data-menu-content>
+      <button type="button" data-menu-item>Undo</button>
+      <button type="button" data-menu-item>Redo</button>
+    </div></div>
+  </sb-menubar>`;
+  const [file, edit] = [...document.querySelectorAll<HTMLElement>('[data-menubar-item]')];
+  const item = (label: string): HTMLElement =>
+    [...document.querySelectorAll<HTMLElement>('[data-menu-item]')].find((element) =>
+      element.textContent!.trim().startsWith(label)
+    )!;
+  item('New').addEventListener('click', () => chosen('New'));
+  const focused = (element: Element): Promise<void> =>
+    vi.waitFor(() => expect(document.activeElement).toBe(element));
+  const open = (element: HTMLElement, value: boolean): Promise<void> =>
+    vi.waitFor(() => expect(element.getAttribute('aria-expanded')).toBe(String(value)));
+  return { file: file!, edit: edit!, item, chosen, focused, open };
+}
+
+describe('menubar with real input', () => {
+  it('arrows, Home and End move between menubar items', async () => {
+    const { file, edit, focused } = mount();
+    file.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await focused(edit);
+    await userEvent.keyboard('{ArrowRight}');
+    await focused(file);
+    await userEvent.keyboard('{End}');
+    await focused(edit);
+    await userEvent.keyboard('{Home}');
+    await focused(file);
+    expect(edit.tabIndex).toBe(-1);
+  });
+
+  it('swaps the horizontal arrows in right-to-left', async () => {
+    const { file, edit, focused } = mount('rtl');
+    file.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await focused(edit);
+  });
+
+  it('opens a menu and a submenu from the keyboard, and Escape steps back out', async () => {
+    const { file, item, focused, open } = mount();
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(item('New'));
+    await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+    await focused(item('Budget'));
+    await userEvent.keyboard('{ArrowLeft}');
+    await focused(item('Recent'));
+    await userEvent.keyboard('{Escape}');
+    await focused(file);
+    await open(file, false);
+  });
+
+  it('Arrow Up opens on the last item, and Arrow Right moves to the next menu', async () => {
+    const { file, edit, item, focused, open } = mount();
+    edit.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    await focused(item('Redo'));
+    await userEvent.keyboard('{ArrowRight}');
+    await open(file, true);
+    await focused(item('New'));
+  });
+
+  it('a click opens a menu and a click on an item runs it and closes', async () => {
+    const { file, item, chosen, open } = mount();
+    await userEvent.click(file);
+    await open(file, true);
+    await userEvent.click(item('New'));
+    await open(file, false);
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('New');
+  });
+});
