@@ -1,0 +1,63 @@
+# Reruns a CI run whose job no hosted runner ever picked up ("The job was not acquired by Runner of
+# type hosted"), which macOS capacity shortages cause on `macos-latest`. A run gets at most two
+# reruns. Nothing else is rerun: not a job that ran and failed, and not a run cancelled because a
+# newer push superseded it.
+#
+# `workflow_run` runs main's copy of this file with a token that can write to Actions, also after a
+# fork pull request's run. So it never checks out, downloads or runs anything from the run.
+name: Rerun unacquired jobs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # read the run's jobs and rerun them
+      checks: read # read each job's annotations
+      contents: read # read the branch tip
+    steps:
+      - name: Rerun if a job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          ids=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .id')
+          unacquired=0
+          for id in $ids; do
+            messages=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
+            if [[ $messages == *"was not acquired by Runner of type hosted"* ]]; then
+              unacquired=$((unacquired + 1))
+            fi
+          done
+          if ((unacquired == 0)); then
+            echo "No job of this run lacked a runner; nothing to rerun."
+            exit 0
+          fi
+          # A pull request's runs share a concurrency group that cancels the run in flight, so
+          # rerunning an outdated one would cancel the newer commit's run.
+          if [[ $EVENT == pull_request ]]; then
+            tip=$(gh api "repos/$HEAD_REPO/git/matching-refs/heads/$HEAD_BRANCH" \
+              --jq '.[] | select(.ref == "refs/heads/" + env.HEAD_BRANCH) | .object.sha')
+            if [[ $tip != "$HEAD_SHA" ]]; then
+              echo "The branch has moved on from $HEAD_SHA; not rerunning."
+              exit 0
+            fi
+          fi
+          echo "$unacquired job(s) never got a runner; rerunning after attempt $ATTEMPT."
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
