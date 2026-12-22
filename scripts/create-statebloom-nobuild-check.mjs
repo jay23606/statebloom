@@ -16,7 +16,7 @@
 // It is independent of `create-statebloom-smoke`: its own package script, no shared state.
 //
 // Import map: the shipped `no-build.html` needs exactly one import-map entry
-// (`@statebloom/view/view` -> `https://esm.sh/@statebloom/view@0.1.0/view`) because esm.sh
+// (`@statebloom/view/view` -> `https://esm.sh/@statebloom/view@0.1.0/view?dev`) because esm.sh
 // rewrites a fetched package's own internal bare imports to resolve via esm.sh too
 // (whole-dependency-graph CDN resolution from one entry URL, a documented esm.sh feature). This
 // harness serves the raw `packages/view/dist/view.js` bytes from a plain static file server with

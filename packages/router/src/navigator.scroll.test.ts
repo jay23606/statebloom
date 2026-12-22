@@ -82,18 +82,74 @@ describe('createHistoryNavigator — scroll reconciliation (AC6)', () => {
   });
 });
 
+// The browser restores once, on `popstate`, and a page that is still short then stays at the top; the
+// navigator restores the position itself when the returned promise settles.
+describe('createHistoryNavigator — a view that mounts late', () => {
+  /** `/list` left at 900, then `/item`, then a traversal back to `/list`'s entry. */
+  function leaveListAndReturn(nav: ReturnType<typeof createHistoryNavigator>): void {
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(900);
+    nav.navigate('/item');
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(0);
+    window.history.replaceState(listEntry, '', '/list');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+  let listEntry: unknown;
+
+  function navigatorOnList(): ReturnType<typeof createHistoryNavigator> {
+    const nav = createHistoryNavigator();
+    nav.navigate('/list', { state: { page: 3 } });
+    listEntry = window.history.state;
+    return nav;
+  }
+
+  it('restores the recorded position when the promise settles, and not before', async () => {
+    const nav = navigatorOnList();
+    const view = Promise.withResolvers<void>();
+    nav.subscribe(() => (nav.getLocation().pathname === '/list' ? view.promise : undefined));
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    leaveListAndReturn(nav);
+    expect(nav.getLocation().state).toEqual({ page: 3 });
+    scrollTo.mockClear();
+    await new Promise((r) => setTimeout(r));
+    expect(scrollTo).not.toHaveBeenCalled();
+    view.resolve();
+    await new Promise((r) => setTimeout(r));
+    expect(scrollTo.mock.calls).toEqual([[{ behavior: 'instant', left: 0, top: 900 }]]);
+  });
+
+  it("stays out of a host's own restoration (history.scrollRestoration = 'manual')", async () => {
+    const nav = navigatorOnList();
+    nav.subscribe(() => Promise.resolve());
+    vi.spyOn(window.history, 'scrollRestoration', 'get').mockReturnValue('manual');
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    leaveListAndReturn(nav);
+    scrollTo.mockClear();
+    await new Promise((r) => setTimeout(r));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('leaves the current entry alone when the state cannot be cloned', () => {
+    const nav = createHistoryNavigator();
+    const before = window.history.state;
+    expect(() => nav.navigate('/next', { state: () => {} })).toThrow();
+    expect(window.history.state).toEqual(before);
+    expect(nav.getLocation().pathname).toBe('/');
+  });
+});
+
 describe('createMemoryNavigator — no DOM, so no scroll (AC6)', () => {
   it('never touches window.scrollTo', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     const nav = createMemoryNavigator(['/a']);
     nav.navigate('/b');
+    nav.navigate('?q=1', { scroll: 'preserve' });
     nav.go(-1);
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
 describe('createNavigationApiNavigator — platform default preserved (AC6)', () => {
-  it('intercepts with NO scroll option, so the platform "after-transition" restoration applies', () => {
+  it('intercepts with no scroll option, so the platform "after-transition" restoration applies', () => {
     const listeners = new Map<string, (e: unknown) => void>();
     const fakeNav = {
       addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
@@ -113,7 +169,7 @@ describe('createNavigationApiNavigator — platform default preserved (AC6)', ()
     });
     expect(intercept).toHaveBeenCalledTimes(1);
     // No custom scroll behavior is passed, and the navigator does not scroll by hand.
-    expect(intercept).toHaveBeenCalledWith();
+    expect(intercept.mock.calls[0]![0]).not.toHaveProperty('scroll');
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });

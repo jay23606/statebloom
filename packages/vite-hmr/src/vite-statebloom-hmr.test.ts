@@ -41,6 +41,15 @@ export function defineX() {
     expect(out).not.toContain('import.meta.hot');
   });
 
+  it('adds no self-accept footer to a module that also exports module-scope state', () => {
+    const out = injectDefineViewHmr(
+      `${DEFINEVIEW_MODULE}\nexport const count = signal(0);`,
+      '/app/src/my-widget.ts'
+    );
+    expect(out).toContain('__statebloomInstallHmr();');
+    expect(out).not.toContain('import.meta.hot');
+  });
+
   it('leaves a module that does not call defineView untouched', () => {
     const src = `import { createLocalStore } from '@statebloom/view';\nexport const store = createLocalStore();`;
     expect(injectDefineViewHmr(src, '/app/src/store.ts')).toBeNull();

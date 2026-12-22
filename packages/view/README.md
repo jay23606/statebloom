@@ -1094,7 +1094,8 @@ closing checklist with one line per diagnostic. To install it, copy the `skills/
 directory into the skills directory your agent reads, for example `.agents/skills/statebloom`.
 
 Projects created with `create-statebloom` already carry these rules in their root `AGENTS.md`, and
-the skill at `.agents/skills/statebloom/SKILL.md`.
+the skill at `.agents/skills/statebloom/SKILL.md`. For Claude Code they also carry a `CLAUDE.md` that
+imports `AGENTS.md`, and a copy of the skill at `.claude/skills/statebloom/SKILL.md`.
 
 Whether the guide changes what an agent writes is measured on demand, per rule, with and without
 the guide in context, by the project's agent-guide evals.
