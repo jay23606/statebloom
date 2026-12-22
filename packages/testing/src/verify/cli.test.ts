@@ -14,6 +14,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runVerify, spawnPlan } from './cli.js';
 
@@ -382,6 +383,48 @@ describe("resolving the app's own packages", () => {
         nodePath: string[];
       };
       expect(seen).toEqual({ marker: 'kept', nodePath: [] });
+    });
+  });
+
+  describe('the bin started with NODE_PATH', () => {
+    const BIN = fileURLToPath(new URL('../../bin/statebloom-verify.mjs', import.meta.url));
+
+    // A Playwright that records whether a bare require of its own reaches a `NODE_PATH` folder.
+    const PROBING_PLAYWRIGHT = [
+      "const { writeFileSync } = require('node:fs');",
+      'let reached = true;',
+      "try { require('sb-outside-only'); } catch { reached = false; }",
+      "writeFileSync('reached-outside.json', JSON.stringify(reached));",
+      '',
+    ].join('\n');
+
+    it('loads no module from it, and reports and exits as without it', () => {
+      installPackage(join(outside, 'sb-outside-only'), { name: 'sb-outside-only' }, FAKE_FILES);
+      const app = plainApp(join(tmp, 'plain'));
+      installPackage(
+        join(app, 'node_modules', 'playwright'),
+        { name: 'playwright' },
+        { 'index.js': PROBING_PLAYWRIGHT }
+      );
+      installPackage(join(app, 'node_modules', 'vite'), { name: 'vite' }, FAKE_FILES);
+      const run = (nodePath: string | undefined) => {
+        const env = { ...process.env };
+        delete env.NODE_PATH;
+        if (nodePath !== undefined) env.NODE_PATH = nodePath;
+        const { status, stdout, stderr } = spawnSync(process.execPath, [BIN, '--browser'], {
+          cwd: app,
+          env,
+          encoding: 'utf8',
+        });
+        const reached: unknown = JSON.parse(
+          readFileSync(join(app, 'reached-outside.json'), 'utf8')
+        );
+        return { status, stdout, stderr, reached };
+      };
+
+      const without = run(undefined);
+      expect(without).toMatchObject({ status: 1, reached: false });
+      expect(run(outside)).toEqual(without);
     });
   });
 
