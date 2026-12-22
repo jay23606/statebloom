@@ -241,6 +241,13 @@ export class MenuTree {
     return this.#open.findIndex((level) => level?.content === content);
   }
 
+  /** The depth of the open popup `item` is in, or -1: an item of another menu nested inside a popup
+   * is that menu's to act on, though its events bubble through this one. */
+  #itemDepth(item: HTMLElement): number {
+    const content = item.closest<HTMLElement>(this.#options.contentSelector);
+    return content ? this.#depthOf(content) : -1;
+  }
+
   // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────────
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
@@ -338,8 +345,8 @@ export class MenuTree {
     // open, so the handler still runs against a visible menu) gives it a surviving target.
     // A checkable item keeps the menu open, so focus stays on it.
     const { bar, focusRoot } = this.#options;
-    if (bar && item.matches(bar.selector)) return;
-    if (!this.ownedContent(item) && !isCheckableMenuItem(item)) focusRoot();
+    if (this.ownedContent(item) || isCheckableMenuItem(item)) return;
+    if ((bar && item.matches(bar.selector)) || this.#itemDepth(item) >= 0) focusRoot();
   };
 
   readonly #onClick = (event: MouseEvent): void => {
@@ -350,14 +357,12 @@ export class MenuTree {
     // label, padding) resolves to the owner; it is not a click on the owner itself.
     const clicked = (event.target as HTMLElement).closest<HTMLElement>(contentSelector);
     if (clicked && item.contains(clicked)) return;
+    const isTopItem = bar && item.matches(bar.selector);
+    const depth = isTopItem ? -1 : this.#itemDepth(item);
+    if (!isTopItem && depth < 0) return;
     if (this.ownedContent(item)) {
-      if (bar && item.matches(bar.selector)) {
-        bar.click(item);
-        return;
-      }
-      const content = item.closest<HTMLElement>(contentSelector);
-      const depth = content ? this.#depthOf(content) : -1;
-      if (depth >= 0) this.open(item, depth + 1, 0);
+      if (isTopItem) bar.click(item);
+      else this.open(item, depth + 1, 0);
       return;
     }
     // A checkbox or radio item keeps the menu open. Any other leaf item closes the whole tree.
@@ -375,7 +380,7 @@ export class MenuTree {
       return;
     }
     const content = item.closest<HTMLElement>(contentSelector);
-    if (!content || item.getAttribute('tabindex') === '0') return;
+    if (!content || this.#depthOf(content) < 0 || item.getAttribute('tabindex') === '0') return;
     const items = this.items(content);
     const index = items.indexOf(item);
     if (index >= 0) applyRovingHighlight(items, index);

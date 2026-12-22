@@ -470,6 +470,34 @@ describe('MenubarElement a11y — grouped items', () => {
   });
 });
 
+// Events of an `sb-menu` placed in a dropdown bubble through the menubar, whose selectors match too.
+describe('MenubarElement — a menu nested inside a dropdown', () => {
+  it('keeps the menubar open and its highlight when an item of the nested menu is used', () => {
+    const el = document.createElement('sb-menubar');
+    el.innerHTML = `<div data-menubar-item>File<div data-menu-content>
+      <button data-menu-item>New</button>
+      <sb-menu><button data-menu-trigger>More</button>
+        <div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
+    </div></div>`;
+    document.body.append(el);
+    const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
+    const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]')!;
+    const [newItem, inner] = Array.from(el.querySelectorAll<HTMLElement>('[data-menu-item]'));
+    const onSelect = vi.fn();
+    inner!.addEventListener('click', onSelect);
+    top.click();
+    trigger.click();
+
+    inner!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    inner!.click();
+
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(top.getAttribute('aria-expanded')).toBe('true');
+    expect(newItem!.hasAttribute('data-highlighted')).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
 describe('MenubarElement a11y — an open owner keeps its name', () => {
   it('carries aria-label only while open, so a later text change is picked up', () => {
     const { el, fileItem, newItem, openRecent } = mount();
