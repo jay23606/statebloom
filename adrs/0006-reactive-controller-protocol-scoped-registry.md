@@ -99,8 +99,8 @@ migration incremental (controller-by-controller), not a big-bang rewrite.
 >
 > - the `tag()`/`configureTagPrefix()` prefix resolver — shipped in `packages/view/src/define-element.ts`
 >   (tests: `packages/view/src/define-element.test.ts`). `defineView` (`packages/view/src/define-view.ts`)
->   and `defineFormElement` route through
->   it. This acceptance is scoped to §2 (the registration baseline) only — §1 (the Reactive Controller
+>   and every caller uses `defineElement` (`defineFormElement` was removed in #204). This acceptance is
+>   scoped to §2 (the registration baseline) only — §1 (the Reactive Controller
 >   protocol) and the rest of this ADR remain as their own top-of-document status indicates.
 
 Because v0.1 is headless / light-DOM (constraint 2 above), the **baseline** registration strategy is
@@ -187,9 +187,9 @@ different components picked the same tag, the same module was loaded twice as tw
 multi-version case named in the previous addendum), or a test double-registers a tag. All three are
 bugs worth surfacing immediately. `define-view.test.ts` (a second `defineView` call always builds a
 **new** class, so a repeated call against the same tag is a genuine collision, not idempotency) and
-`form-associated-element.test.ts` (`defineFormElement`'s thin delegation to `defineElement`) assert the
-throw; `define-element.test.ts` holds the full dev-throw / prod-warn / `onCollision`-override matrix as
-the source of truth for the default's shape.
+`define-element.test.ts` holds the full dev-throw / prod-warn / `onCollision`-override matrix as the
+source of truth for the default's shape. (`form-associated-element.test.ts` once asserted the throw
+through `defineFormElement`'s delegation; that test was removed with `defineFormElement` in #204.)
 
 **How `onCollision` composes with the default.** `onCollision` has the type
 `(name: string, existingCtor: CustomElementConstructor) => void` and is called only on a genuine

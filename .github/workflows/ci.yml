@@ -382,8 +382,8 @@ jobs:
     # job built:
     #   - check:gallery --browser webkit --theme light, with keyboard navigation off (the macOS
     #     default): the light-theme checks, keyboard included. Its known failures are the
-    #     `"when": "macos-default-tab"` entries in scripts/gallery-check-exceptions.json, and this
-    #     run, which covers every section, judges whether they went stale.
+    #     `"when": "macos-default-tab"` entries in scripts/gallery-check-exceptions.json (the list
+    #     has none at present), and this run, which covers every section, judges whether they went stale.
     #   - check:docs-search: the mouse-click cases are the ones only this run can fail.
     # Each check runs even when the one before it failed, so one run reports both.
     name: Gallery and docs search in macOS WebKit, keyboard navigation off
