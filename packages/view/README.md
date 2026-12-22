@@ -443,6 +443,10 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 
 <!-- /generated:view-element-hooks -->
 
+`sb-resizable` also marks the step buttons it generates with `data-resizable-generated`, so it labels
+those and leaves an authored button's own label alone. It is the element's to write: do not set it on
+your buttons.
+
 ## Icons: directional entries under right-to-left
 
 `registerIcons` takes a host's catalog once at boot. Each value is a bare `svg` fragment or

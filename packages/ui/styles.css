@@ -1783,16 +1783,28 @@
     opacity: 50%;
   }
   @media (hover: hover) {
+    .aria-disabled\:hover\:bg-surface[aria-disabled='true']:hover {
+      background-color: var(--surface);
+    }
     .aria-disabled\:hover\:bg-transparent[aria-disabled='true']:hover {
       background-color: transparent;
+    }
+    .aria-disabled\:hover\:text-text-muted[aria-disabled='true']:hover {
+      color: var(--text-muted);
     }
   }
   .aria-disabled\:active\:translate-y-0[aria-disabled='true']:active {
     --tw-translate-y: 0px;
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
+  .aria-disabled\:active\:bg-surface[aria-disabled='true']:active {
+    background-color: var(--surface);
+  }
   .aria-disabled\:active\:bg-transparent[aria-disabled='true']:active {
     background-color: transparent;
+  }
+  .aria-disabled\:active\:text-text-muted[aria-disabled='true']:active {
+    color: var(--text-muted);
   }
   .aria-expanded\:border-solid[aria-expanded='true'] {
     --tw-border-style: solid;

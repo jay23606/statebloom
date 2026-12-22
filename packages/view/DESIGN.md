@@ -552,7 +552,10 @@ consumer that authors its own `[data-resizable-step]` buttons (for styling and r
 gets those wired instead; the generated pair provides minimum functionality without prescribing style. ARIA 1.2 gives a
 focusable `separator` "Children Presentational: True", the same class as `button`, `slider` and `tab`,
 so a focusable control nested inside it is invisible to assistive technology and fails axe-core's
-`nested-interactive` rule. The buttons therefore go after the handle in the handle's own parent.
+`nested-interactive` rule. The buttons therefore go after the handle in the handle's own parent. They read
+decrease, then increase, in DOM and tab order, beside whichever one the consumer authored. At a
+bound a button takes `aria-disabled` rather than `disabled`, which would drop focus from the button
+the user is pressing; the element never overwrites an `aria-disabled` the author wrote.
 
 A custom element with no role has the implicit `generic` role, on which `aria-label` is prohibited
 (axe-core `aria-prohibited-attr`), so the natural `<sb-resizable aria-label="…">` authoring would ship

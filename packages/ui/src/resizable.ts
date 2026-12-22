@@ -139,11 +139,12 @@ export function resizableHandleClass(options: ResizableHandleClassOptions = {}):
 /**
  * Classes for a consumer-authored `<button data-resizable-step>`: a small square bordered button.
  * The buttons `resizable.ts` generates when the consumer authors none have no class passthrough and
- * keep the user agent's button look; author them to style them.
+ * keep the user agent's button look; author them to style them. At `min` or `max` the element writes
+ * `aria-disabled="true"`, which mutes the button.
  */
 export function resizableStepClass(options: ResizableStepClassOptions = {}): string {
   return cn(
-    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text active:translate-y-px active:bg-accent-soft active:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring`,
+    `inline-flex size-6 ${TARGET_SIZE_MIN_CLASS} shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-control bg-surface p-0 font-[inherit] text-sm leading-none text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text active:translate-y-px active:bg-accent-soft active:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-surface aria-disabled:hover:text-text-muted aria-disabled:active:translate-y-0 aria-disabled:active:bg-surface aria-disabled:active:text-text-muted forced-colors:aria-disabled:[color:GrayText]`,
     options.class
   );
 }

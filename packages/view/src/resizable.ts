@@ -87,6 +87,8 @@ export class ResizableElement extends HTMLElementBase {
   #secondary: HTMLElement | null = null;
   #handle: HTMLElement | null = null;
   #steps: HTMLElement[] = [];
+  /** Step controls whose `aria-disabled` this element wrote. */
+  readonly #boundSteps = new WeakSet<HTMLElement>();
   #value = DEFAULT_VALUE;
   /** The position to restore on the next `Enter`, or `null` when not collapsed. */
   #collapsedFrom: number | null = null;
@@ -276,18 +278,23 @@ export class ResizableElement extends HTMLElementBase {
 
   /** SC 2.5.7's pointer alternative. Consumer-authored controls win; anything missing is generated
    * as a plain native `<button>` (UA-styled, so it is visible and forced-colors-safe without this
-   * file shipping any CSS) placed after the handle in the handle's own parent, never inside it; see
-   * packages/view/DESIGN.md, `resizable.ts`. */
+   * file shipping any CSS) placed after the handle in the handle's own parent, never inside it,
+   * decrease before increase; see packages/view/DESIGN.md, `resizable.ts`. */
   #ensureStepControls(handle: HTMLElement): void {
     const parent = handle.parentElement ?? this;
+    const authored = this.#ownStepControls();
+    const anchor = handle.nextSibling;
     for (const direction of ['decrease', 'increase'] as const) {
-      if (this.#ownStepControls().some((c) => c.dataset.resizableStep === direction)) continue;
+      if (authored.some((c) => c.dataset.resizableStep === direction)) continue;
       const control = document.createElement('button');
       control.type = 'button';
       control.dataset.resizableStep = direction;
       control.dataset.resizableGenerated = '';
       control.textContent = direction === 'decrease' ? '−' : '+';
-      parent.insertBefore(control, handle.nextSibling);
+      // Beside an authored partner in the same parent, so the pair still reads decrease, increase.
+      const partner = authored.find((c) => c.parentElement === parent);
+      const before = direction === 'decrease' ? partner : partner?.nextSibling;
+      parent.insertBefore(control, before === undefined ? anchor : before);
     }
     this.#steps = this.#ownStepControls();
   }
@@ -407,6 +414,27 @@ export class ResizableElement extends HTMLElementBase {
     for (const control of this.#steps) {
       if (this.#primary) control.setAttribute('aria-controls', this.#primary.id);
       this.#applyTargetFloor(control);
+      this.#syncBound(control);
+    }
+  }
+
+  /** `aria-disabled`, not `disabled`, so a focused control keeps focus at its bound. An authored
+   * button's own `aria-disabled` is left alone. */
+  #syncBound(control: HTMLElement): void {
+    const atBound =
+      control.dataset.resizableStep === 'decrease'
+        ? this.#value <= this.min
+        : this.#value >= this.max;
+    const generated = control.dataset.resizableGenerated !== undefined;
+    if (atBound) {
+      if (!generated && control.hasAttribute('aria-disabled')) return;
+      control.setAttribute('aria-disabled', 'true');
+      this.#boundSteps.add(control);
+    } else if (
+      (this.#boundSteps.delete(control) || generated) &&
+      control.getAttribute('aria-disabled') === 'true'
+    ) {
+      control.removeAttribute('aria-disabled');
     }
   }
 
