@@ -3,17 +3,8 @@
 // loading with dedup across independently mounted consumers. Uses the plain-DOM-API testing style
 // of the sibling `devtools-demo` package (`document.createElement`/`.click()`/`querySelector`), not
 // a testing-library dependency.
-//
-// Constraint: a test that drives a fake `LazyComponent` to its success state must pass a
-// `renderLoaded` override to `createLazyPanelLoaderElement` rather than falling through to the
-// default (which mounts the literal `<sb-heavy-panel>` tag). Rendering that literal tag before the
-// real `heavy-panel.ts` module registers it creates undefined custom-element instances that corrupt
-// happy-dom's upgrade-reaction queue for the rest of the file: a later test that registers
-// `sb-heavy-panel` (the "real, production entry point" describe block below) then renders nothing
-// for it. The failure only shows when the full file runs, not with any single test in isolation;
-// see the fake-loader tests' `renderLoaded` argument below.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLazyComponent, html, type LazyComponent } from '@statebloom/view';
+import { createLazyComponent, type LazyComponent } from '@statebloom/view';
 import {
   LAZY_PANEL_LOADER_TAG,
   createLazyPanelLoaderElement,
@@ -142,10 +133,7 @@ describe('lazy-panel-loader demo ', () => {
       if (callCount === 1) return Promise.reject(new Error('first attempt fails'));
       return Promise.resolve(FakePanel);
     });
-    // A fake resolved value is not the real heavy panel, so this test overrides `renderLoaded`
-    // rather than letting the default mount the literal `<sb-heavy-panel>` tag (see this file's
-    // module header for why that matters under happy-dom).
-    createLazyPanelLoaderElement(tag, fake, () => html`<p data-testid="fake-loaded">loaded</p>`);
+    createLazyPanelLoaderElement(tag, fake);
     const host = mount(tag);
 
     clickButton(host, 'Load heavy panel');
