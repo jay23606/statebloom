@@ -204,10 +204,37 @@ describe('defineView — the returned class is typed from the definition', () =>
     const Inline = defineView({
       tag: freshTag('sb-typed-inline'),
       props: {
-        n: { default: 5, validate: (v) => v > 0, parse: Number },
-        s: { default: 'a', validate: (v) => v.length > 0, parse: (raw) => raw.trim() },
-        b: { default: false, validate: (v) => v === !v, parse: (raw) => raw === 'on' },
-        r: { default: 1, stringify: (v) => v.toFixed(1) },
+        n: {
+          default: 5,
+          validate: (v) => {
+            const typed: Equals<typeof v, number> = true;
+            return typed && v > 0;
+          },
+          parse: Number,
+        },
+        s: {
+          default: 'a',
+          validate: (v) => {
+            const typed: Equals<typeof v, string> = true;
+            return typed && v.length > 0;
+          },
+          parse: (raw) => raw.trim(),
+        },
+        b: {
+          default: false,
+          validate: (v) => {
+            const typed: Equals<typeof v, boolean> = true;
+            return typed && v === !v;
+          },
+          parse: (raw) => raw === 'on',
+        },
+        r: {
+          default: 1,
+          stringify: (v) => {
+            const typed: Equals<typeof v, number> = true;
+            return typed ? v.toFixed(1) : '';
+          },
+        },
       },
       state: () => ({}),
       template: () => html``,
@@ -216,19 +243,6 @@ describe('defineView — the returned class is typed from the definition', () =>
     const n: number = el.n;
     const s: string = el.s;
     const b: boolean = el.b;
-    const neverRun = (): void => {
-      defineView({
-        props: {
-          // @ts-expect-error — `v` is `number` from `default: 5`, so `.length` does not exist.
-          n: { default: 5, validate: (v) => v.length > 0 },
-          // @ts-expect-error — `v` is `string` from `default: 'a'`, so it is not a number.
-          s: { default: 'a', validate: (v) => v > 0 },
-        },
-        state: () => ({}),
-        template: () => html``,
-      });
-    };
-    void neverRun;
     const sameNumber: Equals<typeof n, number> = true;
     const sameString: Equals<typeof s, string> = true;
     const sameBoolean: Equals<typeof b, boolean> = true;
