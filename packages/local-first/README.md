@@ -231,13 +231,15 @@ holds one user's copy of one workspace: name it after both.
   (`schema-loader.test.ts`, "a stale-schema discard keeps the owner stamp: a bumped version does
   not let another user in").
 - **Sign-out.** `wipe()` on the store handle deletes every table of the schema, the intent log with
-  its unsent writes, the intent quarantine and the owner stamp, then closes the store as
-  `destroy()` does; the next boot, by any user, starts empty. A flush waiting on a submit abandons
-  its batch, so no write is sent or written after the wipe starts; a write already on the wire may
-  still reach the server (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the
+  its unsent writes, the intent quarantine and the owner stamp, closes the store as `destroy()`
+  does, then removes the data directory from browser storage (see "What stays on disk"); the next
+  boot, by any user, starts empty. A flush waiting on a submit abandons its batch, so no write is
+  sent or written after the wipe starts; a write already on the wire may still reach the server
+  (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the
   `wipe` request by running `wipeStore` with its coordinator, then closing its engine and
-  acknowledging `closed`; a failed deletion is an `error` with `context.failure` `'wipe'`, on which
-  `wipe()` rejects.
+  acknowledging `closed`; it does not remove the directory itself. A failed deletion is an `error`
+  with `context.failure` `'wipe'`, on which `wipe()` rejects, and so it does when the directory could
+  not be removed.
 - **Credentials.** `setAuth` must name the store's user. The tab that runs the store core refuses
   another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen through
   `onWorkerError`), and the core keeps the credentials it had. `flush` does not wait for
@@ -308,16 +310,55 @@ one data directory"):
   follower on an older bundle is served by the leader's.
 - A follower's `setAuth` is not forwarded: every tab's writes are sent with the leader tab's
   credentials, which are for the store's user.
-- `wipe()` is never skipped for another attached tab. Every other tab receives an `error` with
-  `context.failure` `'store-wiped'` and its store closes, holding nothing to replay to a later
-  leader; such a handle should be destroyed ("a wipe from a follower is not skipped, closes the other
-  tab and lets the next user in"). On a closed handle, `inspect()`, `query()` and `applyChanges`
-  reject and `wipe()` resolves ("every promise a handle returns settles in a tab
-  whose store another tab wiped"). A wipe whose leader goes away before running it is sent to the
-  next leader, or run by the tab itself once it leads ("a wipe held by a follower whose leader died
-  is run by that follower once promoted").
+- `wipe()` is never skipped for another attached tab. The leader removes the data directory before
+  it gives up the lead, so no other tab opens the directory in between. Every other tab receives an
+  `error` with `context.failure` `'store-wiped'` and its store closes, holding nothing to replay to
+  a later leader; such a handle should be destroyed ("a wipe from a follower is not skipped, closes
+  the other tab and lets the next user in"). On a closed handle, `inspect()`, `query()` and
+  `applyChanges` reject and `wipe()` resolves ("every promise a handle returns settles in a tab
+  whose store another tab wiped"), or rejects when the wipe that closed it failed ("a wipe whose
+  directory cannot be removed rejects in every tab that asks for one"). A wipe whose leader goes
+  away before running it is sent to the next leader, or run by the tab itself once it leads ("a wipe
+  held by a follower whose leader died is run by that follower once promoted").
 
 `createLocalStore` keeps its log in memory only, so it has no owner and takes no `userId`.
+
+### What stays on disk
+
+PGlite keeps the store in files in browser storage, and deleting a row there is a logical delete: no
+query returns it, but its bytes stay in the table files and the write-ahead log until Postgres
+happens to overwrite them. Script on the origin, and anyone with access to the browser profile, can
+read them.
+
+| After                                                                | What stays in browser storage                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `evict` with `'teardown'`                                            | The intent log and the quarantine, and the synced rows if the store core keeps them. |
+| `evict` with `'revoked'`, `evictProject`                             | The data directory, with bytes of the deleted rows, intents and quarantined writes.  |
+| A takeover (`takeOver`) with no tab of the previous user attached    | The data directory, now the new user's, with bytes of the previous user's rows.      |
+| `wipe()`, or a takeover while tabs of the previous user are attached | Nothing of the previous store: its data directory is removed.                        |
+| `wipe()` that rejected                                               | Possibly the whole data directory.                                                   |
+
+An application that must erase revoked data has to remove the whole directory: call `wipe()`, then
+boot and sync the store again. That also deletes the unsent writes. To erase the previous user's
+bytes when no tab of theirs is attached, close every store on the `dataDir`, call
+`removeDataDir(dataDir)`, then boot without `takeOver`.
+
+`wipe()` needs no code of the application's for this. It covers PGlite's browser backends:
+`idb://` (an IndexedDB database), `opfs-ahp://` and `memfs2opfs://` (a directory in the origin private
+file system). `memory://` stores nothing. For any other `dataDir`, a file system path under Node for
+example, `wipe()` deletes the tables and then rejects, because the application has to remove the
+directory. `data-dir.browser.test.ts` writes a text to the store in Chromium, Firefox and WebKit, and
+checks that no IndexedDB value or private file of the origin holds it after `wipe()`.
+
+- **A failed removal.** `wipe()` waits 5 s for whatever still has the directory open, such as a tab
+  that opened it without `createMultiTabRuntime`, then rejects. Call `removeDataDir(dataDir)` to try
+  again. A browser cannot take back a requested IndexedDB deletion: it finishes it once the last
+  connection closes, and a boot of the same `dataDir` waits for that.
+- **A host without `createStore`.** One that calls `wipeStore` on its own engine closes the engine
+  and then calls `removeDataDir(dataDir)`, with no other tab on the directory.
+- **What it does not promise.** The removal takes the files out of reach of script. Whether and when
+  the browser and the disk overwrite the freed bytes is up to them. Empty parent directories of a
+  nested `opfs-ahp://` or `memfs2opfs://` path stay.
 
 ## Bring your own entity
 
@@ -612,6 +653,7 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `coordinator.evictWorkspace`; `evict.test.ts`, "workspace revocation and the intent quarantine").
   The coordinator's `evictWorkspace` deletes the intents and the quarantine in one transaction, and
   `evictWorkspace` (`@statebloom/local-first/internal`) the synced rows of every table in another.
+  Both, like `evictProject` below, delete logically: see "What stays on disk".
 - An eviction that fails or is interrupted (a closed tab, for example) rolls back the transaction it
   was in, so that transaction's rows are all still readable. No boot resumes it: the host must issue
   the eviction again until it succeeds. Repeating one that succeeded deletes nothing more.
@@ -631,8 +673,8 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `kind: 'via-pivot'` entry sets `idColumn`: the column naming its rows' entities, or `null` for a table
   whose rows are not entities the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
-  intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
-  "wipeStore").
+  intent quarantine and its owner, and removes the data directory, so the next user starts empty
+  (`schema-loader.test.ts`, suite "wipeStore"; `data-dir.browser.test.ts`).
 
 ### Showing it to the user
 

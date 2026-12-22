@@ -60,7 +60,8 @@ const evictReasonSchema = z.enum(['teardown', 'revoked']);
  *   readable from any tab, so the leader honours it regardless of who else is attached. A failed or
  *   interrupted revocation is not resumed by a later boot; the host must request it again.
  *
- * Signing out is neither: `wipe` deletes every table, the intent log and the owner stamp.
+ * Both delete rows logically: their bytes stay in the data directory's files. Signing out is
+ * neither: `wipe` deletes every table, the intent log and the owner stamp, and removes the directory.
  *
  * Optional on the wire and defaulting to `teardown`, so a consumer that omits it (or hand-builds a
  * `StoreRequest`) gets the behaviour that deletes no write.
@@ -176,8 +177,10 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   traced({ kind: z.literal('dispose') }),
   // Sign-out: delete the store's data (`wipeStore`), then close the engine and ack `closed`, as
   // for `dispose`. A deletion that fails is reported as an `error` whose `context.failure` is
-  // `'wipe'` before the `closed`. The multi-tab leader never skips it, and every other tab's store
-  // closes after it.
+  // `'wipe'` before the `closed`. The data directory is removed after the core's `closed`, not by
+  // the core: by the multi-tab leader, which passes the `closed` on afterwards, or without the
+  // multi-tab runtime by the tab's `StoreHandle.wipe`. The multi-tab leader never skips a wipe, and
+  // every other tab's store closes after it.
   traced({ kind: z.literal('wipe') }),
   // Liveness probe: the main thread posts `ping` on a fixed cadence and expects a `pong`
   // back. It is answered at the worker's message-loop top (in the multi-tab runtime), not routed
@@ -271,7 +274,8 @@ export interface StoreCore {
   /**
    * For a worker that drives the core itself. `createMultiTabRuntime` does not call it: it closes
    * the core with a `dispose` (or `wipe`) request to `handle`, which the core answers with `closed`
-   * once its engine is closed.
+   * once its engine is closed: after a `wipe` the data directory is removed, which fails while the
+   * engine has it open.
    */
   dispose(): Promise<void>;
   /**

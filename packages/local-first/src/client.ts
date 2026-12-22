@@ -40,6 +40,7 @@ import {
   type TraceSettings,
 } from './trace.js';
 import type { BootTiming } from './boot.js';
+import { removeDataDir } from './data-dir.js';
 import { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
 import { STORE_OWNER_FAILURE, StoreOwnerError, WIPE_FAILURE } from './store-owner.js';
 
@@ -304,11 +305,14 @@ export interface StoreAdmin {
   }): void;
   /**
    * Sign-out: delete this store's data (its tables, its intents, unsent writes included, and its
-   * owner stamp), then close it as {@link destroy} does. The next boot of the `dataDir`, by any
-   * user, starts empty. It is never skipped for another attached tab: every other tab on the
-   * `dataDir` receives an `onWorkerError` with `context.failure` `'store-wiped'` and its store
-   * closes; such a handle should be destroyed. Rejects when the worker reports the deletion failed
-   * or does not confirm it in time; the worker is terminated either way.
+   * owner stamp), close it as {@link destroy} does, then remove the `dataDir` from browser storage
+   * (`removeDataDir`), so no deleted row stays readable in its files. The next boot of the
+   * `dataDir`, by any user, starts empty. It is never skipped for another attached tab: every other
+   * tab on the `dataDir` receives an `onWorkerError` with `context.failure` `'store-wiped'` and its
+   * store closes; such a handle should be destroyed. Rejects when the worker reports the deletion
+   * failed or does not confirm it in time, and when the `dataDir` could not be removed, for example
+   * because something else still has it open; the worker is terminated either way. After a rejection
+   * the data may still be there: call `removeDataDir` to try again.
    */
   wipe(): Promise<void>;
 }
@@ -441,6 +445,8 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
   // follower (and on promotion). Held outside makeHandle so the latest role survives the boot.
   const roleListeners = new Set<(isLeader: boolean) => void>();
   let isLeader = false;
+  // Whether the worker runs `createMultiTabRuntime`: no other worker reports a role.
+  let multiTab = false;
   let nextId = 0;
 
   // Liveness watchdog. Generic app-agnostic seams: `onWatchdogMiss`/`onWorkerError` listeners; the
@@ -733,6 +739,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         rejectPendingEmits('closed');
         stopSyncState();
       } else if (event.kind === 'role') {
+        multiTab = true;
         isLeader = event.isLeader;
         for (const fn of roleListeners) fn(event.isLeader);
       } else if (event.kind === 'error') {
@@ -1016,6 +1023,9 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       },
       async wipe() {
         const { closed, failure } = await shutDown({ kind: 'wipe' });
+        // The multi-tab leader removed the directory before `closed`, while it held the election
+        // lock. Doing it here as well could remove the store a new tab has booted since.
+        if (closed && !multiTab) await removeDataDir(options.dataDir);
         if (failure !== undefined) throw new Error(failure);
         if (!closed) throw new Error('[store] the worker did not confirm the wipe');
       },

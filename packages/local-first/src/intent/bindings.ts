@@ -725,6 +725,10 @@ export interface WipeStoreOptions<V extends object> {
  * sent or persisted again after this starts. Then one transaction drops every table of `schema`,
  * `intents` among them, the intent quarantine and the owner stamp, so the next boot adopts its
  * user. A write already on the wire may still reach the server; its result is dropped.
+ *
+ * The engine stays open, and the dropped rows' bytes stay in its data directory. A store core closes
+ * the engine next, and `StoreHandle.wipe` then removes the directory. A host that calls this without
+ * `createStore` closes the engine and calls `removeDataDir` itself.
  */
 export async function wipeStore<V extends object>(options: WipeStoreOptions<V>): Promise<void> {
   const { coordinator, engine, schema, workspaceId } = options;

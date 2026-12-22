@@ -1,6 +1,7 @@
 // The store handle's side of "one store belongs to one user": the boot names the user, a refused
 // boot rejects with `StoreOwnerError` (told apart from every other boot failure by its class and
-// `failure`), and `wipe()` posts a `wipe`, waits for the worker's `closed` and terminates it.
+// `failure`), and `wipe()` posts a `wipe`, waits for the worker's `closed`, terminates it and removes
+// the data directory. Node has no IndexedDB, so the removal of an `idb://` directory fails here.
 import { describe, expect, it, vi } from 'vitest';
 import { asWorkspaceId } from '@statebloom/core';
 import { createStore, type WorkerLike } from './client.js';
@@ -26,9 +27,9 @@ function makeWorker(reply: (req: StoreRequest) => StoreEvent[]) {
   return { posted, terminate, worker };
 }
 
-const boot = (worker: WorkerLike) =>
+const boot = (worker: WorkerLike, dataDir = 'memory://notes-user-1') =>
   createStore({
-    dataDir: 'idb://notes-user-1',
+    dataDir,
     userId: 'user-1',
     watchdog: { startTimer: () => () => {} },
     worker,
@@ -115,5 +116,29 @@ describe('StoreHandle.wipe', () => {
     const store = await boot(worker);
     await expect(store.wipe()).rejects.toThrow('[store] wipe failed');
     expect(terminate).toHaveBeenCalledOnce();
+  });
+
+  it('rejects when the data directory cannot be removed, after terminating the worker', async () => {
+    const { terminate, worker } = makeWorker((req) =>
+      req.kind === 'boot' ? [READY] : req.kind === 'wipe' ? [{ kind: 'closed' }] : []
+    );
+    const store = await boot(worker, 'idb://notes-user-1');
+    await expect(store.wipe()).rejects.toThrow('failed to remove the data directory');
+    expect(terminate).toHaveBeenCalledOnce();
+
+    const onDisk = await boot(worker, './notes-user-1');
+    await expect(onDisk.wipe()).rejects.toThrow('the application has to remove it');
+  });
+
+  it('leaves the removal to the multi-tab leader, which holds the lock on the directory', async () => {
+    const { worker } = makeWorker((req) =>
+      req.kind === 'boot'
+        ? [{ kind: 'role', isLeader: true }, READY]
+        : req.kind === 'wipe'
+          ? [{ kind: 'closed' }]
+          : []
+    );
+    const store = await boot(worker, 'idb://notes-user-1');
+    await expect(store.wipe()).resolves.toBeUndefined();
   });
 });

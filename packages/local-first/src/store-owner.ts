@@ -10,7 +10,10 @@ export const STORE_OWNER_FAILURE = 'store-owner';
 /** `context.failure` of an `error` event: another tab wiped the store, which is now closed. */
 export const STORE_WIPED_FAILURE = 'store-wiped';
 
-/** `context.failure` of an `error` event: the store core could not wipe the store. */
+/**
+ * `context.failure` of an `error` event: a wipe failed, because the store core could not delete the
+ * data or because the data directory could not be removed.
+ */
 export const WIPE_FAILURE = 'wipe';
 
 /**
@@ -33,6 +36,13 @@ export const OWNER_ERROR_EVENT: StoreEvent = {
   message: new StoreOwnerError().message,
   context: { failure: STORE_OWNER_FAILURE },
 };
+
+/** The `error` event a tab that asked for a wipe receives when it failed. */
+export const wipeFailedEvent = (message: string): StoreEvent => ({
+  kind: 'error',
+  message,
+  context: { failure: WIPE_FAILURE, request: 'wipe' },
+});
 
 /** The `error` event a tab receives when another tab wiped the store. */
 export const WIPED_ERROR_EVENT: StoreEvent = {

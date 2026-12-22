@@ -1,0 +1,299 @@
+// @vitest-environment node
+//
+// `wipe()` in real browsers, over PGlite's own browser storage: nothing the store wrote may be left
+// for script on the origin to read. The storage scan does not know PGlite's names, so these tests
+// also fail when a PGlite release stores a data directory elsewhere than `removeDataDir` expects.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import {
+  chromium,
+  firefox,
+  webkit,
+  type Browser,
+  type BrowserContext,
+  type BrowserType,
+  type Page,
+} from '@playwright/test';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { Harness, Stored } from './__fixtures__/data-dir/page.js';
+import { scaledTimeout as scaled } from './test/timeout-scale.js';
+
+declare const harness: Harness; // in the page: the functions given to `evaluate` run there
+
+const fixture = (name: string): string =>
+  fileURLToPath(new URL(`./__fixtures__/data-dir/${name}`, import.meta.url));
+
+const CONTENT_TYPES: Record<string, string> = {
+  html: 'text/html',
+  js: 'text/javascript',
+  wasm: 'application/wasm',
+};
+
+const EMPTY: Stored = { databases: [], directories: [], hasMarker: false };
+
+let server: Server;
+let origin: string;
+
+beforeAll(async () => {
+  const result = await build({
+    configFile: false,
+    envFile: false,
+    logLevel: 'silent',
+    root: fixture('.'),
+    build: {
+      write: false,
+      target: 'esnext',
+      minify: false,
+      rollupOptions: {
+        input: { page: fixture('page.ts'), worker: fixture('store.worker.ts') },
+        output: { entryFileNames: '[name].js' },
+      },
+    },
+  });
+  const files = new Map<string, string | Uint8Array>([
+    ['/', '<!doctype html><title>data-dir</title><script type="module" src="/page.js"></script>'],
+  ]);
+  for (const { output } of [result].flat() as { output: BuiltFile[] }[]) {
+    for (const file of output) files.set(`/${file.fileName}`, file.code ?? file.source ?? '');
+  }
+  server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const body = files.get(path);
+    const extension = path === '/' ? 'html' : (path.split('.').at(-1) ?? '');
+    res.statusCode = body === undefined ? 404 : 200;
+    res.setHeader('content-type', CONTENT_TYPES[extension] ?? 'application/octet-stream');
+    res.end(body);
+  });
+  const { promise, resolve } = Promise.withResolvers<void>();
+  server.listen(0, '127.0.0.1', resolve);
+  await promise;
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}, scaled(60_000));
+
+afterAll(() => {
+  server?.close();
+});
+
+interface BuiltFile {
+  code?: string;
+  fileName: string;
+  source?: string | Uint8Array;
+}
+
+/** Launches `type` for the suite, and gives each test a context, so storage, of its own. */
+function browserSuite(type: BrowserType) {
+  let browser: Browser | undefined;
+  let context: BrowserContext | undefined;
+  beforeAll(async () => {
+    browser = await type.launch({ timeout: scaled(30_000) });
+  }, scaled(60_000));
+  beforeEach(async () => {
+    context = await browser?.newContext();
+  });
+  afterEach(async () => {
+    await context?.close().catch(() => undefined);
+    context = undefined;
+  }, scaled(30_000));
+  afterAll(async () => {
+    await browser?.close().catch(() => undefined);
+  }, scaled(30_000));
+  return {
+    async tab(): Promise<Page> {
+      if (context === undefined) throw new Error(`${type.name()} did not launch`);
+      const page = await context.newPage();
+      await page.goto(origin, { timeout: scaled(30_000) });
+      await page.waitForFunction(() => 'harness' in globalThis);
+      return page;
+    },
+  };
+}
+
+const PG = '/pglite/notes/user-a';
+const CASES = [
+  { type: chromium, dataDir: 'idb://notes/user-a', databases: [PG], directories: [] },
+  {
+    type: chromium,
+    dataDir: 'opfs-ahp://notes-user-a',
+    databases: [],
+    directories: ['notes-user-a'],
+  },
+  {
+    type: chromium,
+    dataDir: 'memfs2opfs://notes-user-a',
+    databases: [],
+    directories: ['notes-user-a'],
+  },
+  { type: firefox, dataDir: 'idb://notes/user-a', databases: [PG], directories: [] },
+  {
+    type: firefox,
+    dataDir: 'opfs-ahp://notes-user-a',
+    databases: [],
+    directories: ['notes-user-a'],
+  },
+  { type: webkit, dataDir: 'idb://notes/user-a', databases: [PG], directories: [] },
+];
+
+describe.each(CASES)('wipe() of $dataDir', ({ type, dataDir, databases, directories }) => {
+  const suite = browserSuite(type);
+
+  it(
+    `leaves nothing of the store in ${type.name()}, and the next user boots an empty one`,
+    async () => {
+      const page = await suite.tab();
+      await page.evaluate(async (dir) => {
+        await harness.open({ dataDir: dir });
+        await harness.write();
+        await harness.destroy();
+      }, dataDir);
+      // The scan sees what a closed store leaves, where `removeDataDir` expects it.
+      expect(await page.evaluate(() => harness.stored())).toEqual({
+        databases,
+        directories,
+        hasMarker: true,
+      });
+
+      await page.evaluate(async (dir) => {
+        await harness.open({ dataDir: dir });
+        await harness.wipe();
+      }, dataDir);
+      expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
+
+      await page.evaluate(async (dir) => {
+        await harness.open({ dataDir: dir, userId: 'user-b' });
+        await harness.destroy();
+      }, dataDir);
+      expect((await page.evaluate(() => harness.stored())).hasMarker).toBe(false);
+    },
+    scaled(90_000)
+  ); // Firefox opens the 1000 files of an `opfs-ahp://` pool in seconds
+});
+
+describe('wipe() and what has the data directory open', () => {
+  const suite = browserSuite(chromium);
+
+  it('removes it for a worker that does not use createMultiTabRuntime', async () => {
+    const page = await suite.tab();
+    await page.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes', single: true });
+      await harness.write();
+      await harness.wipe();
+    });
+    expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
+  });
+
+  it('asked for by a follower tab, removes it before it resolves and closes the leader tab', async () => {
+    const leader = await suite.tab();
+    const follower = await suite.tab();
+    await leader.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes' });
+      await harness.write();
+    });
+    await follower.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes' });
+      await harness.wipe();
+    });
+    expect(await follower.evaluate(() => harness.stored())).toEqual(EMPTY);
+    await expect.poll(() => leader.evaluate(() => harness.failures())).toEqual(['store-wiped']);
+  });
+
+  it('is removed by a takeover while tabs of the previous user are attached', async () => {
+    const previous = await suite.tab();
+    const next = await suite.tab();
+    await previous.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes' });
+      await harness.write();
+    });
+    await next.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes', takeOver: true, userId: 'user-b' });
+      await harness.destroy();
+    });
+    expect(await next.evaluate(() => harness.stored())).toEqual({
+      databases: ['/pglite/notes'],
+      directories: [],
+      hasMarker: false,
+    });
+  });
+
+  it('rejects while something outside the store holds an IndexedDB connection, in every tab that asked', async () => {
+    const holder = await suite.tab();
+    const leader = await suite.tab();
+    const follower = await suite.tab();
+    await leader.evaluate(() => harness.open({ dataDir: 'idb://notes' }));
+    await follower.evaluate(() => harness.open({ dataDir: 'idb://notes' }));
+    await holder.evaluate(() => harness.holdDatabase('/pglite/notes'));
+
+    const outcome = (page: Page) =>
+      page.evaluate(() =>
+        harness.wipe().then(
+          () => 'resolved',
+          (error: Error) => error.message
+        )
+      );
+    const outcomes = await Promise.all([outcome(follower), outcome(leader)]);
+    expect(outcomes).toEqual([
+      expect.stringContaining('was not removed in time'),
+      expect.stringContaining('was not removed in time'),
+    ]);
+
+    // The browser finishes the deletion when the last connection closes, and a retry then succeeds.
+    await holder.evaluate(() => harness.release());
+    await leader.evaluate(() => harness.removeDataDir('idb://notes'));
+    expect(await leader.evaluate(() => harness.stored())).toEqual(EMPTY);
+  });
+});
+
+describe('removeDataDir', () => {
+  const suite = browserSuite(chromium);
+
+  it('waits for an OPFS file that is still open, and rejects when it stays open', async () => {
+    const page = await suite.tab();
+    const outcome = await page.evaluate(async () => {
+      await harness.open({ dataDir: 'opfs-ahp://notes' });
+      await harness.destroy();
+      await harness.holdPoolFile('notes');
+      const rejection = await harness.removeDataDir('opfs-ahp://notes').then(
+        () => 'resolved',
+        (error: Error) => error.message
+      );
+      const retry = harness.removeDataDir('opfs-ahp://notes');
+      await harness.release();
+      await retry;
+      return rejection;
+    });
+    expect(outcome).toContain('was not removed in time');
+    expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
+  });
+
+  it('keeps an opfs-ahp store nested in the directory it removes', async () => {
+    const page = await suite.tab();
+    await page.evaluate(async () => {
+      await harness.open({ dataDir: 'opfs-ahp://notes/archive' });
+      await harness.write();
+      await harness.destroy();
+      await harness.open({ dataDir: 'opfs-ahp://notes' });
+      await harness.wipe();
+    });
+    expect((await page.evaluate(() => harness.stored())).hasMarker).toBe(true);
+    await page.evaluate(() => harness.removeDataDir('opfs-ahp://notes/archive'));
+    expect((await page.evaluate(() => harness.stored())).hasMarker).toBe(false);
+  });
+
+  it('finds the database of a path with empty segments, and ignores a directory never created', async () => {
+    const page = await suite.tab();
+    await page.evaluate(async () => {
+      await harness.open({ dataDir: 'idb://notes//user-a/' });
+      await harness.destroy();
+    });
+    expect((await page.evaluate(() => harness.stored())).databases).toEqual([PG]);
+    await page.evaluate(async () => {
+      await harness.removeDataDir('idb://notes//user-a/');
+      await harness.removeDataDir('idb://never-created');
+      await harness.removeDataDir('opfs-ahp://never/created');
+      await harness.removeDataDir('memory://');
+    });
+    expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
+  });
+});

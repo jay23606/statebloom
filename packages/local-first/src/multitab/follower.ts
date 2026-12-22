@@ -32,7 +32,7 @@
 // dropping what it held for replay: nothing of the wiped store is sent to a later leader. The one
 // exception is a tab whose `takeOver` boot caused the wipe: it waits for the next leader.
 import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
-import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT } from '../store-owner.js';
+import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT, wipeFailedEvent } from '../store-owner.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 
 const LEADER_REPLACED = 'the store leader changed before this sync was acknowledged';
@@ -43,8 +43,11 @@ export interface FollowerDeps {
   emitToTab: (event: StoreEvent) => void;
   /** The lock this tab holds while alive, advertised to the leader in `hello`. */
   liveness?: { lockName: string; locks: LockManagerLike } | undefined;
-  /** Called when this tab stops: the leader refused its user, or the store was wiped. */
-  onEnd?: () => void;
+  /**
+   * Called when this tab stops: the leader refused its user, or the store was wiped, with
+   * `wipeFailure` when that wipe failed.
+   */
+  onEnd?: (wipeFailure?: string) => void;
 }
 
 export interface Follower {
@@ -257,12 +260,17 @@ export function createFollower(deps: FollowerDeps): Follower {
         syncStateShadow.clear();
         held.clear();
         failInFlightSyncs();
+        const asked = wipe !== undefined;
         wipe = undefined;
         // A boot with `takeOver` had the leader wipe the store for this tab: the tab goes on
         // waiting, and the next leader, this tab or another, boots the emptied store for it.
         if (msg.clientId === ownId && bootPending) return;
-        if (msg.clientId !== ownId) emitToTab(WIPED_ERROR_EVENT);
-        deps.onEnd?.();
+        if (msg.clientId !== ownId) {
+          // Two tabs asked for a wipe: the leader ran the other's, and its failure is this one's.
+          if (asked && msg.failure !== undefined) emitToTab(wipeFailedEvent(msg.failure));
+          emitToTab(WIPED_ERROR_EVENT);
+        }
+        deps.onEnd?.(msg.failure);
       } else if (msg.type === 'emitted' && msg.clientId === ownId) {
         held.delete(msg.intentId);
       } else if (msg.type === 'handled' && msg.clientId === ownId) {
