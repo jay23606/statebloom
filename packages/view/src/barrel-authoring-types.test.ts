@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Pins that the two authoring types a `defineView` component needs once its `state` factory
 // outgrows an inline arrow are nameable from the published barrels.
 //

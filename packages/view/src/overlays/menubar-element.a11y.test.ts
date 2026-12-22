@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for MenubarElement, following `menu-element.a11y.test.ts`'s structure (mount helper +
 // plain DOM assertions), extended for the two things a single-level dropdown doesn't have: a
 // horizontal roving-tabindex strip across top-level items, and recursive submenu open/close. See

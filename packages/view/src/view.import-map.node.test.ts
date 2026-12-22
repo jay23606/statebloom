@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// Node only: hides `process` and mocks modules, as an import-map page would leave them.
 //
 // A page that loads this package through an import map, with no bundler, has no `process` global
 // and maps only the packages it imports. Each entry must load and render there without

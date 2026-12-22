@@ -1,5 +1,4 @@
-// @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPropagationMeter } from './signal-propagation-meter.js';
 import {
   batch,
@@ -208,30 +207,5 @@ describe('createPropagationMeter', () => {
     await nextTurn();
 
     expect(meter.stats()).toMatchObject({ turns: 0, last: undefined, worst: undefined });
-  });
-});
-
-describe('in a production build', () => {
-  it('measures nothing: stats are undefined and subscribers never run', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.resetModules();
-    try {
-      const prod = await import('./signals.js');
-      const source = prod.signal(1);
-      const doubled = prod.computed(() => source() * 2);
-      const listener = vi.fn();
-      const off = prod.subscribePropagationStats(listener);
-      disposers.push(prod.effect(() => void doubled()));
-      source.set(2);
-      await nextTurn();
-      off();
-      prod.resetPropagationStats();
-
-      expect(prod.getPropagationStats()).toBeUndefined();
-      expect(listener).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-      vi.resetModules();
-    }
   });
 });

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y/behavior coverage for the FormAssociatedElement base, through a self-contained probe subclass:
 // every invalid field marked simultaneously, the alert, and the data-loading / data-readonly
 // bare-presence attributes. Uses plain DOM and native events because `@testing-library/dom` is not a

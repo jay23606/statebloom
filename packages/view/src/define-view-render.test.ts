@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // defineView rendering and controller hosting: the ReactiveControllerHost surface, the render
 // scheduler, re-entrant requestUpdate, failed update settlement and the Renderable template root.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,6 +13,7 @@ import {
 } from './reactive-controller.js';
 import { RovingTabindexController } from './roving-tabindex-controller.js';
 import { keyedRepeat } from './template-directives.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
@@ -370,9 +370,11 @@ describe('defineView — render scheduler', () => {
         </ul>`,
     });
     // First render: the error reaches the connecting caller, as for any throwing template().
-    expect(() => mountElement(document.createElement(tag), { parent: document.body })).toThrow(
-      'row blew up'
-    );
+    expect(() =>
+      surfaceReactionErrors(() =>
+        mountElement(document.createElement(tag), { parent: document.body })
+      )
+    ).toThrow('row blew up');
 
     // Re-render: the failure reaches the caller of requestUpdate, as a throwing template() does.
     sw.armed = false;
@@ -587,7 +589,9 @@ describe('defineView — re-entrant requestUpdate from a controller hook', () =>
     });
     const el = document.createElement(tag);
     // The bounded drain throws rather than hanging; the message names the offending controller type.
-    expect(() => mountElement(el, { parent: document.body })).toThrow(DefineViewFlushLoopError);
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
+      DefineViewFlushLoopError
+    );
   });
 
   it('names the offending controller and mirrors MountHost wording in the loop-guard error', () => {
@@ -609,7 +613,7 @@ describe('defineView — re-entrant requestUpdate from a controller hook', () =>
       template: () => html`<i>x</i>`,
     });
     const el = document.createElement(tag);
-    expect(() => mountElement(el, { parent: document.body })).toThrow(
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
       /^\[SB105\] defineView render flush did not settle after 100 re-entrant iterations.*PingPongController/s
     );
   });
@@ -1004,7 +1008,7 @@ describe('defineView — a throwing first render recovers', () => {
   function mountExpectingOneThrow(el: HTMLElement): void {
     const errors: unknown[] = [];
     try {
-      mountElement(el, { parent: document.body });
+      surfaceReactionErrors(() => mountElement(el, { parent: document.body }));
     } catch (error) {
       errors.push(error);
     }

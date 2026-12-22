@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The i18n seams: `messages()` (English default, or a host-configured provider via
 // `configureDefaultFormMessages`) and `refreshMountedForms()` (re-render every mounted form). This
 // suite covers the package side of those seams; that a real subclass re-renders on a live locale

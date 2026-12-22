@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Behavioral proof for the lean `@statebloom/view/view` entry point. Every import below comes from
 // `./view.js` only (never `./index.js` or any other sibling module directly): an external consumer
 // that imports defineView/html/signal only from @statebloom/view/view can define a custom element,

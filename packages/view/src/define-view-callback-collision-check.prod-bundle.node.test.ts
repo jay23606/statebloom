@@ -1,7 +1,18 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
-// The strict-read check is absent from a production bundle of the lean `./view`
-// entry, shown with esbuild (method of `signal-stringify-check.prod-bundle.test.ts`).
+// AC1: the callback-prop interception diagnostic is absent from a production bundle, shown rather
+// than assumed. The method matches `define-unregistered-element-check.prod-bundle.node.test.ts`: bundle
+// a tiny entry with a real bundler, once as production and once as development, and compare. The
+// difference is the gate being folded: that test's entry carries the app-side
+// `import.meta.env.DEV` guard, while this diagnostic is switched on from inside `defineView` by a
+// bare `process.env.NODE_ENV` branch, so the define below is the same replacement every bundler
+// (Vite's app build, its dev server, webpack's `optimization.nodeEnv`) performs.
+//
+// The entry imports nothing but `defineView`. If the branch folds, `"sideEffects": false` lets the
+// bundler drop `define-view-callback-collision-check.ts` entirely, taking the warning text and the
+// installer identifier with it. The development build is the positive control: the same two tokens
+// must be present there, or their absence in production would prove nothing.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,13 +21,16 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-const WARN_FRAGMENT = 'was read at the top level of state()';
-const INSTALLER_IDENT = 'openStrictReadWindow';
+// Kept in step with `callbackCollisionMessage`.
+const WARN_FRAGMENT = 'so the callback will never fire';
+const INSTALLER_IDENT = 'installCallbackCollisionCheck';
 
 type EsbuildBuild = (options: Record<string, unknown>) => Promise<{
   outputFiles?: ReadonlyArray<{ text: string }>;
 }>;
 
+// esbuild through Vite (a guaranteed-present dependency under Vitest), as the sibling test does. No
+// direct dependency is added to this package, so the specifier is only known once resolved at runtime.
 async function loadEsbuild(): Promise<EsbuildBuild> {
   const req = createRequire(import.meta.url);
   const esbuildPath = createRequire(req.resolve('vite')).resolve('esbuild');
@@ -47,11 +61,11 @@ const tsResolvePlugin = {
   },
 };
 
-async function bundleView(nodeEnv: 'development' | 'production'): Promise<string> {
+async function bundleDefineView(nodeEnv: 'development' | 'production'): Promise<string> {
   const build = await loadEsbuild();
   const result = await build({
     stdin: {
-      contents: `export * from './view.js';`,
+      contents: `export { defineView } from './define-view.js';`,
       resolveDir: here,
       sourcefile: 'entry.ts',
       loader: 'ts',
@@ -75,28 +89,21 @@ async function bundleView(nodeEnv: 'development' | 'production'): Promise<string
   return output;
 }
 
-describe('production bundle drops the strict-read check', () => {
-  it('NODE_ENV=production: the message, the code, the window and the guard are absent', async () => {
-    const output = await bundleView('production');
+describe('production bundle drops the callback-prop interception diagnostic', () => {
+  it('NODE_ENV=production: the warning text and the installer are absent', async () => {
+    const output = await bundleDefineView('production');
     expect(output).toContain('function defineView');
     expect(output).not.toContain(WARN_FRAGMENT);
     expect(output).not.toContain(INSTALLER_IDENT);
-    expect(output).not.toContain('SB203');
-    expect(output).not.toContain('createStrictReadGuard');
-  });
-
-  it('NODE_ENV=production: the signal read path is the bare subscribe-and-return', async () => {
-    const output = await bundleView('production');
-    // The accessor is returned as built: no wrapper, no strict-read branch on the read path.
-    expect(output).toMatch(/read = \(\(\) => \(subscribe\(producer\), value\)\)/);
-    // `guardAccessor` (the creation-time hook, which also carries the strict-read wrapper) stays an
-    // unassigned `let`: checked once per signal creation, never on a read.
+    // The diagnostic code and the test-only capture() of the channel are absent too.
+    expect(output).not.toContain('SB301');
+    expect(output).not.toContain('function capture(');
   });
 
   it('NODE_ENV=development (positive control): the same tokens are present', async () => {
-    const output = await bundleView('development');
+    const output = await bundleDefineView('development');
     expect(output).toContain(WARN_FRAGMENT);
     expect(output).toContain(INSTALLER_IDENT);
-    expect(output).toContain('SB203');
+    expect(output).toContain('SB301');
   });
 });

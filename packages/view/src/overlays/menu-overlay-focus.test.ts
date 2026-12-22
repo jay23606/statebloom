@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The "… -> Edit -> form modal" flow. An item's click handler opens a modal; the overlay records
 // `document.activeElement` as its focus-restore target at that moment. That must be the menu trigger,
 // not the roving-focused menu item that is hidden the instant the menu closes (browsers refuse focus

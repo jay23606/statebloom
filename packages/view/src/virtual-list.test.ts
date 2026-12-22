@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
@@ -292,6 +291,7 @@ describe('VirtualList — window requests', () => {
   it('emits onWindowChange when selection scrolls past the viewport', () => {
     const windows: Array<[number, number]> = [];
     container = document.createElement('div');
+    container.style.height = '100px';
     document.body.append(container);
     const list = createVirtualList<Row>({
       container,

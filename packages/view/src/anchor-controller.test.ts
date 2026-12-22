@@ -1,5 +1,4 @@
-// @vitest-environment happy-dom
-// AnchorController lifecycle and wiring. happy-dom has no layout engine, so the tests inject a
+// AnchorController lifecycle and wiring. The tests inject a
 // deterministic AnchorEngine: `autoUpdate` synchronously invokes its callback (as a real
 // scroll/resize would) and returns a cleanup spy, and `computePosition` returns fixed coordinates.
 // This covers what the controller owns (start/stop idempotency, style and data-placement

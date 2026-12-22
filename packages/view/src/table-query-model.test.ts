@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Query-model coverage for the headless Table. `table.a11y.test.ts` pins the sort seam; this file
 // exercises the filter/query surface.
 //
@@ -7,7 +6,7 @@
 // filtering verbatim), so there is no `onFilterChange` — a callback here could only ever echo the
 // consumer's own `setFilters` call. The `@ts-expect-error` below pins that absence.
 //
-// jsdom has no layout engine, so every assertion is on DOM/ARIA structure, never pixels.
+// Every assertion is on DOM/ARIA structure, never pixels.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTable, type TableColumn, type TableHandle } from './table.js';
 

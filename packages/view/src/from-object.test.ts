@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for `fromObject`, the per-key-signals helper. Covers AC4:
 //   (a) per-key isolation via a diamond over two keys of the same bag,
 //   (b) unchanged-write dedupe (a same-value `.set()` on one key never notifies that key's

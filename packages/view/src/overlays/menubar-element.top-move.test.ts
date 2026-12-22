@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // ArrowLeft/ArrowRight with a menu open when the neighbouring top-level item cannot open a menu (it is
 // disabled, or it owns no menu): the open menu closes and focus lands on that item.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';

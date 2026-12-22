@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A toast stack that grows downward as more toasts arrive can occlude a focused control at short
 // viewports far past what `--toast-stack-footprint-height` reserves (a three-toast stack measures
 // 230px against a 112px reserve). The toaster caps the stack itself: at most one toast is rendered

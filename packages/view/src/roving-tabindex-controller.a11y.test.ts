@@ -1,7 +1,6 @@
-// @vitest-environment happy-dom
 // a11y coverage for the generic roving-tabindex listbox primitive. House style mirrors
 // virtual-list.a11y.test.ts / CommandPaletteElement.a11y.test.ts: direct ARIA-attribute + focus
-// assertions in happy-dom — "SR test" means asserting the ARIA state a screen reader consumes
+// assertions — "SR test" means asserting the ARIA state a screen reader consumes
 // (role/aria-selected/tabindex), not driving literal assistive-tech software. The chosen pattern is
 // listbox/option (rationale in the header of `roving-tabindex-controller.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';

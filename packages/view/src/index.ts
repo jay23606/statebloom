@@ -211,7 +211,7 @@ export {
 // (exit animation completes before DOM removal) that delegates to it, the shared timing constants,
 // and the keyframe/transition/gesture types consumers need. Those types are StateBloom's own, not
 // re-exports of Motion's, so importing this barrel never type-checks Motion's `.d.ts` files (which
-// fail under `skipLibCheck: false`; `lib-check.test.ts`).
+// fail under `skipLibCheck: false`; `lib-check.node.test.ts`).
 export {
   AnimationController,
   DEFAULT_SPRING_BOUNCE,

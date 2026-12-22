@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // defineView component-owned lifecycle cleanup (`host.addDisposer`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
@@ -14,6 +13,7 @@ import {
   installDefineViewHotReload,
   uninstallDefineViewHotReload,
 } from './define-view-hmr.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
@@ -188,7 +188,9 @@ describe('defineView — component-owned lifecycle cleanup', () => {
       template: () => html`<i>x</i>`,
     });
     const el = document.createElement(tag);
-    expect(() => mountElement(el, { parent: document.body })).toThrow('boom in state()');
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
+      'boom in state()'
+    );
     expect(disposed).toBe(1); // the disposer registered before the throw did not leak
   });
 
@@ -409,7 +411,7 @@ describe('defineView — component-owned lifecycle cleanup', () => {
     const el = document.createElement(tag);
     mountElement(el, { parent: document.body });
 
-    expect(() => el.remove()).toThrow('controller disconnect failed');
+    expect(() => surfaceReactionErrors(() => el.remove())).toThrow('controller disconnect failed');
     await settleTeardown();
     expect(ran).toEqual(['disposer']); // the disposer ran despite the throw
 
@@ -443,7 +445,7 @@ describe('defineView — component-owned lifecycle cleanup', () => {
     const el = document.createElement(tag);
     mountElement(el, { parent: document.body });
 
-    expect(() => el.remove()).toThrow('effect cleanup failed');
+    expect(() => surfaceReactionErrors(() => el.remove())).toThrow('effect cleanup failed');
     await settleTeardown();
     expect(ran).toEqual(['controller', 'disposer']);
 
@@ -471,7 +473,9 @@ describe('defineView — component-owned lifecycle cleanup', () => {
       const el = document.createElement(tag);
       mountElement(el, { parent: document.body });
 
-      expect(() => el.remove()).toThrow('controller disconnect failed');
+      expect(() => surfaceReactionErrors(() => el.remove())).toThrow(
+        'controller disconnect failed'
+      );
 
       // The instance left HMR tracking, so the swap does not refresh a disconnected element.
       const result = applyDefineViewHotUpdate(tag, makeOpts());
@@ -548,7 +552,7 @@ describe('defineView — component-owned lifecycle cleanup', () => {
 
     let caught: unknown;
     try {
-      el.remove();
+      surfaceReactionErrors(() => el.remove());
     } catch (err) {
       caught = err;
     }
@@ -714,7 +718,9 @@ describe('defineView — addDisposer work survives a DOM move', () => {
       template: () => html`<i>x</i>`,
     });
     const el = document.createElement(tag);
-    expect(() => mountElement(el, { parent: document.body })).toThrow('not ready');
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
+      'not ready'
+    );
     el.remove();
     await settleTeardown();
 

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Shows that @statebloom/testing's renderSnapshot() drops lit-html's comment-node part markers,
 // against a real `defineView`/lit-html subtree. The snapshot tests in accordion.a11y.test.ts /
 // toggle-group.a11y.test.ts cannot exercise this: `AccordionElement`/`ToggleGroupElement` are
@@ -40,7 +39,7 @@ describe('renderSnapshot vs. a real lit-html subtree (comment-marker drop)', () 
     document.body.append(el);
 
     // Walk the live DOM directly (not through renderSnapshot) to confirm lit-html actually left part
-    // markers behind under happy-dom — if it didn't, the rest of this file would be proving nothing.
+    // markers behind — if it didn't, the rest of this file would be proving nothing.
     let sawComment = false;
     const walk = (node: Node): void => {
       for (const child of Array.from(node.childNodes)) {

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveTextDirection } from './text-direction.js';
@@ -35,9 +34,8 @@ describe('resolveTextDirection', () => {
   });
 
   it('inherits rtl from an ancestor `dir` attribute the element does not carry itself', () => {
-    // The load-bearing case: `<html dir="rtl">` with nothing on the control. This is also the case
-    // jsdom's computed style does not model (it returns `''` for an inherited `direction`), which is
-    // exactly why the attribute walk exists — see the module header.
+    // The load-bearing case: `<html dir="rtl">` with nothing on the control. A simulated DOM's computed style
+    // returns `''` for an inherited `direction`, which is why the attribute walk exists — see the module header.
     document.documentElement.setAttribute('dir', 'rtl');
     const wrapper = document.createElement('div');
     const element = document.createElement('div');

@@ -1,7 +1,6 @@
-/** @vitest-environment jsdom */
 // While a modal `<dialog>` is open everything outside it is inert, and Chromium and VoiceOver leave it
 // out of the accessibility tree, so a live region under `<body>` goes unannounced. The regions live
-// inside the topmost open modal dialog and return when it closes. jsdom has no inertness and no
+// inside the topmost open modal dialog and return when it closes. A page cannot read inertness or the
 // accessibility tree: being a descendant of the open dialog is the testable proxy.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,6 +10,7 @@ import {
   teardownAnnouncer,
 } from './announcer.js';
 import { OverlayElement } from './overlays/overlay-element.js';
+import { nativeClose } from './native-close.test.support.js';
 
 const politeRegion = (): HTMLElement | null =>
   document.querySelector('[data-sb-live-region="polite"]');
@@ -20,18 +20,6 @@ const assertiveRegion = (): HTMLElement | null =>
 beforeAll(() => {
   if (!customElements.get('sb-overlay')) {
     customElements.define('sb-overlay', OverlayElement);
-  }
-  // jsdom lacks showModal/close; the same polyfill `overlay-element.a11y.test.ts` uses.
-  if (!HTMLDialogElement.prototype.showModal) {
-    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    };
-  }
-  if (!HTMLDialogElement.prototype.close) {
-    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-      this.dispatchEvent(new Event('close'));
-    };
   }
 });
 
@@ -150,11 +138,11 @@ describe('announce() — while a modal dialog is open', () => {
     expect(politeRegion()?.parentNode).toBe(document.body);
   });
 
-  it('returns the regions when the modal closes natively, not through the element', () => {
+  it('returns the regions when the modal closes natively, not through the element', async () => {
     announce('Hello');
     const { dialog } = openModal();
     expect(politeRegion()?.parentNode).toBe(dialog);
-    dialog.close();
+    await nativeClose(dialog);
     expect(politeRegion()?.parentNode).toBe(document.body);
   });
 

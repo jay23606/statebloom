@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // RadioGroupElement lifecycle: the authored `value` seeds the first connect only, so a re-insertion
 // keeps a selection cleared with `value = ''`.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

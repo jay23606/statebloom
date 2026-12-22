@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit-html';
 import { defineElement } from '../define-element.js';

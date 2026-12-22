@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: runs the TypeScript compiler.
 //
 // A consumer project with TypeScript's default `skipLibCheck: false` type-checks imports of every
 // entry point, the root entry included. With it off, the compiler checks every `.d.ts` file an

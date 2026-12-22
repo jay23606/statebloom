@@ -50,7 +50,7 @@ The root barrel does not re-export them.
 `/virtual-list`, `/table`, `/context`, `/announcer` and `/anchor` are the opposite: each re-exports
 one concern of the root barrel under the same names, so a page loading it with no bundler (an import
 map, a CDN) fetches that concern's module graph instead of the whole barrel, whose graph includes
-`motion` and `@floating-ui/dom`. `src/subpath-graph.test.ts` checks which of those two each subpath
+`motion` and `@floating-ui/dom`. `src/subpath-graph.node.test.ts` checks which of those two each subpath
 reaches.
 
 This package has no separate API-inventory doc: `src/index.ts`, the file `exports['.']` points at, is the
@@ -94,7 +94,7 @@ needs no direct dependency on `@statebloom/boundaries`.
 ### TypeScript settings
 
 Every entry point type-checks with TypeScript's default `"skipLibCheck": false`.
-`src/lib-check.test.ts` type-checks a consumer that imports all six with that setting.
+`src/lib-check.node.test.ts` type-checks a consumer that imports all six with that setting.
 
 ## Supported environments
 
@@ -741,7 +741,7 @@ output gzipped at level 9. The check fails when a size is over its budget, and w
 than 10% above its size, so a shrink gets recorded: lower that entry's budget to the value the message
 suggests (the size plus 5%, rounded up to 50 bytes). `pnpm check:create-statebloom-nobuild` loads the built `/view` entry in a real browser and
 fails when its module graph reaches any external package other than `lit-html` (so
-`@floating-ui/dom` and `motion` stay out), and the `src/*.prod-bundle.test.ts` files fail when a dev-only diagnostic reaches a production bundle.
+`@floating-ui/dom` and `motion` stay out), and the `src/*.prod-bundle.node.test.ts` files fail when a dev-only diagnostic reaches a production bundle.
 
 Numbers from a packaging measurement:
 

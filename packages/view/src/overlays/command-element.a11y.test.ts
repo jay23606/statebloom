@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the command primitive, modelled on `combobox.a11y.test.ts` (the closest analogue:
 // a filtered, keyboard-navigated, combobox-semantics overlay), with one difference: the popup is a
 // `role="grid"`, not a `role="listbox"`. See packages/view/DESIGN.md, `overlays/command-element.ts`, for why.

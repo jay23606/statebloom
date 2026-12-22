@@ -1,7 +1,8 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
 // The latency-budget gate's default posture inside a real bundle that has no `process`
-// global, shown rather than assumed. Same method as `signal-stringify-check.prod-bundle.test.ts`:
+// global, shown rather than assumed. Same method as `signal-stringify-check.prod-bundle.node.test.ts`:
 // bundle a tiny entry with esbuild and the exact `process.env.NODE_ENV` define every bundler
 // performs, then evaluate it in a `vm` context with no `process`, as in a browser or worker. A
 // production bundle must default to lenient (an over-budget keypress returns its result instead of

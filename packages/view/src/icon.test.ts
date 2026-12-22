@@ -1,9 +1,8 @@
-// @vitest-environment happy-dom
 // Coverage for the icon-registry mechanism in `@statebloom/view`: registration, successful lookup,
 // sizing/aria wrapper behavior, and the unknown-name contract (fail loud in dev/test, fail soft in
 // production). A consuming application's own icon catalog and the markup for its real
 // icon names are covered by that application's tests.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { svg, type TemplateResult } from 'lit-html';
 import { render } from './render.js';
 import { icon, iconClass, registerIcons, type IconSize } from './icon.js';
@@ -44,7 +43,7 @@ describe('registerIcons + icon — registration and lookup', () => {
   });
 });
 
-// Directional entries. jsdom-class environments model neither `:dir()` nor layout, so this file
+// Directional entries. This file
 // pins the markup contract only; whether the mirror happens under a right-to-left ancestor (and
 // does not inside an LTR island) needs a real browser, and no automated check in this repository
 // measures it.
@@ -197,47 +196,6 @@ describe('icon — unregistered name (fail-loud dev/test, fail-soft prod)', () =
   it('does not throw for an undefined NODE_ENV (defaults to the dev/test fail-loud posture)', () => {
     withNodeEnv(undefined, () => {
       expect(() => icon('AnotherUnregisteredName')).toThrow(/AnotherUnregisteredName/);
-    });
-  });
-
-  it('returns a calm blank svg fallback in production, with the same sizing/aria treatment', () => {
-    withNodeEnv('production', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      let el: SVGSVGElement | undefined;
-      expect(() => {
-        el = mount(icon('YetAnotherUnregisteredName', { size: 'lg' }));
-      }).not.toThrow();
-      expect(el?.tagName.toLowerCase()).toBe('svg');
-      expect(el?.childElementCount).toBe(0); // blank — no path content
-      expect(el?.getAttribute('class')).toBe('size-6 stroke-icon');
-      expect(el?.getAttribute('viewBox')).toBe('0 0 24 24');
-      expect(el?.getAttribute('aria-hidden')).toBe('true');
-      expect(el?.hasAttribute('data-icon-directional')).toBe(false); // nothing to mirror
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('YetAnotherUnregisteredName'));
-      warnSpy.mockRestore();
-    });
-  });
-
-  it('warns once per unregistered name in production, not once per render', () => {
-    withNodeEnv('production', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      mount(icon('WarnOnceUnregisteredName'));
-      mount(icon('WarnOnceUnregisteredName'));
-      mount(icon('WarnOnceUnregisteredName'));
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      mount(icon('WarnOnceOtherName'));
-      expect(warnSpy).toHaveBeenCalledTimes(2);
-      warnSpy.mockRestore();
-    });
-  });
-
-  it('production fallback still honors ariaLabel (role=img, accessible name) when given', () => {
-    withNodeEnv('production', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const el = mount(icon('LabelledUnregisteredName', { ariaLabel: 'Missing' }));
-      expect(el.getAttribute('role')).toBe('img');
-      expect(el.getAttribute('aria-label')).toBe('Missing');
-      warnSpy.mockRestore();
     });
   });
 });

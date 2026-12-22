@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // AnimationController lifecycle and wiring, without running Motion One's real `animate()`. Two seams
 // make the controller testable:
 //   1. An injected `AnimationEngine` (deterministic fake): the controller trusts an injected engine
@@ -45,7 +44,7 @@ function fakeEngine() {
   return { animate, engine, finished, hover, hoverCleanup, press, pressCleanup, stop };
 }
 
-/** Force `prefers-reduced-motion` to a known value (happy-dom has no real media engine). */
+/** Force `prefers-reduced-motion` to a known value (the real setting is the machine's). */
 function stubReducedMotion(matches: boolean): void {
   vi.stubGlobal(
     'matchMedia',
@@ -124,8 +123,7 @@ describe('AnimationController', () => {
   });
 
   it('degrades gracefully with the default engine when WAAPI is absent (no throw, instant finish)', async () => {
-    // No injected engine, so the real Motion One engine is used. happy-dom implements
-    // `Element.animate`, so the test stages its absence by shadowing it on this element. The
+    // No injected engine, so the real Motion One engine is used. The test stages its absence by shadowing it on this element. The
     // controller must short-circuit rather than call into WAAPI-based Motion One.
     const controller = new AnimationController(null);
     Object.defineProperty(el, 'animate', { value: undefined, configurable: true });

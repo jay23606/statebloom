@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for ComboboxElement, with plain DOM assertions: ARIA combobox wiring, type-to-filter,
 // aria-activedescendant / data-highlighted roving, selection, no-match row, Escape/outside close,
 // scroll-into-view, and blur reconciliation.

@@ -10,7 +10,7 @@
 //   - the doc anchors on the diagnostics page, which this list is the source of.
 //
 // Public contract, like the anchors: a code is never renumbered, reused or removed, and an anchor is
-// never renamed, so a message copied from a log keeps resolving. `diagnostic-registry.test.ts` pins
+// never renamed, so a message copied from a log keeps resolving. `diagnostic-registry.node.test.ts` pins
 // the frozen list. Add new diagnostics at the end of their area.
 //
 // Areas: SB1xx elements and registration, SB2xx reactivity and templates, SB3xx component
@@ -19,7 +19,7 @@
 // Each diagnostic is its own `const` of plain literals (hence the spelled-out `url`; a template literal
 // is not provably pure to a bundler) so a production bundle drops every entry whose emitter sits in a
 // development-only branch; only an entry reached from production code stays.
-// `diagnostic-registry.test.ts` checks `url` against `DIAGNOSTICS_PAGE_URL` and `anchor`.
+// `diagnostic-registry.node.test.ts` checks `url` against `DIAGNOSTICS_PAGE_URL` and `anchor`.
 
 /** Where a diagnostic's section lives. */
 export const DIAGNOSTICS_PAGE_URL = 'https://docs.statebloom.dev/diagnostics/';

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_TAG_PREFIX, configureTagPrefix } from './define-element.js';
 import {
@@ -21,7 +20,7 @@ function manualDefer(): { defer: (cb: () => void) => void; flush: () => void } {
   };
 }
 
-// Let a microtask (whenDefined().then) and happy-dom's async MutationObserver callback run.
+// Let a microtask (whenDefined().then) and the async MutationObserver callback run.
 function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -173,16 +172,5 @@ describe('installUnregisteredElementCheck', () => {
 
     flush();
     expect(warns).toEqual([`[SB101] ${unregisteredElementMessage('sb-late')}`]);
-  });
-
-  it('no-ops (does not throw) in a non-DOM host', () => {
-    const savedDocument = globalThis.document;
-    // Simulate SSR: remove `document` entirely for the duration of the call.
-    delete (globalThis as { document?: unknown }).document;
-    try {
-      expect(() => installUnregisteredElementCheck({ warn })()).not.toThrow();
-    } finally {
-      (globalThis as { document?: unknown }).document = savedDocument;
-    }
   });
 });

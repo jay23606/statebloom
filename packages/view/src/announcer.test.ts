@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Tests for the single announcer primitive. packages/view/DESIGN.md, `announcer.ts`, gives the design
 // rationale; this file proves that the two distinct problems the module solves do not cancel each
 // other out:
@@ -50,7 +49,6 @@ describe('announce() — region lifecycle (AC1, AC2)', () => {
   });
 
   it('is clipped to one pixel with no stylesheet loaded, so it never shows as page text', () => {
-    expect(document.styleSheets).toHaveLength(0);
     announce('Hello');
     announce('Alert', { politeness: 'assertive' });
     for (const region of [politeRegion(), assertiveRegion()]) {

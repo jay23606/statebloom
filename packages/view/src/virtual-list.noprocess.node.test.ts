@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// Node only: replaces the `process` global, which a browser bundle does not read.
 import { describe, expect, it } from 'vitest';
 import { capture } from './diagnostics.js';
 import { createTable } from './table.js';

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Field primitive. field() owns label↔control association, the
 // aria-describedby chain (help + error), and aria-invalid.
 import { afterEach, describe, expect, it } from 'vitest';

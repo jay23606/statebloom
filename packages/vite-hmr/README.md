@@ -102,7 +102,7 @@ asserts zero matches.
 The runtime half does not depend on this plugin. `@statebloom/view` reaches its swap steps and the
 mutable-registration escape hatch (the writer that repoints a definition) only through a binding
 assigned in a bare `process.env.NODE_ENV !== 'production'` branch, so any production build drops
-them whether or not the plugin ran. `define-view-hmr.prod-bundle.test.ts` in that package asserts
+them whether or not the plugin ran. `define-view-hmr.prod-bundle.node.test.ts` in that package asserts
 this for esbuild and Vite production builds.
 
 ## What this package does not own

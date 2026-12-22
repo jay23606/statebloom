@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Each shipped compound family with its parts' tags defined before its Root's: the parts
 // upgrade and request their Root's context while the Root is still an undefined element in the
 // document, and must join the Root once its tag is defined. One constructor can back only one tag,

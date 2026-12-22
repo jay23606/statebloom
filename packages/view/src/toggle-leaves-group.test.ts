@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A toggle moved out of its group must stop driving that group and work standalone.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { defineToggleGroup, ToggleGroupElement } from './toggle-group.js';

@@ -7,7 +7,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 //
 // The SB201 exchange is the one the home page prints: read at build time from the captured
 // fixtures through site/scripts/lib/intro.mjs, so it cannot drift from what the library emits
-// (packages/view/src/sb201-exchange.test.ts fails when the emitted text changes).
+// (packages/view/src/sb201-exchange.node.test.ts fails when the emitted text changes).
 // @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
 // project (see astro/client env types); the string it returns is exactly the file's text content.
 import counterSource from '../../../examples/devtools-demo/src/hello-counter.ts?raw';
@@ -30,7 +30,7 @@ const TEMPLATE_AGENTS = publicSourceUrl('packages/create-statebloom/template/AGE
 const TEMPLATE_TSCONFIG = publicSourceUrl('packages/create-statebloom/template/tsconfig.json');
 const LINT_PRESET = publicSourceUrl('packages/statebloom-lint-preset/README.md');
 const VERIFY = publicSourceUrl('packages/testing/src/verify/cli.ts');
-const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.test.ts');
+const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.node.test.ts');
 const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
   suffix: '#using-statebloom-with-a-coding-agent',
 });
@@ -173,7 +173,7 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
 
   <p>
     This exchange, steps 3 and 4 for one mistake, is captured from a real run by
-    <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
+    <a href={EXCHANGE_TEST}><code>sb201-exchange.node.test.ts</code></a>. The counter's template line with
     the signal read but not called:
   </p>
   <CodeBlock lang="html" code={exchange.wrong} />

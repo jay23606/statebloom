@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // The grid's `grid-keypress-to-paint` gate is the library's own: its time includes the adopter's
 // `onActivate`, so it must not throw whatever the budget mode, including the strict mode of a
 // development page, a `PERF_STRICT=1` test run or an unbundled import-map page. It reports the

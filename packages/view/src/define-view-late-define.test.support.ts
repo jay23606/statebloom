@@ -1,5 +1,4 @@
-// Test-only scenario shared by `define-view-late-define.test.ts` (happy-dom) and
-// `define-view-late-define.browser.test.ts` (real engines): one `defineView` element created,
+// Test-only scenario of `define-view-late-define.test.ts`: one `defineView` element created,
 // defined and connected in a given order, recording every lifecycle callback the platform fires and
 // every step of the runtime's connect path, then one signal change and what it rendered. The
 // `.test.` in the name keeps the compiled file out of the published package (`files`:

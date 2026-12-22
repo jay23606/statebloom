@@ -1,11 +1,12 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
-// The signal-stringify diagnostic is absent from a production bundle, shown rather than
-// assumed. Same method `define-view-callback-collision-check.prod-bundle.test.ts` uses: bundle a
-// tiny entry with a real bundler, once as production and once as development, and compare. The
+// The signal-graph registry (`signal-graph-inspect.ts`, the data behind the devtools signals panel)
+// is absent from a production bundle, shown rather than assumed. Same method
+// `define-view-callback-collision-check.prod-bundle.node.test.ts` uses: bundle a tiny entry with a real bundler, once as production and once as development, and compare. The
 // entry imports only `signal`; the gate in `signals.ts` is a bare `process.env.NODE_ENV` branch, so
 // the define below is the exact replacement every bundler performs. If the branch folds,
-// `"sideEffects": false` drops `signal-stringify-check.ts` with its message and installer. The
+// `"sideEffects": false` drops `signal-graph-inspect.ts` with its label text and constructor. The
 // development build is the positive control: the same two tokens must be present there.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
@@ -15,9 +16,9 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-// Kept in step with `signalStringifiedMessage`.
-const WARN_FRAGMENT = 'was converted to a string';
-const INSTALLER_IDENT = 'createStringifyGuard';
+// Kept in step with the unnamed-node label in `signal-graph-inspect.ts`.
+const LABEL_FRAGMENT = '(unnamed ';
+const REGISTRY_IDENT = 'createNodeRegistry';
 
 type EsbuildBuild = (options: Record<string, unknown>) => Promise<{
   outputFiles?: ReadonlyArray<{ text: string }>;
@@ -81,17 +82,17 @@ async function bundleSignal(nodeEnv: 'development' | 'production'): Promise<stri
   return output;
 }
 
-describe('production bundle drops the signal-stringify diagnostic', () => {
-  it('NODE_ENV=production: the message text and the installer are absent', async () => {
+describe('production bundle drops the signal-graph registry', () => {
+  it('NODE_ENV=production: the label text and the registry constructor are absent', async () => {
     const output = await bundleSignal('production');
     expect(output).toContain('function signal');
-    expect(output).not.toContain(WARN_FRAGMENT);
-    expect(output).not.toContain(INSTALLER_IDENT);
+    expect(output).not.toContain(LABEL_FRAGMENT);
+    expect(output).not.toContain(REGISTRY_IDENT);
   });
 
   it('NODE_ENV=development (positive control): the same tokens are present', async () => {
     const output = await bundleSignal('development');
-    expect(output).toContain(WARN_FRAGMENT);
-    expect(output).toContain(INSTALLER_IDENT);
+    expect(output).toContain(LABEL_FRAGMENT);
+    expect(output).toContain(REGISTRY_IDENT);
   });
 });

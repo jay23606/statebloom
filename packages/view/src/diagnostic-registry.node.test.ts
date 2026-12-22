@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: reads the source files through `node:fs`.
 //
 // Contract test for the diagnostic registry: codes and anchors are public, so they are unique and
 // frozen, and every dev check that reports through `emitDiagnostic` takes its code from the registry.

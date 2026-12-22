@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import { describe, expect, it } from 'vitest';
 import { CompoundHostElement } from './compound-host-element.js';
 import type { ReactiveController } from './reactive-controller.js';

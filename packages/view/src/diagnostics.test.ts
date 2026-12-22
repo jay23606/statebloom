@@ -1,4 +1,3 @@
-// @vitest-environment node
 // The internal diagnostics channel.
 import { describe, expect, it, vi } from 'vitest';
 import { capture, emitDiagnostic } from './diagnostics.js';

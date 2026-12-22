@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Checkbox/radio menu items and type-ahead, across the three menu elements that share `menu-level.ts`.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ContextMenuElement } from './context-menu-element.js';

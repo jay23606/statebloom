@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Verifies the grid keydown handler is wired to the "Keypress / typing feedback" latency
 // budget (performance_budget.md, ideal ≤16ms) via `measureBudget`. This mocks the internal
 // `./latency-budget` module so the assertion is a deterministic call-args check, independent of real

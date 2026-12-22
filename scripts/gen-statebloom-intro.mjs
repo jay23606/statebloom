@@ -8,7 +8,7 @@
 //   - in README.md only, which follows the home page's order: `counter-sample` (the counter from
 //     examples/devtools-demo/src/hello-counter.ts), the SB201 exchange (`sb201-wrong`,
 //     `sb201-thrown`, `sb201-help`, `sb201-corrected`, from the fixtures
-//     packages/view/src/sb201-exchange.test.ts captures) and `view-entry-budget` (the `./view` entry
+//     packages/view/src/sb201-exchange.node.test.ts captures) and `view-entry-budget` (the `./view` entry
 //     of packages/view/size-budget.json).
 // It also stamps the copyright notice (`COPYRIGHT_MARKDOWN`, site/scripts/lib/copyright.mjs) into the
 // `copyright` region at the end of site/public/llms.txt.

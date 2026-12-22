@@ -37,6 +37,8 @@ coverage
 .nyc_output
 playwright-report/
 test-results/
+# Vitest Browser Mode failure screenshots
+.vitest/
 
 # Logs
 *.log

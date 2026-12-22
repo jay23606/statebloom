@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // pointerdown filters by button and bounds the row rank against a real click target, so a
 // right-click, a click in empty space below the last row, or a click on the container itself (the
 // same target a scrollbar hit lands on) neither collapses the current multi-selection nor activates
@@ -27,6 +26,7 @@ let currentList: VirtualList<Row> | undefined;
 
 function mount(opts: Partial<Parameters<typeof createVirtualList<Row>>[0]> = {}) {
   container = document.createElement('div');
+  container.style.height = '100px';
   document.body.append(container);
   currentList = createVirtualList<Row>({
     container,

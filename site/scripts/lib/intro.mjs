@@ -13,7 +13,7 @@
 //   - the counter: the `defineView` docgen-example block of examples/devtools-demo/src/hello-counter.ts
 //     (hello-counter.test.ts exercises it), extracted by ./doc-examples.mjs;
 //   - the exchange: that counter's template line with the call removed, what it throws and what
-//     `statebloom-help SB201` prints (both captured by packages/view/src/sb201-exchange.test.ts into
+//     `statebloom-help SB201` prints (both captured by packages/view/src/sb201-exchange.node.test.ts into
 //     packages/view/src/__fixtures__/), and the counter's own line as the correction.
 import { exampleFromText } from './doc-examples.mjs';
 

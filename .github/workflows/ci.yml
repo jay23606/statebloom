@@ -136,7 +136,9 @@ jobs:
     # `pnpm test`: builds every package, then runs each package's own test script. Those include the
     # `*.browser.test.ts` files, which drive Chromium, Firefox and WebKit through Playwright (a
     # fixture page on a loopback origin), so the engines are installed first, as in the
-    # browser-checks job. A hosted runner is a loaded machine, so the test deadlines are
+    # browser-checks job. `@statebloom/view`'s `*.test.ts` files run in Vitest Browser Mode, here in
+    # the engines STATEBLOOM_ENGINES names; its WebKit run is in macos-webkit-keyboard-off, since
+    # only the macOS port is Safari's engine. A hosted runner is a loaded machine, so the test deadlines are
     # stretched with STATEBLOOM_TIMEOUT_SCALE (vitest.config.ts: an integer 1-8, deadlines only,
     # never a timing assertion). No test reads CI, GITHUB_ACTIONS or the platform, and the browser
     # tests launch headless by default, so nothing else differs from a local run.
@@ -144,6 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      STATEBLOOM_ENGINES: chromium,firefox
       STATEBLOOM_TIMEOUT_SCALE: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -385,8 +388,9 @@ jobs:
     #     `"when": "macos-default-tab"` entries in scripts/gallery-check-exceptions.json (the list
     #     has none at present), and this run, which covers every section, judges whether they went stale.
     #   - check:docs-search: the mouse-click cases are the ones only this run can fail.
+    #   - `@statebloom/view`'s component tests in Vitest Browser Mode, in WebKit.
     # Each check runs even when the one before it failed, so one run reports both.
-    name: Gallery and docs search in macOS WebKit, keyboard navigation off
+    name: Gallery, docs search and view tests in macOS WebKit, keyboard navigation off
     needs: docs-site
     runs-on: macos-latest
     timeout-minutes: 30
@@ -402,7 +406,7 @@ jobs:
         with:
           name: docs-site-and-gallery
           path: .
-      - run: pnpm --filter @statebloom/testing... run build
+      - run: pnpm --filter @statebloom/view... run build
       - run: pnpm exec playwright install chromium firefox webkit
       - name: check:gallery in WebKit, light theme, keyboard navigation off (the macOS default)
         run: |
@@ -410,6 +414,12 @@ jobs:
           pnpm run check:gallery --skip-build --browser webkit --theme light
       - if: ${{ !cancelled() }}
         run: pnpm run check:docs-search
+      - name: view component tests in WebKit
+        if: ${{ !cancelled() }}
+        env:
+          STATEBLOOM_ENGINES: webkit
+          STATEBLOOM_TIMEOUT_SCALE: '2'
+        run: pnpm --filter @statebloom/view exec vitest run --project 'browser*'
 
   smoke-minimum-node:
     # The `engines.node` floor in every manifest is `^22.18 || ^24 || >=26`: Vite 8 and Vitest 5 refuse

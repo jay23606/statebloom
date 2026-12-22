@@ -1,6 +1,5 @@
-// @vitest-environment happy-dom
 // State-preserving, custom-element-aware HMR for `defineView`. Real Vite HMR cannot run in
-// vitest/jsdom, so every scenario drives the dev-only apply seam (`applyDefineViewHotUpdate`)
+// a test, so every scenario drives the dev-only apply seam (`applyDefineViewHotUpdate`)
 // and/or a second `defineView` call with the hook installed, which is what a re-executed module
 // does through the runtime hook. AC6's five scenarios (repeated updates, multiple instances,
 // controller teardown/rebind, runtime-failure recovery, explicit fallback) each have a named test
@@ -24,6 +23,7 @@ import {
 } from './define-view-instrumentation.js';
 import { getRenderStats, resetRenderStats } from './render-profiler.js';
 import type { ReactiveController, ReactiveControllerHost } from './reactive-controller.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 let tagSeq = 0;
 const freshTag = (): `${string}-${string}` => `sb-hmr-view-${tagSeq++}`;
@@ -1192,7 +1192,9 @@ describe('defineView HMR — instances detached during a swap', () => {
       })
     ).toMatchObject({ kind: 'swapped', instances: 0 });
 
-    expect(() => document.body.append(el)).toThrow('boom in gen-2 state()');
+    expect(() => surfaceReactionErrors(() => document.body.append(el))).toThrow(
+      'boom in gen-2 state()'
+    );
     el.remove();
     failing = false;
     document.body.append(el);

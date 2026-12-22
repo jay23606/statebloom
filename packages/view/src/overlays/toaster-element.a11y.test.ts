@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Behavior + a11y coverage for ToasterElement, with plain DOM assertions: aria-live roles,
 // pause-on-hover, the one-shot action slot, configurable duration, dismiss button. The dismiss
 // button's aria-label resolves through the package's English `OverlayMessages` default ('Dismiss').
@@ -6,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { OverlayElement } from './overlay-element.js';
 import { ToasterElement } from './toaster-element.js';
 import { toast } from './toast.js';
+import { nativeClose } from '../native-close.test.support.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-toaster')) {
@@ -238,24 +238,12 @@ describe('ToasterElement — keyboard focus pauses auto-dismiss', () => {
 
 // While a modal `<dialog>` is open everything outside it is inert, and Chromium and VoiceOver leave it
 // out of the accessibility tree, so the stack lives inside the topmost open modal dialog until it
-// closes. jsdom has no inertness and no accessibility tree: being a descendant of the open dialog is
+// closes. A page cannot read inertness or the accessibility tree: being a descendant of the open dialog is
 // the testable proxy.
 describe('ToasterElement — inside an open modal dialog', () => {
   beforeAll(() => {
     if (!customElements.get('sb-overlay')) {
       customElements.define('sb-overlay', OverlayElement);
-    }
-    // jsdom lacks showModal/close; the same polyfill `overlay-element.a11y.test.ts` uses.
-    if (!HTMLDialogElement.prototype.showModal) {
-      HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-        this.setAttribute('open', '');
-      };
-    }
-    if (!HTMLDialogElement.prototype.close) {
-      HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-        this.removeAttribute('open');
-        this.dispatchEvent(new Event('close'));
-      };
     }
   });
 
@@ -377,11 +365,11 @@ describe('ToasterElement — inside an open modal dialog', () => {
     expect(el.parentNode).toBe(document.body);
   });
 
-  it('returns home when the modal closes natively, not through the element', () => {
+  it('returns home when the modal closes natively, not through the element', async () => {
     const el = mount();
     const { dialog } = openModal();
     expect(el.parentNode).toBe(dialog);
-    dialog.close(); // what a `<form method="dialog">` or outside script does
+    await nativeClose(dialog); // what a `<form method="dialog">` or outside script does
     expect(el.parentNode).toBe(document.body);
   });
 
@@ -402,7 +390,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
     // The exit animation runs with the dialog still open, so the stack stays in it.
     expect(el.parentNode).toBe(dialog);
 
-    dialog.close(); // a native close lands while the hook is pending; the surface is hidden now
+    await nativeClose(dialog); // a native close lands while the hook is pending; the surface is hidden now
     expect(el.parentNode).toBe(document.body);
     exit.resolve();
     await exit.promise;
@@ -509,8 +497,8 @@ describe('ToasterElement — inside an open modal dialog', () => {
     vi.advanceTimersByTime(60_000);
     expect(statusOf(el)).not.toBeNull();
 
-    // The move drops focus from the toast without a `focusout` (jsdom fires none; neither does every
-    // browser), so the toast must not stay paused forever.
+    // The move drops focus from the toast without a `focusout` (not every browser fires
+    // one), so the toast must not stay paused forever.
     closeModal(overlay);
     vi.advanceTimersByTime(4999);
     expect(statusOf(el)).not.toBeNull();
@@ -518,32 +506,52 @@ describe('ToasterElement — inside an open modal dialog', () => {
     expect(statusOf(el)).toBeNull();
   });
 
-  // Positioning. jsdom has no layout and no Popover API, so these pin the DOM contract only; that the
+  /** Runs `body` with `showPopover`/`hidePopover` replaced; `undefined` is an engine without them. */
+  function withPopoverMethods(
+    showPopover: ((this: HTMLElement) => void) | undefined,
+    hidePopover: ((this: HTMLElement) => void) | undefined,
+    body: () => void
+  ): void {
+    const natives = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
+    Object.defineProperties(HTMLElement.prototype, {
+      hidePopover: { configurable: true, value: hidePopover },
+      showPopover: { configurable: true, value: showPopover },
+    });
+    try {
+      body();
+    } finally {
+      Object.defineProperties(HTMLElement.prototype, {
+        hidePopover: natives.hidePopover!,
+        showPopover: natives.showPopover!,
+      });
+    }
+  }
+
+  // Positioning. These pin the DOM contract only, with the Popover methods replaced; that the
   // stack is laid out against the viewport (not the dialog's transform/overflow box) can only be seen
   // in a real browser. See packages/view/DESIGN.md, `overlays/toaster-element.ts`.
   describe('positioning', () => {
     it('without the Popover API the stack relocates as a fixed element inside the dialog', () => {
-      expect('showPopover' in HTMLElement.prototype).toBe(false);
-      const el = mount();
-      const { dialog } = openModal();
-      expect(dialog.contains(stackOf(el))).toBe(true);
-      expect(stackOf(el).classList.contains('fixed')).toBe(true);
-      expect(stackOf(el).hasAttribute('popover')).toBe(false);
-      expect(stackOf(el).hasAttribute('style')).toBe(false);
+      withPopoverMethods(undefined, undefined, () => {
+        const el = mount();
+        const { dialog } = openModal();
+        expect(dialog.contains(stackOf(el))).toBe(true);
+        expect(stackOf(el).classList.contains('fixed')).toBe(true);
+        expect(stackOf(el).hasAttribute('popover')).toBe(false);
+        expect(stackOf(el).hasAttribute('style')).toBe(false);
+      });
     });
 
     it('with the Popover API the hosted stack is a manual top-layer popover, dropped again at home', () => {
       const shown: Element[] = [];
       const hidden: Element[] = [];
-      Object.assign(HTMLElement.prototype, {
-        hidePopover(this: HTMLElement) {
-          hidden.push(this);
-        },
-        showPopover(this: HTMLElement) {
-          shown.push(this);
-        },
-      });
-      try {
+      const hide = function (this: HTMLElement): void {
+        hidden.push(this);
+      };
+      const show = function (this: HTMLElement): void {
+        shown.push(this);
+      };
+      withPopoverMethods(show, hide, () => {
         const el = mount();
         const stack = stackOf(el);
         const outer = openModal('Outer');
@@ -570,7 +578,8 @@ describe('ToasterElement — inside an open modal dialog', () => {
         expect(el.parentNode).toBe(document.body);
         expect(hidden).toEqual([stack]);
         expect(stack.hasAttribute('popover')).toBe(false);
-        expect(stack.hasAttribute('style')).toBe(false);
+        // No declaration left; an engine may keep an empty `style` attribute behind.
+        expect(stack.style.cssText).toBe('');
 
         // Removed by the app while hosted and added back later: not left as an unopened popover,
         // which the UA hides.
@@ -580,10 +589,7 @@ describe('ToasterElement — inside an open modal dialog', () => {
         closeModal(again.overlay);
         document.body.append(el);
         expect(stack.hasAttribute('popover')).toBe(false);
-      } finally {
-        Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
-        Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
-      }
+      });
     });
   });
 });

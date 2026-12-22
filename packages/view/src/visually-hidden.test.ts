@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for the shared `visuallyHiddenClass` primitive, which returns the `sr-only` utility
 // class for visually hidden text. The `focusable` mode serves the skip-to-content link
 // (`skip-link.ts`), which is hidden until it receives focus.

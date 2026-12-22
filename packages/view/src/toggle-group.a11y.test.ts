@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y + behavior coverage for the compound Toggle/ToggleGroup. Modeled on
 // `radio-group.a11y.test.ts` (plain DOM assertions, no @testing-library), extended to cover the
 // Toggle part's dual nature (standalone self-management vs. grouped context-driven state) and the

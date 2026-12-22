@@ -1,18 +1,7 @@
-/** @vitest-environment jsdom */
 // Unit coverage for the unforgeable UI-state writer.
 //
-// What jsdom can and cannot prove here (jsdom 29.0.1): `ElementInternals.states` is absent
-// (`'states' in internals` is false, the property reads `undefined`), and
-// `el.matches(':state(x)')` returns `false` rather than throwing. So jsdom can prove neither that
-// `states.add()` was called nor that `:state()` matches, and an assertion on either would silently
-// false-pass.
-//
-// The coverage is therefore split:
-//   - Here (jsdom): the writer's own record (`has()`), plus the property that this record is not
-//     reachable from outside the element (the forgery test). Both are environment-independent.
-// - In a real browser: that `internals.states` drives `:state()` matching, asserted through
-//     `matches()` inside the page. That is the only place the CSS half can be checked, and no
-//     automated check in this repository does so.
+// Covers both halves: the writer's own record (`has()`), which nothing outside the element can
+// reach (the forgery test), and `internals.states` driving `:state()` matching.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CustomStates } from './custom-states.js';
 
@@ -63,13 +52,18 @@ describe('CustomStates', () => {
     expect(el.states.has('checked')).toBe(false);
   });
 
-  it('does not throw where the environment has ElementInternals but no `states` (jsdom 29)', () => {
-    // The guard under test, and the reason this file cannot assert the write itself. If jsdom gains
-    // `CSSStateSet`, this assertion flips and the e2e half can move down to unit level.
+  it('writes the state where `:state()` can match it', () => {
     const el = mount();
-    expect('states' in el.internals).toBe(false);
-    expect(() => el.states.set('open', true)).not.toThrow();
-    expect(el.states.has('open')).toBe(true);
+    el.states.set('open', true);
+    expect(el.matches(':state(open)')).toBe(true);
+    el.states.set('open', false);
+    expect(el.matches(':state(open)')).toBe(false);
+  });
+
+  it('does not throw where ElementInternals has no `states` (jsdom 29)', () => {
+    const states = new CustomStates(() => ({}) as ElementInternals);
+    expect(() => states.set('open', true)).not.toThrow();
+    expect(states.has('open')).toBe(true);
   });
 
   it('tolerates an environment with no ElementInternals at all (happy-dom)', () => {

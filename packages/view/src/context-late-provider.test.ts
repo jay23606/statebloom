@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A `context-request` made before any provider can answer it. The canonical case is a
 // compound part whose tag is defined before its Root's: the part upgrades and requests while the
 // Root is still an undefined element, so nothing answers, and the part must join the Root once the
@@ -6,10 +5,8 @@
 // connect relative to its Root, nearest-provider-wins when providers arrive late, cleanup of a
 // request that is never answered, shadow-root crossing, the cost to a document with nothing
 // pending, and the `context-provider` announcement `@lit/context`'s `ContextRoot` replays on.
-// jsdom, not happy-dom: these cases depend on upgrade and connect order, and happy-dom upgrades
-// nested instances of a tag inner-first and connects an inserted subtree's children before its
-// root, where browsers (and jsdom) follow tree order. The real-browser check of the canonical case
-// is `scripts/native-upgrade-conformance/`.
+// These cases depend on upgrade and connect order; `scripts/native-upgrade-conformance/` checks the
+// canonical case against parser-created markup.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CompoundHostElement } from './compound-host-element.js';
 import {

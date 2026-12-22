@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: bundles the entry points with esbuild.
 //
 // Which heavy third-party packages each `exports` subpath loads. A no-build page (an import map, a
 // CDN) fetches exactly the static import graph of the entry it imports, with no tree-shaking, so an

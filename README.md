@@ -41,7 +41,7 @@ export const HelloCounter = defineView({
 StateBloom is built for code that coding agents write and people review. A mistake it can detect
 raises a coded diagnostic that names the fix, so an agent can repair the code without asking a person.
 This exchange is captured from a real run by
-[`packages/view/src/sb201-exchange.test.ts`](packages/view/src/sb201-exchange.test.ts). The counter's
+[`packages/view/src/sb201-exchange.node.test.ts`](packages/view/src/sb201-exchange.node.test.ts). The counter's
 template line with the signal read but not called:
 
 <!-- generated:sb201-wrong -->

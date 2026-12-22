@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the form-level error summary primitive, in field.a11y.test.ts's
 // render-into-container style. Covers: role="alert" + tabindex="-1" (the focus target + live-region
 // announce mechanism), each entry rendering as a focus-to-field `<a href="#id">` link, the

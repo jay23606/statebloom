@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // The HMR gate must not report `swapped` after an edit to a prop's default or attribute name: the
 // per-definition prop maps are resolved once from the original options.
 import { afterEach, describe, expect, it } from 'vitest';

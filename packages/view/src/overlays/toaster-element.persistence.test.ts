@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Fake-timer + accessibility coverage for persistent/critical toasts: dismissal, programmatic
 // retraction on condition resolution, and the `announce()`-routed live-region behavior that avoids
 // double-announcing a durable surface + supplemental toast pair. Kept separate from

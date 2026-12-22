@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // defineView declarative light-DOM content projection.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
@@ -43,19 +42,16 @@ describe('defineView — declarative content projection', () => {
     // The "parser-created children" case (AC3): an unknown element (tag not yet defined, which is
     // what the HTML parser produces for a custom tag before its class registers, and what
     // `document.createElement(tag)` produces here) can already have children when `defineView`
-    // registers the tag and the platform upgrades it in place. In a real browser the whole-fragment
-    // `innerHTML` parse completes, children included, before any queued `connectedCallback`
-    // reaction runs; happy-dom's `innerHTML` path fires `connectedCallback` with zero children
-    // inserted, so it cannot exercise this case. The upgrade-after-connect path below (register
-    // while an already-connected, still-undefined element has children) is reproduced faithfully by
-    // happy-dom and is the same "pre-upgrade content" scenario AC3 names.
+    // registers the tag and the platform upgrades it in place. The upgrade-after-connect
+    // path below (register while an already-connected, still-undefined element has children) is the
+    // "pre-upgrade content" scenario AC3 names.
     //
     // The whole-fragment-`innerHTML`-parse-then-connect case is covered by
     // `scripts/check-native-upgrade-conformance.mjs`, whose fixture is real parser-produced markup in
     // a real `<body>`, not `document.createElement` + programmatic `.append`. That suite is the proof
     // for native parser/upgrade timing; this test (and the reconnect/HMR/focus tests below it) are
     // the fast proof for the DOM-graph mechanics (capture identity, one-time-snapshot semantics,
-    // reconnect behaviour), which happy-dom implements faithfully.
+    // reconnect behaviour).
     const tag = freshTag();
     const el = document.createElement(tag); // unknown element: tag isn't registered yet
     const child = document.createElement('span');
@@ -144,7 +140,7 @@ describe('defineView — declarative content projection', () => {
   it('preserves an interactive descendant as the SAME node — listener, aria-label, and focusability all survive relocation (AC6)', () => {
     // Scope: this focuses the projected node after capture/relocation completes, proving it stayed
     // the same focusable element. It does not cover the node holding focus during the capture move
-    // itself: happy-dom has no real focus-management model to blur against.
+    // itself.
     // `scripts/check-native-upgrade-conformance.mjs` covers that case in a real browser, which blurs
     // a captured element the instant the fragment move disconnects it; `connectedCallback` therefore
     // saves and restores focus around the capture (see the capture block in define-view-element.ts).
@@ -278,8 +274,8 @@ describe('defineView — declarative content projection', () => {
 
   // A definition registered before the parser reaches the element (a classic/async script in
   // <head>, a cached bundle): the parser fires `connectedCallback` at the start tag, before any child
-  // exists, and appends the children afterwards. happy-dom's parser does not interleave upgrades with
-  // parsing, so this simulates that order: `readyState === 'loading'`, the element connected as the
+  // exists, and appends the children afterwards. A test cannot pause the parser, so this
+  // simulates that order: `readyState === 'loading'`, the element connected as the
   // last node in the document, its children appended after connect, then a following node (the
   // parser moving past the end tag).
   describe('an element connected while the parser is still building it', () => {
@@ -315,7 +311,7 @@ describe('defineView — declarative content projection', () => {
       await Promise.resolve(); // MutationObserver delivery
 
       const section = el.querySelector('section.card');
-      // (simulated parser order; happy-dom cannot reproduce the real interleaving)
+      // (simulated parser order)
       expect(section?.contains(paragraph)).toBe(true);
       expect(section?.contains(input)).toBe(true);
       expect(el.querySelectorAll('section').length).toBe(1);

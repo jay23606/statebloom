@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// Node only: runs the `statebloom-help` command-line tool.
 // The SB201 exchange the docs print: what the counter from examples/devtools-demo throws when its
 // template interpolates `${count}` instead of calling `${count()}`, and what `statebloom-help SB201`
 // prints for that code. The docs home page (site/src/pages/index.astro) reads both outputs from the

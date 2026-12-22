@@ -1,3 +1,4 @@
+// Node only: needs a host with no `document`, like a server.
 // SSR / non-DOM safety for the announcer primitive. This file has no `@vitest-environment` pragma
 // on purpose: it runs in the repo's default `environment: 'node'` (see root `vitest.config.ts`),
 // which has no `document`/`window` globals, like a real SSR host. The guard has the same shape as

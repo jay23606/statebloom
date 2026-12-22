@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for OverlayElement, with plain DOM + native events (`@testing-library/dom` is not a
 // dependency of this package): labelled modal dialog, focus trap/restore, Escape/backdrop dismissal
 // gated by `dismissable`. The close-button aria-label resolves through the package's English
@@ -6,23 +5,12 @@
 // consuming application to check.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OverlayElement, type OverlayConfiguration } from './overlay-element.js';
+import { nativeClose } from '../native-close.test.support.js';
 
-// jsdom lacks showModal/close, so polyfill them. Also guard registration under the `sb-overlay` tag
-// used throughout these tests.
+// Guard registration under the `sb-overlay` tag used throughout these tests.
 beforeAll(() => {
   if (!customElements.get('sb-overlay')) {
     customElements.define('sb-overlay', OverlayElement);
-  }
-  if (!HTMLDialogElement.prototype.showModal) {
-    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    };
-  }
-  if (!HTMLDialogElement.prototype.close) {
-    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-      this.dispatchEvent(new Event('close'));
-    };
   }
 });
 
@@ -101,8 +89,8 @@ describe('OverlayElement a11y', () => {
   });
 
   it('closes when the dialog backdrop is clicked', () => {
-    // A bare `.click()` dispatches at clientX/Y (0,0) against jsdom's default all-zero
-    // `getBoundingClientRect()`, which the handler treats as inside the dialog (boundary = inside, not
+    // A bare `.click()` dispatches at clientX/Y (0,0) against
+    // whatever rect the layout gives the dialog, which the handler treats as inside the dialog (boundary = inside, not
     // outside). To simulate a genuine backdrop click under the coordinate hit-test, mock a nonzero
     // dialog rect and dispatch the click at coordinates clearly outside it.
     const { element, onClose } = mount();
@@ -382,7 +370,11 @@ describe('OverlayElement — the beforeClose seam', () => {
       },
     });
     const dialog = dialogOf(element);
-    dialog.addEventListener('close', () => order.push('dialog.close'));
+    const close = dialog.close.bind(dialog);
+    dialog.close = () => {
+      order.push('dialog.close');
+      close();
+    };
     element.addEventListener('overlay-close', () => order.push('overlay-close'));
 
     dialog.dispatchEvent(new Event('cancel'));
@@ -560,14 +552,22 @@ describe('OverlayElement — closes the element did not initiate', () => {
   };
 
   /**
-   * Make `dialog.close()` behave as in a real browser, where the `close` event arrives in a later
-   * task rather than during the call. Returns the "later task": it delivers every queued event.
+   * Hold back the browser's own `close` event, which arrives in a later task, so a test decides
+   * when the element hears it. Returns that "later task": it delivers every queued event.
    */
   const deferCloseEvent = (dialog: HTMLDialogElement): (() => void) => {
     let queued = 0;
+    dialog.addEventListener(
+      'close',
+      (event) => {
+        if (event.isTrusted) event.stopImmediatePropagation();
+      },
+      true
+    );
+    const close = dialog.close.bind(dialog);
     dialog.close = () => {
-      dialog.removeAttribute('open');
-      queued += 1;
+      if (dialog.open) queued += 1;
+      close();
     };
     return () => {
       for (; queued > 0; queued -= 1) {
@@ -692,19 +692,19 @@ describe('OverlayElement — closes the element did not initiate', () => {
     expect(document.documentElement.style.overflow).toBe('');
   });
 
-  it('keeps the counted scroll lock across stacked overlays closed natively', () => {
+  it('keeps the counted scroll lock across stacked overlays closed natively', async () => {
     document.documentElement.style.overflow = 'clip';
     const outer = mount();
     const inner = mount();
-    dialogOf(inner.element).close();
+    await nativeClose(dialogOf(inner.element));
     expect(inner.onClose).toHaveBeenCalledTimes(1);
     expect(document.documentElement.style.overflow).toBe('hidden'); // the outer is still open
-    dialogOf(outer.element).close();
+    await nativeClose(dialogOf(outer.element));
     expect(outer.onClose).toHaveBeenCalledTimes(1);
     expect(document.documentElement.style.overflow).toBe('clip');
   });
 
-  it('completes a native close on the non-modal fallback (no showModal)', () => {
+  it('completes a native close on the non-modal fallback (no showModal)', async () => {
     const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')!;
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
       configurable: true,
@@ -713,7 +713,7 @@ describe('OverlayElement — closes the element did not initiate', () => {
     try {
       const { element, onClose } = mount();
       expect(dialogOf(element).hasAttribute('open')).toBe(true);
-      dialogOf(element).close();
+      await nativeClose(dialogOf(element));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(document.documentElement.style.overflow).toBe('');
     } finally {

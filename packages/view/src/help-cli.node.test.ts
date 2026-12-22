@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: tests a command-line tool.
 import { describe, expect, it } from 'vitest';
 import { DIAGNOSTICS } from './diagnostic-registry.js';
 import { type ExportRecord, runHelp } from './help-cli.js';

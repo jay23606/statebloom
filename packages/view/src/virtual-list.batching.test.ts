@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Torn-render coverage: the per-row rendering effect (`makeEntry`'s `effect(() => {...})`) reads
 // `entry.pos`, `entry.data`, `selected()`, `selection()`, `editing()` and on every run re-renders
 // the whole row. Several gesture functions and `renderWindow` make more than one signal write;
@@ -50,6 +49,7 @@ function mountWithCellSpies(opts: Partial<Parameters<typeof createVirtualList<Ro
     { key: 'title', cell: titleCell },
   ];
   container = document.createElement('div');
+  container.style.height = `${opts.viewportHeight ?? 100}px`;
   document.body.append(container);
   const list = createVirtualList<Row>({
     container,

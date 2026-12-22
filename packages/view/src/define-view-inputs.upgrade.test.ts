@@ -1,8 +1,6 @@
-/** @vitest-environment jsdom */
-// defineView inputs across a real custom-element upgrade. jsdom implements the upgrade algorithm
-// (the same object is upgraded in place, the constructor runs, then `attributeChangedCallback` fires
-// for every observed attribute already present), which happy-dom does not; hence a separate jsdom
-// file rather than a case in `define-view-inputs.test.ts`.
+// defineView inputs across a custom-element upgrade: the same object is upgraded in place, the
+// constructor runs, then `attributeChangedCallback` fires for every observed attribute already
+// present.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html } from 'lit-html';
 import { defineView } from './define-view.js';

@@ -226,7 +226,7 @@ The mechanism and the reconciliation:
   uses. A production build folds that branch, so the swap steps, the `activeOptions` writer, the
   live-instance sets and the hook slot are dropped, installed hook or not, and `defineView`'s
   production registration behavior and bytes are unaffected by them.
-  `define-view-hmr.prod-bundle.test.ts` pins this for esbuild and Vite production builds. The
+  `define-view-hmr.prod-bundle.node.test.ts` pins this for esbuild and Vite production builds. The
   nullable hook alone cannot do it, because a bundler cannot prove that a `let` binding stays
   `null`.
 - **Incompatible edits fall back to a full reload.** A change to a component's declared

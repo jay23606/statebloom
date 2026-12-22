@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Positioning subscription lifecycle of ComboboxElement.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 

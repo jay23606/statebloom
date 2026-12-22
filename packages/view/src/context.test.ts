@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // The Web Components CG Context Protocol (`context-request`) as a `@statebloom/view` primitive,
 // protocol-compatible with `@lit/context` without depending on it. Covered here:
 // nearest-provider-wins, subscribe/late value semantics, teardown, signal-valued reactivity, both

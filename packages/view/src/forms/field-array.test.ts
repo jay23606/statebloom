@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Rows matched to DOM by position (a plain `items.map`) keep the DOM of the rows before a removed row
 // and re-point it at the next item, so row state the template does not overwrite on every render (an
 // uncontrolled control, a nested stateful element) lands on the wrong item. The `key` option renders

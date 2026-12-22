@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The pointer paths into `ContextMenuElement`: a click on the trigger (it is announced as a button),
 // and a touch or pen long press, which stands in for the right-click that touch lacks.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

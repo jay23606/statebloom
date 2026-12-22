@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Browser session/history restore and autofill reach a form-associated custom element only through
 // `formStateRestoreCallback`. A real-browser history-back check is recorded as PR evidence
 // ``; this file is the jsdom half.

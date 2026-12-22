@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Form value, disabled and IME-composition behaviour of ComboboxElement.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComboboxElement, type ComboboxConfiguration } from './combobox.js';

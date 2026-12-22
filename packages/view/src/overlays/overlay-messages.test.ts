@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The i18n seams for the overlay shells, like `form-associated-element.messages.test.ts`:
 // aria-labels resolve through the built-in English default or a host-configured provider
 // (`configureDefaultOverlayMessages`), and `refreshMountedOverlays()` re-renders every mounted

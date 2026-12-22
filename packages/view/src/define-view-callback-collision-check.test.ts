@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // The dev-only callback-prop interception diagnostic, through the real `defineView`.
 //
 // The cases the acceptance criteria name, each against the same kind of definition (a
@@ -205,24 +204,5 @@ describe('callback-prop interception diagnostic', () => {
     await settle();
 
     expect(heard).toEqual(['CountChange']);
-  });
-
-  it('installs nothing in a production build', async () => {
-    const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
-    let tag: string;
-    try {
-      tag = defineCallbackView();
-    } finally {
-      process.env.NODE_ENV = previous;
-    }
-    const element = document.createElement(tag);
-    expect(
-      Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(element), 'addEventListener')
-    ).toBe(false);
-    element.addEventListener('CountChange', () => {});
-    await settle();
-
-    expect(cap.events).toHaveLength(0);
   });
 });

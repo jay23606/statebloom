@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
 // AC3: a production-bundle tree-shake assertion. The test bundles a tiny entry that installs the
 // check only behind `import.meta.env.DEV`, runs a real bundler with DEV forced false (the

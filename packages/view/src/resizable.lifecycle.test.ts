@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Lifecycle coverage for ResizableElement: re-insertion keeps the user's size, and children that
 // arrive after the host connected still get wired.
 import { afterEach, beforeAll, describe, expect, it, type Mock, vi } from 'vitest';

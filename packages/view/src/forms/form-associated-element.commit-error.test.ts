@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A failed commit reaches `commitFailed` with the original thrown object, which may return issues to
 // show instead of the generic save-failed string, so a server field error (409/422) can reach the
 // field it names.

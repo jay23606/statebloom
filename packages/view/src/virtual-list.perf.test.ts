@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Render-apply complexity guard for the owned renderer ("render apply"). The
 // recycled pool + one-effect-per-row + signal dedupe (`Object.is` in ./signals) mean a coalesced
 // patch frame re-renders only the rows whose data actually changed — O(changed rows), not O(window)
@@ -6,7 +5,7 @@
 // or rebuilding the pool every frame) is the perf failure mode this guards.
 //
 // It asserts render *work* (cell-render invocations) rather than wall-clock ms on purpose: the count
-// is deterministic and environment-independent, so happy-dom's DOM-op cost and a busy CI runner
+// is deterministic and environment-independent, so the DOM's op cost and a busy CI runner
 // cannot flake it, while a genuine O(count) regression still fails the unit gate that introduces it.
 // The real-time per-frame budget is measured against a real browser in the Playwright `store-check`
 // gate, where wall-clock timing is meaningful; it does not belong in this DB-free unit gate.
@@ -109,6 +108,7 @@ describe('VirtualList — render work per interaction', () => {
       },
     ];
     container = document.createElement('div');
+    container.style.height = `${VIEWPORT}px`;
     document.body.append(container);
     const list: VirtualList<Row> = createVirtualList<Row>({
       container,
@@ -182,6 +182,7 @@ describe('VirtualList — DOM work is bounded by the viewport, not the data', ()
       },
     ];
     container = document.createElement('div');
+    container.style.height = '400px';
     document.body.append(container);
     const table = createTable<Row>({
       caption: 'Tasks',

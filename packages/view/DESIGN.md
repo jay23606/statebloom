@@ -279,7 +279,7 @@ slot is a `let` binding its setter writes, and a bundler cannot prove a `let` st
 null check keeps everything behind it in the bundle. Folding the branch is what removes the seam's
 code: the HMR steps, `createInstrumentationTarget` and the inspection helpers
 (`define-view-inspection.ts`). An element method that built the target was rejected for the same
-reason: bundlers keep every member of a class they keep. `define-view-hmr.prod-bundle.test.ts`
+reason: bundlers keep every member of a class they keep. `define-view-hmr.prod-bundle.node.test.ts`
 checks both seams with esbuild and Vite. A page with no `process` at all takes the development
 posture for both seams, so HMR and devtools keep working on an unbundled page.
 

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // A signal read while lit-html commits a `defineView` template (a lazy directive callback, a custom
 // directive's `render`, a `ref` callback) is a dependency of the view whether or not `schedule`
 // defers the commit. Every behaviour runs with and without a deferring scheduler: both must track
