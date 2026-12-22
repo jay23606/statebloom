@@ -389,17 +389,19 @@ describe("resolving the app's own packages", () => {
   describe('the bin started with NODE_PATH', () => {
     const BIN = fileURLToPath(new URL('../../bin/statebloom-verify.mjs', import.meta.url));
 
+    // Not written inline in the source below: check:imports would read it as this package's import.
+    const OUTSIDE_ONLY = 'sb-outside-only';
     // A Playwright that records whether a bare require of its own reaches a `NODE_PATH` folder.
     const PROBING_PLAYWRIGHT = [
       "const { writeFileSync } = require('node:fs');",
       'let reached = true;',
-      "try { require('sb-outside-only'); } catch { reached = false; }",
+      `try { require(${JSON.stringify(OUTSIDE_ONLY)}); } catch { reached = false; }`,
       "writeFileSync('reached-outside.json', JSON.stringify(reached));",
       '',
     ].join('\n');
 
     it('loads no module from it, and reports and exits as without it', () => {
-      installPackage(join(outside, 'sb-outside-only'), { name: 'sb-outside-only' }, FAKE_FILES);
+      installPackage(join(outside, OUTSIDE_ONLY), { name: OUTSIDE_ONLY }, FAKE_FILES);
       const app = plainApp(join(tmp, 'plain'));
       installPackage(
         join(app, 'node_modules', 'playwright'),
