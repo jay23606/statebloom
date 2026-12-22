@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { checkboxGroup } from './checkbox-group.js';
+import { between, tab } from './tab.test.support.js';
 
 afterEach(() => document.body.replaceChildren());
 
@@ -21,7 +22,14 @@ async function mount() {
   const boxes = (): HTMLButtonElement[] => [...element.querySelectorAll('button')];
   await vi.waitFor(() => expect(boxes()).toHaveLength(4));
   const [all, email, sms, post] = boxes();
-  return { all: all!, email: email!, sms: sms!, post: post!, onChange };
+  return {
+    element,
+    all: all!,
+    email: email!,
+    sms: sms!,
+    post: post!,
+    onChange,
+  };
 }
 
 const checked = (box: HTMLElement): string | null => box.getAttribute('aria-checked');
@@ -43,5 +51,17 @@ describe('checkbox group with real input', () => {
     expect([email, sms, post].map(checked)).toEqual(['true', 'true', 'false']);
     await userEvent.keyboard(' ');
     expect([email, sms, post].map(checked)).toEqual(['false', 'false', 'false']);
+  });
+
+  it('each enabled box is a tab stop for Tab and Shift+Tab', async () => {
+    const { element, all, email, sms } = await mount();
+    const { after, before } = between(element);
+    before.focus();
+    for (const stop of [all, email, sms, after]) {
+      await tab();
+      expect(document.activeElement).toBe(stop);
+    }
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(sms);
   });
 });

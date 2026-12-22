@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineToggleGroup } from '@statebloom/view';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineToggleGroup());
 afterEach(() => document.body.replaceChildren());
@@ -42,6 +43,27 @@ describe('segmented control with real input', () => {
     expect(pressed(week!)).toBe('false');
     await userEvent.keyboard('{ArrowLeft}{Home}');
     expect(document.activeElement).toBe(day);
+  });
+
+  it('the strip is one tab stop, entered on the pressed segment', async () => {
+    const [, week] = mount();
+    const { after, before } = between(document.querySelector('sb-toggle-group')!);
+    await userEvent.click(week!);
+    before.focus();
+    await tab();
+    expect(document.activeElement).toBe(week);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(week);
+  });
+
+  it('swaps the horizontal arrows in right-to-left', async () => {
+    const [day, week] = mount();
+    document.querySelector('sb-toggle-group')!.setAttribute('dir', 'rtl');
+    day!.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(week);
   });
 
   it('Arrow Down and Arrow Up are left to the page', async () => {
