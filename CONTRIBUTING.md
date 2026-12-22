@@ -157,6 +157,15 @@ has the format, and a row that no longer matches anything fails the check. The p
 reads both files from `main`, so a pull request cannot accept its own finding: a maintainer adds
 the row on `main` first. `pnpm run test:guards` covers both scripts.
 
+`disclosure-pr.yml` runs on `pull_request_target`, so it has the secret for a fork's pull request
+too. GitHub blocks that event in public repositories unless an Actions event policy allows it, and
+a blocked run ends in "Startup failure" with no jobs. The repository's policy "Allow
+pull_request_target for the data-only disclosure scan" (Settings, Actions, Policies) allows it for
+that one file only. It is safe because the workflow runs `main`'s scripts and reads the pull
+request's files as data: it never checks out, installs or runs anything from the pull request.
+Keep it that way when you change the file. A workflow that needs to build or test pull request
+code runs on `pull_request`.
+
 ## Writing tests
 
 Unit tests are `*.test.ts` files beside the source. Every file runs under Vitest's `node`
