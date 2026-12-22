@@ -1,6 +1,7 @@
 // Sparkline scaling for negative, 0..1 ratio, non-finite and very large data.
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from '@statebloom/view';
+import { page } from 'vitest/browser';
 import { sparkline } from './sparkline.js';
 
 afterEach(() => document.body.replaceChildren());
@@ -42,5 +43,34 @@ describe('sparkline scaling', () => {
   it('handles very large series without overflowing the stack', () => {
     const data = Array.from({ length: 300_000 }, (_unused, i) => i);
     expect(() => mount(sparkline(data, 'red'))).not.toThrow();
+  });
+});
+
+describe('sparkline label option', () => {
+  it('exposes a labelled chart as an image with that name', () => {
+    const c = mount(sparkline([1, 2, 3], 'red', { label: 'Tasks created' }));
+    const img = page.getByRole('img', { name: 'Tasks created' }).element();
+    expect(img).toBe(c.querySelector('svg'));
+    expect(img.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('gives the placeholder the same image role and name without enough data', () => {
+    const c = mount(sparkline([1], 'red', { label: 'Tasks created' }));
+    const img = page.getByRole('img', { name: 'Tasks created' }).element();
+    expect(img).toBe(c.querySelector('div'));
+    expect(c.querySelector('svg')).toBeNull();
+  });
+
+  it('keeps the drawing hidden and role-less without a label', () => {
+    const svg = mount(sparkline([1, 2, 3], 'red')).querySelector('svg')!;
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.hasAttribute('role')).toBe(false);
+    expect(svg.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('keeps the placeholder role-less without a label', () => {
+    const div = mount(sparkline([], 'red')).querySelector('div')!;
+    expect(div.hasAttribute('role')).toBe(false);
+    expect(div.hasAttribute('aria-label')).toBe(false);
   });
 });
