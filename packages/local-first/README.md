@@ -133,6 +133,12 @@ Two tabs must not open one `dataDir` with an engine each. `createMultiTabRuntime
 every request. `createStore` does not start it, so a worker that hands requests straight to its
 store core serves one tab only.
 
+The runtime needs a [secure context](https://developer.mozilla.org/docs/Web/Security/Secure_Contexts):
+HTTPS, or `http://localhost` and `127.0.0.1`. It uses `navigator.locks` and `crypto.randomUUID`,
+which browsers leave out of a plain-HTTP page on any other host, such as a development server
+opened by its LAN address, so creating it there throws. `createLocalStore`'s `update` uses
+`crypto.randomUUID` too, unless the call passes `meta.id`.
+
 ```ts
 // store.worker.ts
 import { createMultiTabRuntime, type StoreRequest } from '@statebloom/local-first/internal';
