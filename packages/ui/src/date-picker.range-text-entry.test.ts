@@ -2,7 +2,7 @@
 // The four decisions this suite holds in place (summarized in `date-picker.ts`'s header, stated in
 // full in `packages/ui/README.md`):
 //
-//   1. Two fields, not one, so there is no separator convention to parse, and `parseTypedDate` is
+//   1. Two fields, not one, so there is no separator convention to parse, and `parseEntryText` is
 //      reused verbatim per endpoint. Asserted here by the absence of any single-field parse.
 //   2. Separator: none exists, by construction (decision 1). Asserted negatively: a one-field-style
 //      string typed into the start box is a plain rejection, never split.

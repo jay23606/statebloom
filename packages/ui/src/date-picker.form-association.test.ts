@@ -138,6 +138,32 @@ describe('DatePicker form association', () => {
     ]);
   });
 
+  it.each(['2026-02-31', '2026-04-31', '2025-02-29'])(
+    'reads the impossible configured date %s as empty',
+    (impossible) => {
+      const shared = { label: 'Due', locale: 'en-US', name: 'due', textEntry: true } as const;
+      const single = mountDate({ ...shared, value: impossible });
+      expect(state(single).value).toBe('');
+      expect(single.querySelector<HTMLInputElement>('[data-dp-input]')?.value).toBe('');
+
+      for (const value of [
+        { end: impossible, start: '2024-01-10' },
+        { end: '2026-12-10', start: impossible },
+      ]) {
+        const range = mountDate({ ...shared, mode: 'range', value });
+        expect(entries(range)).toEqual([
+          ['due-start', ''],
+          ['due-end', ''],
+        ]);
+      }
+    }
+  );
+
+  it('keeps a configured leap day', () => {
+    const el = mountDate({ label: 'Due', locale: 'en-US', name: 'due', value: '2024-02-29' });
+    expect(state(el).value).toBe('2024-02-29');
+  });
+
   it('the typed text fields of a named picker carry no `name`', () => {
     const single = mountDate({
       label: 'Due',
