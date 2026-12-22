@@ -1,7 +1,7 @@
 # Reruns a CI run whose job no hosted runner ever picked up ("The job was not acquired by Runner of
 # type hosted"), which macOS capacity shortages cause on `macos-latest`. A run gets at most two
-# reruns. Nothing else is rerun: not a job that ran and failed, and not a run cancelled because a
-# newer push superseded it.
+# reruns. Nothing else is rerun: not a run in which a job ran and did not pass (`--failed` would
+# rerun that job too), and not a run cancelled because a newer push superseded it.
 #
 # `workflow_run` runs main's copy of this file with a token that can write to Actions, also after a
 # fork pull request's run. So it never checks out, downloads or runs anything from the run.
@@ -47,6 +47,16 @@ jobs:
           done
           if ((unacquired == 0)); then
             echo "No job of this run lacked a runner; nothing to rerun."
+            exit 0
+          fi
+          # `--failed` reruns every job that did not pass, so a job that ran and failed or timed out
+          # would get another try and could turn green unnoticed. The aggregate check is left out: it
+          # fails whenever a job it needs never got a runner.
+          ran=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select((.runner_name // "") != "" and .conclusion != "success" and .conclusion != "skipped" and .name != "Browser conformance in real browsers") | .name')
+          if [[ -n $ran ]]; then
+            echo "These jobs ran and did not pass, so nothing is rerun:"
+            echo "$ran"
             exit 0
           fi
           # A pull request's runs share a concurrency group that cancels the run in flight, so
