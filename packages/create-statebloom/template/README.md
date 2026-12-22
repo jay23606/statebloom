@@ -140,8 +140,8 @@ This scaffold's default path (`npm install && npm run dev`) runs through Vite. S
 elements need none of that to work — `no-build.html`, next to this README, is a single
 hand-authored HTML file with no TypeScript and no build step: an [import
 map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap)
-pointing `@statebloom/view` at `https://esm.sh/@statebloom/view@0.1.0`, and an inline `<script
-type="module">` registering the same same click counter as
+pointing `@statebloom/view/view` at `https://esm.sh/@statebloom/view@0.1.0/view?dev`, and an inline `<script
+type="module">` registering the same click counter as
 `src/hello-counter.ts` above, verbatim in behavior.
 
 To try it, serve the file with any plain static file server — for example:
@@ -160,15 +160,15 @@ server: `packages/view/dist/` is built and served locally, a Playwright-driven h
 browser loads a copy of this file with its import map pointed at that local server, and asserts
 the counter both renders its initial count and increments on click (`pnpm run check:create-statebloom-nobuild`, which runs
 `scripts/create-statebloom-nobuild-check.mjs`, in the StateBloom repository). What this verification
-does not and cannot cover: whether `https://esm.sh/@statebloom/view@0.1.0` itself resolves —
+does not and cannot cover: whether `https://esm.sh/@statebloom/view@0.1.0/view?dev` itself resolves —
 that URL only exists once `@statebloom/view` is published to a public registry esm.sh can fetch
 from. Live CDN resolution of the shipped snippet is blocked on that publish step.
 
-**No development checks by default.** esm.sh serves a production build, with `process.env.NODE_ENV`
-replaced by `"production"`, so StateBloom's development-time diagnostics are off on this page. Add
-`?dev` to the esm.sh URL in the import map for the
-[development build](https://esm.sh/#development-build). A copy of `dist` you host yourself, loaded
-without a bundler, is not replaced and runs in the development posture.
+**Remove `?dev` for production.** The `?dev` in the esm.sh URL asks for the
+[development build](https://esm.sh/#development-build), so StateBloom's diagnostics run on this
+page. Without it esm.sh serves a production build, with `process.env.NODE_ENV` replaced by
+`"production"` and the diagnostics off. A copy of `dist` you host yourself, loaded without a bundler,
+is not replaced and runs in the development posture.
 
 **Prototyping only.** The CDN form is for prototyping. The page runs whatever esm.sh serves for
 those URLs, esm.sh resolves the transitive imports at request time, and the import map has no

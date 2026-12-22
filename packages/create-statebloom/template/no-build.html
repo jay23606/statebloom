@@ -15,12 +15,15 @@
       verified against the real built `@statebloom/view` output, and for the CDN-availability
       blocker that applies until `@statebloom/view` is published.
 
+      `?dev` asks esm.sh for the development build, so StateBloom's diagnostics run. Remove `?dev`
+      from the URL below for production: esm.sh then serves the production build.
+
       This CDN form is for prototyping. The page runs whatever esm.sh serves for these URLs, esm.sh
       resolves the transitive imports at request time, and the import map carries no `integrity`
       check. A production page installs the packages and bundles or self-hosts them.
     -->
     <script type="importmap">
-      { "imports": { "@statebloom/view/view": "https://esm.sh/@statebloom/view@0.1.0/view" } }
+      { "imports": { "@statebloom/view/view": "https://esm.sh/@statebloom/view@0.1.0/view?dev" } }
     </script>
   </head>
   <body>

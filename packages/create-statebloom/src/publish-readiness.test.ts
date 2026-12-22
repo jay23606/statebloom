@@ -370,6 +370,19 @@ describe('create-statebloom publish readiness', () => {
     expect(existsSync(join(REPO_ROOT, 'packages/create-statebloom/template/.claude'))).toBe(false);
   });
 
+  it('loads the development build from esm.sh in the no-build page', () => {
+    const page = readFileSync(
+      join(REPO_ROOT, 'packages/create-statebloom/template/no-build.html'),
+      'utf8'
+    );
+    const [, json] = /<script type="importmap">([\s\S]*?)<\/script>/.exec(page) ?? [];
+    const { imports } = JSON.parse(json ?? '') as { imports: Record<string, string> };
+    const urls = Object.values(imports).map((url) => new URL(url));
+    expect(urls.map((url) => [url.origin, url.searchParams.has('dev')])).toEqual([
+      ['https://esm.sh', true],
+    ]);
+  });
+
   it('prints next steps for the package manager that launched it', () => {
     expect(detectPackageManager('pnpm/11.13.1 npm/? node/v24.4.0 darwin arm64')).toBe('pnpm');
     expect(detectPackageManager('yarn/4.9.0 npm/? node/v24.4.0')).toBe('yarn');
