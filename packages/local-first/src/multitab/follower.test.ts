@@ -162,7 +162,7 @@ describe('createFollower emits across a leader change', () => {
       m.type === 'req' && m.req.kind === 'emit' ? [m.req.spec.id] : []
     );
     expect(forwarded).toEqual(['i1', 'i2', 'i2']);
-    expect(follower.unackedEmits()).toEqual([EMIT('i2')]);
+    expect(follower.heldRequests()).toEqual([EMIT('i2')]);
   });
 
   it('drops an emit the leader reports rejected, tells its tab and never re-sends it', () => {
@@ -191,6 +191,6 @@ describe('createFollower emits across a leader change', () => {
       m.type === 'req' && m.req.kind === 'emit' ? [m.req.spec.id] : []
     );
     expect(forwarded).toEqual(['i1', 'i2', 'i2']);
-    expect(follower.unackedEmits()).toEqual([EMIT('i2')]);
+    expect(follower.heldRequests()).toEqual([EMIT('i2')]);
   });
 });

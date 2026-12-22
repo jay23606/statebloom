@@ -18,6 +18,7 @@ import type { SyncSink } from './sync/sync-source.js';
 import {
   REQUEST_FAILURE,
   type EvictReason,
+  type MessageHandler,
   type StoreEvent,
   type StoreRequest,
   type TraceCarrier,
@@ -42,8 +43,9 @@ import type { BootTiming } from './boot.js';
 import { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
 import { STORE_OWNER_FAILURE, StoreOwnerError, WIPE_FAILURE } from './store-owner.js';
 
+/** The part of a dedicated `Worker` the store handle uses; `new Worker(url)` is one. */
 export interface WorkerLike {
-  onmessage: ((e: { data: StoreEvent }) => void) | null;
+  onmessage: MessageHandler<StoreEvent> | null;
   postMessage(message: StoreRequest): void;
   terminate(): void;
 }
@@ -118,6 +120,12 @@ export interface StoreOptions {
    * Default 60 000. It also bounds a follower tab waiting for a leader that never answers its boot.
    */
   bootTimeoutMs?: number;
+  /**
+   * The data directory the worker's store core opens. Several tabs may open one `dataDir` only when
+   * their workers share one store core through `createMultiTabRuntime`
+   * (`@statebloom/local-first/internal`): one tab leads and runs the core, and the others follow it.
+   * What this package says of leader, follower and other tabs is about stores wired that way.
+   */
   dataDir: string;
   /**
    * Frame scheduler for delivering deltas and for posting a source's latest `setWindow`; default
@@ -172,7 +180,9 @@ export interface WritePath {
   acknowledgeReject(intentId: string): void; // parse-once-exempt: postMessage wire boundary
   /**
    * The user's choice to drop a write surfaced as unanswered: the worker's coordinator removes it
-   * and reverts its overlay (`WritePathCoordinator.discardUnanswered`).
+   * and reverts its overlay (`WritePathCoordinator.discardUnanswered`). With several tabs, only the
+   * leader that listed the write knows it as unanswered: when the leader changes first, the next one
+   * sends the write again, and lists it again if it keeps failing.
    */
   discardUnanswered(intentId: string): void; // parse-once-exempt: postMessage wire boundary
   /**
@@ -189,7 +199,8 @@ export interface WritePath {
    * does, and one that throws leaves the intent queued for the next flush. It returns nothing: the
    * outcome is per write ({@link subscribeSyncState} delivers the rejects and retried writes, and
    * the core's `onSubmitError` gets each submit's error), and a flush the store core could not run
-   * is reported through {@link StoreAdmin.onWorkerError} with `context.request` `'flush'`.
+   * is reported through {@link StoreAdmin.onWorkerError} with `context.request` `'flush'`. With
+   * several tabs, a flush made while the leader changes runs on the next leader.
    */
   flush(): void;
   /** Clear a surfaced conflict by its intent id once the user has decided. */
@@ -219,6 +230,12 @@ export interface WritePath {
 
 /** Admin/lifecycle role: worker teardown, eviction, leadership/liveness seams, and auth. */
 export interface StoreAdmin {
+  /**
+   * Close the store and terminate its worker, once the worker confirms that the engine is closed or
+   * after 8 s without an answer. The data stays for the next boot. With several tabs, closing the
+   * leader's store passes the lead to a waiting tab, and closing a follower's leaves the others as
+   * they are.
+   */
   destroy(): Promise<void>;
   /**
    * Leave a workspace. `reason` defaults to `'teardown'`: the store stops serving the workspace and
@@ -226,7 +243,9 @@ export interface StoreAdmin {
    * deleted is the store core's choice, and the multi-tab leader skips it while another tab is
    * attached. Pass `'revoked'` only for a confirmed access withdrawal: it deletes the workspace's
    * intents, unsent writes included, and its synced rows, and overrides that skip, so a mistaken
-   * `'revoked'` deletes data other live tabs are using. Sign-out is {@link wipe}.
+   * `'revoked'` deletes data other live tabs are using. A `'revoked'` made while the leader changes
+   * runs on the next leader; a `'teardown'` made then may be dropped, which keeps the data. Sign-out
+   * is {@link wipe}.
    */
   evict(workspaceId: WorkspaceId, reason?: EvictReason): void;
   /**
@@ -235,13 +254,16 @@ export interface StoreAdmin {
    * of who else has the workspace open (see `EvictReason`'s doc comment for why a workspace
    * `teardown` needs that skip and a project revocation does not): a project id disappearing from
    * the caller's own project snapshot is only ever a confirmed access change, never a "this tab is
-   * closing" signal.
+   * closing" signal. One made while the leader changes runs on the next leader, as long as this tab
+   * stays open until then.
    */
   evictProject(projectId: ProjectId): void;
   /**
    * Leadership signal for multi-tab: true on the leader tab, false on followers. The
    * listener is invoked immediately with the current role and again on every transition. Used to
-   * leader-gate sync ingress + write-path auth.
+   * leader-gate sync ingress + write-path auth. Only a worker that uses `createMultiTabRuntime`
+   * (`@statebloom/local-first/internal`) reports a role: with any other worker the listener gets
+   * `false` once and is not called again, so do not gate on it there.
    */
   onRole(listener: (isLeader: boolean) => void): Unsubscribe;
   /**

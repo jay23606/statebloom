@@ -3,6 +3,12 @@
 // dataDir, which only arrives with `boot`; so when given an `openChannel` factory the runtime starts
 // lazily on the first boot. Unit tests inject a ready `channel` + `dataDir` (eager path).
 //
+// A tab closes on its own `dispose` request (`StoreHandle.destroy()`) or on `dispose()`, which do
+// the same: a leader takes no further request, runs the ones it took and disposes of its core, whose
+// `closed` reaches the tab; a follower tells the leader it is gone and answers `closed` itself. The
+// election lock is then released, so a waiting tab leads. A request made after that is answered as
+// in an ended tab, but not before the core has closed: the tab terminates the worker on `closed`.
+//
 // A tab ends when its user is refused (as a follower, or as a leader whose own boot the core
 // refused) or when the store is wiped: it gives up the election lock, so it never leads this
 // dataDir again, closes its channel, and from then on answers only what a handle waits on: `ping`
@@ -15,28 +21,59 @@ import { channelMessageSchema, channelName, clientLockName } from './protocol.js
 import { electLeader, type Election } from './election.js';
 import { createLeader, type Leader } from './leader.js';
 import { createFollower, type Follower } from './follower.js';
+import { WIPE_FAILURE } from '../store-owner.js';
 
 const STORE_CLOSED = 'the local store is closed in this tab';
 
-export interface RuntimeDeps {
-  /** Eager: a ready channel (unit tests). */
+/** What {@link createMultiTabRuntime} needs from the worker it runs in. */
+export interface MultiTabRuntimeOptions {
+  /** For tests: a channel that is already open, used at once instead of `openChannel` at the boot. */
   channel?: ChannelLike;
+  /** For tests: this tab's id on the channel. Default: a random UUID. */
   clientId?: string;
+  /**
+   * Creates the application's store core, which posts its events through `emit`. Called when this
+   * tab becomes the leader, and not at all in a tab that never leads.
+   */
   createCore: (emit: (event: StoreEvent) => void) => StoreCore;
-  /** Known up front in the eager (test/single-tab) path; resolved from `boot` in the lazy path. */
+  /** For tests, with `channel`: the data directory. Otherwise it comes from the `boot` request. */
   dataDir?: string;
+  /** Posts an event to this worker's tab: `(event) => self.postMessage(event)`. */
   emitToTab: (event: StoreEvent) => void;
+  /**
+   * `navigator.locks`: elects one leader per `dataDir`, and tells the leader when another tab died.
+   * Without it every tab leads its own store core, so omit it only where a single tab can open the
+   * `dataDir`.
+   */
   locks?: LockManagerLike;
-  /** Lazy: open the channel once the dataDir is known (real worker). */
+  /**
+   * Opens the channel the tabs of one `dataDir` talk over: `(name) => new BroadcastChannel(name)`.
+   * Called once, at the first `boot`. Without it a tab that does not lead waits, unanswered, until
+   * it does.
+   */
   openChannel?: (name: string) => ChannelLike;
 }
 
+/** One tab's side of a store that several tabs share; see {@link createMultiTabRuntime}. */
 export interface MultiTabRuntime {
+  /**
+   * Close this tab's side, as the `dispose` request of `StoreHandle.destroy()` does: a leader closes
+   * its store core and a waiting tab then leads. Resolves once that is done; a second call returns
+   * the same promise. A worker that passes every request to `handleTabRequest` need not call it.
+   */
   dispose(): Promise<void>;
+  /** Handle one request the tab posted. Pass it every message the worker receives, in order. */
   handleTabRequest(req: StoreRequest): void;
 }
 
-export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
+/**
+ * Lets the tabs that open one `dataDir` share one store core. Each tab's store worker creates a
+ * runtime and passes it every request; the tab that holds the Web Lock for the `dataDir` leads and
+ * runs the core `createCore` returns, and the others relay their requests to it. When the leader
+ * closes or dies, a waiting tab leads, boots a core of its own and takes over the subscriptions and
+ * the requests no leader had handled. The tab learns its role through `StoreHandle.onRole`.
+ */
+export function createMultiTabRuntime(deps: MultiTabRuntimeOptions): MultiTabRuntime {
   const clientId = deps.clientId ?? crypto.randomUUID();
   const { emitToTab, createCore } = deps;
 
@@ -51,7 +88,7 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
   let bootRequest: Extract<StoreRequest, { kind: 'boot' }> | null = null;
   const buffer: StoreRequest[] = [];
   let started = false;
-  let disposed = false;
+  let disposing: Promise<void> | undefined;
   let ended = false;
 
   const end = (): void => {
@@ -65,7 +102,7 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
   };
 
   const becomeLeader = (): void => {
-    if (disposed) return; // the lock can be granted to a tab that already tore down; ignore it
+    if (disposing) return; // the lock can be granted to a tab that already tore down; ignore it
     const prior = follower;
     follower = null;
     const { locks } = deps;
@@ -83,13 +120,13 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
       // This tab acted as a follower first (its boot was captured, not forwarded). Syncs it
       // forwarded to the old leader and has not seen acked never will be: fail them. Then drive a
       // real (warm) boot into the fresh core, re-issue our own active subscriptions, and hand it the
-      // emits the old leader never acked, so a save made during the handoff is not lost. A wipe no
+      // requests no leader handled, so a save made during the handoff is not lost. A wipe no
       // leader reported done runs last; the follower held nothing else for replay once it was sent.
       prior.releaseLiveness(); // a leader is never probed: it holds the election lock instead
       prior.failInFlightSyncs();
       if (prior.needsBoot() && bootRequest) leader.handleTabRequest(bootRequest);
       for (const req of prior.activeSubscriptions()) leader.handleTabRequest(req);
-      for (const req of prior.unackedEmits()) leader.handleTabRequest(req);
+      for (const req of prior.heldRequests()) leader.handleTabRequest(req);
       const wipe = prior.pendingWipe();
       if (wipe) leader.handleTabRequest(wipe);
     }
@@ -125,6 +162,40 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
     }
   };
 
+  // Every request a handle awaits is answered: `closed` settles a dispose or wipe and rejects the
+  // reads (`inspect`, a `query`'s subscribe, a `syncState()`'s subscribe) and the emits still
+  // waiting; a sync gets a failed ack.
+  const answerClosed = (req: StoreRequest): void => {
+    if (
+      req.kind === 'dispose' ||
+      req.kind === 'wipe' ||
+      req.kind === 'inspect' ||
+      req.kind === 'subscribe' ||
+      req.kind === 'subscribeSyncState' ||
+      req.kind === 'emit'
+    ) {
+      emitToTab({ kind: 'closed' });
+    } else if (req.kind === 'sync' && req.syncId !== undefined) {
+      emitToTab({ kind: 'synced', syncId: req.syncId, error: STORE_CLOSED });
+    }
+  };
+
+  const shutDown = async (): Promise<void> => {
+    if (leader) await leader.dispose();
+    else if (follower) follower.dispose();
+    else if (!ended) emitToTab({ kind: 'closed' }); // no boot yet, or still waiting for the lock
+    election?.release(); // free the lock so a waiting follower promotes
+    activeChannel?.close();
+  };
+  const dispose = (): Promise<void> => {
+    if (disposing) return disposing;
+    // Set before `shutDown` runs: a `closed` it emits can call back into this runtime.
+    const { promise, resolve } = Promise.withResolvers<void>();
+    disposing = promise;
+    resolve(shutDown());
+    return promise;
+  };
+
   // Eager path: a channel is injected up front (unit tests). Otherwise we start lazily on the first
   // `boot`, because the lock + channel names need the dataDir, which only arrives with that request.
   if (deps.channel) start(deps.dataDir ?? 'memory://', deps.channel);
@@ -140,22 +211,24 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
         emitToTab({ kind: 'pong' });
         return;
       }
-      if (ended) {
-        // Every request a handle awaits is answered: `closed` settles a dispose or wipe and rejects
-        // the reads (`inspect`, a `query`'s subscribe, a `syncState()`'s subscribe) and the emits
-        // still waiting; a sync gets a failed ack.
-        if (
-          req.kind === 'dispose' ||
-          req.kind === 'wipe' ||
-          req.kind === 'inspect' ||
-          req.kind === 'subscribe' ||
-          req.kind === 'subscribeSyncState' ||
-          req.kind === 'emit'
-        ) {
-          emitToTab({ kind: 'closed' });
-        } else if (req.kind === 'sync' && req.syncId !== undefined) {
-          emitToTab({ kind: 'synced', syncId: req.syncId, error: STORE_CLOSED });
+      if (disposing) {
+        // Reported at once: the core's own `closed` must not read as a wipe that was done.
+        if (req.kind === 'wipe') {
+          emitToTab({
+            kind: 'error',
+            message: '[store] the store closed before it could be wiped',
+            context: { failure: WIPE_FAILURE, request: req.kind },
+          });
         }
+        void disposing.then(() => answerClosed(req));
+        return;
+      }
+      if (ended) {
+        answerClosed(req);
+        return;
+      }
+      if (req.kind === 'dispose') {
+        void dispose();
         return;
       }
       if (req.kind === 'boot') {
@@ -167,12 +240,6 @@ export function createMultiTabRuntime(deps: RuntimeDeps): MultiTabRuntime {
       else if (follower) follower.handleTabRequest(req);
       else buffer.push(req); // pre-decision (no channel, lock still pending)
     },
-    async dispose() {
-      disposed = true;
-      if (leader) await leader.dispose();
-      else follower?.dispose();
-      election?.release(); // free the lock so a waiting follower promotes
-      activeChannel?.close();
-    },
+    dispose,
   };
 }
