@@ -660,6 +660,12 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   the retry cap only in a flush in which the server answered another write, so a write is not
   listed as unanswered for having been made offline ("does not count a throw while every submit of
   the flush throws: an offline write is never surfaced").
+- A write's `change` must read back from JSON as it was, because `intents` stores it that way.
+  `emit` drops keys holding `undefined` (the base value then shows) and stores `-0` as `0`, at any
+  depth. It rejects, changing nothing, a change holding `NaN` or an infinity, `undefined` or a hole
+  in an array, a function, symbol or bigint, a cycle, or any object that is not a plain object or
+  array: a `Date`, `Map`, `Set` or class instance, for example. Write a date as its ISO string
+  (`intent/coordinator.test.ts`, "emit and a change JSON cannot store").
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits
   (`intent/bindings.test.ts`, "sends the create before the edit after a reload, and both confirm"
   and "replays same-millisecond edits in emit order after a reload"). A write that was in flight
