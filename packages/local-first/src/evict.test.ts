@@ -363,6 +363,160 @@ describe('evictProject and the intent log', () => {
   });
 });
 
+// A task that is only a create in the log or the quarantine still decides whose the synced rows on
+// it are, and a payload keeps the spelling of an id that a uuid column would have normalised.
+describe('evictProject and rows on a task with no synced row', () => {
+  const NEW_EVICTED = '00000021-1111-4111-8111-111111111111';
+  const NEW_KEPT = '00000022-1111-4111-8111-111111111111';
+  const UNKNOWN = '00000023-1111-4111-8111-111111111111';
+  const ON_EVICTED = '0000002a-1111-4111-8111-111111111111';
+  const ON_KEPT = '0000002b-1111-4111-8111-111111111111';
+  const ON_UNKNOWN = '0000002c-1111-4111-8111-111111111111';
+
+  async function logWrite(
+    engine: PgliteEngine,
+    entityId: string,
+    change: object,
+    revision = 0
+  ): Promise<void> {
+    await engine.query(
+      `INSERT INTO intents (entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+       VALUES ($1, $2, $3::jsonb, $4, 'test', 'queued', 1)`,
+      [entityId, WS, JSON.stringify(change), revision]
+    );
+  }
+
+  /** Synced comments on two unsynced tasks and an unknown one, and edges between them and T2A. */
+  async function seedDependents(): Promise<PgliteEngine> {
+    const engine = await seed();
+    await engine.query(
+      `INSERT INTO comments (id, workspace_id, task_id, body) VALUES
+         ($1, $7, $4, 'secret'), ($2, $7, $5, 'mine'), ($3, $7, $6, 'whose?')`,
+      [ON_EVICTED, ON_KEPT, ON_UNKNOWN, NEW_EVICTED, NEW_KEPT, UNKNOWN, WS]
+    );
+    await engine.query(
+      `INSERT INTO task_dependencies (workspace_id, blocker_task_id, blocked_task_id) VALUES
+         ($1, $2, $3), ($1, $2, $4)`,
+      [WS, T2A, NEW_EVICTED, NEW_KEPT]
+    );
+    await logWrite(engine, NEW_KEPT, { project_id: PROJECT_KEPT });
+    return engine;
+  }
+
+  async function idsLeft(engine: PgliteEngine, sql: string): Promise<string[]> {
+    return (await engine.query<{ id: string }>(sql)).rows.map((row) => row.id);
+  }
+  const NEW_COMMENTS = `SELECT id::text AS id FROM comments WHERE id::text LIKE '0000002%' ORDER BY id`;
+  const EDGES_OF_T2A = `SELECT blocked_task_id::text AS id FROM task_dependencies
+    WHERE blocker_task_id = '${T2A}' ORDER BY blocked_task_id`;
+
+  it.each([
+    [
+      'logged',
+      (engine: PgliteEngine) => logWrite(engine, NEW_EVICTED, { project_id: PROJECT_EVICTED }),
+    ],
+    [
+      'quarantined',
+      (engine: PgliteEngine) =>
+        quarantine(engine, [
+          {
+            entity_id: NEW_EVICTED,
+            expected_revision: 0,
+            change: { project_id: PROJECT_EVICTED },
+          },
+        ]),
+    ],
+  ])('deletes the synced rows on a task that is only a %s create', async (_, create) => {
+    const engine = await seedDependents();
+    await create(engine);
+    await logWrite(engine, ON_EVICTED, { body: 'secret edit' }, 1);
+
+    const evicted = await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+
+    expect(await idsLeft(engine, NEW_COMMENTS)).toEqual([ON_KEPT, ON_UNKNOWN]);
+    expect(await idsLeft(engine, EDGES_OF_T2A)).toEqual([T2B, NEW_KEPT]);
+    expect(evicted).toEqual(expect.arrayContaining([NEW_EVICTED, ON_EVICTED]));
+    // The edit of the comment goes with it.
+    expect(await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents')).toEqual([NEW_KEPT]);
+    await engine.close();
+  });
+
+  it('returns a synced comment that has no write of its own', async () => {
+    const engine = await seedDependents();
+    await quarantine(engine, [
+      { entity_id: NEW_EVICTED, expected_revision: 0, change: { project_id: PROJECT_EVICTED } },
+    ]);
+    expect(await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES)).toContain(ON_EVICTED);
+    await engine.close();
+  });
+
+  it('keeps the rows on a task created in the project whose synced row is in another', async () => {
+    const engine = await seed();
+    await logWrite(engine, T2A, { project_id: PROJECT_EVICTED });
+    await logWrite(engine, ON_KEPT, { task_id: T2A, body: 'mine' });
+    await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    expect(await countRows(engine, 'comments')).toBe(1);
+    expect(await countRows(engine, 'task_status_events')).toBe(1);
+    expect(await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents')).toEqual([ON_KEPT]);
+    await engine.close();
+  });
+
+  const compact = (id: string): string => id.replaceAll('-', '');
+  it.each([
+    ['upper case', (id: string) => id.toUpperCase()],
+    ['no hyphens', compact],
+    ['braces', (id: string) => `{${id}}`],
+  ])('matches a create and an eviction that spell a UUID differently: %s', async (_, spell) => {
+    const project = 'abcdef00-3333-4333-8333-333333333333';
+    const task = 'abcdef01-1111-4111-8111-111111111111';
+    const comment = 'abcdef02-1111-4111-8111-111111111111';
+    for (const [logged, evicted] of [
+      [spell(project), project],
+      [project, spell(project)],
+    ] as const) {
+      const engine = await seed();
+      await logWrite(engine, project, { name: 'secret' });
+      await logWrite(engine, task, { project_id: logged });
+      await logWrite(engine, comment, { task_id: spell(task) });
+      await logWrite(engine, NEW_KEPT, { project_id: spell(PROJECT_KEPT) });
+      await evictProject(engine, asProjectId(evicted), SCOPED_TABLES);
+      expect(await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents')).toEqual([
+        NEW_KEPT,
+      ]);
+      await engine.close();
+    }
+  });
+
+  it('matches ids in text columns: a UUID in any spelling, any other id by exact case', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await engine.exec(`
+      CREATE TABLE tasks (id text PRIMARY KEY, project_id text NOT NULL);
+      CREATE TABLE intents (
+        id serial PRIMARY KEY, entity_id text NOT NULL, change jsonb NOT NULL,
+        expected_revision integer NOT NULL
+      );
+      INSERT INTO tasks VALUES ('t1', 'aB'), ('t2', 'Ab'), ('${T1A}', '${PROJECT_EVICTED}');
+      INSERT INTO intents (entity_id, change, expected_revision) VALUES
+        ('n1', '{"project_id": "aB"}', 0), ('n2', '{"project_id": "Ab"}', 0),
+        ('${T1A.toUpperCase()}', '{"title": "secret edit"}', 1);
+    `);
+    const tables: EvictProjectScopedTables = {
+      tasks: { kind: 'direct', column: 'project_id', idColumn: 'id' },
+    };
+    expect([...(await evictProject(engine, asProjectId('aB'), tables))].sort()).toEqual([
+      'n1',
+      't1',
+    ]);
+    // The entity comes back as the log spells it, which is what the coordinator matches.
+    expect(await evictProject(engine, asProjectId(compact(PROJECT_EVICTED)), tables)).toContain(
+      T1A.toUpperCase()
+    );
+    expect(await idsLeft(engine, 'SELECT id FROM tasks')).toEqual(['t2']);
+    expect(await idsLeft(engine, 'SELECT entity_id AS id FROM intents')).toEqual(['n2']);
+    await engine.close();
+  });
+});
+
 /** Quarantine `rows` as they are: `to_jsonb` of whatever an `intents` table once held. */
 async function quarantine(
   engine: PgliteEngine,

@@ -8,6 +8,7 @@
 // message never reaches the leader or a follower. That protects against malformed input, not
 // against a hostile script on the same origin, which can post well-formed messages.
 import { z } from 'zod';
+import { canonicalDataDir } from '../data-dir.js';
 import { storeEventSchema, storeRequestSchema, type MessageHandler } from '../protocol.js';
 
 // `clientId` is a transport-internal tab id (a uuid for cross-tab routing), not a domain entity,
@@ -88,8 +89,10 @@ export interface LockManagerLike {
   ): Promise<unknown>;
 }
 
-export const channelName = (dataDir: string): string => `statebloom:${dataDir}`;
-export const lockName = (dataDir: string): string => `statebloom:${dataDir}`;
+// Both name the storage rather than its spelling: tabs that open one data directory as `idb://notes`
+// and `idb://./notes` must share a leader.
+export const channelName = (dataDir: string): string => `statebloom:${canonicalDataDir(dataDir)}`;
+export const lockName = (dataDir: string): string => `statebloom:${canonicalDataDir(dataDir)}`;
 /** The lock a follower holds for its lifetime so the leader can tell it is alive. */
 export function clientLockName(
   dataDir: string,
