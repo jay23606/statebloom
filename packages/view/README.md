@@ -633,8 +633,11 @@ next to the signal propagation cost.
 
 The default is chosen once, when the module loads, from `process.env.NODE_ENV` as your bundler
 replaces it (Vite's production build, webpack's `optimization.nodeEnv`, esbuild's `define`):
-`'production'` gives `lenient`. A page that loads the package unbundled through an import map gets
-no replacement and has no `process` global, so it runs in the development (`strict`) posture. Under
+`'production'` gives `lenient`. A page that loads a self-hosted copy of `dist` through an import map,
+with no bundler, gets no replacement and has no `process` global, so it runs in the development
+(`strict`) posture. A CDN build is different: [esm.sh](https://esm.sh/#development-build) replaces it
+with `'production'`, so the page is `lenient` and the development checks are off unless each URL asks
+for the development build with `?dev`. Under
 Node, `NODE_ENV=test` defaults to `lenient` unless `PERF_STRICT=1`, because parallel test runs make
 wall-clock measurements noisy. `setBudgetMode()` at bootstrap overrides all of these.
 
@@ -709,9 +712,11 @@ import when a render host module (`defineView`'s element or `MountHost`) is firs
 records from the moment that import settles: after the importing modules have run, and after a
 network fetch when the dev server serves it as its own file. A render scheduled before then still
 renders, but its two spans are lost. A production bundle contains no span code and no
-`@statebloom/observe`. A page that loads the package unbundled through an import map has no
+`@statebloom/observe`. A page that loads a self-hosted copy of `dist` through an import map has no
 `process` global, so it records no spans and never loads `@statebloom/observe` or
 `@statebloom/core`: its import map needs no entry for either unless the page imports them itself.
+esm.sh serves a production build by default, which records none either; add `?dev` to its URLs for a
+development build.
 
 **Cost:** a named node retains one extra string reference, which is negligible but real, and it ships
 in production too (there is no build-time name-stripping step). If the retained string becomes a

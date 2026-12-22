@@ -164,6 +164,12 @@ does not and cannot cover: whether `https://esm.sh/@statebloom/view@0.1.0` itsel
 that URL only exists once `@statebloom/view` is published to a public registry esm.sh can fetch
 from. Live CDN resolution of the shipped snippet is blocked on that publish step.
 
+**No development checks by default.** esm.sh serves a production build, with `process.env.NODE_ENV`
+replaced by `"production"`, so StateBloom's development-time diagnostics are off on this page. Add
+`?dev` to the esm.sh URL in the import map for the
+[development build](https://esm.sh/#development-build). A copy of `dist` you host yourself, loaded
+without a bundler, is not replaced and runs in the development posture.
+
 **Prototyping only.** The CDN form is for prototyping. The page runs whatever esm.sh serves for
 those URLs, esm.sh resolves the transitive imports at request time, and the import map has no
 `integrity` check. A production page installs the packages and bundles or self-hosts them.
