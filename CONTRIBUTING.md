@@ -94,8 +94,9 @@ pnpm check
 ```
 
 `pnpm check` runs every CI gate that needs no browser or docs-site build: formatting (`fmt:check`),
-lint, the prose, generated-files and guard checks, the guards' own tests, `pnpm test` (which builds
-every package and example, then runs their tests) and the pack check. Please make sure it passes.
+lint, the prose, generated-files, guard and disclosure checks, the guards' own tests, `pnpm test`
+(which builds every package and example, then runs their tests) and the pack check. Please make
+sure it passes.
 CI also builds the docs site and runs the browser conformance checks (see the `check:*` and
 `smoke:create-statebloom` scripts in `package.json`); run those when you change what they cover.
 See [README.md](README.md) for the prerequisites (Playwright Chromium, Firefox and WebKit, and the
@@ -131,6 +132,29 @@ StateBloom or what blocks the fix, separated by tabs. The row covers only that a
 project. Once its expiry passes the check fails whether or not the advisory is still reported, so
 update the dependency and delete the row, or renew it with a current reason. The file's header
 comment has the format. `pnpm run test:guards` covers the script.
+
+## Disclosure checks
+
+The repository is public, so CI checks what it would publish. Three checks run in
+`.github/workflows/disclosure.yml` and one in `disclosure-pr.yml`:
+
+- gitleaks scans every commit and the checked-out files for credentials. A leaked credential is
+  public once pushed: revoke it first, then remove it.
+- `pnpm run check:imports` (`scripts/disclosure/check-imports.mjs`) fails on a bare import that no
+  package.json declares, on a relative import or a `workspace:`, `file:` or `link:` range that
+  leaves the repository, and on a file a package publishes that imports something outside that
+  package's `dependencies`, `peerDependencies` or `optionalDependencies`.
+- `pnpm run check:disclosure` (`scripts/disclosure/scan-forbidden.mjs --public-only`) fails on a
+  local home or volume path (write `/home/me` in examples), an email address outside
+  `example.com`, `example.org` and `example.test`, and a link to an issue or pull request in
+  another repository. CI also applies the maintainers' private rules, kept in the
+  `FORBIDDEN_PATTERNS` repository secret, on every pull request, a fork's included, and on every
+  push to `main`. A finding names the rule by its id and never shows a pattern.
+
+Text or an import that is right as it is gets a row with its reason in
+`scripts/disclosure/allow.tsv` or `scripts/disclosure/imports-allow.tsv`; the header of each file
+has the format, and a row that no longer matches anything fails the check. `pnpm run test:guards`
+covers both scripts.
 
 ## Writing tests
 

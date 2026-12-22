@@ -1,0 +1,91 @@
+# Scans every pull request, from a fork too, for text the repository must not publish: the built-in
+# rules of scripts/disclosure/scan-forbidden.mjs and the private ones in the FORBIDDEN_PATTERNS
+# repository secret. A `pull_request` run from a fork gets no secrets, so this workflow runs on
+# `pull_request_target`, which does, in the context of the base branch.
+#
+# Why that is safe here. A `pull_request_target` job holds the secret and must never run code from
+# the pull request. This one:
+#   - checks out the BASE commit (`github.event.pull_request.base.sha`) and runs only its
+#     scripts/disclosure/scan-forbidden.mjs, with the Node from the base's .node-version. Nothing is
+#     installed, no action comes from the pull request, and no workflow file of the head is read;
+#   - fetches the head commit into the base clone as git objects and writes each regular file's
+#     blob to $RUNNER_TEMP/head with `git cat-file blob`. That writes the bytes as committed: no
+#     checkout, so no smudge or clean filter, no working-tree-encoding and no hook runs, and
+#     `git archive`'s export-ignore and export-subst do not apply, so the head cannot hide a file or
+#     rewrite one on the way out. Symbolic links and submodules are skipped, never followed;
+#   - passes the head's file list (`git ls-tree`) to the scan with `--files`, so the scan reads
+#     exactly what the commit tracks, and a listed file that is missing from the tree is an error;
+#   - gives the secret to that one step, and the job's token only `contents: read`, with
+#     `persist-credentials: false` so the token is not left in the clone's git config.
+# The head's scripts/disclosure/allow.tsv is read as data: a pull request that adds a row accepts its
+# own finding, so a change to that file is a review item. The scan prints the rule id and the
+# line's text for a finding, never a pattern, and the line's text is already public in the pull
+# request.
+#
+# Remedy for a finding: remove the text from the pull request, or, for text that is meant to be
+# public, add a row with its reason to scripts/disclosure/allow.tsv.
+name: Disclosure (pull request)
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disclosure-pr-target-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  forbidden-pr:
+    # The pull request's head commit, as data, against the built-in and private forbidden patterns,
+    # with the base commit's scanner. A missing secret fails the job (exit 2).
+    name: No forbidden text in the pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: 'base/.node-version'
+      - name: Write the head commit's files as data
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git -C base fetch --no-tags --depth=1 origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/head"
+          # After a newer push the pull ref names a later commit, which that push's own run scans;
+          # this run fetches and scans the commit its event names.
+          fetched=$(git -C base rev-parse refs/remotes/pull/head)
+          if [ "$fetched" != "$HEAD_SHA" ]; then
+            git -C base fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          fi
+          head="$RUNNER_TEMP/head"
+          list="$RUNNER_TEMP/head-files"
+          mkdir -p "$head"
+          : > "$list"
+          git -C base ls-tree -r -z --full-tree "$HEAD_SHA" |
+            while IFS= read -r -d '' entry; do
+              meta=${entry%%$'\t'*}
+              path=${entry#*$'\t'}
+              read -r mode type oid <<< "$meta"
+              # Regular files only: no symbolic link (120000) and no submodule (commit).
+              if [ "$type" != blob ] || [ "$mode" = 120000 ]; then continue; fi
+              # git refuses such paths in a tree; refuse them here too rather than write outside.
+              case "/$path/" in
+                */../* | */./* | //*) echo "::error::Unexpected path in the head tree"; exit 1 ;;
+              esac
+              mkdir -p "$head/$(dirname -- "$path")"
+              git -C base cat-file blob "$oid" > "$head/$path"
+              printf '%s\0' "$path" >> "$list"
+            done
+          echo "Wrote $(tr -cd '\0' < "$list" | wc -c) files of $HEAD_SHA"
+      - name: Scan the head commit
+        env:
+          FORBIDDEN_PATTERNS: ${{ secrets.FORBIDDEN_PATTERNS }}
+        run: node base/scripts/disclosure/scan-forbidden.mjs --files "$RUNNER_TEMP/head-files" "$RUNNER_TEMP/head"
