@@ -550,6 +550,13 @@ The package ships no server, no wire format and no transport. The application su
   and an edit of an existing row with `expectedRevision` 0 throws. A server that numbers from 0 must
   add one before its rows reach the client. Submits are replayed after a crash, so the server must treat
   a repeated `intent_id` as the same write (`intent/bindings.ts`, `bootCoordinator`).
+- Retention of `intent_id`. An unacknowledged write is replayed with no age limit: it stays in the
+  store until a `flush` gets an answer, however long the client was offline or closed. The server
+  must remember an applied `intent_id` for at least the longest offline period the application
+  supports. A client that returns later than that, holding a write the server applied but never
+  acknowledged, gets it judged as new: a create is refused as a duplicate key and listed as a
+  reject, and an edit conflicts with the revision it produced itself. State that period to users,
+  or keep the ids as long as the rows they wrote.
 
 ### Schema changes discard the local database
 
