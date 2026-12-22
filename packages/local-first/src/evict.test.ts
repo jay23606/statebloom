@@ -14,9 +14,15 @@ import { asEntityId, asIntentId, asProjectId, asWorkspaceId } from '@statebloom/
 import { openEngine, type PgliteEngine } from './engine.js';
 import { createWritePathCoordinator } from './intent/coordinator.js';
 import { createLog } from './intent/machine.js';
+import {
+  countQuarantinedIntents,
+  moveLogRowsToQuarantine,
+  readQuarantinedIntents,
+} from './intent/quarantine.js';
 import { createPgliteIntentPersistence, loadIntents } from './intent/store.js';
 import {
   evictProject,
+  evictWorkspace,
   projectEvictionOrder,
   type EvictProjectScopedTables,
   type ProjectPivot,
@@ -353,6 +359,344 @@ describe('evictProject and the intent log', () => {
 
     expect(evicted).toEqual([]);
     expect(await countRows(engine, 'intents')).toBe(1);
+    await engine.close();
+  });
+});
+
+/** Quarantine `rows` as they are: `to_jsonb` of whatever an `intents` table once held. */
+async function quarantine(
+  engine: PgliteEngine,
+  rows: ReadonlyArray<Record<string, unknown>>
+): Promise<void> {
+  await moveLogRowsToQuarantine(engine, []); // creates the table
+  for (const row of rows) {
+    await engine.query(
+      `INSERT INTO statebloom_intent_quarantine (intent, reason, quarantined_at)
+       VALUES ($1::jsonb, 'status (invalid_value)', 1)`,
+      [JSON.stringify(row)]
+    );
+  }
+}
+
+describe('evictProject and the intent quarantine', () => {
+  const X1 = '00000011-1111-4111-8111-111111111111'; // entities with no synced row
+  const X2 = '00000012-1111-4111-8111-111111111111';
+  const X3 = '00000013-1111-4111-8111-111111111111';
+  const COMMENT_KEPT = '0000000b-1111-4111-8111-111111111111';
+
+  /** The `label`s of the quarantined rows left after evicting `PROJECT_EVICTED`. */
+  async function leftAfterEviction(
+    engine: PgliteEngine,
+    rows: ReadonlyArray<Record<string, unknown>>,
+    tables = SCOPED_TABLES
+  ): Promise<unknown[]> {
+    await quarantine(engine, rows);
+    await evictProject(engine, PROJECT_EVICTED, tables);
+    const left = (await readQuarantinedIntents(engine)).map((entry) => entry.intent['label']);
+    await engine.close();
+    return left;
+  }
+
+  it('deletes the rows naming the project or one of its entities, whatever else they name', async () => {
+    const left = await leftAfterEviction(await seed(), [
+      { label: 'edit of its task', entity_id: T1A, change: { title: 'secret' } },
+      { label: 'edit of the project', entity_id: PROJECT_EVICTED, change: { name: 'secret' } },
+      { label: 'create in it', entity_id: X1, change: { project_id: PROJECT_EVICTED } },
+      {
+        label: 'upper-case id',
+        entity_id: X2,
+        change: { project_id: PROJECT_EVICTED.toUpperCase() },
+      },
+      { label: 'comment on its task', entity_id: X3, change: { task_id: T1A } },
+      { label: 'move out of it', entity_id: T1A, change: { project_id: PROJECT_KEPT } },
+      { label: 'move into it', entity_id: T2A, change: { project_id: PROJECT_EVICTED } },
+      { label: 'undeclared column', entity_id: T2A, change: { related_task: T1B } },
+      {
+        label: 'server row in it',
+        entity_id: T2A,
+        change: { title: 'x' },
+        conflict_snapshot: { revision: 2, value: { project_id: PROJECT_EVICTED } },
+      },
+      {
+        label: 'crossing edge',
+        entity_id: X3,
+        change: { blocker_task_id: T1A, blocked_task_id: T2A },
+      },
+      { label: 'kept', entity_id: T2B, change: { title: 'mine' } },
+    ]);
+    // The kept edit of T2B shows that the move of T2A did not take the kept project's rows along.
+    expect(left).toEqual(['kept']);
+  });
+
+  it('keeps the rows attributable to another project, by entity, project column or pivot key', async () => {
+    const engine = await seed();
+    // An unsynced task and comment of the kept project, still in the log.
+    await engine.query(
+      `INSERT INTO intents (entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+       VALUES ($1, $3, $4::jsonb, 0, 'task.create', 'queued', 1),
+              ($2, $3, $5::jsonb, 0, 'comment.create', 'queued', 2)`,
+      [
+        X1,
+        X2,
+        WS,
+        JSON.stringify({ project_id: PROJECT_KEPT, title: 'new' }),
+        JSON.stringify({ task_id: X1, body: 'new' }),
+      ]
+    );
+    const rows = [
+      { label: 'edit of a task', entity_id: T2A, change: { title: 'mine' } },
+      { label: 'edit of a comment', entity_id: COMMENT_KEPT, change: { body: 'mine' } },
+      { label: 'edit of a project', entity_id: PROJECT_KEPT, change: { name: 'mine' } },
+      { label: 'edit with a malformed change', entity_id: T2B, change: 'not an object' },
+      { label: 'edit of a logged task', entity_id: X1, change: { title: 'mine' } },
+      { label: 'edit of a logged comment', entity_id: X2, change: { body: 'mine' } },
+      { label: 'create, no entity', change: { project_id: PROJECT_KEPT } },
+      { label: 'quarantined create', entity_id: X3, change: { task_id: T2A, body: 'mine' } },
+      { label: 'edit of that create', entity_id: X3, change: { body: 'mine too' } },
+      { label: 'edge', change: { blocker_task_id: T2A, blocked_task_id: T2B } },
+    ];
+    expect(await leftAfterEviction(engine, rows)).toEqual(rows.map((row) => row.label));
+  });
+
+  it('attributes an edit through the pivot when the pivot table names no idColumn', async () => {
+    const left = await leftAfterEviction(
+      await seed(),
+      [
+        { label: 'evicted', entity_id: T1A, change: { related_task: T2A } },
+        { label: 'kept', entity_id: T2A, change: { title: 'mine' } },
+      ],
+      { ...SCOPED_TABLES, tasks: { kind: 'direct', column: 'project_id', idColumn: null } }
+    );
+    expect(left).toEqual(['kept']);
+  });
+
+  it('deletes the rows it cannot attribute to any project, malformed ones without throwing', async () => {
+    const left = await leftAfterEviction(await seed(), [
+      { label: 'unknown entity', entity_id: X1, change: { title: 'whose?' } },
+      { label: 'comment on an unknown task', entity_id: X2, change: { task_id: X3 } },
+      { label: 'edge with an unknown end', change: { blocker_task_id: T2A, blocked_task_id: X3 } },
+      { label: 'nothing' },
+      { label: 'nulls', entity_id: null, change: null, conflict_snapshot: null },
+      { label: 'not a uuid', entity_id: 'not-a-uuid', change: ['project_id', PROJECT_KEPT] },
+      { label: 'wrong types', entity_id: { id: T2A }, change: { project_id: 7, task_id: [T2A] } },
+      { label: 'empty ids', entity_id: '', change: { project_id: '' }, conflict_snapshot: 'x' },
+      { label: 'kept', entity_id: T2A, change: { title: 'mine' } },
+    ]);
+    expect(left).toEqual(['kept']);
+  });
+
+  it('evicts the logged writes that only a quarantined create ties to the project', async () => {
+    const engine = await seed();
+    const ws = asWorkspaceId(WS);
+    const sent: string[] = [];
+    const coordinator = createWritePathCoordinator<Record<string, string>>({
+      workspaceId: ws,
+      persistence: createPgliteIntentPersistence(engine, ws),
+      submit: {
+        submit: async (intent) => {
+          sent.push(intent.auditLabel);
+          return { type: 'reject' };
+        },
+      },
+    });
+    const emit = (n: number, entityId: string, revision: number, label: string, change: object) =>
+      coordinator.emit({
+        id: asIntentId(`a0000000-0000-4000-8000-00000000001${n}`),
+        entityId: asEntityId(entityId),
+        change: { ...change },
+        expectedRevision: revision,
+        auditLabel: label,
+        ts: n,
+      });
+    const KEPT_TASK = '00000014-1111-4111-8111-111111111111';
+    const KEPT_COMMENT = '00000015-1111-4111-8111-111111111111';
+    await emit(1, X1, 1, 'task.title.update', { title: 'secret' });
+    await emit(2, X2, 0, 'comment.evicted.create', { task_id: X1, body: 'secret' });
+    await emit(3, KEPT_TASK, 0, 'task.create', { project_id: PROJECT_KEPT });
+    await emit(4, KEPT_COMMENT, 0, 'comment.create', { task_id: KEPT_TASK, body: 'mine' });
+    await quarantine(engine, [
+      { entity_id: X1, expected_revision: 0, change: { project_id: PROJECT_EVICTED } },
+      // Not a value of the uuid column `intents.entity_id`: must not fail the delete.
+      { entity_id: 'not-a-uuid', change: { project_id: PROJECT_EVICTED } },
+      // A move that was never sent leaves the kept task, and the comment on it, where they were.
+      { entity_id: KEPT_TASK, expected_revision: 1, change: { project_id: PROJECT_EVICTED } },
+    ]);
+
+    const evicted = await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    expect(evicted).toEqual(expect.arrayContaining([X1, X2]));
+    expect(evicted).not.toContain(KEPT_TASK);
+    const labels = (await loadIntents(engine, ws)).map((it) => it.auditLabel);
+    expect(labels).toEqual(['task.create', 'comment.create']);
+    await coordinator.evictEntities(evicted);
+    await coordinator.flush();
+    expect(sent).toEqual(['task.create', 'comment.create']);
+    await engine.close();
+  });
+
+  it('resolves a synced comment through a task that is only a logged create', async () => {
+    const ON_KEPT = '0000001a-1111-4111-8111-111111111111';
+    const ON_EVICTED = '0000001b-1111-4111-8111-111111111111';
+    const engine = await seed();
+    await engine.query(
+      `INSERT INTO comments (id, workspace_id, task_id, body) VALUES ($1, $5, $3, 'a'), ($2, $5, $4, 'b')`,
+      [ON_KEPT, ON_EVICTED, X1, X2, WS]
+    );
+    await engine.query(
+      `INSERT INTO intents (entity_id, workspace_id, change, expected_revision, audit_label, status, ts)
+       VALUES ($1, $3, $4::jsonb, 0, 'task.create', 'confirmed', 1),
+              ($2, $3, $5::jsonb, 0, 'task.create', 'confirmed', 2)`,
+      [
+        X1,
+        X2,
+        WS,
+        JSON.stringify({ project_id: PROJECT_KEPT }),
+        JSON.stringify({ project_id: PROJECT_EVICTED }),
+      ]
+    );
+    const left = await leftAfterEviction(engine, [
+      { label: 'kept', entity_id: ON_KEPT, change: { body: 'mine' } },
+      { label: 'evicted', entity_id: ON_EVICTED, change: { body: 'secret' } },
+    ]);
+    expect(left).toEqual(['kept']);
+  });
+
+  it('reads another spelling of a UUID as the same id', async () => {
+    const compact = (id: string): string => id.replaceAll('-', '');
+    const left = await leftAfterEviction(await seed(), [
+      { label: 'compact', entity_id: T2A, change: { project_id: compact(PROJECT_EVICTED) } },
+      { label: 'braces', entity_id: X1, change: { project_id: `{${PROJECT_EVICTED}}` } },
+      { label: 'compact entity', entity_id: compact(T1A), change: { project_id: PROJECT_KEPT } },
+      { label: 'not ids', entity_id: '{-}', change: { task_id: '{', title: '}{' } },
+      { label: 'kept', entity_id: `{${compact(T2A).toUpperCase()}}`, change: { title: 'mine' } },
+    ]);
+    expect(left).toEqual(['kept']);
+  });
+
+  it('does not take a revision, a timestamp or a count for an integer id', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await engine.exec(`
+      CREATE TABLE projects (id integer PRIMARY KEY);
+      CREATE TABLE tasks (id integer PRIMARY KEY, project_id integer NOT NULL);
+      CREATE TABLE intents (
+        id integer PRIMARY KEY, entity_id integer NOT NULL, change jsonb NOT NULL,
+        expected_revision integer NOT NULL
+      );
+      INSERT INTO projects VALUES (7), (8);
+      INSERT INTO tasks VALUES (70, 7), (80, 8);
+    `);
+    await quarantine(engine, [
+      {
+        label: 'kept: bookkeeping',
+        id: 7,
+        workspace_id: 7,
+        entity_id: 80,
+        expected_revision: 7,
+        server_revision: 70,
+        ts: 7,
+        change: { title: 'mine' },
+      },
+      { label: 'kept: a count', entity_id: 80, change: { priority: 7, estimate: '70' } },
+      { label: 'kept: create', entity_id: 81, change: { project_id: 8 } },
+      { label: 'edit of its task', entity_id: 70, change: { title: 'secret' } },
+      { label: 'create in it', entity_id: 71, change: { project_id: 7 } },
+      { label: 'create in no known project', entity_id: 91, change: { project_id: 9 } },
+    ]);
+    await evictProject(engine, asProjectId('7'), {
+      projects: { kind: 'self', idColumn: 'id' },
+      tasks: { kind: 'direct', column: 'project_id', idColumn: 'id' },
+    });
+    const left = (await readQuarantinedIntents(engine)).map((entry) => entry.intent['label']);
+    expect(left).toEqual(['kept: bookkeeping', 'kept: a count', 'kept: create']);
+    await engine.close();
+  });
+
+  it('rolls the purge back with the rest of a failed eviction', async () => {
+    const engine = await seed();
+    await quarantine(engine, [{ entity_id: T1A, change: { title: 'secret' } }]);
+    // Deleting the project fails after the quarantine purge.
+    await engine.exec(`CREATE TABLE pins (project_id uuid NOT NULL REFERENCES projects (id));`);
+    await engine.query(`INSERT INTO pins (project_id) VALUES ($1)`, [PROJECT_EVICTED]);
+    await expect(evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES)).rejects.toThrow();
+    expect(await countQuarantinedIntents(engine)).toBe(1);
+    expect(await countRows(engine, 'comments')).toBe(2);
+    await engine.close();
+  });
+
+  it('evicts a store that never quarantined anything', async () => {
+    const engine = await seed();
+    await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    expect(await countRows(engine, 'tasks')).toBe(2);
+    expect(await readQuarantinedIntents(engine)).toEqual([]);
+    await engine.close();
+  });
+});
+
+describe('workspace revocation and the intent quarantine', () => {
+  const coordinatorOf = (engine: PgliteEngine) =>
+    createWritePathCoordinator<{ title?: string }>({
+      workspaceId: asWorkspaceId(WS),
+      persistence: createPgliteIntentPersistence(engine, asWorkspaceId(WS)),
+      submit: { submit: async () => ({ type: 'reject' }) },
+    });
+  const ROWS = [
+    { entity_id: T1A, workspace_id: WS, change: { title: 'secret' } },
+    { change: 'no workspace at all' },
+  ];
+
+  it('a revocation deletes every quarantined row, those naming no workspace included', async () => {
+    const engine = await seed();
+    await quarantine(engine, ROWS);
+    await coordinatorOf(engine).evictWorkspace(asWorkspaceId(WS), 'revoked');
+    expect(await readQuarantinedIntents(engine)).toEqual([]);
+    await engine.close();
+  });
+
+  it('a teardown keeps the quarantine', async () => {
+    const engine = await seed();
+    await quarantine(engine, ROWS);
+    await coordinatorOf(engine).evictWorkspace(asWorkspaceId(WS), 'teardown');
+    expect((await readQuarantinedIntents(engine)).map((entry) => entry.intent)).toEqual(ROWS);
+    await engine.close();
+  });
+
+  it('a revocation succeeds on a store that never quarantined anything', async () => {
+    const engine = await seed();
+    const coordinator = coordinatorOf(engine);
+    await coordinator.emit({
+      id: asIntentId('a0000000-0000-4000-8000-000000000007'),
+      entityId: asEntityId(T1A),
+      change: { title: 'secret' },
+      expectedRevision: 1,
+      auditLabel: 'task.title.update',
+      ts: 1,
+    });
+    await coordinator.evictWorkspace(asWorkspaceId(WS), 'revoked');
+    expect(await countRows(engine, 'intents')).toBe(0);
+    await engine.close();
+  });
+});
+
+describe('evictWorkspace', () => {
+  it('deletes the workspace rows of every table', async () => {
+    const engine = await seed();
+    await evictWorkspace(engine, asWorkspaceId(WS), {
+      projects: 'workspace_id',
+      tasks: 'workspace_id',
+    });
+    expect(await countRows(engine, 'projects')).toBe(0);
+    expect(await countRows(engine, 'tasks')).toBe(0);
+    await engine.close();
+  });
+
+  it('a failing second DELETE leaves the first table intact', async () => {
+    const engine = await seed();
+    await expect(
+      evictWorkspace(engine, asWorkspaceId(WS), {
+        projects: 'workspace_id',
+        tasks: 'no_such_column',
+      })
+    ).rejects.toThrow(/no_such_column/);
+    expect(await countRows(engine, 'projects')).toBe(2);
     await engine.close();
   });
 });

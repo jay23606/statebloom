@@ -2,6 +2,7 @@
 // never surface in a projection. The workspace id is always a bound param.
 import { asEntityId, type EntityId, type ProjectId, type WorkspaceId } from '@statebloom/core';
 import type { PgliteEngine, PgliteTransaction } from './engine.js';
+import { purgeProjectQuarantine } from './evict-quarantine.js';
 
 /**
  * The eviction allowlist: each workspace-scoped table mapped to the column holding its workspace
@@ -10,14 +11,25 @@ import type { PgliteEngine, PgliteTransaction } from './engine.js';
  */
 export type EvictScopedTables = Record<string, string>;
 
+/**
+ * Delete a workspace's rows from every table in `scopedTables`, in one transaction. The intent log
+ * and the intent quarantine are not its concern: the write-path coordinator's `evictWorkspace` with
+ * `'revoked'` deletes both.
+ *
+ * A failure or an interruption (a closed tab, a killed worker) rolls the whole eviction back, so
+ * every row is still there and readable. Nothing records that it was under way and no boot resumes
+ * it: the host must issue the eviction again until it resolves. Idempotent, so repeating it is safe.
+ */
 export async function evictWorkspace(
   engine: PgliteEngine,
   workspaceId: WorkspaceId,
   scopedTables: EvictScopedTables
 ): Promise<void> {
-  for (const [table, column] of Object.entries(scopedTables)) {
-    await engine.query(`DELETE FROM "${table}" WHERE "${column}" = $1`, [workspaceId]);
-  }
+  await engine.transaction(async (tx) => {
+    for (const [table, column] of Object.entries(scopedTables)) {
+      await tx.query(`DELETE FROM "${table}" WHERE "${column}" = $1`, [workspaceId]);
+    }
+  });
 }
 
 /**
@@ -234,22 +246,28 @@ async function projectEntities(
 }
 
 /**
- * Delete every row belonging to one project, and every intent for its entities, leaving the rest
- * of the workspace in place.
+ * Delete every row belonging to one project, every intent for its entities, and every quarantined
+ * intent not known to be another project's, leaving the rest of the workspace in place.
  *
  * The narrow sibling of `evictWorkspace`: the primitive a host calls when the application's server
  * withdraws the user's access to one project. In one transaction it reads the project's entities
  * (see {@link ProjectScopedResolution}), deletes their rows in the store's `intents` table, queued
- * and unsent writes included, then deletes the project's rows table by table. It returns those
+ * and unsent writes included, then deletes the project's rows table by table. It also deletes the
+ * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
+ * those that cannot be attributed to any project, since they may hold the project's content; a row
+ * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the
+ * project's quarantined creates count as its entities, and so do those of the logged creates that
+ * depend on them, so their logged writes go too. It returns all those
  * entities: the host passes them to the write-path coordinator's `evictEntities`, which drops them
  * from its log in memory, so none of their writes is sent, overlays or is listed as a reject.
  *
- * Not covered: an edit of an entity that has no row here and whose create has left the log (a
- * confirmed create collected before its row synced). Its `change` names only the fields it edits,
- * so nothing ties it to the project; it stays, and its server refuses it.
+ * Not covered: an edit of an entity that has no row here and whose create is neither in the log nor
+ * in the quarantine (a confirmed create collected before its row synced, or a quarantined one the
+ * user dismissed). Its `change` names only the fields it edits, so nothing ties it to the project;
+ * it stays, and its server refuses it.
  *
- * Idempotent, like `evictWorkspace`: every statement is a DELETE against an id, so a retry after a
- * failure is safe; a failure rolls back the whole eviction.
+ * Idempotent, like `evictWorkspace`, and like it a failure or an interruption rolls back the whole
+ * eviction and the host must issue it again.
  */
 export async function evictProject(
   engine: PgliteEngine,
@@ -258,9 +276,13 @@ export async function evictProject(
 ): Promise<ReadonlyArray<EntityId>> {
   const order = projectEvictionOrder(scopedTables);
   return engine.transaction(async (tx) => {
-    const entities = await projectEntities(tx, projectId, scopedTables);
+    const known = await projectEntities(tx, projectId, scopedTables);
+    // First: attributing a quarantined row reads the rows and intents deleted below.
+    const unsynced = await purgeProjectQuarantine(tx, projectId, known, scopedTables);
+    const entities = [...new Set([...known, ...unsynced])];
     if (entities.length > 0) {
-      await tx.query('DELETE FROM intents WHERE entity_id = ANY($1)', [entities]);
+      // As text: a quarantined row's entity id need not be a value of the column's type.
+      await tx.query('DELETE FROM intents WHERE entity_id::text = ANY($1::text[])', [entities]);
     }
     for (const table of order) {
       const resolution = scopedTables[table];

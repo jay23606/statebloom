@@ -168,7 +168,9 @@ export interface WritePathCoordinator<V extends object> {
    * - `'revoked'` (discard: access was withdrawn): every row of the workspace is deleted, unsent
    *   writes included, so a revoked workspace's create-intents can no longer re-materialize a
    *   "deleted" row via the overlay and its queued intents are never sent. The delete runs after
-   *   every emit's durable write already under way, so none of them lands after it.
+   *   every emit's durable write already under way, so none of them lands after it. The intent
+   *   quarantine is emptied in the same transaction; `'teardown'` keeps it. If the delete fails or
+   *   is interrupted, the durable rows are all still there and the host must evict again.
    *
    * Dropping `base` keeps the last-synced field values (title, description, …) from lingering in
    * memory. Idempotent.

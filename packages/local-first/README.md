@@ -545,7 +545,8 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   and `deleteQuarantinedIntents` removes entries by id, so an application can show "N changes could
   not be restored" and let the user export or dismiss them. A later discard keeps the quarantine;
   `wipe()` and a takeover delete it (`schema-loader.test.ts`, "survives a later discard; a takeover
-  and a wipe remove it").
+  and a wipe remove it"), and so does revoking the workspace. Revoking a project deletes part of it
+  (see "Offline behaviour").
 - `bootCoordinator` takes an optional `schema`. With it, boot checks the store's owner, discards a
   stale schema, loads the schema, re-inserts the preserved intents and stamps the new version in one
   transaction, then rehydrates the log and starts a `flush` of the queued writes without awaiting
@@ -601,20 +602,32 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   (`intent/coordinator.ts`, retry notes on `IntentRetrying`).
 - Leaving a workspace (an `evict` request with `reason` `'teardown'`, the default; the
   coordinator's `evictWorkspace(workspaceId, 'teardown')`) keeps its intent log, unsent writes
-  included: the coordinator stops serving the workspace in memory, and the next boot of the
-  workspace sends those writes. Whether its synced tables are deleted is the store core's choice
-  (`intent/coordinator.test.ts`, "teardown drops the log in memory and keeps every durable row,
-  unsent writes included"; `examples/reference-consumer`, "a teardown keeps the unsent write, and
-  the next boot of the workspace sends it").
+  included, and the intent quarantine: the coordinator stops serving the workspace in memory, and
+  the next boot of the workspace sends those writes. Whether its synced tables are deleted is the
+  store core's choice (`intent/coordinator.test.ts`, "teardown drops the log in memory and keeps
+  every durable row, unsent writes included"; `examples/reference-consumer`, "a teardown keeps the
+  unsent write, and the next boot of the workspace sends it").
 - A confirmed access withdrawal (`reason` `'revoked'`) deletes the workspace's intents, unsent
-  writes included, and its synced rows (`intent/coordinator.test.ts`, `coordinator.evictWorkspace`).
+  writes included, the whole intent quarantine, and its synced rows (`intent/coordinator.test.ts`,
+  `coordinator.evictWorkspace`; `evict.test.ts`, "workspace revocation and the intent quarantine").
+  The coordinator's `evictWorkspace` deletes the intents and the quarantine in one transaction, and
+  `evictWorkspace` (`@statebloom/local-first/internal`) the synced rows of every table in another.
+- An eviction that fails or is interrupted (a closed tab, for example) rolls back the transaction it
+  was in, so that transaction's rows are all still readable. No boot resumes it: the host must issue
+  the eviction again until it succeeds. Repeating one that succeeded deletes nothing more.
 - Revoking one project (`evict-project`): `evictProject` (`@statebloom/local-first/internal`)
   deletes, in one transaction, the project's rows and the intents for its entities, unsent writes
   included: the entities of its rows, and its creates that have not synced yet, found by the
   project column or pivot key in their `change`. It returns those entities, and the store core
   passes them to the coordinator's `evictEntities`, so none of their writes is sent, overlays or is
-  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). An edit of an entity
-  with no row and no create left in the log names no project and is not evicted. Each `kind: 'direct'` and
+  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). In the same transaction it
+  deletes the quarantined rows that name the project or one of its entities, and those it cannot
+  attribute to any project, because they may hold the project's content. A quarantined row stays
+  only when it is attributable to another project: by its entity, by a project column or by a pivot
+  key (`evict.test.ts`, "evictProject and the intent quarantine"). A quarantined create of the
+  project also ties logged writes to it: the edits of its entity, and the creates that depend on it
+  (a comment on a quarantined task), are evicted and returned too. An edit in the log of an entity
+  with no row, and no create left in the log or the quarantine, names no project and is not evicted. Each `kind: 'direct'` and
   `kind: 'via-pivot'` entry sets `idColumn`: the column naming its rows' entities, or `null` for a table
   whose rows are not entities the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
@@ -754,11 +767,11 @@ stamps, owner and intent log, and all of the above applies to it again.
   them: unsent writes are lost with the engine (`intent/coordinator.test.ts`, "teardown drops the log
   in memory and keeps every durable row, unsent writes included"). Use `'teardown'` for a workspace
   switch or an application dispose. Pass `'revoked'` only for a confirmed access withdrawal: it also
-  deletes the workspace's rows and its `intents` rows from the engine, which matters when the engine
-  stays open afterwards. Tabs share a `memory://` engine only when they share a store core through
-  `createMultiTabRuntime`, whose leader skips a `'teardown'` while another tab is attached and always
-  honours `'revoked'` (`multitab/leader.ts`). The `'revoked'` delete is a mistake on a workspace the
-  user can still read, since it removes data other tabs are using.
+  deletes the workspace's rows, its `intents` rows and the intent quarantine from the engine, which
+  matters when the engine stays open afterwards. Tabs share a `memory://` engine only when they
+  share a store core through `createMultiTabRuntime`, whose leader skips a `'teardown'` while another
+  tab is attached and always honours `'revoked'` (`multitab/leader.ts`). The `'revoked'` delete is a
+  mistake on a workspace the user can still read, since it removes data other tabs are using.
 
 ### What still matters in memory
 
@@ -771,10 +784,10 @@ path behaves as described in "Sync and conflict policy":
   the ack proves it (`readAck` with `rebaseSiblings: true`). Both rules decide which writes reach the
   server, whether or not the log survives a reload.
 - **Project and workspace eviction.** `evictWorkspace` with `'revoked'` and `evictProject` delete
-  rows and drop writes in the engine and in the coordinator, so a revoked workspace or project
-  stops showing in projections and none of its writes is sent (`evict.test.ts` opens its engine on
-  `memory://`). Revocation applies to whatever the page can still read, and an in-memory engine
-  holds that data until it closes.
+  rows and drop writes, quarantined ones included, in the engine and in the coordinator, so a
+  revoked workspace or project stops showing in projections and none of its writes is sent
+  (`evict.test.ts` opens its engine on `memory://`). Revocation applies to whatever the page can
+  still read, and an in-memory engine holds that data until it closes.
 - **The outbox does not block on one write.** A `submit` that throws returns its intent to `queued`
   and the flush goes on with other entities' writes; later writes to the same entity wait behind it
   (`intent/coordinator.test.ts`, "sends the other entity in the same flush and holds the later write
