@@ -722,3 +722,39 @@ describe('createHistoryNavigator beside code that calls history.pushState itself
     }
   );
 });
+
+describe('focus across a navigation, in a real browser', () => {
+  it.each(DOM_NAVIGATORS)(
+    '%s leaves the focused field alone on push, replace and traversal',
+    async (factory) => {
+      const focused = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const input = document.createElement('input');
+        input.id = 'filter';
+        document.body.prepend(input);
+        const nav = under[name]();
+        const after = async (go: () => void) => {
+          input.focus();
+          go();
+          await wait(75);
+          return [location.pathname + location.search, document.activeElement?.id];
+        };
+        return [
+          await after(() => nav.navigate('/next')),
+          await after(() => nav.navigate('?q=a', { replace: true })),
+          await after(() => nav.navigate('?q=b', { replace: true, scroll: 'preserve' })),
+          await after(() => history.back()),
+          await after(() => history.forward()),
+        ];
+      }, factory);
+      expect(focused).toEqual([
+        ['/next', 'filter'],
+        ['/next?q=a', 'filter'],
+        ['/next?q=b', 'filter'],
+        ['/repro', 'filter'],
+        ['/next?q=b', 'filter'],
+      ]);
+    }
+  );
+});

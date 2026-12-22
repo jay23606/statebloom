@@ -99,6 +99,13 @@ A navigation changes the URL and must also notify keyboard and screen-reader use
 and most forget: move focus into the new view (SC 2.4.3), announce the change (SC 4.1.3), and update
 `document.title` (SC 2.4.2).
 
+The navigators do not move focus on route changes by themselves: a push, replace or traversal
+leaves it where it is, such as in a filter field being typed in, and `createRouteTransition` is the
+one place that moves it. The exception is a push or replace to a URL with a fragment:
+`createHistoryNavigator` focuses the [fragment's target](#scroll-restoration-across-the-three-navigators),
+and with the Navigation API the browser moves focus as it does for a native fragment navigation.
+Focus on an element the new view removes is lost either way.
+
 It is host-invoked: consistent with the rest of this package, nothing here subscribes to a
 navigator on your behalf:
 

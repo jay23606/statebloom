@@ -172,6 +172,10 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
       nothing.
     </li>
     <li>
+      The navigators do not move focus on a route change by themselves, so without a transition it
+      stays where it is. A URL with a fragment is the exception, below.
+    </li>
+    <li>
       A route can choose another target with <code>focus</code> in the second argument:
       <code>'container'</code>, <code>'none'</code> (then the page is always announced), an element,
       or a function that returns one.

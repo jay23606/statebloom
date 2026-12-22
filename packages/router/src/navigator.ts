@@ -610,7 +610,12 @@ export function createNavigationApiNavigator(
       };
       // Without a `scroll` option the platform default, "after-transition", applies.
       const isManual = scroll === null || position !== undefined;
-      e.intercept(isManual ? { handler, scroll: 'manual' } : { handler });
+      e.intercept({
+        handler,
+        // Focus stays where it is, also in a field being typed in; `createRouteTransition` moves it.
+        focusReset: 'manual',
+        ...(isManual && { scroll: 'manual' }),
+      });
     }
   };
   nav.addEventListener('navigate', onNavigate);
