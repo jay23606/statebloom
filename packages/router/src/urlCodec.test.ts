@@ -114,6 +114,7 @@ describe('bindUrlCodec', () => {
     bindUrlCodec(sampleCodec, navigator).update({ view: 'board' }, { replace: true });
     expect(navigate).toHaveBeenCalledWith('/x?cursor=abc&view=board#top', {
       replace: true,
+      scroll: 'preserve',
       state: null,
     });
   });
@@ -121,13 +122,31 @@ describe('bindUrlCodec', () => {
   it('pushes by default and replaces only when asked', () => {
     const { navigate, navigator } = memoryNavigator({ pathname: '/x', search: '' });
     bindUrlCodec(sampleCodec, navigator).update({ view: 'board' });
-    expect(navigate).toHaveBeenCalledWith('/x?view=board', { replace: false });
+    expect(navigate).toHaveBeenCalledWith('/x?view=board', {
+      replace: false,
+      scroll: 'auto',
+    });
+  });
+
+  it('passes an explicit scroll option through, over the default of a push or a replace', () => {
+    const { navigate, navigator } = memoryNavigator({ pathname: '/x', search: '' });
+    const bound = bindUrlCodec(sampleCodec, navigator);
+    bound.update({ view: 'board' }, { scroll: 'preserve' });
+    bound.update({ view: 'board' }, { replace: true, scroll: 'auto' });
+    expect(navigate.mock.calls.map(([, opts]) => opts)).toEqual([
+      { replace: false, scroll: 'preserve' },
+      { replace: true, scroll: 'auto', state: null },
+    ]);
   });
 
   it('canonicalizes a non-canonical URL exactly once', () => {
     const noisy = memoryNavigator({ pathname: '/x', search: '?view=bogus' });
     expect(bindUrlCodec(sampleCodec, noisy.navigator).canonicalize()).toBe(true);
-    expect(noisy.navigate).toHaveBeenCalledWith('/x', { replace: true, state: null });
+    expect(noisy.navigate).toHaveBeenCalledWith('/x', {
+      replace: true,
+      scroll: 'auto',
+      state: null,
+    });
 
     const clean = memoryNavigator({ pathname: '/x', search: '?view=board' });
     expect(bindUrlCodec(sampleCodec, clean.navigator).canonicalize()).toBe(false);

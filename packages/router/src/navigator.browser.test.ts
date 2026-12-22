@@ -467,3 +467,69 @@ describe('a view that fails to load, in a real browser', () => {
     expect(result).toEqual({ reported: ['chunk failed'], scrollY: 2000 });
   });
 });
+
+describe("navigate(to, { scroll: 'preserve' }) in a real browser", () => {
+  it.each(DOM_NAVIGATORS)('%s leaves the viewport where it is', async (factory) => {
+    const scrolls = await page.evaluate(async (name) => {
+      const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const nav = under[name]();
+      const after = async (to: string, opts: Parameters<typeof nav.navigate>[1]) => {
+        scrollTo(0, 800);
+        nav.navigate(to, opts);
+        await wait(50);
+        return [location.pathname + location.search + location.hash, scrollY];
+      };
+      return [
+        await after('?q=2', { replace: true, scroll: 'preserve' }),
+        await after('/next', { scroll: 'preserve' }),
+        await after('#target', { scroll: 'preserve' }),
+        await after('/other#target', { scroll: 'preserve' }),
+        await after('?q=3', { replace: true }),
+      ];
+    }, factory);
+    expect(scrolls).toEqual([
+      ['/repro?q=2', 800],
+      ['/next', 800],
+      ['/next#target', 800],
+      ['/other#target', 800],
+      ['/other?q=3', 0],
+    ]);
+  });
+
+  it.each(DOM_NAVIGATORS)(
+    '%s: a bound replace update keeps the position, a push update starts at the top',
+    async (factory) => {
+      const scrolls = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const bound = under.bindUrlCodec(
+          under.urlCodec<{ q: string }>({
+            q: {
+              key: 'q',
+              schema: {
+                safeParse: (raw: string | null) => ({ success: true, data: raw ?? '' }),
+              } as never,
+              encode: (value) => value || null,
+              samples: [''],
+            },
+          }),
+          under[name]()
+        );
+        const after = async (...args: Parameters<typeof bound.update>) => {
+          scrollTo(0, 800);
+          bound.update(...args);
+          await wait(50);
+          return scrollY;
+        };
+        return {
+          replace: await after({ q: 'a' }, { replace: true }),
+          replaceAuto: await after({ q: 'b' }, { replace: true, scroll: 'auto' }),
+          push: await after({ q: 'c' }),
+          pushPreserve: await after({ q: 'd' }, { scroll: 'preserve' }),
+        };
+      }, factory);
+      expect(scrolls).toEqual({ push: 0, pushPreserve: 800, replace: 800, replaceAuto: 0 });
+    }
+  );
+});

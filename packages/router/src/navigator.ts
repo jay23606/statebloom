@@ -3,6 +3,25 @@ import { shouldInterceptNavigateEvent } from './intercept.js';
 import { PLACEHOLDER_ORIGIN, resolveSameOrigin } from './sameOrigin.js';
 import { focusTransiently } from './transientFocus.js';
 
+/** Options of {@link RouterNavigator.navigate}. */
+export interface NavigateOptions {
+  /** Replace the current history entry instead of adding one. */
+  readonly replace?: boolean;
+  /**
+   * What the navigation does to the viewport. `'auto'` (the default) goes to the target's fragment,
+   * or to the top of the document. `'preserve'` leaves the scroll position alone, also for a target
+   * with a fragment: use it when the view stays and only its URL changes, as for a filter or a sort
+   * order. The memory navigator has no viewport and ignores it.
+   */
+  readonly scroll?: 'auto' | 'preserve';
+  /**
+   * Stored as a structured clone, as `history.pushState()` stores it, so changing the passed object
+   * afterwards does not change the entry. The memory and History API navigators throw a
+   * `DataCloneError`, before the navigation, for a value that cannot be cloned.
+   */
+  readonly state?: unknown;
+}
+
 /**
  * The surface the router reads and writes: the current location, `navigate`, `go`, `createHref`,
  * `subscribe` and `dispose`. {@link createMemoryNavigator}, {@link createHistoryNavigator} and
@@ -32,12 +51,8 @@ export interface RouterNavigator {
    * network-path reference such as `//host/x` or `/\host/x`, an absolute URL on another origin, or a
    * scheme such as `javascript:` or `data:`. The router navigates within the app only; leave the
    * site with `location.assign()` or a plain link.
-   *
-   * `state` is stored as a structured clone, as `history.pushState()` stores it, so changing the
-   * passed object afterwards does not change the entry. The memory and History API navigators throw
-   * a `DataCloneError`, before the navigation, for a value that cannot be cloned.
    */
-  navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
+  navigate(to: string, opts?: NavigateOptions): void;
   /**
    * Call `listener` after every navigation and traversal; returns the unsubscribe function.
    *
@@ -76,6 +91,8 @@ export interface RouterNavigator {
 //     late the navigator restores its own record (`createPositionRecord`) here too.
 //   • createMemoryNavigator — has no DOM and no viewport (it is the in-memory/test implementation),
 //     so scroll position is not a concept it can have. It must never touch `window`.
+//
+// `navigate(to, { scroll: 'preserve' })` turns the push/replace scroll off in both DOM navigators.
 //
 // Pinned by `navigator.scroll.test.ts` and, in a real page, `navigator.browser.test.ts`.
 function scrollToDocumentStart(): void {
@@ -385,6 +402,10 @@ export function createHistoryNavigator(): RouterNavigator {
       ({ key: entryKey, state: entryState } = readHistoryEntry());
       current = readWindowLocation(entryState);
       const seq = (navigationSeq += 1);
+      if (opts?.scroll === 'preserve') {
+        emit();
+        return;
+      }
       const fragment = window.location.hash.slice(1);
       if (fragment === '') {
         // Match the Navigation API path's push/replace default.
@@ -425,6 +446,10 @@ function urlToLocation(url: string, state: unknown): Location {
   const u = new URL(url, window.location.origin);
   return { pathname: u.pathname, search: u.search, hash: u.hash, state, key: nextKey() };
 }
+
+/** `navigation.navigate()`'s `info` for a navigation that keeps the scroll position: the `navigate`
+ * listener reads it back from the event. */
+const PRESERVE_SCROLL = Symbol('statebloom.router.preserve-scroll');
 
 /** Options of {@link createNavigationApiNavigator}. */
 export interface NavigationApiNavigatorOptions {
@@ -479,9 +504,11 @@ export function createNavigationApiNavigator(
     if (e.navigationType === 'reload') return;
     const destUrl = new URL(e.destination.url);
     if (options.isDocumentNavigation?.(destUrl)) return;
+    const preserveScroll = e.info === PRESERVE_SCROLL;
     const intercept = shouldInterceptNavigateEvent({
       canIntercept: e.canIntercept,
-      hashChange: e.hashChange,
+      // The platform scrolls a fragment navigation it handles itself, so preserving means taking it.
+      hashChange: e.hashChange && !preserveScroll,
       destinationSameDocument: e.destination.sameDocument,
       downloadRequest: e.downloadRequest,
       formData: e.formData,
@@ -502,11 +529,12 @@ export function createNavigationApiNavigator(
         }
         if (mounted === null || e.signal.aborted) return;
         // A push or replace to the top has nothing to wait for; a fragment target does.
-        if (e.navigationType !== 'traverse' && destUrl.hash === '') e.scroll();
+        if (!preserveScroll && e.navigationType !== 'traverse' && destUrl.hash === '') e.scroll();
         await mounted;
       };
       // Without a `scroll` option the platform default, "after-transition", applies.
-      e.intercept(position !== undefined ? { handler, scroll: 'manual' } : { handler });
+      const manual = preserveScroll || position !== undefined;
+      e.intercept(manual ? { handler, scroll: 'manual' } : { handler });
     }
   };
   nav.addEventListener('navigate', onNavigate);
@@ -519,6 +547,7 @@ export function createNavigationApiNavigator(
       nav.navigate(to, {
         history: opts?.replace ? 'replace' : 'push',
         state: opts?.state ?? null,
+        ...(opts?.scroll === 'preserve' && { info: PRESERVE_SCROLL }),
       });
     },
     go(delta) {

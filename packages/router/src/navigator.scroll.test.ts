@@ -142,6 +142,7 @@ describe('createMemoryNavigator — no DOM, so no scroll (AC6)', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     const nav = createMemoryNavigator(['/a']);
     nav.navigate('/b');
+    nav.navigate('?q=1', { scroll: 'preserve' });
     nav.go(-1);
     expect(scrollTo).not.toHaveBeenCalled();
   });

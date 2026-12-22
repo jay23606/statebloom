@@ -187,7 +187,10 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
 
   <ul>
     <li>
-      A navigation starts at the top of the page, or at the element its fragment names.
+      A navigation starts at the top of the page, or at the element its fragment names. Pass
+      <code>{'{'} scroll: 'preserve' {'}'}</code> to <code>navigate</code> to stay where the user is.
+      <code>bindUrlCodec(…).update(patch, {'{'} replace: true {'}'})</code>, the call for a filter or a
+      sort order, does so by default.
     </li>
     <li>
       Back and forward return to the position the entry was left at. When a route loads its view or
