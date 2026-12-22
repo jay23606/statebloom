@@ -2,7 +2,7 @@
 // boot rejects with `StoreOwnerError` (told apart from every other boot failure by its class and
 // `failure`), and `wipe()` posts a `wipe`, waits for the worker's `closed`, terminates it and removes
 // the data directory. Node has no IndexedDB, so the removal of an `idb://` directory fails here.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { asWorkspaceId } from '@statebloom/core';
 import { createStore, type WorkerLike } from './client.js';
 import type { StoreEvent, StoreRequest } from './protocol.js';
@@ -24,7 +24,8 @@ function makeWorker(reply: (req: StoreRequest) => StoreEvent[]) {
     },
     terminate,
   };
-  return { posted, terminate, worker };
+  const emit = (event: StoreEvent) => worker.onmessage?.({ data: event });
+  return { emit, posted, terminate, worker };
 }
 
 const boot = (worker: WorkerLike, dataDir = 'memory://notes-user-1') =>
@@ -128,6 +129,19 @@ describe('StoreHandle.wipe', () => {
 
     const onDisk = await boot(worker, './notes-user-1');
     await expect(onDisk.wipe()).rejects.toThrow('the application has to remove it');
+  });
+
+  it('waits past 8 s for a wipe, so the worker lives to tell the other tabs', async () => {
+    const { emit, terminate, worker } = makeWorker((req) => (req.kind === 'boot' ? [READY] : []));
+    const store = await boot(worker);
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const wiping = store.wipe();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(terminate).not.toHaveBeenCalled();
+    emit({ kind: 'closed' });
+    await wiping;
+    expect(terminate).toHaveBeenCalledOnce();
   });
 
   it('leaves the removal to the multi-tab leader, which holds the lock on the directory', async () => {

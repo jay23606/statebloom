@@ -37,6 +37,9 @@ import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js
 
 const LEADER_REPLACED = 'the store leader changed before this sync was acknowledged';
 
+const NOT_REMOVED =
+  '[store] the data directory was not removed: a tab on an older version of the application led the store';
+
 export interface FollowerDeps {
   channel: ChannelLike;
   clientId: string; // parse-once-exempt: transport id (uuid for cross-tab routing), not a domain entity
@@ -265,12 +268,16 @@ export function createFollower(deps: FollowerDeps): Follower {
         // A boot with `takeOver` had the leader wipe the store for this tab: the tab goes on
         // waiting, and the next leader, this tab or another, boots the emptied store for it.
         if (msg.clientId === ownId && bootPending) return;
+        const failure = msg.failure ?? (msg.removesDataDir ? undefined : NOT_REMOVED);
         if (msg.clientId !== ownId) {
           // Two tabs asked for a wipe: the leader ran the other's, and its failure is this one's.
-          if (asked && msg.failure !== undefined) emitToTab(wipeFailedEvent(msg.failure));
+          if (asked && failure !== undefined) emitToTab(wipeFailedEvent(failure));
           emitToTab(WIPED_ERROR_EVENT);
+        } else if (!msg.removesDataDir) {
+          // A leader that removes the directory sends this tab its own failure.
+          emitToTab(wipeFailedEvent(NOT_REMOVED));
         }
-        deps.onEnd?.(msg.failure);
+        deps.onEnd?.(failure);
       } else if (msg.type === 'emitted' && msg.clientId === ownId) {
         held.delete(msg.intentId);
       } else if (msg.type === 'handled' && msg.clientId === ownId) {
@@ -291,6 +298,8 @@ export function createFollower(deps: FollowerDeps): Follower {
         } else if (event.kind === 'error' && bootPending) {
           bootPending = false;
         }
+        // `wiped` says how a wipe went and closes this tab; `closed` alone would confirm it first.
+        if (event.kind === 'closed' && wipe !== undefined) return;
         emitToTab(event);
         if (event.kind === 'error' && event.context?.['failure'] === STORE_OWNER_FAILURE) {
           deps.onEnd?.();

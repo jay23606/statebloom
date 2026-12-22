@@ -4,7 +4,9 @@
 //
 // PGlite exports neither a delete nor the names it stores under, so they are repeated here, as
 // PGlite 0.5.17 has them (`parseDataDir`, `IdbFs`, `OpfsAhpFS` and `Memfs2OpfsFS`):
-//   - `idb://<path>`: the IndexedDB database named after the mount point, `/pglite/<path>`.
+//   - `idb://<path>`: the IndexedDB database named after the mount point, `/pglite/<path>` with
+//     empty, `.` and `..` segments resolved by Emscripten's `FS.lookupPath` (`..` can leave
+//     `/pglite`). The OPFS calls refuse a `.` or `..` segment, so nothing is stored under one.
 //   - `opfs-ahp://<path>`: the OPFS directory `<path>`, holding `state.txt` and `data/`.
 //   - `memfs2opfs://<path>`: the OPFS directory `<path>`, holding the Postgres data directory.
 //   - `memory://`, or any of the above with an empty path: in memory.
@@ -38,15 +40,25 @@ export async function removeDataDir(dataDir: string): Promise<void> {
   const [, scheme, path] = /^(idb|opfs-ahp|memfs2opfs):\/\/(.*)$/s.exec(dataDir) ?? [];
   if (scheme === undefined || path === undefined) throw new Error(NOT_BROWSER_STORAGE);
   if (path === '') return;
-  // Both file systems ignore empty path segments.
+  // Both OPFS file systems ignore empty path segments.
   const segments = path.split('/').filter(Boolean);
   try {
-    if (scheme === 'idb') await deleteDatabase(['', 'pglite', ...segments].join('/'));
+    if (scheme === 'idb') await deleteDatabase(mountPoint(segments));
     else await removeDirectory(segments, scheme === 'opfs-ahp');
   } catch (error) {
     if (error instanceof Error && error.message === IN_USE) throw error;
     throw new Error(REFUSED, { cause: error });
   }
+}
+
+/** Where PGlite mounts `idb://<path>`, and so the name of its database. */
+function mountPoint(segments: readonly string[]): string {
+  const resolved = ['pglite'];
+  for (const segment of segments) {
+    if (segment === '..') resolved.pop();
+    else if (segment !== '.') resolved.push(segment);
+  }
+  return `/${resolved.join('/')}`;
 }
 
 /** The browser runs the deletion once every connection to the database has closed. */

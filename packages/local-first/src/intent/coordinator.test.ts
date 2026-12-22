@@ -3315,6 +3315,27 @@ describe('emit and a change JSON cannot store', () => {
     expect(ops).toEqual([]);
   });
 
+  it.each([
+    ['a Map', new Map([['status', 'done']])],
+    ['a Date', new Date(0)],
+    ['a class instance', new (class Change {})()],
+    ['an array', ['done']],
+  ])('rejects %s passed as the change itself', async (_name, value) => {
+    const { emit, ops } = setup();
+    await expect(emit(value)).rejects.toThrow('a change JSON cannot store');
+    expect(ops).toEqual([]);
+  });
+
+  it('accepts a non-enumerable symbol key, as a store proxy has, and a `toJSON` data key', async () => {
+    const { emit, stored } = setup();
+    const nested = Object.defineProperty({ toJSON: 'x' }, Symbol('store-node'), { value: {} });
+    const change = Object.defineProperty({ extra: nested }, Symbol('store-node'), { value: {} });
+
+    await emit(change);
+
+    expect(stored).toEqual([JSON.stringify({ extra: { toJSON: 'x' } })]);
+  });
+
   it('shows the same value it stores: undefined keys dropped, -0 as 0', async () => {
     const { coordinator, emit, stored } = setup();
     const change = { status: 'done', note: undefined, extra: { gone: undefined, zero: -0 } };

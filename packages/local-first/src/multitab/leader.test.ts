@@ -409,6 +409,7 @@ describe('createLeader with a core that rejects a request', () => {
       {
         clientId: 'tab-b',
         failure: '[store] the store core failed to wipe the store',
+        removesDataDir: true,
         type: 'wiped',
       },
     ]);

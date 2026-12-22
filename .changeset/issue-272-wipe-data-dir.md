@@ -7,3 +7,5 @@
 `removeDataDir` is exported for that, and for a host that calls `wipeStore` on its own engine: call it after closing the engine.
 
 Project and workspace revocation still delete logically. The README, "What stays on disk", says what remains after each.
+
+While a tab on an older version still leads, a newer tab's `wipe()` rejects: that leader does not remove the directory.

@@ -206,6 +206,52 @@ describe('createFollower with a wipe pending', () => {
   });
 });
 
+describe('createFollower under a leader that does not remove the data directory', () => {
+  const follow = () => {
+    const tab: StoreEvent[] = [];
+    const follower = createFollower({
+      channel: { close() {}, onmessage: null, postMessage: () => {} },
+      clientId: 'tab-b',
+      emitToTab: (e) => tab.push(e),
+      onEnd: () => follower.dispose(),
+    });
+    follower.onChannelMessage({ epoch: 1, type: 'leader-announce' });
+    follower.handleTabRequest({ kind: 'wipe' });
+    return { follower, tab };
+  };
+
+  it('fails its wipe, though that leader reports closed first', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-b', event: { kind: 'closed' }, type: 'event' });
+    expect(tab).toEqual([]); // `closed` would resolve `wipe()` before the outcome is known
+    follower.onChannelMessage({ clientId: 'tab-b', type: 'wiped' });
+
+    expect(tab).toEqual([
+      expect.objectContaining({ context: { failure: 'wipe', request: 'wipe' } }),
+      { kind: 'closed' },
+    ]);
+  });
+
+  it('fails it when that leader ran the wipe of another tab', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-a', type: 'wiped' });
+
+    expect(tab).toContainEqual(
+      expect.objectContaining({ context: { failure: 'wipe', request: 'wipe' } })
+    );
+  });
+
+  it('confirms a wipe whose leader removed the directory', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-b', type: 'wiped', removesDataDir: true });
+
+    expect(tab).toEqual([{ kind: 'closed' }]);
+  });
+});
+
 describe('createFollower after a wipe', () => {
   it('drops what it held for replay, tells its tab and ends', () => {
     const posted: ChannelMessage[] = [];

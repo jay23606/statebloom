@@ -354,6 +354,7 @@ export function createLeader(deps: LeaderDeps): Leader {
       channel?.postMessage({
         type: 'wiped',
         clientId: from,
+        removesDataDir: true,
         ...(wipeFailure === undefined ? {} : { failure: wipeFailure }),
       });
       if (from !== ownId) {

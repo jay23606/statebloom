@@ -60,6 +60,9 @@ export const channelMessageSchema = z.discriminatedUnion('type', [
   z.object({
     clientId: z.string(),
     failure: z.string().exactOptional(),
+    // Set by a leader that removes the data directory on a wipe; a leader on an older bundle does
+    // not, and its follower must not report the directory gone.
+    removesDataDir: z.literal(true).exactOptional(),
     type: z.literal('wiped'),
   }),
 ]);

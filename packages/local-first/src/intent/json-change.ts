@@ -11,21 +11,33 @@ function copy(value: unknown, ancestors: Set<object>): unknown {
     return value === 0 ? 0 : value; // JSON writes -0 as 0
   }
   if (typeof value !== 'object' || ancestors.has(value)) throw UNSTORABLE;
+  if ('toJSON' in value && typeof value.toJSON === 'function') throw UNSTORABLE;
   ancestors.add(value);
   let result: unknown;
   if (Array.isArray(value)) {
     // `Array.from` visits holes, which read as `undefined` and are refused like it.
     result = Array.from(value, (item) => copy(item, ancestors));
   } else {
-    // A plain object, of this realm or another, has no prototype above `Object.prototype`. A `Map`,
-    // a `Date` or a class instance does.
-    const prototype = Object.getPrototypeOf(value) as object | null;
-    if (prototype !== null && Object.getPrototypeOf(prototype) !== null) throw UNSTORABLE;
-    if (Object.getOwnPropertySymbols(value).length > 0 || 'toJSON' in value) throw UNSTORABLE;
+    if (!isRecord(value)) throw UNSTORABLE;
     result = copyRecord(value, ancestors);
   }
   ancestors.delete(value);
   return result;
+}
+
+/**
+ * A plain object, of this realm or another, has no prototype above `Object.prototype`; a `Map`, a
+ * `Date` or a class instance does. JSON drops symbol keys, which matters only for an enumerable
+ * one: a store proxy (Solid's, for one) keeps non-enumerable ones on the objects it wraps.
+ */
+function isRecord(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value) as object | null;
+  return (
+    (prototype === null || Object.getPrototypeOf(prototype) === null) &&
+    !Object.getOwnPropertySymbols(value).some((key) =>
+      Object.prototype.propertyIsEnumerable.call(value, key)
+    )
+  );
 }
 
 function copyRecord(record: object, ancestors: Set<object>): Record<string, unknown> {
@@ -42,10 +54,14 @@ function copyRecord(record: object, ancestors: Set<object>): Record<string, unkn
  * so mutating that afterwards does not reach the log.
  *
  * @throws Error when JSON cannot round-trip a value of it: a non-finite number, `undefined` or a
- * hole in an array, a function, symbol or bigint, a cycle, or an object that is not a plain object
- * or array (a `Date`, `Map`, `Set` or class instance, for example).
+ * hole in an array, a function, symbol or bigint, an enumerable symbol key, a `toJSON` method, a
+ * cycle, or an object that is not a plain object or array (a `Date`, `Map`, `Set` or class
+ * instance, for example). `change` itself must be a plain object.
  */
 export function jsonChange<T extends object>(entityId: string, change: T): T {
+  if (!isRecord(change) || ('toJSON' in change && typeof change.toJSON === 'function')) {
+    throw new Error(`intent for ${entityId} has a change JSON cannot store`);
+  }
   const ancestors = new Set<object>([change]);
   return Object.fromEntries(
     Object.entries(change).flatMap(([field, value]) => {

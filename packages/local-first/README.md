@@ -663,7 +663,7 @@ so it never alters an existing table. It stamps the version and a hash of the DD
 - A write's `change` must read back from JSON as it was, because `intents` stores it that way.
   `emit` drops keys holding `undefined` (the base value then shows) and stores `-0` as `0`, at any
   depth. It rejects, changing nothing, a change holding `NaN` or an infinity, `undefined` or a hole
-  in an array, a function, symbol or bigint, a cycle, or any object that is not a plain object or
+  in an array, a function, symbol or bigint, an enumerable symbol key, a `toJSON` method, a cycle, or any object that is not a plain object or
   array: a `Date`, `Map`, `Set` or class instance, for example. Write a date as its ISO string
   (`intent/coordinator.test.ts`, "emit and a change JSON cannot store").
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits

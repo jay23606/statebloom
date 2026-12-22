@@ -211,6 +211,28 @@ describe('wipe() and what has the data directory open', () => {
     expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
   });
 
+  it.each([
+    ['idb://./notes', '/pglite/notes'],
+    ['idb://other/../notes', '/pglite/notes'],
+    ['idb://../notes', '/notes'],
+  ])('removes %s where PGlite stores it', async (dataDir, database) => {
+    const page = await suite.tab();
+    await page.evaluate(async (dir) => {
+      await harness.open({ dataDir: dir });
+      await harness.write();
+      await harness.destroy();
+    }, dataDir);
+    expect(await page.evaluate(() => harness.stored())).toMatchObject({
+      databases: [database],
+      hasMarker: true,
+    });
+    await page.evaluate(async (dir) => {
+      await harness.open({ dataDir: dir });
+      await harness.wipe();
+    }, dataDir);
+    expect(await page.evaluate(() => harness.stored())).toEqual(EMPTY);
+  });
+
   it('asked for by a follower tab, removes it before it resolves and closes the leader tab', async () => {
     const leader = await suite.tab();
     const follower = await suite.tab();

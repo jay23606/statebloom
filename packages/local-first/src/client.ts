@@ -363,6 +363,9 @@ interface Channel {
 // The deadline is generous so a slow-but-genuine ack (a single slow query the bail cannot
 // interrupt, or a slow `engine.close()`) is still waited for.
 const DESTROY_ACK_TIMEOUT_MS = 8000;
+// A wipe also deletes the store and waits up to 5 s for its directory (`removeDataDir`) before
+// `closed`. Terminating a leader's worker earlier would leave the other tabs untold.
+const WIPE_ACK_TIMEOUT_MS = 30_000;
 
 // Default upper bound on waiting for `ready`. Far above any plausible boot time, so it trips only
 // on a worker or a leader tab that will not answer.
@@ -1050,7 +1053,10 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     // a wedged worker.
     let failure: string | undefined;
     const { promise: acked, resolve } = Promise.withResolvers<boolean>();
-    const timer = setTimeout(() => resolve(false), DESTROY_ACK_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => resolve(false),
+      req.kind === 'wipe' ? WIPE_ACK_TIMEOUT_MS : DESTROY_ACK_TIMEOUT_MS
+    );
     worker.onmessage = (e) => {
       const event = e.data;
       // A sync or an emit queued ahead of the request is still handled, and answered, before
