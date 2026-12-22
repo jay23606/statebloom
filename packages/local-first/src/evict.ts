@@ -286,8 +286,9 @@ async function unsyncedPivots(
  * The entities of the project the intent log may hold writes for: the keys of its rows in every
  * entity table, and the entities of its creates not synced yet. A create still in the log whose
  * entity has a row is not one of those: the row decides, since it may have moved to another project
- * since its create. Read before any row is deleted, since a `via-pivot` table and an unsynced create
- * of a dependent row both resolve through the pivot's rows.
+ * since its create. Only for a UUID, though: any other id may be unique in its table alone, so the
+ * row can be another entity's, and the create counts. Read before any row is deleted, since a
+ * `via-pivot` table and an unsynced create of a dependent row both resolve through the pivot's rows.
  */
 async function projectEntities(
   tx: PgliteTransaction,
@@ -316,12 +317,15 @@ async function projectEntities(
   }
   // Against every entity table: a create does not say which table it is for, and one can match the
   // entry of a table other than its own, which has no row for it.
-  const unsynced = new Set([...created].map(idKey));
+  const unsynced = new Set([...created].map(idKey).filter((key) => UUID_KEY.test(key)));
   for (const [table, resolution] of Object.entries(scopedTables)) {
     const key = entityKey(resolution);
     if (key !== undefined) await dropSynced(tx, unsynced, table, key);
   }
-  for (const id of created) if (unsynced.has(idKey(id))) ids.add(id);
+  for (const id of created) {
+    const key = idKey(id);
+    if (!UUID_KEY.test(key) || unsynced.has(key)) ids.add(id);
+  }
   return [...ids].map((id) => asEntityId(id));
 }
 
@@ -334,8 +338,10 @@ async function projectEntities(
  * (see {@link ProjectScopedResolution}): with a map of `projects`, `tasks` and `comments`, the
  * project itself, its tasks and the comments on them. It deletes their rows in the store's `intents`
  * table, queued and unsent writes included, then the project's rows table by table. An entity with a
- * synced row belongs to the project that row names, whatever its create in the log says, so a task
- * that moved to another project keeps its row and its writes. It also deletes the
+ * UUID and a synced row belongs to the project that row names, whatever its create in the log says,
+ * so a task that moved to another project keeps its row and its writes. Any other id may name a row of
+ * each table, so its logged create decides too: such a task keeps its row, but its logged writes go
+ * while a create naming this project is in the log. It also deletes the
  * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
  * those that cannot be attributed to any project, since they may hold the project's content; a row
  * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the

@@ -543,6 +543,30 @@ describe('evictProject and rows on a task with no synced row', () => {
     }
   });
 
+  it('evicts an unsynced create whose id, not a UUID, is that of a row in another table', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await engine.exec(`
+      CREATE TABLE tasks (id integer PRIMARY KEY, project_id integer NOT NULL);
+      CREATE TABLE comments (id integer PRIMARY KEY, task_id integer NOT NULL);
+      CREATE TABLE intents (
+        id serial PRIMARY KEY, entity_id integer NOT NULL, change jsonb NOT NULL,
+        expected_revision integer NOT NULL
+      );
+      INSERT INTO tasks VALUES (70, 7), (5, 8);
+      INSERT INTO intents (entity_id, change, expected_revision) VALUES
+        (5, '{"task_id": 70, "body": "secret"}', 0);
+    `);
+    const evicted = await evictProject(engine, asProjectId('7'), {
+      tasks: { kind: 'direct', column: 'project_id', idColumn: 'id' },
+      comments: { kind: 'via-pivot', column: 'task_id', idColumn: 'id', pivot: TASK_PIVOT },
+    });
+    expect([...evicted].sort()).toEqual(['5', '70']);
+    expect(await countRows(engine, 'intents')).toBe(0);
+    // Task 5, of the other project, stays.
+    expect(await idsLeft(engine, 'SELECT id::text AS id FROM tasks')).toEqual(['5']);
+    await engine.close();
+  });
+
   it('matches ids in text columns: a UUID in any spelling, any other id by exact case', async () => {
     const engine = await openEngine({ dataDir: 'memory://' });
     await engine.exec(`
