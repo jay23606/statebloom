@@ -4,12 +4,16 @@
 // reference to an issue or pull request in another repository, or a match for one of the
 // maintainers' private rules.
 //
-// Usage: node scripts/disclosure/scan-forbidden.mjs [--public-only] [--files <list>] [--allow <tsv>] <dir>
+// Usage: node scripts/disclosure/scan-forbidden.mjs [--public-only] [--files <list>] [--allow <tsv>] [--allow-stale] <dir>
 //   (pnpm run check:disclosure runs it with --public-only on the repository root)
 //   --public-only  apply the built-in rules alone; without it FORBIDDEN_PATTERNS must be set
 //   --files        the files to scan, one per line or NUL-separated (`git ls-tree -r -z --name-only`);
 //                  by default `git ls-files` when <dir> is a work tree, else a walk of <dir>
-//   --allow        the allowlist (default: <dir>/scripts/disclosure/allow.tsv; absent means empty)
+//   --allow        the allowlist (default: <dir>/scripts/disclosure/allow.tsv; absent means empty).
+//                  The pull request scan passes the base commit's file, so a pull request cannot
+//                  accept its own finding.
+//   --allow-stale  a row with no finding is reported but does not fail: the pull request scan
+//                  judges the base's rows against the head, which may have removed the text
 // Exit: 0 clean; 1 findings or a stale allowlist row; 2 bad usage or configuration.
 //
 // Output: one `path:line: [rule-id] text` line per finding, the line trimmed to 140 characters. A
@@ -28,7 +32,7 @@ import { runGuard, UsageError } from '../statebloom-guards/lib.mjs';
 import { applyAllowlist, listFiles, readAllowlist } from './lib.mjs';
 
 const USAGE =
-  'usage: scan-forbidden.mjs [--public-only] [--files <list>] [--allow <tsv>] <dir> (exit 0 clean, 1 findings, 2 usage)';
+  'usage: scan-forbidden.mjs [--public-only] [--files <list>] [--allow <tsv>] [--allow-stale] <dir> (exit 0 clean, 1 findings, 2 usage)';
 export const ALLOW_FILE = 'scripts/disclosure/allow.tsv';
 const MAX_TEXT = 140;
 const RULE_ID = /^[\w.-]+$/;
@@ -127,6 +131,7 @@ export function main(argv, env = process.env) {
       'public-only': { type: 'boolean' },
       files: { type: 'string' },
       allow: { type: 'string' },
+      'allow-stale': { type: 'boolean' },
     },
     { argv, allowPositionals: true, maxPositionals: 1, errorClass: UsageError }
   );
@@ -161,12 +166,14 @@ export function main(argv, env = process.env) {
   }
   if (scanned === 0) throw new UsageError(`no text file to scan under ${root}`);
 
-  const { reported, stale, accepted } = applyAllowlist(judged, findings);
+  const { reported, stale: unmatched, accepted } = applyAllowlist(judged, findings);
   for (const f of reported) console.log(`${f.path}:${f.line}: [${f.key}] ${f.text}`);
-  for (const row of stale) {
-    console.log(
-      `${allow.name}:${row.line}: [stale-allow] ${row.path} [${row.key}] has no finding; delete the row`
-    );
+  const staleFails = values['allow-stale'] !== true;
+  const stale = staleFails ? unmatched : [];
+  for (const row of unmatched) {
+    const message = `${allow.name}:${row.line}: [stale-allow] ${row.path} [${row.key}] has no finding`;
+    if (staleFails) console.log(`${message}; delete the row`);
+    else console.error(`${message} in this tree (not an error with --allow-stale)`);
   }
   for (const { row, count } of accepted) {
     console.error(`allowed: ${row.path} [${row.key}] ${count} line(s): ${row.reason}`);

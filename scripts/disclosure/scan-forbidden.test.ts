@@ -204,6 +204,23 @@ describe('scan-forbidden allowlist', () => {
     expect(scan(['--public-only', root]).status).toBe(2);
   });
 
+  it("ignores the tree's own allowlist when --allow names another file", () => {
+    const root = fixture({ 'a.md': EMAIL, [ALLOW]: 'a.md\temail\tSelf-accepted.\n' });
+    const base = join(fixture({ 'allow.tsv': '# no rows\n' }), 'allow.tsv');
+    const result = scan(['--public-only', '--allow', base, root]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe(`a.md:1: [email] ${EMAIL}\n`);
+  });
+
+  it('reports a stale row without failing under --allow-stale', () => {
+    const root = fixture(CLEAN);
+    const base = join(fixture({ 'allow.tsv': 'a.md\temail\tA reason.\n' }), 'allow.tsv');
+    const result = scan(['--public-only', '--allow', base, '--allow-stale', root]);
+    expect(result.status).toBe(0);
+    expect(result.out).toContain('[stale-allow] a.md [email] has no finding in this tree');
+    expect(scan(['--public-only', '--allow', base, root]).status).toBe(1);
+  });
+
   it('reads --allow instead of the default file', () => {
     const root = fixture({ 'a.md': EMAIL });
     const allow = join(fixture({ 'allow.tsv': 'a.md\temail\tA reason.\n' }), 'allow.tsv');

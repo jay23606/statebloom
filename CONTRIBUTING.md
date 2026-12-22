@@ -153,8 +153,9 @@ The repository is public, so CI checks what it would publish. Three checks run i
 
 Text or an import that is right as it is gets a row with its reason in
 `scripts/disclosure/allow.tsv` or `scripts/disclosure/imports-allow.tsv`; the header of each file
-has the format, and a row that no longer matches anything fails the check. `pnpm run test:guards`
-covers both scripts.
+has the format, and a row that no longer matches anything fails the check. The pull request scan
+reads both files from `main`, so a pull request cannot accept its own finding: a maintainer adds
+the row on `main` first. `pnpm run test:guards` covers both scripts.
 
 ## Writing tests
 

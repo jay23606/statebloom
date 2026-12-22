@@ -247,6 +247,25 @@ describe('check-imports', () => {
       expect(check([root]).status).toBe(1);
     });
 
+    it("ignores the tree's own allowlist when --allow names another file", () => {
+      const root = fixture({ ...planted, [ALLOW]: 'examples/demo/src/gen.ts\tleft-pad\tSelf.\n' });
+      const base = join(root, 'base-allow.tsv');
+      writeFileSync(base, '# no rows\n');
+      const result = check(['--allow', base, root]);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("examples/demo/src/gen.ts:2: 'left-pad' imports left-pad");
+    });
+
+    it('reports a stale row without failing under --allow-stale', () => {
+      const root = fixture();
+      const base = join(root, 'base-allow.tsv');
+      writeFileSync(base, 'examples/demo/src/gen.ts\tleft-pad\tWhy.\n');
+      const result = check(['--allow', base, '--allow-stale', root]);
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("[stale-allow] examples/demo/src/gen.ts imports no 'left-pad'");
+      expect(check(['--allow', base, root]).status).toBe(1);
+    });
+
     it('exits 2 on a malformed row', () => {
       expect(
         check([fixture({ ...planted, [ALLOW]: 'examples/demo/src/gen.ts\tleft-pad\n' })]).status

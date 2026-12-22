@@ -3,13 +3,16 @@
 // repository does not declare or hold: a bare import no manifest declares, a relative import that
 // leaves the repository, or a `workspace:`, `file:` or `link:` range that points outside it.
 //
-// Usage: node scripts/disclosure/check-imports.mjs [--files <list>] [--allow <tsv>] <dir>
+// Usage: node scripts/disclosure/check-imports.mjs [--files <list>] [--allow <tsv>] [--allow-stale] <dir>
 //   (pnpm run check:imports runs it on the repository root)
 //   --files  the files to check, one per line or NUL-separated; by default `git ls-files` when
 //            <dir> is a work tree, else a walk of <dir> that skips node_modules, dist and .git
 //   --allow  the accepted exceptions (default: <dir>/scripts/disclosure/imports-allow.tsv; absent
 //            means none): `path<TAB>specifier<TAB>reason` rows. A row whose import no longer
-//            fails is stale and fails the check.
+//            fails is stale and fails the check. The pull request scan passes the base commit's
+//            file, so a pull request cannot accept its own finding.
+//   --allow-stale  a stale row is reported but does not fail (the pull request scan judges the
+//            base's rows against the head, which may have removed the import)
 // Exit: 0 clean; 1 findings; 2 bad usage, an unreadable manifest or no code file.
 //
 // A bare specifier in a code file (`.js`, `.ts` and their `c`/`m`/`x` forms, `.astro`, `.svelte`,
@@ -43,7 +46,7 @@ import { runGuard, UsageError } from '../statebloom-guards/lib.mjs';
 import { applyAllowlist, isInside, listFiles, readAllowlist } from './lib.mjs';
 
 const USAGE =
-  'usage: check-imports.mjs [--files <list>] [--allow <tsv>] <dir> (exit 0 clean, 1 findings, 2 usage)';
+  'usage: check-imports.mjs [--files <list>] [--allow <tsv>] [--allow-stale] <dir> (exit 0 clean, 1 findings, 2 usage)';
 export const ALLOW_FILE = 'scripts/disclosure/imports-allow.tsv';
 const CODE = /\.(?:[cm]?[jt]sx?|astro|svelte|vue)$/;
 const MANIFEST = /(?:^|\/)package\.json$/;
@@ -304,7 +307,7 @@ export function checkFiles(root, files, read) {
  */
 export function main(argv) {
   const { values, positionals } = parseCliArgs(
-    { files: { type: 'string' }, allow: { type: 'string' } },
+    { files: { type: 'string' }, allow: { type: 'string' }, 'allow-stale': { type: 'boolean' } },
     { argv, allowPositionals: true, maxPositionals: 1, errorClass: UsageError }
   );
   if (positionals.length !== 1) throw new UsageError(USAGE);
@@ -314,12 +317,14 @@ export function main(argv) {
   const code = files.filter((path) => CODE.test(path)).length;
   if (code === 0) throw new UsageError(`no code file to check under ${root}`);
   const findings = checkFiles(root, files, (rel) => readFileSync(join(root, rel), 'utf8'));
-  const { reported, stale, accepted } = applyAllowlist(allow.rows, findings);
+  const { reported, stale: unmatched, accepted } = applyAllowlist(allow.rows, findings);
   for (const finding of reported) console.log(finding.text);
-  for (const row of stale) {
-    console.log(
-      `${allow.name}:${row.line}: [stale-allow] ${row.path} imports no '${row.key}' that fails; delete the row`
-    );
+  const staleFails = values['allow-stale'] !== true;
+  const stale = staleFails ? unmatched : [];
+  for (const row of unmatched) {
+    const message = `${allow.name}:${row.line}: [stale-allow] ${row.path} imports no '${row.key}' that fails`;
+    if (staleFails) console.log(`${message}; delete the row`);
+    else console.error(`${message} in this tree (not an error with --allow-stale)`);
   }
   for (const { row, count } of accepted) {
     console.error(`allowed: ${row.path} '${row.key}' ${count} import(s): ${row.reason}`);
