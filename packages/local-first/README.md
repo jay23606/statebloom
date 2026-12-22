@@ -624,8 +624,10 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   deletes the quarantined rows that name the project or one of its entities, and those it cannot
   attribute to any project, because they may hold the project's content. A quarantined row stays
   only when it is attributable to another project: by its entity, by a project column or by a pivot
-  key (`evict.test.ts`, "evictProject and the intent quarantine"). An edit in the log of an entity
-  with no row and no create left in the log names no project and is not evicted. Each `kind: 'direct'` and
+  key (`evict.test.ts`, "evictProject and the intent quarantine"). A quarantined create of the
+  project also ties logged writes to it: the edits of its entity, and the creates that depend on it
+  (a comment on a quarantined task), are evicted and returned too. An edit in the log of an entity
+  with no row, and no create left in the log or the quarantine, names no project and is not evicted. Each `kind: 'direct'` and
   `kind: 'via-pivot'` entry sets `idColumn`: the column naming its rows' entities, or `null` for a table
   whose rows are not entities the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the

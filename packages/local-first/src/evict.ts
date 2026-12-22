@@ -255,14 +255,16 @@ async function projectEntities(
  * and unsent writes included, then deletes the project's rows table by table. It also deletes the
  * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
  * those that cannot be attributed to any project, since they may hold the project's content; a row
- * attributable to another project stays (see `purgeProjectQuarantine`). It returns those
+ * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the
+ * project's quarantined creates count as its entities, and so do those of the logged creates that
+ * depend on them, so their logged writes go too. It returns all those
  * entities: the host passes them to the write-path coordinator's `evictEntities`, which drops them
  * from its log in memory, so none of their writes is sent, overlays or is listed as a reject.
  *
- * Not covered: an edit of an entity that has no row here and whose create has left the log (a
- * confirmed create collected before its row synced, or one that was quarantined). Its `change`
- * names only the fields it edits, so nothing ties it to the project; it stays, and its server
- * refuses it.
+ * Not covered: an edit of an entity that has no row here and whose create is neither in the log nor
+ * in the quarantine (a confirmed create collected before its row synced, or a quarantined one the
+ * user dismissed). Its `change` names only the fields it edits, so nothing ties it to the project;
+ * it stays, and its server refuses it.
  *
  * Idempotent, like `evictWorkspace`, and like it a failure or an interruption rolls back the whole
  * eviction and the host must issue it again.
@@ -274,11 +276,13 @@ export async function evictProject(
 ): Promise<ReadonlyArray<EntityId>> {
   const order = projectEvictionOrder(scopedTables);
   return engine.transaction(async (tx) => {
-    const entities = await projectEntities(tx, projectId, scopedTables);
+    const known = await projectEntities(tx, projectId, scopedTables);
     // First: attributing a quarantined row reads the rows and intents deleted below.
-    await purgeProjectQuarantine(tx, projectId, entities, scopedTables);
+    const unsynced = await purgeProjectQuarantine(tx, projectId, known, scopedTables);
+    const entities = [...new Set([...known, ...unsynced])];
     if (entities.length > 0) {
-      await tx.query('DELETE FROM intents WHERE entity_id = ANY($1)', [entities]);
+      // As text: a quarantined row's entity id need not be a value of the column's type.
+      await tx.query('DELETE FROM intents WHERE entity_id::text = ANY($1::text[])', [entities]);
     }
     for (const table of order) {
       const resolution = scopedTables[table];
