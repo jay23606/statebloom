@@ -2,10 +2,18 @@ import { defineAvatar, type AvatarConfiguration } from '@statebloom/ui/avatar';
 import { html } from '@statebloom/view/view';
 import type { GallerySection } from '../section.js';
 
-// An inline SVG, so the demo makes no request. A `data:` image is not governed by `style-src`.
-const IMAGE_SRC = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#6b7fd7"/><circle cx="24" cy="19" r="8" fill="#f4f4f8"/><path d="M8 48a16 16 0 0 1 32 0z" fill="#f4f4f8"/></svg>'
-)}`;
+// A silhouette drawn in theme tokens, so the demo follows the theme. An inline SVG would need no
+// request, but `<sb-avatar>` takes an image URL, so the SVG is a `data:` image; it is not governed
+// by `style-src`. A `data:` image cannot read CSS variables, so the token values are read from the
+// computed style when the section renders. `?theme=` fixes the theme at load, so they stay current.
+function silhouetteSrc(): string {
+  const style = getComputedStyle(document.documentElement);
+  const background = style.getPropertyValue('--accent-soft').trim();
+  const figure = style.getPropertyValue('--accent-soft-text').trim();
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${background}"/><circle cx="24" cy="19" r="8" fill="${figure}"/><path d="M8 48a16 16 0 0 1 32 0z" fill="${figure}"/></svg>`
+  )}`;
+}
 
 const SIZES: ReadonlyArray<[AvatarConfiguration['size'], string]> = [
   ['sm', 'Small'],
@@ -21,6 +29,7 @@ export const section: GallerySection = {
   summary: 'A round image that falls back to initials, in three sizes.',
   render: () => {
     defineAvatar(); // registers <sb-avatar>
+    const src = silhouetteSrc();
     return html`<div class="gallery-stack">
       <div class="gallery-stack">
         <h3 class="gallery-label">Image</h3>
@@ -28,7 +37,7 @@ export const section: GallerySection = {
           ${SIZES.map(
             ([size, label]) =>
               html`<sb-avatar
-                .configuration=${{ alt: `${label} avatar of Ada Lovelace`, size, src: IMAGE_SRC }}
+                .configuration=${{ alt: `${label} avatar, a generic silhouette`, size, src }}
               ></sb-avatar>`
           )}
         </div>
@@ -39,7 +48,7 @@ export const section: GallerySection = {
           ${SIZES.map(
             ([size, label]) =>
               html`<sb-avatar
-                .configuration=${{ alt: `${label} avatar of Grace Hopper`, initials: 'GH', size }}
+                .configuration=${{ alt: `${label} avatar of Daniel Reyes`, initials: 'DR', size }}
               ></sb-avatar>`
           )}
         </div>
@@ -58,8 +67,8 @@ export const section: GallerySection = {
       <div class="gallery-stack">
         <h3 class="gallery-label">Decorative, beside a visible name</h3>
         <div class="gallery-row">
-          <sb-avatar .configuration=${{ initials: 'AT' }}></sb-avatar>
-          <span>Alan Turing</span>
+          <sb-avatar .configuration=${{ initials: 'PN' }}></sb-avatar>
+          <span>Priya Nair</span>
         </div>
       </div>
     </div>`;

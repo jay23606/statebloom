@@ -28,26 +28,25 @@ export const section: GallerySection = {
   ],
   render: () => {
     defineRadioGroup(); // registers <sb-radio-group> and <sb-radio>
-    const plan = signal('pro');
+    const conflict = signal('ask');
     const whole = signal('');
     return html`<div class="gallery-stack">
       <div class="gallery-stack">
         <h3 class="gallery-label">Cards with a disabled option</h3>
         <sb-radio-group
-          aria-label="Plan"
+          aria-label="Sync conflict"
           class=${radioGroupCardClass()}
-          name="plan"
-          value="pro"
-          @change=${(event: CustomEvent<RadioGroupChangeDetail>) => plan.set(event.detail.value)}
+          name="conflict"
+          value="ask"
+          @change=${(event: CustomEvent<RadioGroupChangeDetail>) =>
+            conflict.set(event.detail.value)}
         >
-          <sb-radio class=${radioCardClass()} value="free">Free: one project</sb-radio>
-          <sb-radio class=${radioCardClass()} value="pro">Pro: unlimited projects</sb-radio>
-          <sb-radio class=${radioCardClass()} value="team">Team: shared workspace</sb-radio>
-          <sb-radio class=${radioCardClass()} value="enterprise" disabled>
-            Enterprise: contact sales
-          </sb-radio>
+          <sb-radio class=${radioCardClass()} value="server">Server wins</sb-radio>
+          <sb-radio class=${radioCardClass()} value="ask">Ask me</sb-radio>
+          <sb-radio class=${radioCardClass()} value="local">Keep my local copy</sb-radio>
+          <sb-radio class=${radioCardClass()} value="merge" disabled>Merge fields</sb-radio>
         </sb-radio-group>
-        ${readout('Current value', () => plan())}
+        ${readout('Current value', () => conflict())}
       </div>
       <div class="gallery-stack">
         <h3 class="gallery-label">Nothing selected</h3>

@@ -4,10 +4,10 @@ import { html } from '@statebloom/view/view';
 import type { GallerySection } from '../section.js';
 
 const ITEMS = [
-  { term: 'Name', values: ['Ada Lovelace'] },
+  { term: 'Name', values: ['Maya Okafor'] },
   { term: 'Status', values: [badge({ tone: 'success' }, 'Active')] },
   { term: 'Phone', values: ['+1 555-0100', '+1 555-0101'] },
-  { term: 'Email', values: ['ada@example.com'] },
+  { term: 'Email', values: ['maya@example.com'] },
   { term: 'Team', values: ['Research'] },
 ];
 

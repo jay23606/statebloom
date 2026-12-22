@@ -17,13 +17,13 @@ export const TASK_STATUSES: ReadonlyArray<{ label: TaskStatus; value: TaskStatus
 
 const VERBS = ['Draft', 'Review', 'Publish', 'Archive', 'Update', 'Check'];
 const NOUNS = ['report', 'invoice', 'roadmap', 'schedule', 'newsletter', 'budget', 'handbook'];
-const OWNERS = ['Ada', 'Grace', 'Alan', 'Katherine', 'Edsger'];
+const OWNERS = ['Maya Okafor', 'Daniel Reyes', 'Priya Nair', 'Tom Lindqvist', 'Sara Haddad'];
 
 /** `count` tasks with stable ids (`task-1`…): the same list on every load. */
 export function makeTasks(count: number): Task[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `task-${index + 1}`,
-    owner: OWNERS[index % OWNERS.length] ?? 'Ada',
+    owner: OWNERS[index % OWNERS.length] ?? 'Maya Okafor',
     status: TASK_STATUSES[index % TASK_STATUSES.length]?.value ?? 'Open',
     title: `${VERBS[index % VERBS.length]} ${NOUNS[(index * 3) % NOUNS.length]} ${index + 1}`,
   }));
