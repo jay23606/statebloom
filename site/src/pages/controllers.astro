@@ -51,6 +51,28 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
     keyboard rules it follows.
   </p>
 
+  <p>
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox. For anything
+    else, say what the set is:
+  </p>
+
+  <ul>
+    <li>
+      <strong>A toolbar:</strong> <code>role: 'toolbar'</code> moves on Left and Right (swapped in
+      right-to-left), keeps the buttons' own role and writes no <code>aria-selected</code>. Add
+      <code>orientation: 'vertical'</code> to move on Up and Down, and name the toolbar with
+      <code>aria-label</code>.
+    </li>
+    <li>
+      <strong>A native list of links or buttons:</strong> <code>role: null</code> writes no role and
+      manages only the Tab stop and the arrow keys.
+    </li>
+    <li>
+      <code>itemRole</code> sets each item's role, and <code>selectionAttribute: null</code> leaves
+      <code>aria-selected</code> to your template.
+    </li>
+  </ul>
+
   <h2 id="add-disposer">Work that ends with the component</h2>
 
   <p>

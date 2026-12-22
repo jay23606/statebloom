@@ -101,39 +101,10 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </ul>
 
   <p>
-    Without options, <code>RovingTabindexController</code> builds a vertical listbox: it writes
-    <code>role="listbox"</code>, <code>role="option"</code> and <code>aria-selected</code>, and moves
-    on Up and Down. Those roles are wrong for anything else, so say what the set is:
-  </p>
-
-  <ul>
-    <li>
-      <strong>A toolbar of buttons:</strong> <code>role: 'toolbar'</code>. It moves on Left and Right
-      (swapped in right-to-left), and the buttons keep their own role and get no
-      <code>aria-selected</code>. Add <code>orientation: 'vertical'</code> for a toolbar that moves on
-      Up and Down.
-    </li>
-    <li>
-      <strong>A list of links or buttons:</strong> <code>role: null</code>, on a native
-      <code>&lt;ul&gt;</code> whose <code>items</code> are the links or buttons inside it. The
-      controller then writes no role and manages only the Tab stop and the arrow keys.
-    </li>
-    <li>
-      <strong>A listbox whose selected option is not simply the focused one:</strong>
-      <code>selectionAttribute: null</code>, and write <code>aria-selected</code> in your template.
-    </li>
-  </ul>
-
-  <CodeBlock lang="ts" code={`new RovingTabindexController(host, {
-  role: 'toolbar',
-  container: () => host.querySelector('[data-toolbar]'),
-  items: () => [...host.querySelectorAll<HTMLElement>('[data-toolbar] button:not([disabled])')],
-});`} />
-
-  <p>
-    <code>itemRole</code> sets the role of each item where the element does not already have it. Give
-    a toolbar an accessible name with <code>aria-label</code>. For tabs, a radio group, a menu bar or
-    a group of toggle buttons, use the shipped components, which also handle selection.
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox, and its roles
+    are wrong for anything else. Pass <code>role: 'toolbar'</code> for a toolbar, or
+    <code>role: null</code> for a native list of links or buttons; see
+    <a href="/controllers/">the controllers page</a> for the other options.
   </p>
 
   <p>
