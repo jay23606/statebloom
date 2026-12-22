@@ -15,18 +15,18 @@
 //
 // Right-to-left (design_system_authoring.md §5j). An entry registered as `{ fragment, directional:
 // true }` gets a `data-icon-directional` hook on the `<svg>` and an inner `<g>` that mirrors
-// horizontally about the viewBox centre whenever that `<g>` matches `:dir(rtl)`:
+// horizontally about the viewBox centre wherever that `<g>` is right-to-left by its `dir` ancestors:
 //   - Mirror in CSS, per element. `icon()` is a template function and never reads a direction.
-//   - `:dir(rtl)`, never Tailwind's `rtl:` variant, whose `[dir=rtl] *` arm also matches inside a
-//     `dir="ltr"` island.
+//   - Keyed on `[dir]` attribute ancestors, not `:dir()`, which a CSS minifier with an older target
+//     rewrites into a `:lang()` list; and not Tailwind's `rtl:`, which ignores a `dir="ltr"` island.
 //   - On the inner `<g>`, never the `<svg>`, so the caller's `class` transforms cannot overwrite the
 //     mirror. A caller's own rotation stays physical: a disclosure chevron swaps
 //     `ChevronRight`/`ChevronDown` by name rather than rotating.
 //   - Mark only glyphs whose mirror image is the correct right-to-left glyph (arrows, chevrons);
-//     never text, digits, clocks, checkmarks or brand marks. No automated check in this repository
-//     measures the mirror in a browser.
-//   - Known limit: RTL set only through the CSS `direction` property does not mirror.
-//   - The mirror is two Tailwind utilities (`origin-center`, `[&:dir(rtl)]:-scale-x-100`), shipped
+//     never text, digits, clocks, checkmarks or brand marks.
+//   - Known limits: RTL from `dir="auto"` or the CSS `direction` property does not mirror, nor does
+//     a third nesting level (`rtl` inside `ltr` inside `rtl`).
+//   - The mirror is two Tailwind utilities (`origin-center` and the `-scale-x-100` variant), shipped
 //     the way every other runtime utility is.
 //
 // Design decisions and rejected alternatives: packages/view/DESIGN.md, `icon.ts`.
@@ -189,13 +189,13 @@ export function icon(name: string, options: IconOptions = {}): TemplateResult {
   // A bare-fragment entry gets no hook attribute (`nothing`) and its fragment is interpolated
   // unwrapped. A directional one is wrapped in the RTL mirror: `scale: -1 1` about the viewBox
   // centre (an SVG `<g>`'s default `transform-box` is `view-box`, so `origin-center` is (12, 12) of
-  // the 24×24 viewBox), applied only while the `<g>` itself matches `:dir(rtl)`. See the module
-  // header for why `:dir()`, why not `rtl:`, and why on this `<g>` rather than the `<svg>`.
+  // the 24×24 viewBox), applied only under right-to-left. See the module header for the selector
+  // and why it sits on this `<g>` rather than the `<svg>`.
   const content =
     entry === undefined
       ? EMPTY_ICON_FRAGMENT
       : directional
-        ? svg`<g class="origin-center [&:dir(rtl)]:-scale-x-100">${entry.fragment}</g>`
+        ? svg`<g class="origin-center [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100">${entry.fragment}</g>`
         : entry.fragment;
   return html`<svg
     class=${iconClass(options)}

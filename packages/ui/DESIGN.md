@@ -781,10 +781,12 @@ fill needs no inset because an absolute box with both insets `auto` sits at the 
 unavoidable. `ArrowRight` means "toward the visual right", the minimum under RTL, so the horizontal
 pair inverts, while the block-axis arrows and Home/End (reading order) do not. Centring is the easily
 missed part: `translate` has no logical form, so `-translate-x-1/2` is paired with
-`[&:dir(rtl)]:translate-x-1/2`. A logical negative margin would work for the fixed-size thumb and mark
+an RTL `translate-x-1/2`. A logical negative margin would work for the fixed-size thumb and mark
 but not for a mark label, whose width is its text and whose percentage margins resolve against the
-containing block; one mechanism for all three is simpler. Tailwind's `rtl:` matches any `[dir=rtl]`
-ancestor and would flip the sign inside a `dir="ltr"` island, pushing every centred box off its value.
+containing block; one mechanism for all three is simpler. The variant keys on `dir` ancestors
+(§5j rule 7): `:dir()` does not survive an older CSS target, and Tailwind's `rtl:` matches any
+`[dir=rtl]` ancestor, flipping the sign inside a `dir="ltr"` island and pushing every centred box off
+its value.
 A `dir` option would let a consumer fork the direction posture, so there is none.
 
 Pressing the track jumps to that value and captures the pointer for dragging, as the native range

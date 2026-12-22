@@ -457,15 +457,15 @@ registerIcons({
 });
 ```
 
-`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS
-`:dir(rtl)`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
+`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS under
+`dir="rtl"`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
 change with no call-site code and no re-render. A bare-fragment entry renders unmirrored. The
-mirror is the Tailwind utility `[&:dir(rtl)]:-scale-x-100`: a Tailwind host `@source`s this package as
+mirror is the Tailwind utility `[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100`: a Tailwind host `@source`s this package as
 for every other runtime utility (`@source '../node_modules/@statebloom/view/dist';`, relative to your CSS
 entry; Tailwind v4 does not scan `node_modules`), and `@statebloom/ui/styles.css` already carries it. `@statebloom/ui`'s
 date-picker relies on `ArrowLeft`/`ArrowRight` being registered directional. Why CSS rather than paired
-glyphs, which glyphs qualify, and the limits (a direction set only through the CSS `direction` property
-is not seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
+glyphs, which glyphs qualify, and the limits (`dir="auto"` and the CSS `direction` property are not
+seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
 
 ## Lazy loading and code-splitting
 

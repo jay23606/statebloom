@@ -22,8 +22,8 @@
 //   1. Positions use `inset-inline-start: N%`, so the markup is identical in both directions.
 //   2. Pointer math measures from `rect.right` under RTL.
 //   3. Only the horizontal arrow pair inverts.
-//   4. Centring pairs `-translate-x-1/2` with `[&:dir(rtl)]:translate-x-1/2`. Key it on
-//      `:dir(rtl)`, never Tailwind's `rtl:`, which is wrong inside a `dir="ltr"` island.
+//   4. Centring pairs `-translate-x-1/2` with an RTL `translate-x-1/2`, keyed on `dir` ancestors
+//      (design_system_authoring.md §5j rule 7), never `:dir()` or Tailwind's `rtl:`.
 //
 // Rules:
 //   - Pressing the track jumps to that value and captures the pointer; in range mode the nearest
@@ -202,19 +202,18 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // `focus-visible:ring-*` above, which forced colors suppresses entirely (`box-shadow` is one of the
 // color-adjusted properties). Focus is covered by `focus:outline-hidden`, whose transparent outline
 // forced colors paints, plus the ring; this is the drag-specific (non-focus) case.
-// `-translate-x-1/2 [&:dir(rtl)]:translate-x-1/2`: centres the box on its `inset-inline-start`, in
+// `-translate-x-1/2` plus the RTL `translate-x-1/2` centres the box on its `inset-inline-start`, in
 // both directions. `translate` has no logical counterpart in CSS, so the sign flip is explicit.
-// `[&:dir(rtl)]:` compiles to `.cls:dir(rtl)`, one class plus one pseudo-class, so it outranks the
-// unvarianted base outright instead of relying on stylesheet order. Nothing else sets `translate-x`
-// on these three boxes, unlike `switch.ts`'s thumb, which does not use this idiom because its
-// `group-data-[state=on]:translate-x-*` would be a rival. See the header for why this is
-// `:dir(rtl)` and not Tailwind's `rtl:`.
-const thumbBase = `absolute h-6 w-6 ${TARGET_SIZE_MIN_CLASS} -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]`;
+// The RTL variant adds attribute selectors to the class, so it outranks the unvarianted base outright
+// instead of relying on stylesheet order. Nothing else sets `translate-x` on these three boxes,
+// unlike `switch.ts`'s thumb, which does not use this idiom because its
+// `group-data-[state=on]:translate-x-*` would be a rival.
+const thumbBase = `absolute h-6 w-6 ${TARGET_SIZE_MIN_CLASS} -translate-x-1/2 [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:translate-x-1/2 cursor-grab rounded-full border border-border-control bg-surface shadow focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[dragging]:cursor-grabbing forced-colors:data-[dragging]:outline forced-colors:data-[dragging]:outline-2 forced-colors:data-[dragging]:[outline-color:Highlight]`;
 // `-translate-y-1/2` stays physical and unpaired: the BLOCK axis is not mirrored by `direction`.
 const markBase =
-  'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';
+  'absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-control bg-surface';
 const markLabelBase =
-  'absolute top-4 start-1/2 -translate-x-1/2 [&:dir(rtl)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
+  'absolute top-4 start-1/2 -translate-x-1/2 [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:translate-x-1/2 whitespace-nowrap text-xs text-text-muted';
 
 let sliderSeq = 0;
 

@@ -517,6 +517,10 @@
     --tw-translate-x: calc(var(--spacing) * 0.5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
+  .translate-x-1\/2 {
+    --tw-translate-x: calc(1 / 2 * 100%);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
   .translate-x-5 {
     --tw-translate-x: calc(var(--spacing) * 5);
     translate: var(--tw-translate-x) var(--tw-translate-y);
@@ -532,6 +536,10 @@
   .-translate-y-1\/2 {
     --tw-translate-y: calc(calc(1 / 2 * 100%) * -1);
     translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .-scale-x-100 {
+    --tw-scale-x: calc(100% * -1);
+    scale: var(--tw-scale-x) var(--tw-scale-y);
   }
   .rotate-45 {
     rotate: 45deg;
@@ -1348,6 +1356,9 @@
   .\[--spacing\:0\.25rem\] {
     --spacing: 0.25rem;
   }
+  .\[direction\:ltr\] {
+    direction: ltr;
+  }
   .group-focus-within\:outline:is(:where(.group):focus-within *) {
     outline-style: var(--tw-outline-style);
     outline-width: 1px;
@@ -2117,14 +2128,6 @@
       justify-content: flex-end;
     }
   }
-  .rtl\:aria-\[haspopup\=menu\]\:after\:rotate-\[135deg\]:where(
-      :dir(rtl),
-      [dir='rtl'],
-      [dir='rtl'] *
-    )[aria-haspopup='menu']::after {
-    content: var(--tw-content);
-    rotate: 135deg;
-  }
   @media print {
     .print\:hidden {
       display: none;
@@ -2441,17 +2444,6 @@
       text-decoration-line: line-through;
     }
   }
-  .\[\&\:dir\(rtl\)\]\:translate-x-1\/2:dir(rtl) {
-    --tw-translate-x: calc(1 / 2 * 100%);
-    translate: var(--tw-translate-x) var(--tw-translate-y);
-  }
-  .\[\&\:dir\(rtl\)\]\:-scale-x-100:dir(rtl) {
-    --tw-scale-x: calc(100% * -1);
-    scale: var(--tw-scale-x) var(--tw-scale-y);
-  }
-  .\[\&\:dir\(rtl\)\]\:flex-row-reverse:dir(rtl) {
-    flex-direction: row-reverse;
-  }
   [data-orientation='horizontal']
     > .\[\[data-orientation\=horizontal\]\>\&\]\:grid-cols-\[minmax\(0\,1fr\)_auto_auto\] {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -2465,6 +2457,27 @@
   [data-orientation='horizontal']
     > .\[\[data-orientation\=horizontal\]\>\&\]\:justify-items-stretch {
     justify-items: stretch;
+  }
+  [dir='rtl']
+    .\[\[dir\=rtl\]_\&\:not\(\[dir\=rtl\]_\[dir\=ltr\]_\*\)\]\:translate-x-1\/2:not(
+      [dir='rtl'] [dir='ltr'] *
+    ) {
+    --tw-translate-x: calc(1 / 2 * 100%);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  [dir='rtl']
+    .\[\[dir\=rtl\]_\&\:not\(\[dir\=rtl\]_\[dir\=ltr\]_\*\)\]\:-scale-x-100:not(
+      [dir='rtl'] [dir='ltr'] *
+    ) {
+    --tw-scale-x: calc(100% * -1);
+    scale: var(--tw-scale-x) var(--tw-scale-y);
+  }
+  [dir='rtl']
+    .\[\[dir\=rtl\]_\&\:not\(\[dir\=rtl\]_\[dir\=ltr\]_\*\)\]\:aria-\[haspopup\=menu\]\:after\:rotate-\[135deg\]:not(
+      [dir='rtl'] [dir='ltr'] *
+    )[aria-haspopup='menu']::after {
+    content: var(--tw-content);
+    rotate: 135deg;
   }
 }
 @layer theme {
@@ -2905,6 +2918,21 @@
   inherits: false;
   initial-value: 0;
 }
+@property --tw-scale-x {
+  syntax: '*';
+  inherits: false;
+  initial-value: 1;
+}
+@property --tw-scale-y {
+  syntax: '*';
+  inherits: false;
+  initial-value: 1;
+}
+@property --tw-scale-z {
+  syntax: '*';
+  inherits: false;
+  initial-value: 1;
+}
 @property --tw-rotate-x {
   syntax: '*';
   inherits: false;
@@ -3116,21 +3144,6 @@
   initial-value: '';
   inherits: false;
 }
-@property --tw-scale-x {
-  syntax: '*';
-  inherits: false;
-  initial-value: 1;
-}
-@property --tw-scale-y {
-  syntax: '*';
-  inherits: false;
-  initial-value: 1;
-}
-@property --tw-scale-z {
-  syntax: '*';
-  inherits: false;
-  initial-value: 1;
-}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -3151,6 +3164,9 @@
       --tw-translate-x: 0;
       --tw-translate-y: 0;
       --tw-translate-z: 0;
+      --tw-scale-x: 1;
+      --tw-scale-y: 1;
+      --tw-scale-z: 1;
       --tw-rotate-x: initial;
       --tw-rotate-y: initial;
       --tw-rotate-z: initial;
@@ -3200,9 +3216,6 @@
       --tw-duration: initial;
       --tw-ease: initial;
       --tw-content: '';
-      --tw-scale-x: 1;
-      --tw-scale-y: 1;
-      --tw-scale-z: 1;
     }
   }
 }

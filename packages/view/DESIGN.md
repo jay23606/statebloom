@@ -319,13 +319,16 @@ of a real icon so no element is broken or missing.
 Right-to-left mirroring is done in CSS rather than by naming an RTL counterpart per entry. `icon()`
 never sees an element, so it cannot read a direction (design_system_authoring.md §5j rule 5); naming
 a counterpart would push the direction read back onto every call site, and a glyph chosen at render
-time goes stale when `dir` changes until something re-renders. `:dir()` is resolved by the browser per
-element: it follows `<html dir>`, any ancestor's `dir`, `dir="auto"`, a nested `dir="ltr"` island and
-a live `dir` change, with no script and no re-render.
+time goes stale when `dir` changes until something re-renders. A selector is resolved by the browser
+per element: it follows `<html dir>`, any ancestor's `dir`, a nested `dir="ltr"` island and a live
+`dir` change, with no script and no re-render.
 
-Tailwind's `rtl:` variant compiles to `:where(:dir(rtl),[dir=rtl],[dir=rtl] *)`. Its `[dir=rtl] *`
-arm also matches inside a `dir="ltr"` island of an RTL page, so it would mirror exactly the icons that
-must not mirror.
+The selector is `[dir=rtl] .x:not([dir=rtl] [dir=ltr] *)`. `:dir(rtl)` would be exact, but a CSS
+minifier targeting a browser without it (Vite's default does) rewrites it into a `:lang()` list, so a
+page with `dir="rtl"` and `lang="en"` would mirror nothing. Tailwind's `rtl:` variant also matches
+inside a `dir="ltr"` island of an RTL page, so it would mirror exactly the icons that must not mirror.
+Setting an inherited custom property on `[dir]` would resolve any nesting depth, but needs a global
+stylesheet that a consumer of this package alone does not load.
 
 The mirror sits on an inner `<g>` because the `<svg>` carries the caller's `class` escape hatch, and
 any `scale-*`, `transform` or `animate-*` utility there would overwrite a mirror on the same element.
@@ -338,8 +341,8 @@ Lucide draws each arrow and chevron pair as reflections across the viewBox's ver
 `ArrowRight`'s geometry. A glyph whose opposite is drawn differently must not be marked; a call site
 that needs a different glyph in RTL swaps names.
 
-`:dir()` reads the document's directionality through the `dir` attribute and its inheritance.
-It ignores the CSS `direction` property, and no selector can key on computed `direction`. §5j tells consumers to set
+The selector reads only `dir="rtl"` and `dir="ltr"` attributes, two levels deep: `dir="auto"`, the CSS
+`direction` property and `rtl` inside `ltr` inside `rtl` do not mirror. §5j tells consumers to set
 `dir`. The README's "Icons: directional entries under right-to-left" covers the consumer side.
 
 ## keyed-map.ts

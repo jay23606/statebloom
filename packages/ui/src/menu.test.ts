@@ -52,7 +52,9 @@ describe('menuItemClass', () => {
   it('a submenu-owning item draws an inline-end chevron that mirrors under rtl', () => {
     const cls = menuItemClass();
     expect(cls).toContain('aria-[haspopup=menu]:after:-rotate-45');
-    expect(cls).toContain('rtl:aria-[haspopup=menu]:after:rotate-[135deg]');
+    expect(cls).toContain(
+      '[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:aria-[haspopup=menu]:after:rotate-[135deg]'
+    );
     expect(cls).toContain('aria-[haspopup=menu]:after:border-current');
   });
 
