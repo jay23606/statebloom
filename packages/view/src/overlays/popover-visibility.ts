@@ -55,6 +55,41 @@ export function initPopoverContent(
   return content.id;
 }
 
+type NameAttribute = 'aria-label' | 'aria-labelledby';
+
+/** The default name last written on each content node, to tell it from one the author set. */
+const defaultNames = new WeakMap<
+  HTMLElement,
+  { readonly attribute: NameAttribute; readonly value: string }
+>();
+
+/**
+ * Give popup content a default accessible name; an `aria-label` or `aria-labelledby` the author set
+ * wins. Callers run it on connect and on every open, so an attribute the author adds later and an
+ * owner whose text changed are both picked up.
+ */
+export function setDefaultName(
+  content: HTMLElement,
+  attribute: NameAttribute,
+  value: string
+): void {
+  const previous = defaultNames.get(content);
+  if (previous && content.getAttribute(previous.attribute) === previous.value) {
+    content.removeAttribute(previous.attribute);
+  }
+  if (value === '') return;
+  if (content.hasAttribute('aria-label') || content.hasAttribute('aria-labelledby')) return;
+  content.setAttribute(attribute, value);
+  defaultNames.set(content, { attribute, value });
+}
+
+/** {@link setDefaultName} from the trigger, which gets an id when it has none. `content` must have
+ * its own id already (see {@link initPopoverContent}). */
+export function nameFromTrigger(content: HTMLElement, trigger: HTMLElement): void {
+  if (!trigger.id) trigger.id = `${content.id}-trigger`;
+  setDefaultName(content, 'aria-labelledby', trigger.id);
+}
+
 /**
  * Call the platform `showPopover`/`hidePopover` where it exists. Throws (already-open/closed,
  * unsupported state) are swallowed: callers keep visibility correct via `hidden` regardless, and

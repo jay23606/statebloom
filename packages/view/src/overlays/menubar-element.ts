@@ -48,12 +48,14 @@ import {
   ensureMenuItemRole,
   isCheckableMenuItem,
   isMenuItemDisabled,
+  menuItemLabel,
   MenuTypeAhead,
   menuKeyIntent,
 } from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
+  setDefaultName,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -142,6 +144,7 @@ export class MenubarElement extends HTMLElementBase {
     item.setAttribute('aria-expanded', 'false');
     const id = initPopoverContent(content, 'sb-menubar-content', { role: 'menu' });
     item.setAttribute('aria-controls', id);
+    this.#nameLevel(item, content);
 
     this.#anchors.get(content)?.stop();
     this.#anchors.set(
@@ -168,6 +171,14 @@ export class MenubarElement extends HTMLElementBase {
       child.setAttribute('tabindex', '-1');
       this.#initOwner(child, depth + 1);
     }
+  }
+
+  /** Name a level after its owner. The owner contains the level, so pointing `aria-labelledby` at it
+   * would read the level's own items into the name; its label text is copied instead. */
+  #nameLevel(owner: HTMLElement, content: HTMLElement): void {
+    const labelledby = owner.getAttribute('aria-labelledby');
+    if (labelledby) setDefaultName(content, 'aria-labelledby', labelledby);
+    else setDefaultName(content, 'aria-label', menuItemLabel(owner));
   }
 
   // ── Open/close ────────────────────────────────────────────────────────────────────────────────────
@@ -198,6 +209,7 @@ export class MenubarElement extends HTMLElementBase {
     if (!content || isMenuItemDisabled(owner)) return;
     this.#closeFrom(depth);
     this.#typeAhead.reset();
+    this.#nameLevel(owner, content);
     owner.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.#anchors.get(content)?.start();

@@ -74,17 +74,24 @@ export function ensureMenuItemRole(item: HTMLElement): void {
 /** How long a pause ends a type-ahead run. */
 const TYPE_AHEAD_RESET_MS = 700;
 
-/** The text type-ahead matches on: `aria-label` when the item has one, otherwise its own text with
- * any nested submenu content left out, lowercased and with whitespace collapsed. */
+/** An item's own label: `aria-label` when it has one, otherwise its text without nested submenu
+ * content, `aria-hidden` children or comments (a rendered template leaves markers), with whitespace
+ * collapsed. */
 export function menuItemLabel(item: HTMLElement): string {
   let text = item.getAttribute('aria-label') ?? '';
   if (!text) {
     for (const node of item.childNodes) {
-      if (node.nodeType === 1 && (node as Element).matches('[data-menu-content]')) continue;
+      if (node.nodeType === Node.COMMENT_NODE) continue;
+      if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).matches('[data-menu-content], [aria-hidden="true"]')
+      ) {
+        continue;
+      }
       text += node.textContent ?? '';
     }
   }
-  return text.replaceAll(/\s+/g, ' ').trim().toLocaleLowerCase();
+  return text.replaceAll(/\s+/g, ' ').trim();
 }
 
 /** True for a key press that types a character: one printable character other than Space (which
@@ -121,7 +128,7 @@ export class MenuTypeAhead {
     for (let i = 0; i < count; i += 1) {
       const index = (start + i) % count;
       const item = items[index];
-      if (item && menuItemLabel(item).startsWith(needle)) return index;
+      if (item && menuItemLabel(item).toLocaleLowerCase().startsWith(needle)) return index;
     }
     return null;
   }

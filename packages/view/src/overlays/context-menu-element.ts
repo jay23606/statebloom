@@ -45,6 +45,7 @@ import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './men
 import {
   initPopoverContent,
   listenOutsidePointer,
+  nameFromTrigger,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -111,6 +112,7 @@ export class ContextMenuElement extends HTMLElementBase {
       this.placement = placement as Placement;
     }
     const id = initPopoverContent(this.content, 'sb-context-menu', { role: 'menu' });
+    nameFromTrigger(this.content, this.trigger);
     // Same reconnect resync as `MenuElement`: a disconnect while open (including a lit-html reorder,
     // which is a disconnect+reconnect) must not leave `open` stale `true` against the freshly-closed
     // DOM just re-initialized above.
@@ -303,6 +305,7 @@ export class ContextMenuElement extends HTMLElementBase {
     const { content, trigger } = this;
     if (!content || !trigger || this.open) return;
     this.open = true;
+    nameFromTrigger(content, trigger);
     trigger.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.anchor.start();

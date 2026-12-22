@@ -1425,11 +1425,12 @@ Both modules style elements of `@statebloom/view/overlays` that render nothing: 
 markup.
 
 - `popover`: put `popoverTriggerClass()` on the `[data-popover-trigger]` button and
-  `popoverContentClass()` on the `[data-popover-content]` panel. The element marks the trigger
-  `aria-haspopup="dialog"`, so give the panel `role="dialog"` and an `aria-labelledby` that points
-  at its title. The element closes the panel on Escape, on a press outside it, when focus moves
-  from the trigger or the panel to anything outside both (Tab past the panel's last control), and
-  on a second click of the trigger, and has no close method: a close button inside the panel
+  `popoverContentClass()` on the `[data-popover-content]` panel. A panel without a `role` becomes a
+  `dialog` named by its trigger; give it an `aria-labelledby` that points at its title when it has
+  one. Your own `role` is kept, and the trigger's `aria-haspopup` follows it. The element closes the
+  panel on Escape, on a press outside it, when focus moves from the trigger or the panel to anything
+  outside both (Tab past the panel's last control), and on a second click of the trigger, and has no
+  close method: a close button inside the panel
   clicks the trigger, then focuses it. `align="start"`, `"center"` (the default) or `"end"` lines
   the panel up with the trigger.
 - `tooltip`: put `tooltipContentClass()` on the `[data-tooltip-content]` bubble. The trigger keeps

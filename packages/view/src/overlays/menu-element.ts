@@ -5,7 +5,8 @@
 // {@link defineMenu} helper rather than a module-load side-effect, which would defeat tree-shaking.
 //
 // WAI-ARIA APG "Menu Button": the trigger carries `aria-haspopup="menu"` + `aria-expanded` +
-// `aria-controls`; the content is `role="menu"`; each item is `role="menuitem"`. Focus uses roving
+// `aria-controls`; the content is `role="menu"`, named by the trigger unless the author gave it an
+// `aria-label` or `aria-labelledby`; each item is `role="menuitem"`. Focus uses roving
 // tabindex (exactly one item tabbable, arrows move real focus). A menu owns invocation + dismiss
 // semantics, so it does not reuse the generic listbox RovingTabindexController (wrong roles) but
 // implements the menu-specific keyboard model:
@@ -30,6 +31,7 @@ import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './men
 import {
   initPopoverContent,
   listenOutsidePointer,
+  nameFromTrigger,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -74,6 +76,7 @@ export class MenuElement extends HTMLElementBase {
       this.placement = placement as Placement;
     }
     const id = initPopoverContent(this.content, 'sb-menu', { role: 'menu' });
+    nameFromTrigger(this.content, this.trigger);
     // Reset `open` to match the closed DOM just re-initialized above. Otherwise a disconnect while
     // open (including a lit-html reorder, which is a disconnect+reconnect) leaves `open` stale `true`
     // against the freshly-closed DOM, so the first post-reconnect trigger click (`onTriggerClick`'s
@@ -144,6 +147,7 @@ export class MenuElement extends HTMLElementBase {
     const { content, trigger } = this;
     if (!content || !trigger || this.open) return;
     this.open = true;
+    nameFromTrigger(content, trigger);
     trigger.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.anchor.start();
