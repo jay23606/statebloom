@@ -141,6 +141,65 @@ describe('defineView — the returned class is typed from the definition', () =>
     expect([el.active, el.open, el.label, el.count, el.volume]).toEqual([true, false, 'y', 1, 75]);
   });
 
+  it('keeps a branded or template-literal prop default, widening only true literals', () => {
+    type Brand = string & { readonly __brand: 1 };
+    type NumBrand = number & { readonly __brand: 1 };
+    type Slug = `a-${number}`;
+    const Branded = defineView({
+      tag: freshTag('sb-typed-branded'),
+      props: {
+        br: 'x' as Brand,
+        nbr: 1 as NumBrand,
+        slug: { default: 'a-1' as Slug },
+        fixed: 'x' as const,
+        mixed: 'a' as 'a' | Brand,
+      },
+      state: ({ br, nbr, slug, fixed }) => {
+        const accessors: Equals<
+          [
+            ReturnType<typeof br>,
+            ReturnType<typeof nbr>,
+            ReturnType<typeof slug>,
+            ReturnType<typeof fixed>,
+          ],
+          [Brand, NumBrand, Slug, string]
+        > = true;
+        return { accessors };
+      },
+      template: () => html``,
+    });
+    type Branded = ElementOf<typeof Branded>;
+    const el = new Branded();
+
+    // A brand or a template literal is not a literal: the declared type is kept, so a plain string
+    // is rejected where the brand is required. A lone `as const` literal still widens.
+    const kept: Equals<
+      [Branded['br'], Branded['nbr'], Branded['slug'], Branded['fixed']],
+      [Brand, NumBrand, Slug, string]
+    > = true;
+    el.br = 'y' as Brand;
+    el.slug = 'a-2';
+    el.fixed = 'y';
+    // A union with a brand member is kept whole. The element type intersects the inferred props
+    // with the inline-callback context's, which leaves unreduced `'a' & { __brand }` members, so
+    // the check is mutual assignability rather than identity.
+    const mixedOut: 'a' | Brand = el.mixed;
+    el.mixed = 'a';
+    el.mixed = 'z' as Brand;
+    const neverRun = (): void => {
+      // @ts-expect-error — `br` is the brand, not a bare `string`.
+      el.br = 'y';
+      // @ts-expect-error — `slug` is `` `a-${number}` ``, not a bare `string`.
+      el.slug = 'b';
+      // @ts-expect-error — `nbr` is the number brand, not a bare `number`.
+      el.nbr = 2;
+      // @ts-expect-error — `mixed` is `'a' | Brand`, not a bare `string`.
+      el.mixed = 'b';
+    };
+    void [kept, mixedOut, neverRun];
+    expect([el.br, el.slug, el.fixed, el.mixed]).toEqual(['y', 'a-2', 'y', 'z']);
+  });
+
   it('types an inline validate, parse and stringify from the default', () => {
     const Inline = defineView({
       tag: freshTag('sb-typed-inline'),
