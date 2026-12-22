@@ -254,6 +254,33 @@ describe('PopoverElement a11y', () => {
     });
   });
 
+  // The `toggle` event arrives in a later task; synthetic events keep the dismissal inside the task
+  // of the opening click.
+  describe('dismissal before the toggle event', () => {
+    it.each([
+      ['an outside press', () => new MouseEvent('mousedown', { bubbles: true })],
+      ['Escape', () => new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })],
+    ])('closes on %s made in the task of the opening click', async (_name, dismissal) => {
+      const { content, trigger } = mount();
+      const done = toggled(content);
+      trigger.click();
+      document.body.dispatchEvent(dismissal());
+      await done;
+      expect(content.matches(':popover-open')).toBe(false);
+      expect(content.hidden).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('leaves Escape unclaimed when the open is canceled', () => {
+      const { content, trigger } = mount();
+      content.addEventListener('beforetoggle', (event) => event.preventDefault());
+      trigger.click();
+      const escape = new KeyboardEvent('keydown', { cancelable: true, key: 'Escape' });
+      document.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(false);
+    });
+  });
+
   // An engine without invoker commands takes the imperative click-listener path.
   describe('imperative fallback', () => {
     const command = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'command')!;

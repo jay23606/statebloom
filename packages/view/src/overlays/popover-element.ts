@@ -123,6 +123,7 @@ export class PopoverElement extends HTMLElementBase {
     // duplicated per mechanism.
     if (supportsInvokerCommands()) {
       this.trigger.setAttribute('popovertarget', id);
+      this.content.addEventListener('beforetoggle', this.onContentBeforeToggle);
       this.content.addEventListener('toggle', this.onContentToggle);
     } else {
       this.trigger.addEventListener('click', this.toggle);
@@ -132,11 +133,10 @@ export class PopoverElement extends HTMLElementBase {
 
   public disconnectedCallback(): void {
     this.trigger?.removeEventListener('click', this.toggle);
+    this.content?.removeEventListener('beforetoggle', this.onContentBeforeToggle);
     this.content?.removeEventListener('toggle', this.onContentToggle);
     this.removeEventListener('focusout', this.onFocusout);
-    document.removeEventListener('keydown', this.onKeydown);
-    this.disposeOutside?.();
-    this.disposeOutside = null;
+    this.unlistenDismiss();
     // Release the scroll/resize listeners `autoUpdate` installs if we're torn down while open.
     this.anchor.stop();
   }
@@ -148,6 +148,32 @@ export class PopoverElement extends HTMLElementBase {
   private readonly toggle = (): void => {
     this.setOpen(!this.open);
   };
+
+  // `toggle` fires in a later task, so a press or Escape made right after the opening activation
+  // would be missed if dismissal waited for it. `beforetoggle` fires synchronously.
+  private readonly onContentBeforeToggle = (event: ToggleEvent): void => {
+    if (event.newState === 'open') this.listenDismiss();
+    else this.unlistenDismiss();
+  };
+
+  private listenDismiss(): void {
+    const { content, trigger } = this;
+    if (!content || !trigger) return;
+    document.addEventListener('keydown', this.onKeydown);
+    // Bubble-phase `mousedown`, unlike the other overlays' capture-phase `pointerdown`. Aligning it
+    // with the others would be a behavior change.
+    this.disposeOutside ??= listenOutsidePointer(
+      (target) => content.contains(target) || trigger.contains(target),
+      () => this.setOpen(false),
+      { capture: false, event: 'mousedown' }
+    );
+  }
+
+  private unlistenDismiss(): void {
+    document.removeEventListener('keydown', this.onKeydown);
+    this.disposeOutside?.();
+    this.disposeOutside = null;
+  }
 
   // The browser's own `toggle` event on the popover: fires after a native `popovertarget`
   // activation opens/closes it (declarative branch only; see the `supportsInvokerCommands` guard
@@ -167,7 +193,11 @@ export class PopoverElement extends HTMLElementBase {
   // that echo into a no-op.
   private setOpen(next: boolean): void {
     const { content, trigger } = this;
-    if (!content || !trigger || next === this.open) {
+    if (!content || !trigger) return;
+    if (next === this.open) {
+      // A dismissal before `toggle` arrived: the platform popover is open, `open` still `false`.
+      // Closing it turns the queued `toggle` into a no-op.
+      if (!next && content.matches(':popover-open')) togglePlatformPopover(content, false);
       return;
     }
     togglePlatformPopover(content, next);
@@ -192,14 +222,7 @@ export class PopoverElement extends HTMLElementBase {
       content.hidden = false;
       // Collision-aware anchoring; tracks the trigger on scroll/resize until closed.
       this.anchor.start();
-      document.addEventListener('keydown', this.onKeydown);
-      // Bubble-phase `mousedown`, unlike the other overlays' capture-phase `pointerdown`. Aligning it
-      // with the others would be a behavior change.
-      this.disposeOutside ??= listenOutsidePointer(
-        (target) => content.contains(target) || trigger.contains(target),
-        () => this.setOpen(false),
-        { capture: false, event: 'mousedown' }
-      );
+      this.listenDismiss();
       // Move focus to the first Tab stop inside the content on open (the same test OverlayElement
       // uses, `tabbable.ts`), so keyboard users land somewhere useful. Non-modal, so unlike
       // OverlayElement there's no forced fallback to a close button: content without any Tab stop
@@ -209,9 +232,7 @@ export class PopoverElement extends HTMLElementBase {
     } else {
       content.hidden = true;
       this.anchor.stop();
-      document.removeEventListener('keydown', this.onKeydown);
-      this.disposeOutside?.();
-      this.disposeOutside = null;
+      this.unlistenDismiss();
     }
   }
 
@@ -243,6 +264,8 @@ export class PopoverElement extends HTMLElementBase {
     if (event.key !== 'Escape' || event.defaultPrevented || !content || !trigger) {
       return;
     }
+    // An app's `beforetoggle` handler can cancel the open: that Escape is not ours to claim.
+    if (!this.open && !content.matches(':popover-open')) return;
     const active = document.activeElement;
     const unfocused = active === null || active.contains(this);
     if (!unfocused && active !== trigger && !content.contains(active)) {
