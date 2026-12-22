@@ -1,7 +1,8 @@
 // @vitest-environment node
 //
-// `wipe()` in real browsers, over PGlite's own browser storage: nothing the store wrote may be left
-// for script on the origin to read. The storage scan does not know PGlite's names, so these tests
+// The store in real browsers, over PGlite's own browser storage: a write whose `emit` resolved
+// survives the death of its worker, and after `wipe()` nothing the store wrote may be left for
+// script on the origin to read. The storage scan does not know PGlite's names, so these tests
 // also fail when a PGlite release stores a data directory elsewhere than `removeDataDir` expects.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -169,6 +170,32 @@ describe.each(CASES)('wipe() of $dataDir', ({ type, dataDir, databases, director
     },
     scaled(90_000)
   ); // Firefox opens the 1000 files of an `opfs-ahp://` pool in seconds
+});
+
+describe('a store worker killed mid-write', () => {
+  const suite = browserSuite(chromium);
+
+  it(
+    'keeps and sends every write of idb:// whose emit resolved',
+    async () => {
+      const page = await suite.tab();
+      const resolved = await page.evaluate(async () => {
+        await harness.open({ dataDir: 'idb://notes', single: true });
+        return harness.emitAndKill(50, 5);
+      });
+      // The kill landed with writes still in flight.
+      expect(resolved.length).toBeGreaterThanOrEqual(5);
+      expect(resolved.length).toBeLessThan(50);
+
+      await page.evaluate(() =>
+        harness.open({ dataDir: 'idb://notes', single: true, online: true })
+      );
+      await expect
+        .poll(() => page.evaluate(() => harness.sent()), { timeout: scaled(30_000) })
+        .toEqual(expect.arrayContaining(resolved));
+    },
+    scaled(90_000)
+  );
 });
 
 describe('wipe() and what has the data directory open', () => {

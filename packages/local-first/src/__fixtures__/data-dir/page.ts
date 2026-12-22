@@ -17,6 +17,8 @@ export interface Stored {
 
 export interface OpenOptions {
   dataDir: string;
+  /** With {@link single}: the server answers each write, and {@link harness.sent} records it. */
+  online?: true;
   /** Drive the store core directly, without `createMultiTabRuntime`. */
   single?: true;
   takeOver?: true;
@@ -28,6 +30,9 @@ const latin1 = new TextDecoder('latin1');
 const containsMarker = (bytes: BufferSource): boolean => latin1.decode(bytes).includes(MARKER);
 
 let store: StoreHandle | undefined;
+let storeWorker: Worker | undefined;
+const sent: string[] = [];
+new BroadcastChannel('sent').onmessage = (e: MessageEvent<string>) => sent.push(e.data);
 let heldDatabase: IDBDatabase | undefined;
 let heldFile: FileSystemWritableFileStream | undefined;
 const failures: unknown[] = [];
@@ -76,7 +81,9 @@ const harness = {
   /** The `context.failure` of every `onWorkerError` this page's store reported. */
   failures: () => failures,
   async open(options: OpenOptions): Promise<void> {
-    const worker = new Worker(`/worker.js${options.single ? '?single' : ''}`, { type: 'module' });
+    const query = options.single ? `?single${options.online ? '&online' : ''}` : '';
+    const worker = new Worker(`/worker.js${query}`, { type: 'module' });
+    storeWorker = worker;
     store = await createStore({
       dataDir: options.dataDir,
       userId: options.userId ?? 'user-a',
@@ -101,6 +108,36 @@ const harness = {
       ts: 1,
     });
   },
+  /**
+   * Emits `count` writes at once and terminates the store worker as the `after`th resolves, with
+   * the rest in flight. Returns the ids of the writes whose `emit` resolved.
+   */
+  async emitAndKill(count: number, after: number): Promise<string[]> {
+    const resolved: string[] = [];
+    const killed = Promise.withResolvers<void>();
+    for (let i = 0; i < count; i++) {
+      const id = crypto.randomUUID();
+      void opened()
+        .emit({
+          id,
+          entityId: crypto.randomUUID(),
+          change: { title: `note ${i}` },
+          expectedRevision: 0,
+          auditLabel: 'note.create',
+          ts: i + 1,
+        })
+        .then(() => {
+          resolved.push(id);
+          if (resolved.length !== after) return;
+          storeWorker?.terminate();
+          killed.resolve();
+        }, killed.reject);
+    }
+    await killed.promise;
+    return resolved;
+  },
+  /** The ids of the writes an `online` store's server received. */
+  sent: () => sent,
   /** Opens a connection to `database`, outside any store, until {@link release}. */
   async holdDatabase(database: string): Promise<void> {
     heldDatabase = await done(indexedDB.open(database));
