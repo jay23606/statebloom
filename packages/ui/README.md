@@ -1010,7 +1010,9 @@ the native counterpart submits (`<input type="date">`, `<input type="range">`), 
 What each control submits. For `date-picker` and `slider`, `name` is resolved as above; `select` and
 `radio-group` have no configuration object, so it is the host's `name`; the text controls follow the
 same host-first rule (see below). A control disabled through `configuration.disabled`, its
-`disabled` attribute or a `<fieldset disabled>` submits nothing.
+`disabled` attribute or a `<fieldset disabled>` submits nothing. `select` and `radio-group` also
+submit a value only while an enabled item carries it, as native options and radios do; `value` and
+`values` keep what was written.
 
 | Control                                | Configuration           | Entries in `new FormData(form)`                                   |
 | -------------------------------------- | ----------------------- | ----------------------------------------------------------------- |

@@ -1029,3 +1029,50 @@ describe('Select — a selected-but-disabled option is inert for the keyboard', 
     expect(changes).toEqual([]);
   });
 });
+
+describe('Select — only an enabled item’s value is submitted', () => {
+  const entries = (el: SelectElement): string[] => {
+    const data = el.formValue;
+    return typeof data === 'string' || data === null ? [] : data.getAll('tags').map(String);
+  };
+
+  it('disabling the selected item withdraws the value only from the form, until re-enabled', () => {
+    const { changes, el, items, trigger } = mount();
+    key(trigger, 'b');
+
+    items[1]!.setAttribute('disabled', '');
+    expect(el.formValue).toBeNull();
+    expect(el.value).toBe('b');
+    expect(trigger.textContent).toBe('Beta');
+
+    items[1]!.removeAttribute('disabled');
+    expect(el.formValue).toBe('b');
+    expect(changes).toHaveLength(1);
+  });
+
+  it('multiple: a disabled or removed selected item drops only its own entry', async () => {
+    const { el, items } = mount({ multiple: true, name: 'tags' });
+    el.values = ['a', 'b', 'c'];
+
+    items[0]!.setAttribute('disabled', '');
+    expect(entries(el)).toEqual(['b', 'c']);
+    expect(el.values).toEqual(['a', 'b', 'c']);
+
+    items[1]!.remove();
+    expect(entries(el)).toEqual(['c']);
+    await Promise.resolve();
+    expect(el.values).toEqual(['a', 'c']);
+  });
+
+  it('a value written before its item exists is submitted once the item registers', () => {
+    const { content, el } = mount();
+    el.value = 'd';
+    expect(el.formValue).toBeNull();
+
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    content.append(late);
+
+    expect(el.formValue).toBe('d');
+  });
+});

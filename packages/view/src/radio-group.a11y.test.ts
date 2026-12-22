@@ -673,6 +673,47 @@ describe('RadioGroup — native form lifecycle', () => {
   });
 });
 
+describe('RadioGroup — only an enabled radio’s value is submitted', () => {
+  it('disabling the checked radio withdraws the value only from the form, until re-enabled', () => {
+    const { changes, el, radios } = mount();
+    radios[1]!.click();
+
+    radios[1]!.setAttribute('disabled', '');
+    expect(el.formValue).toBeNull();
+    expect(el.value).toBe('b');
+    expect(radios[1]!.getAttribute('aria-checked')).toBe('true');
+
+    radios[1]!.removeAttribute('disabled');
+    expect(el.formValue).toBe('b');
+    expect(changes).toEqual([{ value: 'b' }]);
+  });
+
+  it('removing the checked radio withdraws the value only from the form, until it returns', () => {
+    const { changes, el, radios } = mount({ value: 'b' });
+
+    radios[1]!.remove();
+    expect(el.formValue).toBeNull();
+    expect(el.value).toBe('b');
+
+    el.append(radios[1]!);
+    expect(el.formValue).toBe('b');
+    expect(changes).toEqual([]);
+  });
+
+  it('keeps the unsubmitted value as the state the browser restores', () => {
+    const el = document.createElement('sb-radio-group') as RadioGroupElement;
+    const calls: unknown[][] = [];
+    (
+      el as unknown as { ariaDefaults: { internals: { setFormValue: unknown } } }
+    ).ariaDefaults.internals.setFormValue = (...args: unknown[]) => void calls.push(args);
+    document.body.append(el);
+
+    el.value = 'later';
+
+    expect(calls.at(-1)).toEqual([null, 'later']);
+  });
+});
+
 describe('RadioGroup — a radio `value` change re-syncs state', () => {
   it('changing the selected radio value attribute un-checks it', () => {
     const { radios } = mount({ value: 'b' });

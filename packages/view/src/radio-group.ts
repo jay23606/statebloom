@@ -35,7 +35,8 @@
 // but its arrows only move focus and stop at the ends, while a radiogroup's also check, and wrap.
 //
 // The Root is form-associated: the selected value is submitted under its `name` through
-// `ElementInternals.setFormValue`. It emits a `change` `CustomEvent` on every selection commit.
+// `ElementInternals.setFormValue`, as native radios do only while a registered, enabled radio carries
+// it; `value` stays as written, and so does the state the platform restores. It emits a `change` `CustomEvent` on every selection commit.
 //
 // Imports only sibling `@statebloom/view` modules and ships no human text.
 // Rationale and trade-offs: packages/view/DESIGN.md, `radio-group.ts`.
@@ -76,8 +77,8 @@ export interface RadioGroupContext {
   /** Whether `value` is currently selected (untracked point read — pair with `selectedValue` in an
    * effect for reactivity). */
   isSelected(value: string): boolean;
-  /** A registered radio's own `disabled` attribute changed; the Root recomputes the roving tab stop.
-   * Call from an attribute callback, never from inside an effect. */
+  /** A registered radio's own `disabled` or `value` attribute changed; the Root recomputes the roving
+   * tab stop and what it submits. Call from an attribute callback, never from inside an effect. */
   itemDisabledChanged(): void;
   /** Register a radio with the Root; returns an unregister to call on the radio's disconnect. */
   registerItem(handle: RadioItemHandle): () => void;
@@ -133,7 +134,10 @@ export class RadioGroupElement extends CompoundHostElement {
   readonly #context: RadioGroupContext = {
     disabled: readonly(this.#disabledSig),
     isSelected: (value) => this.#selectedSig.peek() === value,
-    itemDisabledChanged: () => this.#recomputeTabStop(),
+    itemDisabledChanged: () => {
+      this.#recomputeTabStop();
+      this.#syncFormValue();
+    },
     registerItem: (handle) => this.#registerItem(handle),
     select: (value) => this.#select(value),
     selectedValue: readonly(this.#selectedSig),
@@ -156,9 +160,15 @@ export class RadioGroupElement extends CompoundHostElement {
   }
 
   /** The value the element contributes to a form under its `name` attribute: the selected value, or
-   * `null` when nothing is selected. Exposed for tests and introspection (as Select's `formValue`). */
+   * `null` when nothing is selected or no registered, enabled radio carries it. Exposed for tests and
+   * introspection (as Select's `formValue`). */
   public get formValue(): string | null {
-    return this.#selectedSig.peek();
+    const selected = this.#selectedSig.peek();
+    if (selected === null) return null;
+    for (const item of this.#items) {
+      if (item.value() === selected && !item.disabled()) return selected;
+    }
+    return null;
   }
 
   public connectedCallback(): void {
@@ -224,7 +234,7 @@ export class RadioGroupElement extends CompoundHostElement {
   }
 
   /** Native form lifecycle: the browser calls this on history/session restore and autofill with
-   * the value `setFormValue` last stored (the selected radio's value, or `null` for none). Applied
+   * the state `setFormValue` last stored (the selected value, even while unsubmittable, or `null`). Applied
    * through the same selected/tab-stop/form-value paths as a reset, without a user `change` event. */
   public formStateRestoreCallback(
     state: File | FormData | string | null,
@@ -287,9 +297,11 @@ export class RadioGroupElement extends CompoundHostElement {
   #registerItem(handle: RadioItemHandle): () => void {
     this.#items.add(handle);
     this.#recomputeTabStop();
+    this.#syncFormValue();
     return () => {
       this.#items.delete(handle);
       this.#recomputeTabStop();
+      this.#syncFormValue();
     };
   }
 
@@ -377,7 +389,8 @@ export class RadioGroupElement extends CompoundHostElement {
     // jsdom exposes the handle but not always `setFormValue`; guard both so unit tests do not throw.
     const internals = this.ariaDefaults.internals;
     if (internals !== null && typeof internals.setFormValue === 'function') {
-      internals.setFormValue(this.#selectedSig.peek());
+      // The second argument is the restorable state: the raw selection, submittable or not.
+      internals.setFormValue(this.formValue, this.#selectedSig.peek());
     }
   }
 }

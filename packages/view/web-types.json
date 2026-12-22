@@ -261,7 +261,7 @@
               },
               {
                 "name": "formValue",
-                "description": "The value the element contributes to a form: the single value (or `null`), or a `FormData` of `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform submits nothing for it). Exposed for tests + introspection.",
+                "description": "The value the element contributes to a form: the single value (or `null`), or a `FormData` of `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform submits nothing for it). Only a value that a registered, enabled item carries is included. Exposed for tests + introspection.",
                 "type": "FormData | string | null",
                 "read-only": true
               }
@@ -357,7 +357,7 @@
               },
               {
                 "name": "formValue",
-                "description": "The value the element contributes to a form under its `name` attribute: the selected value, or `null` when nothing is selected. Exposed for tests and introspection (as Select's `formValue`).",
+                "description": "The value the element contributes to a form under its `name` attribute: the selected value, or `null` when nothing is selected or no registered, enabled radio carries it. Exposed for tests and introspection (as Select's `formValue`).",
                 "type": "string | null",
                 "read-only": true
               }

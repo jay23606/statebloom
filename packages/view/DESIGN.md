@@ -459,7 +459,9 @@ an unchecked group, a disabled radio or a `change` event. `MenuElement` hand-rol
 inline for similar reasons, and this module does the same.
 
 The Root is form-associated in the same way as Select (`static formAssociated = true` plus
-`attachInternals()`).
+`attachInternals()`). Both filter only the submission, to values a registered, enabled item carries:
+clearing `value` instead would lose a value written before its items register, or one whose item is
+disabled for a while.
 
 The Root handles a key only when it comes from a radio or the radio's decorative content (an icon, a
 label span). An editable control nested inside a radio (an "Other" text field, say) is treated like a

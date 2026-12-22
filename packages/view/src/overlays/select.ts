@@ -32,7 +32,8 @@
 //     `AnchorController` only.
 //   - Form-associated: a single select submits its value under `name`; a multiple select appends one
 //     `FormData` entry per selected value (requires a non-empty `name`). Renaming or removing `name`,
-//     or toggling `multiple`, updates the submitted entries at once.
+//     or toggling `multiple`, updates the submitted entries at once. As a native `<select>`, the form
+//     gets only values that a registered, enabled item carries; `value`/`values` stay as written.
 //   - A disabled root is inert (no typeahead, keys, pointer selection or highlight); disabling an
 //     open select closes it; the trigger gets `aria-disabled` and leaves the tab order, and
 //     re-enabling restores the authored tabindex.
@@ -88,6 +89,9 @@ export interface SelectContext {
   /** Whether `value` is currently selected (untracked point read; pair with `selectedValues` in an
    * effect for reactivity). */
   isSelected(value: string): boolean;
+  /** A registered item's own `disabled` attribute changed; the root recomputes what it submits.
+   * Call from an attribute callback, never from inside an effect. */
+  itemDisabledChanged(): void;
   /** Bumped whenever the registered item set changes, so a part deriving from labels/membership
    * (e.g. the trigger's displayed label) re-runs once late-registering items arrive. */
   readonly itemsVersion: ReadonlySignal<number>;
@@ -223,6 +227,7 @@ export class SelectElement extends CompoundHostElement {
       disabled: readonly(this.#disabledSig),
       optionId: (value) => this.#optionId(value),
       isSelected: (value) => this.#selectedSet.peek().has(value),
+      itemDisabledChanged: () => this.#syncFormValue(),
       labelOf: (value) => this.#itemOf(value)?.label(),
       registerItem: (handle) => this.#registerItem(handle),
       registerTrigger: (element) => this.#registerTrigger(element),
@@ -272,7 +277,8 @@ export class SelectElement extends CompoundHostElement {
 
   /** The value the element contributes to a form: the single value (or `null`), or a `FormData` of
    * `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform
-   * submits nothing for it). Exposed for tests + introspection. */
+   * submits nothing for it). Only a value that a registered, enabled item carries is included.
+   * Exposed for tests + introspection. */
   public get formValue(): FormData | string | null {
     return this.#computeFormValue();
   }
@@ -411,12 +417,15 @@ export class SelectElement extends CompoundHostElement {
     // Bump so a part deriving from the item set (the trigger's label) re-syncs. Safe: registration
     // runs in the item's `connectedCallback` (its one-shot context callback), never inside an effect.
     this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+    // Only an item carrying a selected value can change what is submitted.
+    if (this.#selectedSet.peek().has(value)) this.#syncFormValue();
     return () => {
       this.#items.delete(handle);
       const remaining = this.#itemsByValue.get(value)?.filter((item) => item !== handle) ?? [];
       if (remaining.length > 0) this.#itemsByValue.set(value, remaining);
       else this.#itemsByValue.delete(value);
       this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+      if (this.#selectedSet.peek().has(value)) this.#syncFormValue();
       this.#scheduleReconcile();
     };
   }
@@ -673,6 +682,11 @@ export class SelectElement extends CompoundHostElement {
     if (this.#openSig.peek()) this.#setOpen(false);
   };
 
+  /** Whether a registered, enabled item carries `value`, the condition for submitting it. */
+  #isSubmittable(value: string): boolean {
+    return this.#itemsByValue.get(value)?.some((item) => !item.disabled()) ?? false;
+  }
+
   /** A single select hands the platform its value, which it submits under the host `name` (none for
    * an absent or empty `name`). A multiple select names its own entries, so it reads `name` here and,
    * like the platform, submits nothing under an absent or empty one. */
@@ -680,12 +694,15 @@ export class SelectElement extends CompoundHostElement {
     const selected = this.#selectedSig.peek();
     if (this.#multiple) {
       const name = this.getAttribute('name');
-      if (name === null || name === '' || selected.length === 0) return null;
+      if (name === null || name === '') return null;
+      const submitted = selected.filter((value) => this.#isSubmittable(value));
+      if (submitted.length === 0) return null;
       const data = new FormData();
-      for (const value of selected) data.append(name, value);
+      for (const value of submitted) data.append(name, value);
       return data;
     }
-    return selected[0] ?? null;
+    const value = selected[0];
+    return value !== undefined && this.#isSubmittable(value) ? value : null;
   }
 
   #syncFormValue(): void {
@@ -920,6 +937,7 @@ export class SelectItemElement extends SelectPartElement {
   public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
     if (name === 'disabled') {
       this.#ownDisabledSig.set(value !== null);
+      this.context?.itemDisabledChanged();
     } else if (name === 'value') {
       this.#valueSig.set(value ?? '');
       // The root resolves labels by registered value: re-register so its label/selection view follows.
