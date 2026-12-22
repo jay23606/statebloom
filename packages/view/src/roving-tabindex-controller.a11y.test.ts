@@ -4,8 +4,12 @@
 // (role/aria-selected/tabindex), not driving literal assistive-tech software. The chosen pattern is
 // listbox/option (rationale in the header of `roving-tabindex-controller.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { MountHost } from './reactive-controller.js';
-import { RovingTabindexController } from './roving-tabindex-controller.js';
+import {
+  RovingTabindexController,
+  type RovingTabindexOptions,
+} from './roving-tabindex-controller.js';
 
 let container: HTMLElement;
 let items: HTMLElement[];
@@ -381,5 +385,144 @@ describe('RovingTabindexController — onActivate (Enter and Space)', () => {
     host.disconnect();
     press(items[0]!, 'Enter');
     expect(onActivate).not.toHaveBeenCalled();
+  });
+});
+
+// Everything but a listbox: the roles, the attribute on the active item and the arrow axis are options.
+describe('RovingTabindexController — role, selection attribute and orientation options', () => {
+  function mountWith(
+    options: Partial<RovingTabindexOptions>,
+    tag: 'button' | 'div' | 'a' = 'button'
+  ): { container: HTMLElement; host: MountHost; items: HTMLElement[] } {
+    const container = document.createElement('div');
+    const items = Array.from({ length: 3 }, (_, i) => {
+      const el = document.createElement(tag);
+      el.textContent = `Item ${i}`;
+      container.append(el);
+      return el;
+    });
+    document.body.append(container);
+    const host = new MountHost(() => {});
+    new RovingTabindexController(host, {
+      container: () => container,
+      items: () => items,
+      ...options,
+    });
+    host.connect();
+    return { container, host, items };
+  }
+
+  const activeIndex = (items: HTMLElement[]): number =>
+    items.indexOf(document.activeElement as HTMLElement);
+
+  it('role: "toolbar" alone keeps the item roles, marks no selection and moves on Left and Right', async () => {
+    const { container, host, items } = mountWith({ role: 'toolbar' });
+    expect(container.getAttribute('role')).toBe('toolbar');
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
+
+    items[0]!.focus();
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    expect(activeIndex(items)).toBe(2);
+    await userEvent.keyboard('{ArrowRight}'); // clamps, as in a listbox
+    expect(activeIndex(items)).toBe(2);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(activeIndex(items)).toBe(1);
+    await userEvent.keyboard('{Home}');
+    expect(activeIndex(items)).toBe(0);
+    await userEvent.keyboard('{End}');
+    expect(activeIndex(items)).toBe(2);
+
+    host.requestUpdate();
+    for (const item of items) {
+      expect(item.hasAttribute('role')).toBe(false);
+      expect(item.hasAttribute('aria-selected')).toBe(false);
+    }
+  });
+
+  it('a horizontal set leaves Up and Down to the page, a vertical one Left and Right', () => {
+    for (const [orientation, keys] of [
+      ['horizontal', ['ArrowUp', 'ArrowDown']],
+      ['vertical', ['ArrowLeft', 'ArrowRight']],
+    ] as const) {
+      const { items } = mountWith({ orientation });
+      items[1]!.focus();
+      for (const name of keys) {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: name });
+        items[1]!.dispatchEvent(event);
+        expect(event.defaultPrevented, `${orientation} ${name}`).toBe(false);
+        expect(activeIndex(items)).toBe(1);
+      }
+    }
+  });
+
+  it('swaps Left and Right in a right-to-left container, read at each key press', async () => {
+    const { container, items } = mountWith({ role: 'toolbar' });
+    items[0]!.focus();
+    container.dir = 'rtl';
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(activeIndex(items)).toBe(1);
+    await userEvent.keyboard('{ArrowRight}');
+    expect(activeIndex(items)).toBe(0);
+    await userEvent.keyboard('{End}'); // Home and End follow reading order
+    expect(activeIndex(items)).toBe(2);
+    container.dir = 'ltr';
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(activeIndex(items)).toBe(1);
+  });
+
+  it('writes aria-orientation for a role that supports it, only when orientation is given', () => {
+    expect(mountWith({}).container.hasAttribute('aria-orientation')).toBe(false);
+    expect(mountWith({ role: 'toolbar' }).container.hasAttribute('aria-orientation')).toBe(false);
+    const horizontal = mountWith({ orientation: 'horizontal' }).container;
+    expect(horizontal.getAttribute('role')).toBe('listbox');
+    expect(horizontal.getAttribute('aria-orientation')).toBe('horizontal');
+    const vertical = mountWith({ orientation: 'vertical', role: 'toolbar' }).container;
+    expect(vertical.getAttribute('aria-orientation')).toBe('vertical');
+    const list = mountWith({ orientation: 'horizontal', role: 'list' }).container;
+    expect(list.hasAttribute('aria-orientation')).toBe(false);
+  });
+
+  it('role: null keeps the semantics of native list markup and moves on Up and Down', async () => {
+    const { container, items } = mountWith({ role: null }, 'a');
+    expect(container.hasAttribute('role')).toBe(false);
+    items[0]!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(activeIndex(items)).toBe(1);
+    for (const item of items) {
+      expect(item.hasAttribute('role')).toBe(false);
+      expect(item.hasAttribute('aria-selected')).toBe(false);
+    }
+  });
+
+  it('itemRole and selectionAttribute override what the role implies', () => {
+    const tabs = mountWith({
+      itemRole: 'tab',
+      role: 'tablist',
+      selectionAttribute: 'aria-selected',
+    });
+    expect(tabs.items.map((el) => el.getAttribute('role'))).toEqual(['tab', 'tab', 'tab']);
+    expect(selected(tabs.items)).toEqual(['true', 'false', 'false']);
+
+    // A listbox whose selection is not its focus: the view writes `aria-selected`, not the controller.
+    const { host, items } = mountWith({ selectionAttribute: null }, 'div');
+    items[2]!.setAttribute('aria-selected', 'true');
+    host.requestUpdate();
+    expect(items.map((el) => el.getAttribute('role'))).toEqual(['option', 'option', 'option']);
+    expect(selected(items)).toEqual([null, null, 'true']);
+  });
+
+  it('leaves the caret keys of a text field in a horizontal set to the field', async () => {
+    const { container, items } = mountWith({ role: 'toolbar' });
+    const field = document.createElement('input');
+    field.value = 'abc';
+    container.append(field);
+    field.focus();
+    field.setSelectionRange(3, 3);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(2);
+    await userEvent.keyboard('{Home}');
+    expect(document.activeElement).toBe(field);
+    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
   });
 });

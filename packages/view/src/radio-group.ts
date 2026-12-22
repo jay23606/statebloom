@@ -31,8 +31,8 @@
 // inside a radio (an `input`, `textarea`, `select`, `contenteditable` region or form-associated custom
 // element, see `editable-control.ts`): its keys and clicks neither select the radio nor move focus.
 //
-// The keyboard model is hand-rolled here: `RovingTabindexController` hardcodes `role="listbox"`/
-// `role="option"`/`aria-selected`, the wrong roles for a radiogroup.
+// The keyboard model is hand-rolled here: `RovingTabindexController` can write a radiogroup's roles,
+// but its arrows only move focus and stop at the ends, while a radiogroup's also check, and wrap.
 //
 // The Root is form-associated: the selected value is submitted under its `name` through
 // `ElementInternals.setFormValue`. It emits a `change` `CustomEvent` on every selection commit.
