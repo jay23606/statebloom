@@ -1192,6 +1192,13 @@ share an id: the error slot of a field is `declarative-form-<n>-<field>-error` (
 id. The form-level summary id is `form-validation-error-<n>` (`validationSummaryId`). Do not
 hard-code these ids; query a control by `name` or `data-testid`.
 
+## `DeclarativeFormElement`: required fields
+
+`required: true` on a field of any `kind` adds the ` *` marker to its label and exposes the required
+state to assistive tech: from the control, or for `checkboxes` from the group's name, which ends with
+`requiredLabel` (default `'required'`; pass a translated word). It states the rule and does not enforce
+it, so `parse` still has to reject the empty value.
+
 ## `DeclarativeFormElement`: errors, submitting and focus
 
 A field is validated on submit. An `input` field with `type: 'email'`, or with
@@ -1199,6 +1206,9 @@ A field is validated on submit. An `input` field with `type: 'email'`, or with
 error clears as soon as the value is fixed. Editing a field clears that field's error and any
 form-level message; the other fields keep their errors until they are edited or the form is
 submitted again.
+
+A `number` field holding text that is not a number yet, such as `1e`, is `''` in the draft. Submitting
+it marks the field invalid, whatever `parse` says about `''`.
 
 When a mouse press on Submit or Cancel takes focus from such a field, its error and the summary above
 the fields appear only when the press ends. The buttons therefore stay where they
