@@ -48,6 +48,7 @@ import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { render } from '../render.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { focusTransiently } from '../transient-focus.js';
 import { addOpenModal, removeOpenModal } from '../open-modals.js';
 import { firstTabbable, nextTabStop, tabOrder } from './tabbable.js';
 import {
@@ -201,27 +202,16 @@ export interface OverlayConfiguration {
 let overlaySeq = 0;
 
 /** Focuses `target` and reports whether it took focus. */
-function focusTook(target: HTMLElement, options?: FocusOptions): boolean {
-  target.focus(options);
+function focusTook(target: HTMLElement): boolean {
+  target.focus();
   return document.activeElement === target;
 }
 
 // The last-resort focus restore target (see `OverlayConfiguration.fallbackFocus`): the page's main
-// landmark. A `<main>` is not focusable by default, so one without a `tabindex` gets `tabindex="-1"`
-// for as long as it holds focus; removing the attribute while it is focused would drop focus again.
+// landmark. A `<main>` is not focusable by default.
 function focusMainLandmark(): void {
   const main = document.querySelector<HTMLElement>('main, [role="main"]');
-  if (!main) return;
-  if (main.hasAttribute('tabindex')) {
-    main.focus({ preventScroll: true });
-    return;
-  }
-  main.setAttribute('tabindex', '-1');
-  if (focusTook(main, { preventScroll: true })) {
-    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
-  } else {
-    main.removeAttribute('tabindex');
-  }
+  if (main) focusTransiently(main);
 }
 
 // A modal `<dialog>` does not stop the page behind it scrolling (PageDown scrolls the page in

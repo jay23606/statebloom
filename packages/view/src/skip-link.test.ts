@@ -59,21 +59,35 @@ describe('skipLink', () => {
     expect(preventDefault).toHaveBeenCalled();
   });
 
-  it('leaves the fragment navigation to the browser when the target cannot take focus', async () => {
-    const url = location.href;
+  it('focuses and scrolls to a target without a tabindex, on this page even under a <base href>', async () => {
+    const base = document.createElement('base');
+    base.href = '/elsewhere/';
     const main = document.createElement('main');
     main.id = 'main-content';
     main.style.marginTop = '5000px';
     main.style.height = '5000px';
     const link = skipLink({ href: '#main-content', label: 'Skip to content' });
     document.body.append(link, main);
+    document.head.append(base);
+    // Runs after the link's own handler: a navigation it left to the browser would leave the test page.
+    let prevented = false;
+    document.addEventListener(
+      'click',
+      (event) => {
+        prevented = event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true }
+    );
     link.focus();
-
     await userEvent.keyboard('{Enter}');
+    base.remove();
 
-    await expect.poll(() => window.scrollY).toBeGreaterThan(1000);
-    expect(location.hash).toBe('#main-content');
-    history.replaceState(null, '', url);
+    expect(prevented).toBe(true);
+    expect(document.activeElement).toBe(main);
+    expect(Math.abs(main.getBoundingClientRect().top)).toBeLessThan(2);
+    link.focus();
+    expect(main.hasAttribute('tabindex')).toBe(false);
     window.scrollTo(0, 0);
   });
 
