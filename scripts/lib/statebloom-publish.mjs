@@ -527,8 +527,8 @@ export function stampWebTypesVersion(text, version) {
 /**
  * Compare a scaffolded project with the template it came from. `templateFiles` and `scaffoldFiles`
  * are paths relative to each root, with `/` separators. The scaffold renames the template's root
- * `_gitignore` to `.gitignore` (npm drops a published `.gitignore`); every other file must arrive
- * under its own name. A `.DS_Store` in the working template is Finder metadata that npm never
+ * `_gitignore` to `.gitignore` (npm drops a published `.gitignore`), copies `.agents/skills` to
+ * `.claude/skills` and writes a `CLAUDE.md`; every other file must arrive under its own name. A `.DS_Store` in the working template is Finder metadata that npm never
  * packs, so it is not expected.
  *
  * @param {readonly string[]} templateFiles
@@ -536,11 +536,15 @@ export function stampWebTypesVersion(text, version) {
  * @returns {{ missing: string[], unexpected: string[] }}
  */
 export function scaffoldDifferences(templateFiles, scaffoldFiles) {
-  const expected = new Set(
-    templateFiles
-      .filter((file) => file !== '.DS_Store' && !file.endsWith('/.DS_Store'))
-      .map((file) => (file === '_gitignore' ? '.gitignore' : file))
-  );
+  const shipped = templateFiles
+    .filter((file) => file !== '.DS_Store' && !file.endsWith('/.DS_Store'))
+    .map((file) => (file === '_gitignore' ? '.gitignore' : file));
+  const skills = shipped.filter((file) => file.startsWith('.agents/skills/'));
+  const expected = new Set([
+    ...shipped,
+    ...skills.map((file) => file.replace('.agents/', '.claude/')),
+    'CLAUDE.md',
+  ]);
   const actual = new Set(scaffoldFiles);
   return {
     missing: [...expected].filter((file) => !actual.has(file)).sort(),

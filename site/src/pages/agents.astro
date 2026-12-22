@@ -112,6 +112,12 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
       <code>@statebloom/view</code>.
     </li>
     <li>
+      <strong>The same two for Claude Code</strong>, which looks elsewhere: a <code>CLAUDE.md</code>
+      that imports <code>AGENTS.md</code>, and a copy of the skill at
+      <code>.claude/skills/statebloom/SKILL.md</code>. The scaffold writes the copy once, so when you
+      change or update the skill, change both files.
+    </li>
+    <li>
       <strong><code>npm run verify</code></strong>, which runs <code>statebloom-verify</code> from
       <code>@statebloom/testing</code> (<a href={VERIFY}>source</a>): the type check, template
       diagnostics, lint, a boot of <code>index.html</code> in a DOM, an accessibility scan and your

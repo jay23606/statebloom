@@ -362,15 +362,39 @@ describe('tarball checks', () => {
 
   it('compares a scaffold with its template, restoring .gitignore', () => {
     const template = ['_gitignore', 'package.json', 'src/app.ts', '.vscode/settings.json'];
-    const scaffold = ['.gitignore', 'package.json', 'src/app.ts', '.vscode/settings.json'];
+    const scaffold = [
+      '.gitignore',
+      'package.json',
+      'src/app.ts',
+      '.vscode/settings.json',
+      'CLAUDE.md',
+    ];
     expect(scaffoldDifferences(template, scaffold)).toEqual({ missing: [], unexpected: [] });
-    expect(scaffoldDifferences(template, ['_gitignore', 'package.json', 'src/app.ts'])).toEqual({
+    expect(
+      scaffoldDifferences(template, ['_gitignore', 'package.json', 'src/app.ts', 'CLAUDE.md'])
+    ).toEqual({
       missing: ['.gitignore', '.vscode/settings.json'],
       unexpected: ['_gitignore'],
     });
     expect(
-      scaffoldDifferences(['package.json', '.DS_Store', 'src/.DS_Store'], ['package.json'])
+      scaffoldDifferences(
+        ['package.json', '.DS_Store', 'src/.DS_Store'],
+        ['package.json', 'CLAUDE.md']
+      )
     ).toEqual({ missing: [], unexpected: [] });
+  });
+
+  it('expects the Claude Code files a scaffold generates from the template', () => {
+    const template = ['AGENTS.md', '.agents/skills/x/SKILL.md'];
+    const generated = ['CLAUDE.md', '.claude/skills/x/SKILL.md'];
+    expect(scaffoldDifferences(template, [...template, ...generated])).toEqual({
+      missing: [],
+      unexpected: [],
+    });
+    expect(scaffoldDifferences(template, template)).toEqual({
+      missing: ['.claude/skills/x/SKILL.md', 'CLAUDE.md'],
+      unexpected: [],
+    });
   });
 });
 
