@@ -65,11 +65,9 @@ export const section: GallerySection = {
         </div>
         <div data-context-menu-content aria-label="File actions" class=${menuContentClass()}>
           ${item('Open')} ${item('Rename')} ${item('Download')}
-          <div data-context-menu-item class=${menuItemClass()}>
-            Share
-            <div data-context-menu-content class=${menuContentClass()}>
-              ${item('Copy link')} ${item('Email')}
-            </div>
+          <button type="button" data-context-menu-item class=${menuItemClass()}>Share</button>
+          <div data-context-menu-content class=${menuContentClass()}>
+            ${item('Copy link')} ${item('Email')}
           </div>
           <div role="separator" class=${menuSeparatorClass()}></div>
           <button

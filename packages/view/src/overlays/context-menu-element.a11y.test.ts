@@ -478,15 +478,14 @@ describe('ContextMenuElement submenus', () => {
     el.innerHTML = `<div data-context-menu-trigger>report.pdf</div>
       <div data-context-menu-content>
         <button data-context-menu-item>Open</button>
-        <div data-context-menu-item>Share
-          <div data-context-menu-content><button data-context-menu-item>Email</button></div>
-        </div>
+        <button data-context-menu-item>Share</button>
+        <div data-context-menu-content><button data-context-menu-item>Email</button></div>
       </div>`;
     document.body.append(el);
     const [open, share, email] = [
       ...el.querySelectorAll<HTMLElement>('[data-context-menu-item]'),
     ] as [HTMLElement, HTMLElement, HTMLElement];
-    const submenu = share.querySelector<HTMLElement>('[data-context-menu-content]')!;
+    const submenu = share.nextElementSibling as HTMLElement;
     const trigger = el.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
     return { el, email, open, share, submenu, trigger };
   }
@@ -498,8 +497,7 @@ describe('ContextMenuElement submenus', () => {
     keydown(share, 'ArrowRight');
     expect(document.activeElement).toBe(email);
     expect(submenu.getAttribute('role')).toBe('menu');
-    expect(submenu.getAttribute('aria-label')).toBe('Share');
-    expect(share.getAttribute('aria-label')).toBe('Share');
+    expect(submenu.getAttribute('aria-labelledby')).toBe(share.id);
     keydown(email, 'ArrowLeft');
     expect(document.activeElement).toBe(share);
     expect(submenu.hidden).toBe(true);

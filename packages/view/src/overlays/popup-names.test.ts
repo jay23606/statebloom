@@ -25,7 +25,7 @@ function mount(markup: string): (selector: string) => HTMLElement {
   return (selector) => document.querySelector<HTMLElement>(selector)!;
 }
 
-const named = (role: 'dialog' | 'menu', name: string): Element | null =>
+const named = (role: 'dialog' | 'menu' | 'menuitem', name: string): Element | null =>
   page.getByRole(role, { exact: true, name }).query();
 
 describe('menu names', () => {
@@ -89,14 +89,10 @@ describe('menu names', () => {
   it('names each menubar level after the text of the item that owns it, as it is on open', () => {
     const template = (file: string) =>
       html`<sb-menubar aria-label="App">
-        <div data-menubar-item>
-          ${file}
-          <div data-menu-content>
-            <div data-menu-item>
-              Open recent
-              <div data-menu-content><button data-menu-item>a.txt</button></div>
-            </div>
-          </div>
+        <button data-menubar-item>${file}</button>
+        <div data-menu-content>
+          <button data-menu-item>Open recent</button>
+          <div data-menu-content><button data-menu-item>a.txt</button></div>
         </div>
       </sb-menubar>`;
     render(template('File'), document.body);
@@ -105,14 +101,18 @@ describe('menu names', () => {
     top.click();
     const menu = document.querySelector('[data-menu-content]')!;
     expect(named('menu', 'Datei')).toBe(menu);
-    document.querySelector<HTMLElement>('[data-menu-item]')!.click();
+    const recent = document.querySelector<HTMLElement>('[data-menu-item]')!;
+    recent.click();
     expect(named('menu', 'Open recent')).toBe(menu.querySelector('[data-menu-content]'));
+    // With both levels open, the owners are still named by their own text alone.
+    expect(named('menuitem', 'Datei')).toBe(top);
+    expect(named('menuitem', 'Open recent')).toBe(recent);
     render(html``, document.body);
   });
 
   it('names a menubar level after the aria-labelledby of its owner', () => {
     const $ = mount(
-      '<span id="name">Edit menu</span><sb-menubar aria-label="App"><div data-menubar-item aria-labelledby="name"><svg></svg><div data-menu-content><button data-menu-item>Cut</button></div></div></sb-menubar>'
+      '<span id="name">Edit menu</span><sb-menubar aria-label="App"><button data-menubar-item aria-labelledby="name"><svg></svg></button><div data-menu-content><button data-menu-item>Cut</button></div></sb-menubar>'
     );
     $('[data-menubar-item]').click();
     expect(named('menu', 'Edit menu')).toBe($('[data-menu-content]'));

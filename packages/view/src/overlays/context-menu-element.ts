@@ -19,13 +19,13 @@
 // </sb-context-menu>
 // ```
 //
-// Submenus. An item whose direct child is a `[data-context-menu-content]` owns one, to any depth; an
-// owner is not a `<button>`. Keys, pointer and RTL are those of `sb-menubar` (`menu-tree.ts`).
+// Submenus. An item owns the `[data-context-menu-content]` that is its next element sibling, to any
+// depth; one wrapper around the two gets `role="none"` unless it has a role. Keys, pointer and RTL are
+// those of `sb-menubar` (`menu-tree.ts`).
 //
 // ```html
-// <div data-context-menu-item>Share
-//   <div data-context-menu-content><button data-context-menu-item>Email</button></div>
-// </div>
+// <button data-context-menu-item>Share</button>
+// <div data-context-menu-content><button data-context-menu-item>Email</button></div>
 // ```
 //
 // Pointer and touch access. The trigger is announced as a button, so a click on it opens the menu too
@@ -85,8 +85,8 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
 
 /**
  * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
- * packages/view/DESIGN.md; light-DOM contract example: the module header. An item whose direct child
- * is a `[data-context-menu-content]` owns a submenu, to any depth, and is not a `<button>`.
+ * packages/view/DESIGN.md; light-DOM contract example: the module header. An item owns the
+ * `[data-context-menu-content]` that is its next element sibling as a submenu, to any depth.
  *
  * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
  * `[data-context-menu-trigger]`, never to whatever control called them.

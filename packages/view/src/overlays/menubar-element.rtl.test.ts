@@ -64,10 +64,8 @@ function mount(): {
   doc1.textContent = 'doc1.txt';
   doc1.addEventListener('click', () => onSelect('doc1.txt'));
   submenuContent.append(doc1);
-  openRecent.append(submenuContent);
 
-  fileContent.append(newItem, openRecent);
-  fileItem.append(fileContent);
+  fileContent.append(newItem, openRecent, submenuContent);
 
   const editItem = document.createElement('div');
   editItem.dataset.menubarItem = '';
@@ -79,9 +77,8 @@ function mount(): {
   cut.textContent = 'Cut';
   cut.addEventListener('click', () => onSelect('Cut'));
   editContent.append(cut);
-  editItem.append(editContent);
 
-  el.append(fileItem, editItem);
+  el.append(fileItem, fileContent, editItem, editContent);
   document.body.append(el);
 
   return { cut, doc1, editItem, el, fileItem, newItem, onSelect, openRecent };

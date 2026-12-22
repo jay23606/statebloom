@@ -67,19 +67,16 @@ export function ensureMenuItemRole(item: HTMLElement): void {
 /** How long a pause ends a type-ahead run. */
 const TYPE_AHEAD_RESET_MS = 700;
 
-/** An item's own label: `aria-label` when it has one, otherwise its text without nested submenu
- * content, `aria-hidden` children or comments (a rendered template leaves markers), with whitespace
- * collapsed. */
-export function menuItemLabel(item: HTMLElement): string {
+/** An item's label: `aria-label` when it has one, otherwise its text without `aria-hidden` children or
+ * comments (a rendered template leaves markers), with whitespace collapsed. */
+function menuItemLabel(item: HTMLElement): string {
   let text = item.getAttribute('aria-label') ?? '';
   if (!text) {
     for (const node of item.childNodes) {
       if (node.nodeType === Node.COMMENT_NODE) continue;
       if (
         node.nodeType === Node.ELEMENT_NODE &&
-        (node as Element).matches(
-          '[data-menu-content], [data-context-menu-content], [aria-hidden="true"]'
-        )
+        (node as Element).getAttribute('aria-hidden') === 'true'
       ) {
         continue;
       }

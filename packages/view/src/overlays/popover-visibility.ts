@@ -79,12 +79,12 @@ function setDefaultName(content: HTMLElement, attribute: NameAttribute, value: s
   defaultNames.set(content, { attribute, value });
 }
 
-/** {@link setDefaultName} from the owner's own `aria-labelledby` or `aria-label`, else `text`; no name
- * when all are missing. */
-export function nameFromOwner(content: HTMLElement, owner: HTMLElement, text = ''): void {
+/** {@link setDefaultName} from the owner's own `aria-labelledby` or `aria-label`; no name when both are
+ * missing. */
+export function nameFromOwner(content: HTMLElement, owner: HTMLElement): void {
   const labelledby = owner.getAttribute('aria-labelledby');
   if (labelledby) setDefaultName(content, 'aria-labelledby', labelledby);
-  else setDefaultName(content, 'aria-label', owner.getAttribute('aria-label') || text);
+  else setDefaultName(content, 'aria-label', owner.getAttribute('aria-label') ?? '');
 }
 
 /** {@link setDefaultName} from the trigger's whole name, its text included. The trigger

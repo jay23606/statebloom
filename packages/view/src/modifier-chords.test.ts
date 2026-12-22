@@ -50,8 +50,8 @@ const CONTEXT_MENU = `<sb-context-menu><div data-context-menu-trigger>Row</div>
   <div data-context-menu-content><button data-context-menu-item>One</button><button data-context-menu-item>Two</button></div>
 </sb-context-menu>`;
 const MENUBAR = `<sb-menubar aria-label="App">
-  <div data-menubar-item>File<div data-menu-content><button data-menu-item>New</button><button data-menu-item>Open</button></div></div>
-  <div data-menubar-item>Edit<div data-menu-content><button data-menu-item>Cut</button></div></div>
+  <button data-menubar-item>File</button><div data-menu-content><button data-menu-item>New</button><button data-menu-item>Open</button></div>
+  <button data-menubar-item>Edit</button><div data-menu-content><button data-menu-item>Cut</button></div>
 </sb-menubar>`;
 const SELECT = `<sb-select><sb-select-trigger>Choose</sb-select-trigger><sb-select-content>
   <sb-select-item value="a">A</sb-select-item><sb-select-item value="b">B</sb-select-item>

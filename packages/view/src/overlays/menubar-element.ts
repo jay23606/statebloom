@@ -5,24 +5,23 @@
 // `context-menu-element.ts` use too; this file owns the top row. Rationale for each section below is
 // in packages/view/DESIGN.md.
 //
-// The DOM contract: one recursive shape at every depth. An owner is any item whose direct child is a
-// `[data-menu-content]`; a level's items are those whose nearest `[data-menu-content]` is its own, so
-// they may be grouped (`role="group"`) and deeper items never leak into a shallower level. An item
-// that owns a submenu is not a `<button>`. An open owner with no `aria-label` or `aria-labelledby`
-// carries its label as `aria-label`, so the popup inside it is not read into its name.
+// The DOM contract: one recursive shape at every depth. An item owns the `[data-menu-content]` that is
+// its next element sibling; a level's items are those whose nearest `[data-menu-content]` is its own,
+// so they may be grouped (`role="group"`) and deeper items never leak into a shallower level. An
+// owner and its popup may be wrapped in one element for layout, which gets `role="none"` unless it
+// has a role.
 //
 // ```html
 // <sb-menubar aria-label="Application menu">
-//   <div data-menubar-item>File
-//     <div data-menu-content>
-//       <button data-menu-item>New</button>
-//       <div data-menu-item>Open Recent
-//         <div data-menu-content><button data-menu-item>doc1.txt</button></div>
-//       </div>
-//       <button data-menu-item aria-disabled="true">Print</button>
-//     </div>
+//   <button data-menubar-item>File</button>
+//   <div data-menu-content>
+//     <button data-menu-item>New</button>
+//     <button data-menu-item>Open Recent</button>
+//     <div data-menu-content><button data-menu-item>doc1.txt</button></div>
+//     <button data-menu-item aria-disabled="true">Print</button>
 //   </div>
-//   <div data-menubar-item>Edit …</div>
+//   <button data-menubar-item>Edit</button>
+//   <div data-menu-content>…</div>
 // </sb-menubar>
 // ```
 //
@@ -36,7 +35,8 @@
 // never do. The top-level `'bottom-start'` needs no handling (floating-ui mirrors `start`); a
 // submenu's placement is the physical `'right-start'` (ltr) / `'left-start'` (rtl).
 //
-// Disabled items: `aria-disabled`, never `disabled`, enforced by `menu-tree.ts`; they stay keyboard-reachable. No live region. Headless: no markup or classes, only the
+// Disabled items: `aria-disabled`, never `disabled`, enforced by `menu-tree.ts`; they stay
+// keyboard-reachable. No live region. Headless: no markup or classes, only the
 // `data-state`/`data-highlighted` seams.
 import { AriaDefaults } from '../aria-defaults.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
@@ -47,8 +47,22 @@ import { MenuTree } from './menu-tree.js';
 import { listenOutsidePointer } from './popover-visibility.js';
 
 /**
- * Headless menubar element. Design rationale (submenu support, the DOM contract, RTL, disabled
- * items): packages/view/DESIGN.md; worked light-DOM example: the module header.
+ * Headless menubar element. A `[data-menubar-item]` owns the `[data-menu-content]` that immediately
+ * follows it, and so does a `[data-menu-item]` inside a popup, to any depth:
+ *
+ * ```html
+ * <sb-menubar aria-label="Document">
+ *   <button data-menubar-item>File</button>
+ *   <div data-menu-content>
+ *     <button data-menu-item>New</button>
+ *     <button data-menu-item>Open recent</button>
+ *     <div data-menu-content><button data-menu-item>notes.txt</button></div>
+ *   </div>
+ * </sb-menubar>
+ * ```
+ *
+ * Design rationale (submenu support, the DOM contract, RTL, disabled items):
+ * packages/view/DESIGN.md.
  */
 export class MenubarElement extends HTMLElementBase {
   #activeTopIndex = 0;
@@ -99,8 +113,12 @@ export class MenubarElement extends HTMLElementBase {
     this.#disposeOutside = null;
   }
 
+  /** The items of the row, wrapped for layout or not; those of a menubar inside a popup are its own. */
   #topItems(): HTMLElement[] {
-    return Array.from(this.querySelectorAll<HTMLElement>(':scope > [data-menubar-item]'));
+    return Array.from(this.querySelectorAll<HTMLElement>('[data-menubar-item]')).filter((item) => {
+      const popup = item.closest('[data-menu-content]');
+      return !popup || !this.contains(popup);
+    });
   }
 
   // ── Open/close ────────────────────────────────────────────────────────────────────────────────────

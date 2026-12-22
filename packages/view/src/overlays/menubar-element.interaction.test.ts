@@ -17,14 +17,14 @@ afterEach(async () => {
 function mount(dir = 'ltr') {
   const chosen = vi.fn();
   document.body.innerHTML = `<sb-menubar dir="${dir}" aria-label="Document">
-    <div data-menubar-item>File<div data-menu-content>
+    <button type="button" data-menubar-item>File</button><div data-menu-content>
       <button type="button" data-menu-item>New</button>
-      <div data-menu-item>Recent<div data-menu-content><button type="button" data-menu-item>Budget</button></div></div>
-    </div></div>
-    <div data-menubar-item>Edit<div data-menu-content>
+      <button type="button" data-menu-item>Recent</button><div data-menu-content><button type="button" data-menu-item>Budget</button></div>
+    </div>
+    <button type="button" data-menubar-item>Edit</button><div data-menu-content>
       <button type="button" data-menu-item>Undo</button>
       <button type="button" data-menu-item>Redo</button>
-    </div></div>
+    </div>
   </sb-menubar>`;
   const [file, edit] = [...document.querySelectorAll<HTMLElement>('[data-menubar-item]')];
   const item = (label: string): HTMLElement =>
@@ -59,6 +59,19 @@ describe('menubar with real input', () => {
     file.focus();
     await userEvent.keyboard('{ArrowLeft}');
     await focused(edit);
+  });
+
+  it.each(['{Enter}', ' '])('%j on a button that owns a submenu opens it once', async (key) => {
+    const { file, item, focused, open } = mount();
+    file.focus();
+    await userEvent.keyboard(key);
+    await focused(item('New'));
+    await userEvent.keyboard('{ArrowDown}');
+    await focused(item('Recent'));
+    await userEvent.keyboard(key);
+    await focused(item('Budget'));
+    await open(item('Recent'), true);
+    await open(file, true);
   });
 
   it('opens a menu and a submenu from the keyboard, and Escape steps back out', async () => {

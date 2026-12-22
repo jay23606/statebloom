@@ -68,38 +68,35 @@ export const section: GallerySection = {
       </button>`;
     const separator = html`<div role="separator" class=${menuSeparatorClass()}></div>`;
 
-    // Each popup is a direct child of the item that opens it, and each item a direct child of its
-    // popup (the menubar finds them with `:scope >`), so there are no groups here.
+    // Each popup is the element right after the item that opens it.
     return html`<div class="gallery-stack">
       <sb-menubar aria-label="Document" class=${menubarClass()}>
-        <div data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
+        <button type="button" data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
           File
+        </button>
+        <div data-menu-content class=${menuContentClass()}>
+          ${item('New document')}
+          <button type="button" data-menu-item class=${menuItemClass()}>Open recent</button>
           <div data-menu-content class=${menuContentClass()}>
-            ${item('New document')}
-            <div data-menu-item class=${menuItemClass()}>
-              Open recent
-              <div data-menu-content class=${menuContentClass()}>
-                ${item('Budget.csv')} ${item('Notes.txt')} ${item('Roadmap.md')}
-              </div>
-            </div>
-            ${separator}
-            <div data-menu-item aria-disabled="true" class=${menuItemClass()}>
-              Print (no printer)
-            </div>
+            ${item('Budget.csv')} ${item('Notes.txt')} ${item('Roadmap.md')}
           </div>
+          ${separator}
+          <button type="button" data-menu-item aria-disabled="true" class=${menuItemClass()}>
+            Print (no printer)
+          </button>
         </div>
-        <div data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
+        <button type="button" data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
           Edit
-          <div data-menu-content class=${menuContentClass()}>
-            ${item('Undo')} ${item('Redo')} ${separator} ${item('Cut')} ${item('Copy')}
-            ${item('Paste')}
-          </div>
+        </button>
+        <div data-menu-content class=${menuContentClass()}>
+          ${item('Undo')} ${item('Redo')} ${separator} ${item('Cut')} ${item('Copy')}
+          ${item('Paste')}
         </div>
-        <div data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
+        <button type="button" data-menubar-item data-gallery-open class=${menubarTriggerClass()}>
           View
-          <div data-menu-content class=${menuContentClass()}>
-            ${item('Zoom in')} ${item('Zoom out')} ${separator} ${item('Show ruler')}
-          </div>
+        </button>
+        <div data-menu-content class=${menuContentClass()}>
+          ${item('Zoom in')} ${item('Zoom out')} ${separator} ${item('Show ruler')}
         </div>
       </sb-menubar>
       ${readout('Last action', () => last())}

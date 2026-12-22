@@ -21,14 +21,15 @@ function mount(dir = 'ltr') {
     <button type="button" data-menu-trigger>Actions</button>
     <div data-menu-content style="margin:0;width:80px">
       <button type="button" data-menu-item>Rename</button>
-      <div data-menu-item>Share<div data-menu-content style="margin:0;width:80px"><button type="button" data-menu-item>Email</button></div></div>
+      <button type="button" data-menu-item>Share</button>
+      <div data-menu-content style="margin:0;width:80px"><button type="button" data-menu-item>Email</button></div>
     </div>
   </sb-menu>`;
   const trigger = document.querySelector<HTMLElement>('[data-menu-trigger]')!;
   const [rename, share, email] = [
     ...document.querySelectorAll<HTMLElement>('[data-menu-item]'),
   ] as [HTMLElement, HTMLElement, HTMLElement];
-  const submenu = share.querySelector<HTMLElement>('[data-menu-content]')!;
+  const submenu = share.nextElementSibling as HTMLElement;
   email.addEventListener('click', () => chosen('Email'));
   const focused = (element: Element): Promise<void> =>
     vi.waitFor(() => expect(document.activeElement).toBe(element));

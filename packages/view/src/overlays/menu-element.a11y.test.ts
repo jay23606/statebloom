@@ -261,18 +261,15 @@ describe('MenuElement submenus', () => {
   const markup = `<button data-menu-trigger>Actions</button>
     <div data-menu-content>
       <button data-menu-item>Rename</button>
-      <div data-menu-item>Share
-        <div data-menu-content>
-          <button data-menu-item>Email</button>
-          <div data-menu-item>Social
-            <div data-menu-content><button data-menu-item>Mastodon</button></div>
-          </div>
-          <button data-menu-item role="menuitemcheckbox" aria-checked="false">Public</button>
-        </div>
+      <button data-menu-item>Share</button>
+      <div data-menu-content>
+        <button data-menu-item>Email</button>
+        <li><div data-menu-item>Social</div>
+          <div data-menu-content><button data-menu-item>Mastodon</button></div></li>
+        <button data-menu-item role="menuitemcheckbox" aria-checked="false">Public</button>
       </div>
-      <div data-menu-item aria-disabled="true">Export
-        <div data-menu-content><button data-menu-item>PDF</button></div>
-      </div>
+      <button data-menu-item aria-disabled="true">Export</button>
+      <div data-menu-content><button data-menu-item>PDF</button></div>
       <div role="group" aria-label="More"><button data-menu-item>Delete</button></div>
     </div>`;
 
@@ -290,10 +287,9 @@ describe('MenuElement submenus', () => {
     const root = el.querySelector<HTMLElement>('[data-menu-content]')!;
     const $ = (label: string): HTMLElement =>
       [...el.querySelectorAll<HTMLElement>('[data-menu-item]')].find(
-        (item) => item.firstChild!.textContent!.trim() === label
+        (item) => item.textContent === label
       )!;
-    const sub = (label: string): HTMLElement =>
-      $(label).querySelector<HTMLElement>(':scope > [data-menu-content]')!;
+    const sub = (label: string): HTMLElement => $(label).nextElementSibling as HTMLElement;
     /** Open the menu and the Share submenu from the keyboard. */
     const openShare = (): void => {
       trigger.click();
@@ -315,6 +311,7 @@ describe('MenuElement submenus', () => {
       expect($(label).getAttribute('role'), label).toBe('menuitem');
       expect($(label).getAttribute('tabindex'), label).toBe('-1');
     }
+    expect($('Social').parentElement!.getAttribute('role')).toBe('none');
   });
 
   it('arrows stay within a level, open a submenu and step back out one level at a time', () => {
@@ -423,24 +420,15 @@ describe('MenuElement submenus', () => {
     expect(sub('Share').hidden).toBe(true);
   });
 
-  it('names a submenu and its owner by the owner label alone, the owner only while open', () => {
-    const { $, openShare, sub } = mountTree();
-    expect(sub('Share').getAttribute('aria-label')).toBe('Share');
-    openShare();
-    expect($('Share').getAttribute('aria-label')).toBe('Share');
-    key('Escape');
-    expect($('Share').hasAttribute('aria-label')).toBe(false);
-  });
-
   it('wires a submenu rendered after connect when the menu opens', () => {
     const { $, root, trigger } = mountTree();
     root.insertAdjacentHTML(
       'afterbegin',
-      `<div data-menu-item>Move<div data-menu-content><button data-menu-item>Archive</button></div></div>`
+      `<button data-menu-item>Move</button><div data-menu-content><button data-menu-item>Archive</button></div>`
     );
     trigger.click();
     expect($('Move').getAttribute('aria-haspopup')).toBe('menu');
-    expect($('Move').querySelector<HTMLElement>('[data-menu-content]')!.hidden).toBe(true);
+    expect(($('Move').nextElementSibling as HTMLElement).hidden).toBe(true);
     key('ArrowRight');
     expect(document.activeElement).toBe($('Archive'));
   });

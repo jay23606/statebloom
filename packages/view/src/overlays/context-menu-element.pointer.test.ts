@@ -158,14 +158,13 @@ it('a long press opens a menu with submenus closed, and tapping an owner opens i
   const el = document.createElement('sb-context-menu');
   el.innerHTML = `<div data-context-menu-trigger>Row</div>
     <div data-context-menu-content>
-      <div data-context-menu-item>Share
-        <div data-context-menu-content><button data-context-menu-item>Email</button></div>
-      </div>
+      <button data-context-menu-item>Share</button>
+      <div data-context-menu-content><button data-context-menu-item>Email</button></div>
     </div>`;
   document.body.append(el);
   const trigger = el.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
   const [share, email] = [...el.querySelectorAll<HTMLElement>('[data-context-menu-item]')];
-  const submenu = share!.querySelector<HTMLElement>('[data-context-menu-content]')!;
+  const submenu = share!.nextElementSibling as HTMLElement;
 
   pointer(trigger, 'pointerdown', { clientX: 20, clientY: 20 });
   vi.advanceTimersByTime(500);

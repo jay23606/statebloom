@@ -85,7 +85,7 @@ export const section: GallerySection = {
         <span class="gallery-menu-check" aria-hidden="true"></span>${label}
       </button>`;
 
-    // An item that opens a submenu is a `<div>` holding its label and its popup.
+    // An item that opens a submenu is followed by its popup.
     return html`<div class="gallery-stack">
       <h3 class="gallery-label">Dropdown with groups and a disabled item</h3>
       <div class="gallery-row">
@@ -102,11 +102,9 @@ export const section: GallerySection = {
             <div role="group" aria-labelledby="menu-group-share">
               <div id="menu-group-share" class=${menuLabelClass()}>Share</div>
               ${item('Copy link')}
-              <div data-menu-item class=${menuItemClass()}>
-                Export
-                <div data-menu-content class=${menuContentClass()}>
-                  ${item('PDF')} ${item('Plain text')}
-                </div>
+              <button type="button" data-menu-item class=${menuItemClass()}>Export</button>
+              <div data-menu-content class=${menuContentClass()}>
+                ${item('PDF')} ${item('Plain text')}
               </div>
             </div>
             <div role="separator" class=${menuSeparatorClass()}></div>

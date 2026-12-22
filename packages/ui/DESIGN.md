@@ -526,11 +526,11 @@ area whose border turns solid while the menu is open, which also survives forced
 
 The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
 attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`
-matches the margin `AnchorController` writes. A submenu, like a menubar dropdown, is a child of the
-item that opens it, so it inherits that item's text styles; the popup and item set their own size, weight and
-colour. The `<button>` parts set `bg-transparent`, `border-0` and the font family explicitly because
-the island stylesheet has no reset. The family is written `font-[family-name:inherit]`: `cn` reads a
-bare `font-[inherit]` as a font weight and would drop the outline button's `font-medium`.
+matches the margin `AnchorController` writes. The popup and item set their own size, weight and
+colour, so a menu looks the same wherever it is placed. The `<button>` parts set `bg-transparent`,
+`border-0` and the font family explicitly because the island stylesheet has no reset. The family is
+written `font-[family-name:inherit]`: `cn` reads a bare `font-[inherit]` as a font weight and would
+drop the outline button's `font-medium`.
 
 The elements have no checkbox or radio items of their own, so the module has no classes for those.
 A submenu needs none of its own: its popup takes `menuContentClass()` and its owner

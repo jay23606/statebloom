@@ -159,20 +159,17 @@ describe('menubar styling', () => {
     const content = menuContentClass();
     const item = menuItemClass();
     bar.innerHTML = `
-      <div data-menubar-item class="${t}">File
+      <button type="button" data-menubar-item class="${t}">File</button>
+      <div data-menu-content class="${content}">
+        <button type="button" data-menu-item class="${item}">New</button>
+        <button type="button" data-menu-item class="${item}">Open recent</button>
         <div data-menu-content class="${content}">
-          <button type="button" data-menu-item class="${item}">New</button>
-          <div data-menu-item class="${item}">Open recent
-            <div data-menu-content class="${content}">
-              <button type="button" data-menu-item class="${item}">notes.txt</button>
-            </div>
-          </div>
+          <button type="button" data-menu-item class="${item}">notes.txt</button>
         </div>
       </div>
-      <div data-menubar-item class="${t}">Edit
-        <div data-menu-content class="${content}">
-          <button type="button" data-menu-item class="${item}">Undo</button>
-        </div>
+      <button type="button" data-menubar-item class="${t}">Edit</button>
+      <div data-menu-content class="${content}">
+        <button type="button" data-menu-item class="${item}">Undo</button>
       </div>`;
     document.body.append(bar);
     return bar;
@@ -202,9 +199,7 @@ describe('menubar styling', () => {
     const bar = mountMenubar();
     const file = bar.querySelector<HTMLElement>('[data-menubar-item]')!;
     file.click();
-    const [newItem, owner] = Array.from(
-      file.querySelectorAll<HTMLElement>(':scope > [data-menu-content] > [data-menu-item]')
-    );
+    const [newItem, owner] = Array.from(bar.querySelectorAll<HTMLElement>('[data-menu-item]'));
     key(newItem!, 'ArrowDown');
     key(owner!, 'ArrowRight');
     expect(owner!.getAttribute('aria-expanded')).toBe('true');

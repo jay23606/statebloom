@@ -5,9 +5,10 @@
 // pieces (key intents, roving highlight, type-ahead, disabled and checkable items) are in
 // `menu-level.ts`. Internal: not re-exported from `overlays/index.ts` or the package barrel.
 //
-// An owner is an item whose direct child is a content element; a level's items are those whose
-// nearest content element is its own, so they may be grouped (`role="group"`) and deeper items never
-// leak into a shallower level. Depth 0 is the root content of a menu, or a menubar's top dropdown.
+// An owner is an item whose next element sibling is a content element, as in the APG menu examples; a
+// wrapper around the pair gets `role="none"`. A level's items are those whose nearest content element
+// is its own, so they may be grouped (`role="group"`) and deeper items never leak into a shallower
+// level. Depth 0 is the root content of a menu, or a menubar's top dropdown.
 //
 // One listener set sits on the root content (the menubar: on its host) and the level is resolved from
 // the event target; a listener per content would handle a bubbled event once per ancestor.
@@ -23,11 +24,10 @@ import {
   ensureMenuItemRole,
   isCheckableMenuItem,
   isMenuItemDisabled,
-  menuItemLabel,
   menuKeyIntent,
   MenuTypeAhead,
 } from './menu-level.js';
-import { initPopoverContent, nameFromOwner, setPopoverVisible } from './popover-visibility.js';
+import { initPopoverContent, nameFromTrigger, setPopoverVisible } from './popover-visibility.js';
 
 /** The row of top items above a menubar's dropdowns. Its items are owners outside any content. */
 export interface MenuBar {
@@ -71,8 +71,6 @@ export interface MenuTreeOptions {
 interface OpenLevel {
   readonly anchor: AnchorController;
   readonly content: HTMLElement;
-  /** The `aria-label` set on `owner` for as long as the level is open. */
-  readonly label: string | null;
   readonly owner: HTMLElement;
 }
 
@@ -110,10 +108,7 @@ export class MenuTree {
     this.#listenOn.removeEventListener('click', this.#onClickCapture, true);
     this.#listenOn.removeEventListener('click', this.#onClick);
     this.#listenOn.removeEventListener('pointerover', this.#onPointerOver);
-    this.#open.forEach((level) => {
-      level.anchor.stop();
-      this.#unlabel(level);
-    });
+    this.#open.forEach((level) => level.anchor.stop());
     this.#open.length = 0;
   }
 
@@ -127,11 +122,12 @@ export class MenuTree {
 
   /** The popup `item` owns, when it is an owner. */
   public ownedContent(item: HTMLElement): HTMLElement | null {
-    return item.querySelector<HTMLElement>(`:scope > ${this.#options.contentSelector}`);
+    const next = item.nextElementSibling;
+    return next?.matches(this.#options.contentSelector) ? (next as HTMLElement) : null;
   }
 
-  /** Mark `owner` as owning its popup, reset that popup to closed, and wire what is inside it. Does
-   * nothing for a leaf item. */
+  /** Mark `owner` as owning its popup, reset that popup to closed and name it after `owner`, and wire
+   * what is inside it. Does nothing for a leaf item. */
   public wire(owner: HTMLElement): void {
     const content = this.ownedContent(owner);
     if (!content) return;
@@ -139,7 +135,11 @@ export class MenuTree {
     owner.setAttribute('aria-expanded', 'false');
     const id = initPopoverContent(content, this.#options.idPrefix, { role: 'menu' });
     owner.setAttribute('aria-controls', id);
-    this.#nameLevel(owner, content);
+    nameFromTrigger(content, owner);
+    // A layout wrapper (an `<li>`) must not come between the item and its menu. Without one the parent
+    // is that menu or the menubar, which has its role by now.
+    const parent = owner.parentElement;
+    if (parent && !parent.hasAttribute('role')) parent.setAttribute('role', 'none');
     this.#wireLevel(content);
   }
 
@@ -163,7 +163,6 @@ export class MenuTree {
     this.#typeAhead.reset();
     // Also wires an owner rendered since connect.
     this.wire(owner);
-    const label = this.#labelOwner(owner);
     owner.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     const anchor = new AnchorController(null, {
@@ -179,7 +178,7 @@ export class MenuTree {
       reference: () => owner,
     });
     anchor.start();
-    this.#open[depth] = { anchor, content, label, owner };
+    this.#open[depth] = { anchor, content, owner };
     applyRovingHighlight(this.items(content), focusIndex);
   }
 
@@ -191,7 +190,6 @@ export class MenuTree {
       level.owner.setAttribute('aria-expanded', 'false');
       setPopoverVisible(level.content, false);
       level.anchor.stop();
-      this.#unlabel(level);
     }
     this.#open.length = Math.min(this.#open.length, depth);
   }
@@ -208,30 +206,6 @@ export class MenuTree {
       ensureMenuItemRole(item);
       item.setAttribute('tabindex', '-1');
       this.wire(item);
-    }
-  }
-
-  /** Name a level after its owner. The owner contains the level, so pointing `aria-labelledby` at it
-   * would read the level's own items into the name; its label text is copied instead. */
-  #nameLevel(owner: HTMLElement, content: HTMLElement): void {
-    nameFromOwner(content, owner, menuItemLabel(owner));
-  }
-
-  /** The owner contains its open level, so name-from-content would read the level's name into the
-   * owner's. Returns the label set, or null when the author named the owner or it has no text. */
-  #labelOwner(owner: HTMLElement): string | null {
-    if (owner.hasAttribute('aria-label') || owner.hasAttribute('aria-labelledby')) return null;
-    const label = menuItemLabel(owner);
-    if (!label) return null;
-    owner.setAttribute('aria-label', label);
-    return label;
-  }
-
-  /** Removed on close, or `menuItemLabel` would keep reading it after the text changed. A value the
-   * caller has since replaced is theirs. */
-  #unlabel({ owner, label }: OpenLevel): void {
-    if (label !== null && owner.getAttribute('aria-label') === label) {
-      owner.removeAttribute('aria-label');
     }
   }
 
@@ -352,11 +326,7 @@ export class MenuTree {
   readonly #onClick = (event: MouseEvent): void => {
     const item = this.#itemOf(event);
     if (!item || isMenuItemDisabled(item)) return;
-    const { bar, close, contentSelector } = this.#options;
-    // A popup is nested inside its owner, so a click on non-item content in it (a separator, a
-    // label, padding) resolves to the owner; it is not a click on the owner itself.
-    const clicked = (event.target as HTMLElement).closest<HTMLElement>(contentSelector);
-    if (clicked && item.contains(clicked)) return;
+    const { bar, close } = this.#options;
     const isTopItem = bar && item.matches(bar.selector);
     const depth = isTopItem ? -1 : this.#itemDepth(item);
     if (!isTopItem && depth < 0) return;

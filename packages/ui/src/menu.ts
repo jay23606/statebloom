@@ -173,12 +173,20 @@ export function menubarClass(options: MenubarClassOptions = {}): string {
 /**
  * Classes for one top-level `[data-menubar-item]`: a quiet item that takes the muted surface on
  * hover, while it is pressed (`active:`, the only feedback a touch screen gets) and while its menu
- * is open (`aria-expanded`). The item contains its own popup, so the popup
- * sets its own type and colour rather than inheriting these.
+ * is open (`aria-expanded`). Its popup is the element right after it:
+ *
+ * ```ts
+ * html`<sb-menubar aria-label="Document" class=${menubarClass()}>
+ *   <button type="button" data-menubar-item class=${menubarTriggerClass()}>File</button>
+ *   <div data-menu-content class=${menuContentClass()}>
+ *     <button type="button" data-menu-item class=${menuItemClass()}>New</button>
+ *   </div>
+ * </sb-menubar>`
+ * ```
  */
 export function menubarTriggerClass(options: MenubarTriggerClassOptions = {}): string {
   return cn(
-    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--sb-radius-md)-4px)] bg-transparent px-3 py-1.5 text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
+    `inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} cursor-default items-center rounded-[calc(var(--sb-radius-md)-4px)] border-0 bg-transparent px-3 py-1.5 font-[family-name:inherit] text-sm font-medium text-app-fg transition-colors duration-fast ease-standard select-none hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring aria-expanded:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent forced-colors:aria-expanded:outline-solid forced-colors:aria-expanded:outline-2 forced-colors:aria-expanded:-outline-offset-2 forced-colors:aria-expanded:[outline-color:Highlight] forced-colors:aria-disabled:[color:GrayText] forced-colors:aria-disabled:line-through`,
     options.class
   );
 }
@@ -201,15 +209,13 @@ export function menuContentClass(options: MenuContentClassOptions = {}): string 
  * highlight, which also holds focus) takes the accent tint; a disabled row (`aria-disabled="true"`)
  * is muted and keeps a neutral tint when highlighted. An item that owns a submenu
  * (`aria-haspopup="menu"`), in any of the three elements, shows a chevron at its inline end and keeps
- * the tint while the submenu has focus:
+ * the tint while the submenu has focus. The submenu is the element right after it:
  *
  * ```ts
- * html`<div data-menu-item class=${menuItemClass()}>
- *   Share
+ * html`<button type="button" data-menu-item class=${menuItemClass()}>Share</button>
  *   <div data-menu-content class=${menuContentClass()}>
  *     <button type="button" data-menu-item class=${menuItemClass()}>Email</button>
- *   </div>
- * </div>`
+ *   </div>`
  * ```
  *
  * See this file's header for the forced-colors and motion decisions.

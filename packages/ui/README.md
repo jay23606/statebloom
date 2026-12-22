@@ -1414,21 +1414,19 @@ three.
   `contextMenuTriggerClass()` on the `[data-context-menu-trigger]` area of `<sb-context-menu>`, and
   `menubarClass()` on `<sb-menubar>` with `menubarTriggerClass()` on each `[data-menubar-item]`.
 - `menuContentClass()` on every popup (`[data-menu-content]`, `[data-context-menu-content]`) and
-  `menuItemClass()` on every item. Write items as `<button type="button">`, except an item that
-  owns a submenu, which is a `<div>` holding its label and its popup:
-  `<div data-menu-item>Share<div data-menu-content>…</div></div>` (`data-context-menu-item` and
-  `data-context-menu-content` in a context menu). It gets its chevron from `aria-haspopup="menu"`,
-  which the element writes.
+  `menuItemClass()` on every item. Write items as `<button type="button">`. The popup of a menubar
+  item, and a submenu in any of the three, is the element right after the item that opens it:
+  `<button type="button" data-menu-item>Share</button><div data-menu-content>…</div>`
+  (`data-context-menu-item` and `data-context-menu-content` in a context menu). An item that owns a
+  submenu gets its chevron from `aria-haspopup="menu"`, which the element writes.
 - `<sb-menu>` names its popup after the trigger, and `<sb-menubar>` after the item that owns it. The
   trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
   area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
   `[data-context-menu-content]`.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
-- Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and
-  `<sb-context-menu>` you can wrap items in a `<div role="group" aria-labelledby="…">` whose first
-  child is the label, with `menuLabelClass()`. `<sb-menubar>` finds its items as direct children of
-  each popup, so it takes separators but not groups.
+- Between items, a `<div role="separator">` with `menuSeparatorClass()`. You can wrap items in a
+  `<div role="group" aria-labelledby="…">` whose first child is the label, with `menuLabelClass()`.
 
 For a checkbox or radio item, set `role="menuitemcheckbox"` or `role="menuitemradio"` on the item and
 keep its `aria-checked` current in your click handler. The elements keep that role (every other item
