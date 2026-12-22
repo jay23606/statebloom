@@ -1,6 +1,8 @@
 // What a write's `change` may hold. The log in memory keeps the change and `intents` stores it as
 // JSON, so it must read back from JSON as the value the log holds.
 
+import type { EntityId } from '@statebloom/core';
+
 /** Thrown inside {@link copy}; {@link jsonChange} names the field. */
 const UNSTORABLE = Symbol('unstorable');
 
@@ -58,7 +60,7 @@ function copyRecord(record: object, ancestors: Set<object>): Record<string, unkn
  * cycle, or an object that is not a plain object or array (a `Date`, `Map`, `Set` or class
  * instance, for example). `change` itself must be a plain object.
  */
-export function jsonChange<T extends object>(entityId: string, change: T): T {
+export function jsonChange<T extends object>(entityId: EntityId, change: T): T {
   if (!isRecord(change) || ('toJSON' in change && typeof change.toJSON === 'function')) {
     throw new Error(`intent for ${entityId} has a change JSON cannot store`);
   }
