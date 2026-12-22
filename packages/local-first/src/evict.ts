@@ -256,13 +256,13 @@ async function dropSynced(
 
 /**
  * The project's pivots that have no row, by the creates that name the project: those in the log, and
- * `quarantined`, the {@link idKey}s of the entities only a quarantined create ties to it. One with a
+ * `quarantined`, the {@link idKey}s of those the quarantine ties to it, by project column. One with a
  * row is left out, since the row decides: it may have moved to another project since its create.
  */
 async function unsyncedPivots(
   tx: PgliteTransaction,
   project: string,
-  quarantined: ReadonlyArray<string>,
+  quarantined: ReadonlyMap<string, ReadonlyArray<string>>,
   scopedTables: EvictProjectScopedTables
 ): Promise<EvictedKeys['pivots']> {
   const pivots = new Map<ProjectPivot, ReadonlyArray<string>>();
@@ -275,7 +275,10 @@ async function unsyncedPivots(
         `AND ${ofCreates.isAnyOf(`change->>'${pivot.projectColumn}'`, [project])}`,
       ofCreates.values
     );
-    const keys = new Set([...quarantined, ...creates.rows.map((row) => idKey(row.id))]);
+    const keys = new Set([
+      ...(quarantined.get(pivot.projectColumn) ?? []),
+      ...creates.rows.map((row) => idKey(row.id)),
+    ]);
     await dropSynced(tx, keys, pivot.table, pivot.idColumn);
     pivots.set(pivot, [...keys]);
   }
@@ -340,8 +343,8 @@ async function projectEntities(
  * table, queued and unsent writes included, then the project's rows table by table. An entity with a
  * UUID and a synced row belongs to the project that row names, whatever its create in the log says,
  * so a task that moved to another project keeps its row and its writes. Any other id may name a row of
- * each table, so its logged create decides too: such a task keeps its row, but its logged writes go
- * while a create naming this project is in the log. It also deletes the
+ * each table, so its unsynced create decides too: such a task keeps its row, but its logged writes go
+ * while a create naming this project is in the log or the quarantine. It also deletes the
  * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
  * those that cannot be attributed to any project, since they may hold the project's content; a row
  * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the
@@ -375,18 +378,18 @@ export async function evictProject(
   const order = projectEvictionOrder(scopedTables);
   return engine.transaction(async (tx) => {
     const project = idKey(projectId);
-    let pivots = await unsyncedPivots(tx, project, [], scopedTables);
+    let pivots = await unsyncedPivots(tx, project, new Map(), scopedTables);
     let evicted: EvictedKeys = { pivots, project };
     let known = await projectEntities(tx, evicted, scopedTables);
     // First: attributing a quarantined row reads the rows and intents deleted below.
     const unsynced = await purgeProjectQuarantine(tx, projectId, known, scopedTables);
-    if (unsynced.length > 0) {
+    if (unsynced.entities.length > 0 || [...unsynced.pivots.values()].flat().length > 0) {
       // A quarantined create can be a pivot too: find the synced rows that depend on it.
-      pivots = await unsyncedPivots(tx, project, unsynced.map(idKey), scopedTables);
+      pivots = await unsyncedPivots(tx, project, unsynced.pivots, scopedTables);
       evicted = { pivots, project };
       known = await projectEntities(tx, evicted, scopedTables);
     }
-    const entities = new Set([...known, ...unsynced]);
+    const entities = new Set([...known, ...unsynced.entities]);
     if (entities.size > 0) {
       // As text: a quarantined row's entity id need not be a value of the column's type.
       const params = new Params();
