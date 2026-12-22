@@ -19,15 +19,15 @@
 //     open; the caller keeps its `aria-checked` current (see `menu-level.ts`).
 //
 // Disabled items (`aria-disabled`, never the native `disabled` attribute) are enforced by the shared
-// level behavior in `menu-level.ts` (see its header): keyboard Enter/Space never activates a disabled
-// item, a pointer click on one is stopped in the capture phase, and it stays in the roving sequence,
-// like `command-element.ts`'s `CommandItem.disabled`.
+// menu behavior in `menu-tree.ts`: keyboard Enter/Space never activates a disabled item, a pointer
+// click on one is stopped in the capture phase, and it stays in the roving sequence, like
+// `command-element.ts`'s `CommandItem.disabled`.
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import { hasCommandModifier } from '../modifier-keys.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
+import { MenuTree } from './menu-tree.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -56,7 +56,7 @@ export class MenuElement extends HTMLElementBase {
   private content: HTMLElement | null = null;
   private open = false;
   private disposeOutside: Dispose | null = null;
-  private disposeContent: Dispose | null = null;
+  private tree: MenuTree | null = null;
   private placement: Placement = 'bottom-start';
 
   private readonly anchor = new AnchorController(null, {
@@ -87,34 +87,28 @@ export class MenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-controls', id);
     this.trigger.setAttribute('aria-expanded', 'false');
 
-    for (const item of this.items()) {
-      ensureMenuItemRole(item);
-      item.setAttribute('tabindex', '-1');
-    }
-
     this.trigger.addEventListener('click', this.onTriggerClick);
     this.trigger.addEventListener('keydown', this.onTriggerKeydown);
-    this.disposeContent?.();
-    this.disposeContent = bindMenuContent(this.content, {
+    this.tree?.dispose();
+    this.tree = new MenuTree({
       close: (restoreFocus) => this.close(restoreFocus),
-      focusTrigger: () => this.trigger?.focus(),
+      contentSelector: '[data-menu-content]',
+      focusRoot: () => this.trigger?.focus(),
+      host: this,
+      idPrefix: 'sb-menu-content',
       itemSelector: '[data-menu-item]',
-      items: () => this.items(),
+      root: this.content,
     });
   }
 
   public disconnectedCallback(): void {
     this.trigger?.removeEventListener('click', this.onTriggerClick);
     this.trigger?.removeEventListener('keydown', this.onTriggerKeydown);
-    this.disposeContent?.();
-    this.disposeContent = null;
+    this.tree?.dispose();
+    this.tree = null;
     this.disposeOutside?.();
     this.disposeOutside = null;
     this.anchor.stop();
-  }
-
-  private items(): HTMLElement[] {
-    return Array.from(this.content?.querySelectorAll<HTMLElement>('[data-menu-item]') ?? []);
   }
 
   private readonly onTriggerClick = (): void => {
@@ -136,7 +130,7 @@ export class MenuElement extends HTMLElementBase {
         break;
       case 'ArrowUp':
         event.preventDefault();
-        this.openMenu(this.items().length - 1);
+        this.openMenu((this.content ? (this.tree?.items(this.content).length ?? 0) : 0) - 1);
         break;
       default:
         break;
@@ -155,7 +149,7 @@ export class MenuElement extends HTMLElementBase {
       (target) => content.contains(target) || trigger.contains(target),
       () => this.close(false)
     );
-    applyRovingHighlight(this.items(), focusIndex);
+    this.tree?.openRoot(focusIndex);
   }
 
   /** Restore focus to the trigger only for keyboard/explicit closes; an outside click should not
@@ -164,6 +158,7 @@ export class MenuElement extends HTMLElementBase {
     const { content, trigger } = this;
     if (!content || !trigger || !this.open) return;
     this.open = false;
+    this.tree?.closeFrom(0);
     trigger.setAttribute('aria-expanded', 'false');
     setPopoverVisible(content, false);
     this.anchor.stop();

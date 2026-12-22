@@ -1,0 +1,383 @@
+// The nested menu `MenuElement`, `ContextMenuElement` and `MenubarElement` share: the open-level
+// stack, owner wiring and naming, submenu open, step-out and anchoring, the in-level keyboard model,
+// and the content listeners. The elements keep what differs: the root trigger (or, for a menubar, the
+// row of top items), the outside-press dismissal and how the whole tree closes. The single-level
+// pieces (key intents, roving highlight, type-ahead, disabled and checkable items) are in
+// `menu-level.ts`. Internal: not re-exported from `overlays/index.ts` or the package barrel.
+//
+// An owner is an item whose direct child is a content element; a level's items are those whose
+// nearest content element is its own, so they may be grouped (`role="group"`) and deeper items never
+// leak into a shallower level. Depth 0 is the root content of a menu, or a menubar's top dropdown.
+//
+// One listener set sits on the root content (the menubar: on its host) and the level is resolved from
+// the event target; a listener per content would handle a bubbled event once per ancestor.
+//
+// Disabled items (`aria-disabled`) are refused at two points: `open`, which every way of opening a
+// submenu goes through, and the capture-phase click listener, which always runs before the item's own
+// bubble-phase listener and stops the click there.
+import { AnchorController, type Placement } from '../anchor-controller.js';
+import { hasCommandModifier } from '../modifier-keys.js';
+import { resolveTextDirection } from '../text-direction.js';
+import {
+  applyRovingHighlight,
+  ensureMenuItemRole,
+  isCheckableMenuItem,
+  isMenuItemDisabled,
+  menuItemLabel,
+  menuKeyIntent,
+  MenuTypeAhead,
+} from './menu-level.js';
+import { initPopoverContent, nameFromOwner, setPopoverVisible } from './popover-visibility.js';
+
+/** The row of top items above a menubar's dropdowns. Its items are owners outside any content. */
+export interface MenuBar {
+  /** A top item that owns a menu was clicked. */
+  readonly click: (item: HTMLElement) => void;
+  /** The next- or previous-menu key on a depth 0 level with no submenu to open. */
+  readonly hop: (direction: 1 | -1) => void;
+  /** The pointer is over a top item. */
+  readonly hover: (item: HTMLElement) => void;
+  /** A key press outside every content, i.e. on a top item. */
+  readonly keydown: (
+    event: KeyboardEvent,
+    target: HTMLElement,
+    nextKey: string,
+    prevKey: string
+  ) => void;
+  /** Selector matching the top items. */
+  readonly selector: string;
+}
+
+export interface MenuTreeOptions {
+  /** A menubar's top row; listeners then sit on `host`. */
+  readonly bar?: MenuBar;
+  /** Close the whole tree; `restoreFocus` returns focus to the trigger or top item. */
+  readonly close: (restoreFocus: boolean) => void;
+  /** Selector matching a popup, at every depth. */
+  readonly contentSelector: string;
+  /** Move focus to the trigger or top item without closing; run before a leaf item's own handler. */
+  readonly focusRoot: () => void;
+  /** The element, whose text direction picks the submenu keys and side. */
+  readonly host: HTMLElement;
+  /** Prefix of the id given to a submenu content that has none. */
+  readonly idPrefix: string;
+  /** Selector matching an item inside a popup. */
+  readonly itemSelector: string;
+  /** A dropdown's or context menu's root popup. The element shows, hides and anchors it. */
+  readonly root?: HTMLElement;
+}
+
+/** One currently open popup owned by an item: a submenu, or a menubar's top dropdown. */
+interface OpenLevel {
+  readonly anchor: AnchorController;
+  readonly content: HTMLElement;
+  /** The `aria-label` set on `owner` for as long as the level is open. */
+  readonly label: string | null;
+  readonly owner: HTMLElement;
+}
+
+export class MenuTree {
+  readonly #options: MenuTreeOptions;
+  readonly #listenOn: HTMLElement;
+  readonly #eventSelector: string;
+  /** Indexed by depth; a rooted tree leaves depth 0, its root popup, empty. */
+  readonly #open: OpenLevel[] = [];
+  readonly #typeAhead = new MenuTypeAhead();
+
+  /** Wires the root popup's items and their submenus, and adds the listeners. */
+  public constructor(options: MenuTreeOptions) {
+    const { bar, host, itemSelector, root } = options;
+    this.#options = options;
+    this.#listenOn = root ?? host;
+    this.#eventSelector = bar ? `${itemSelector}, ${bar.selector}` : itemSelector;
+    if (root) this.#wireLevel(root);
+    this.#listenOn.addEventListener('keydown', this.#onKeydown);
+    // Capture before bubble, both registered before the caller's own item click handlers are reached.
+    this.#listenOn.addEventListener('click', this.#onClickCapture, true);
+    this.#listenOn.addEventListener('click', this.#onClick);
+    this.#listenOn.addEventListener('pointerover', this.#onPointerOver);
+  }
+
+  /** Whether any popup owned by an item is open. */
+  public get isOpen(): boolean {
+    return this.#open.length > 0;
+  }
+
+  /** Removes the listeners and forgets the open levels without hiding them: a reconnect resets the
+   * DOM. */
+  public dispose(): void {
+    this.#listenOn.removeEventListener('keydown', this.#onKeydown);
+    this.#listenOn.removeEventListener('click', this.#onClickCapture, true);
+    this.#listenOn.removeEventListener('click', this.#onClick);
+    this.#listenOn.removeEventListener('pointerover', this.#onPointerOver);
+    this.#open.forEach((level) => {
+      level.anchor.stop();
+      this.#unlabel(level);
+    });
+    this.#open.length = 0;
+  }
+
+  /** The level's items, in order. */
+  public items(content: HTMLElement): HTMLElement[] {
+    const { contentSelector, itemSelector } = this.#options;
+    return Array.from(content.querySelectorAll<HTMLElement>(itemSelector)).filter(
+      (item) => item.closest(contentSelector) === content
+    );
+  }
+
+  /** The popup `item` owns, when it is an owner. */
+  public ownedContent(item: HTMLElement): HTMLElement | null {
+    return item.querySelector<HTMLElement>(`:scope > ${this.#options.contentSelector}`);
+  }
+
+  /** Mark `owner` as owning its popup, reset that popup to closed, and wire what is inside it. Does
+   * nothing for a leaf item. */
+  public wire(owner: HTMLElement): void {
+    const content = this.ownedContent(owner);
+    if (!content) return;
+    owner.setAttribute('aria-haspopup', 'menu');
+    owner.setAttribute('aria-expanded', 'false');
+    const id = initPopoverContent(content, this.#options.idPrefix, { role: 'menu' });
+    owner.setAttribute('aria-controls', id);
+    this.#nameLevel(owner, content);
+    this.#wireLevel(content);
+  }
+
+  /** Highlight `focusIndex` in the root popup, wiring items rendered since connect. The element has
+   * already shown it. */
+  public openRoot(focusIndex: number): void {
+    const { root } = this.#options;
+    if (!root) return;
+    this.closeFrom(0);
+    this.#typeAhead.reset();
+    this.#wireLevel(root);
+    applyRovingHighlight(this.items(root), focusIndex);
+  }
+
+  /** Open `owner`'s popup as level `depth`, closing anything already open at `depth` or deeper, and
+   * highlight `focusIndex` in it. A disabled owner does not open. */
+  public open(owner: HTMLElement, depth: number, focusIndex: number): void {
+    const content = this.ownedContent(owner);
+    if (!content || isMenuItemDisabled(owner)) return;
+    this.closeFrom(depth);
+    this.#typeAhead.reset();
+    // Also wires an owner rendered since connect.
+    this.wire(owner);
+    const label = this.#labelOwner(owner);
+    owner.setAttribute('aria-expanded', 'true');
+    setPopoverVisible(content, true);
+    const anchor = new AnchorController(null, {
+      floating: () => content,
+      // A top dropdown is 'bottom-start', whose 'start' floating-ui mirrors under rtl. A submenu's
+      // side is physical and floating-ui does not swap it.
+      placement: (): Placement =>
+        depth === 0
+          ? 'bottom-start'
+          : resolveTextDirection(this.#options.host) === 'rtl'
+            ? 'left-start'
+            : 'right-start',
+      reference: () => owner,
+    });
+    anchor.start();
+    this.#open[depth] = { anchor, content, label, owner };
+    applyRovingHighlight(this.items(content), focusIndex);
+  }
+
+  /** Close every open level from `depth` down, deepest first. Does not move focus. */
+  public closeFrom(depth: number): void {
+    for (let d = this.#open.length - 1; d >= depth; d -= 1) {
+      const level = this.#open[d];
+      if (!level) continue;
+      level.owner.setAttribute('aria-expanded', 'false');
+      setPopoverVisible(level.content, false);
+      level.anchor.stop();
+      this.#unlabel(level);
+    }
+    this.#open.length = Math.min(this.#open.length, depth);
+  }
+
+  /** Close submenu level `depth` and put focus back on the item that owns it. */
+  #stepOut(depth: number): void {
+    const owner = this.#open[depth]?.owner;
+    this.closeFrom(depth);
+    owner?.focus();
+  }
+
+  #wireLevel(content: HTMLElement): void {
+    for (const item of this.items(content)) {
+      ensureMenuItemRole(item);
+      item.setAttribute('tabindex', '-1');
+      this.wire(item);
+    }
+  }
+
+  /** Name a level after its owner. The owner contains the level, so pointing `aria-labelledby` at it
+   * would read the level's own items into the name; its label text is copied instead. */
+  #nameLevel(owner: HTMLElement, content: HTMLElement): void {
+    nameFromOwner(content, owner, menuItemLabel(owner));
+  }
+
+  /** The owner contains its open level, so name-from-content would read the level's name into the
+   * owner's. Returns the label set, or null when the author named the owner or it has no text. */
+  #labelOwner(owner: HTMLElement): string | null {
+    if (owner.hasAttribute('aria-label') || owner.hasAttribute('aria-labelledby')) return null;
+    const label = menuItemLabel(owner);
+    if (!label) return null;
+    owner.setAttribute('aria-label', label);
+    return label;
+  }
+
+  /** Removed on close, or `menuItemLabel` would keep reading it after the text changed. A value the
+   * caller has since replaced is theirs. */
+  #unlabel({ owner, label }: OpenLevel): void {
+    if (label !== null && owner.getAttribute('aria-label') === label) {
+      owner.removeAttribute('aria-label');
+    }
+  }
+
+  /** The depth of an open popup, or -1. */
+  #depthOf(content: HTMLElement): number {
+    if (content === this.#options.root) return 0;
+    return this.#open.findIndex((level) => level?.content === content);
+  }
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────────
+
+  readonly #onKeydown = (event: KeyboardEvent): void => {
+    // Option+Tab moves focus in Safari, so Tab still closes the menus.
+    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
+    const { bar, contentSelector, host } = this.#options;
+    const target = event.target as HTMLElement;
+    // Only the inline axis inverts, resolved per keystroke and never cached, so a runtime `dir` flip
+    // takes effect immediately.
+    const rtl = resolveTextDirection(host) === 'rtl';
+    const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const prevKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+    const content = target.closest<HTMLElement>(contentSelector);
+    if (!content) {
+      bar?.keydown(event, target, nextKey, prevKey);
+      return;
+    }
+    const depth = this.#depthOf(content);
+    if (depth < 0) return;
+    const items = this.items(content);
+    if (items.length === 0) return;
+    const current = items.findIndex((item) => item.getAttribute('tabindex') === '0');
+    const item = items[current];
+
+    switch (event.key) {
+      case nextKey:
+        if (item && !isMenuItemDisabled(item) && this.ownedContent(item)) {
+          event.preventDefault();
+          this.open(item, depth + 1, 0);
+        } else if (depth > 0) {
+          event.preventDefault();
+        } else if (bar) {
+          event.preventDefault();
+          bar.hop(1);
+        }
+        return;
+      case prevKey:
+        if (depth > 0) {
+          event.preventDefault();
+          this.#stepOut(depth);
+        } else if (bar) {
+          event.preventDefault();
+          bar.hop(-1);
+        }
+        return;
+      default:
+        break;
+    }
+
+    const intent = menuKeyIntent(event.key, current, items.length);
+    if (!intent) {
+      const index = this.#typeAhead.match(event, items, current);
+      if (index !== null) {
+        event.preventDefault();
+        applyRovingHighlight(items, index);
+      }
+      return;
+    }
+    // Tab keeps its default: closing synchronously restores focus to the trigger before the browser
+    // computes Tab's target, so focus moves on from there and the tree behaves as one Tab stop.
+    if (event.key !== 'Tab') event.preventDefault();
+    switch (intent.kind) {
+      case 'move':
+        applyRovingHighlight(items, intent.index);
+        break;
+      case 'activate':
+        if (!item || isMenuItemDisabled(item)) break;
+        if (this.ownedContent(item)) this.open(item, depth + 1, 0);
+        else item.click();
+        break;
+      case 'close':
+        if (event.key !== 'Tab' && depth > 0) this.#stepOut(depth);
+        else this.#options.close(intent.restoreFocus);
+        break;
+    }
+  };
+
+  // ── Pointer ───────────────────────────────────────────────────────────────────────────────────────
+
+  #itemOf(event: Event): HTMLElement | null {
+    return (event.target as HTMLElement).closest<HTMLElement>(this.#eventSelector);
+  }
+
+  readonly #onClickCapture = (event: MouseEvent): void => {
+    const item = this.#itemOf(event);
+    if (!item) return;
+    if (isMenuItemDisabled(item)) {
+      event.stopPropagation();
+      return;
+    }
+    // Capture runs before the item's own click handler. An item handler that opens a modal makes the
+    // overlay record `document.activeElement` as its focus-restore target; at that moment it is this
+    // roving-focused item, which is hidden the instant the menu closes right after, so focus would be
+    // lost to <body> when the modal is dismissed. Moving focus to the trigger first (the menu stays
+    // open, so the handler still runs against a visible menu) gives it a surviving target.
+    // A checkable item keeps the menu open, so focus stays on it.
+    const { bar, focusRoot } = this.#options;
+    if (bar && item.matches(bar.selector)) return;
+    if (!this.ownedContent(item) && !isCheckableMenuItem(item)) focusRoot();
+  };
+
+  readonly #onClick = (event: MouseEvent): void => {
+    const item = this.#itemOf(event);
+    if (!item || isMenuItemDisabled(item)) return;
+    const { bar, close, contentSelector } = this.#options;
+    // A popup is nested inside its owner, so a click on non-item content in it (a separator, a
+    // label, padding) resolves to the owner; it is not a click on the owner itself.
+    const clicked = (event.target as HTMLElement).closest<HTMLElement>(contentSelector);
+    if (clicked && item.contains(clicked)) return;
+    if (this.ownedContent(item)) {
+      if (bar && item.matches(bar.selector)) {
+        bar.click(item);
+        return;
+      }
+      const content = item.closest<HTMLElement>(contentSelector);
+      const depth = content ? this.#depthOf(content) : -1;
+      if (depth >= 0) this.open(item, depth + 1, 0);
+      return;
+    }
+    // A checkbox or radio item keeps the menu open. Any other leaf item closes the whole tree.
+    if (!isCheckableMenuItem(item)) close(true);
+  };
+
+  // APG: the highlight follows the pointer, moving the roving tabindex and focus with it so keyboard
+  // navigation continues from the hovered row. Hovering never opens a submenu.
+  readonly #onPointerOver = (event: PointerEvent): void => {
+    const item = this.#itemOf(event);
+    if (!item) return;
+    const { bar, contentSelector } = this.#options;
+    if (bar && item.matches(bar.selector)) {
+      bar.hover(item);
+      return;
+    }
+    const content = item.closest<HTMLElement>(contentSelector);
+    if (!content || item.getAttribute('tabindex') === '0') return;
+    const items = this.items(content);
+    const index = items.indexOf(item);
+    if (index >= 0) applyRovingHighlight(items, index);
+  };
+}

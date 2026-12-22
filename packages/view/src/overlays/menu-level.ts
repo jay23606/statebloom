@@ -1,14 +1,10 @@
-// The single-level menu behavior `MenuElement`, `ContextMenuElement` and `MenubarElement` share: the
-// in-level keyboard model, the roving highlight, the `aria-disabled` check, and the content
-// listeners. Keeping one copy keeps the three consistent (e.g. all of them guard disabled items).
+// The single-level menu behavior `MenuElement`, `ContextMenuElement` and `MenubarElement` share
+// through `menu-tree.ts`: the in-level keyboard model, the roving highlight, type-ahead and the
+// `aria-disabled` and checkable-item checks.
 // Internal: not re-exported from `overlays/index.ts` or the package barrel.
 //
 // Disabled items use `aria-disabled`, never the native `disabled` attribute: these are role-based,
-// non-native controls. Two mechanisms, one per activation path: (1) keyboard Enter/Space never calls
-// `.click()` on a disabled item; (2) a direct pointer click is intercepted in the capture phase on the
-// content, registered before any item's own bubble-phase click listener, and stopped there. Capture
-// always reaches an ancestor before its descendant target, so the caller's handler (and the
-// dismiss-on-activate click below) never sees it. A disabled item stays in the roving sequence
+// non-native controls. `menu-tree.ts` never activates one; it stays in the roving sequence
 // (highlightable, focusable, announced): WAI-ARIA APG permits keeping it navigable so its existence
 // stays discoverable.
 //
@@ -21,9 +17,6 @@
 // Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
 // typing the same character again cycles through the matches, and a quick run of different characters
 // matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
-import { hasCommandModifier } from '../modifier-keys.js';
-import type { Dispose } from '../signals.js';
-
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
 export type MenuKeyIntent =
   | { readonly kind: 'activate' }
@@ -95,7 +88,7 @@ export function menuItemLabel(item: HTMLElement): string {
 }
 
 /** True for a key press that types a character: one printable character other than Space (which
- * activates). The menus' keydown handlers have already returned on Ctrl, Meta and Alt chords. */
+ * activates). The menus' keydown handler has already returned on Ctrl, Meta and Alt chords. */
 function isTypeAheadKey(event: KeyboardEvent): boolean {
   return event.key.length === 1 && event.key !== ' ' && !event.isComposing;
 }
@@ -158,109 +151,4 @@ export function applyRovingHighlight(items: readonly HTMLElement[], index: numbe
     item.toggleAttribute('data-highlighted', active);
   });
   items[next]?.focus();
-}
-
-export interface MenuContentBinding {
-  /** Close the menu; `restoreFocus` returns focus to the trigger. */
-  readonly close: (restoreFocus: boolean) => void;
-  /** Move focus to the trigger without closing — run in the click's capture phase, see `onClickCapture`. */
-  readonly focusTrigger: () => void;
-  /** The level's items, in order. */
-  readonly items: () => HTMLElement[];
-  /** Selector matching this level's items, for resolving an event target to its item. */
-  readonly itemSelector: string;
-}
-
-/**
- * Install the flat-menu content listeners on `content`: the {@link menuKeyIntent} keyboard model,
- * the capture-phase disabled-click stop, activate-then-close on item click (checkbox and radio items
- * stay open), type-ahead, and pointer-follows-highlight. Returns the {@link Dispose} that removes them.
- */
-export function bindMenuContent(
-  content: HTMLElement,
-  { close, focusTrigger, itemSelector, items }: MenuContentBinding
-): Dispose {
-  const typeAhead = new MenuTypeAhead();
-  const itemOf = (event: Event): HTMLElement | null =>
-    (event.target as HTMLElement).closest<HTMLElement>(itemSelector);
-
-  const onKeydown = (event: KeyboardEvent): void => {
-    // Option+Tab moves focus in Safari, so Tab still closes the menu.
-    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
-    const list = items();
-    const current = list.findIndex((item) => item.getAttribute('tabindex') === '0');
-    const intent = menuKeyIntent(event.key, current, list.length);
-    if (!intent) {
-      const index = typeAhead.match(event, list, current);
-      if (index !== null) {
-        event.preventDefault();
-        applyRovingHighlight(list, index);
-      }
-      return;
-    }
-    // Tab keeps its default: closing synchronously restores focus to the trigger before the browser
-    // computes Tab's target, so focus moves on from there.
-    if (event.key !== 'Tab') event.preventDefault();
-    switch (intent.kind) {
-      case 'move':
-        applyRovingHighlight(list, intent.index);
-        break;
-      case 'activate': {
-        const active = list[current];
-        if (active && !isMenuItemDisabled(active)) active.click();
-        break;
-      }
-      case 'close':
-        close(intent.restoreFocus);
-        break;
-    }
-  };
-
-  const onClickCapture = (event: MouseEvent): void => {
-    const item = itemOf(event);
-    if (!item) return;
-    if (isMenuItemDisabled(item)) {
-      event.stopPropagation();
-      return;
-    }
-    // Capture runs before the item's own click handler. An item handler that opens a modal makes the
-    // overlay record `document.activeElement` as its focus-restore target; at that moment it is this
-    // roving-focused item, which is hidden the instant the menu closes right after, so focus would be
-    // lost to <body> when the modal is dismissed. Moving focus to the trigger first (the menu stays
-    // open, so the handler still runs against a visible menu) gives it a surviving target.
-    // A checkable item keeps the menu open, so focus stays on it.
-    if (!isCheckableMenuItem(item)) focusTrigger();
-  };
-
-  // Any activation of a non-disabled item (pointer, or the synthetic click from Enter/Space) closes
-  // the menu and returns focus to the trigger, except a checkbox or radio item. A disabled item's
-  // click is stopped upstream; the guard here keeps that true if listener ordering ever changes.
-  const onClick = (event: MouseEvent): void => {
-    const item = itemOf(event);
-    if (item && !isMenuItemDisabled(item) && !isCheckableMenuItem(item)) close(true);
-  };
-
-  // APG: the highlight follows the pointer, so the row under the cursor reads as "will activate if I
-  // click", and moves the roving tabindex + focus with it so keyboard navigation continues from the
-  // hovered row. Guarded so bubbling from an item's descendants, or moves within the already-
-  // highlighted row, don't churn.
-  const onPointerOver = (event: PointerEvent): void => {
-    const item = itemOf(event);
-    if (!item || !content.contains(item) || item.getAttribute('tabindex') === '0') return;
-    const list = items();
-    const index = list.indexOf(item);
-    if (index >= 0) applyRovingHighlight(list, index);
-  };
-
-  content.addEventListener('keydown', onKeydown);
-  // Capture before bubble, both registered before the caller's own item click handlers are reached.
-  content.addEventListener('click', onClickCapture, true);
-  content.addEventListener('click', onClick);
-  content.addEventListener('pointerover', onPointerOver);
-  return () => {
-    content.removeEventListener('keydown', onKeydown);
-    content.removeEventListener('click', onClickCapture, true);
-    content.removeEventListener('click', onClick);
-    content.removeEventListener('pointerover', onPointerOver);
-  };
 }

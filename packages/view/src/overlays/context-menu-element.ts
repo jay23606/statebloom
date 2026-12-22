@@ -3,8 +3,8 @@
 // packages/view/DESIGN.md.
 //
 // Pattern: WAI-ARIA APG Menu Button (https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/), as in
-// `MenuElement`. The in-level keyboard model, roving highlight, disabled-item guard and content
-// listeners come from the shared `menu-level.ts`; this element owns its trigger wiring.
+// `MenuElement`. The keyboard model, roving highlight, disabled-item guard and content listeners
+// come from the shared `menu-tree.ts`; this element owns its trigger wiring.
 //
 // Light-DOM contract (attribute names differ from `<sb-menu>` so one page can host both):
 //
@@ -41,13 +41,13 @@
 // trigger's own `aria-label` or `aria-labelledby`. Without one the author names the content with
 // `aria-label` or `aria-labelledby`.
 //
-// Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-level.ts` (see its header).
+// Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-tree.ts`.
 // No live region: moving focus into the menu is the announcement.
 import { AnchorController, type Placement, type VirtualElement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import type { Dispose } from '../signals.js';
-import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
+import { MenuTree } from './menu-tree.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
@@ -86,7 +86,7 @@ export class ContextMenuElement extends HTMLElementBase {
   private content: HTMLElement | null = null;
   private open = false;
   private disposeOutside: Dispose | null = null;
-  private disposeContent: Dispose | null = null;
+  private tree: MenuTree | null = null;
   private placement: Placement = 'bottom-start';
   // Set immediately before a right-click-invoked open, cleared (null) before a keyboard-invoked one.
   // The anchor's `reference` below reads it to pick pointer-point vs. trigger-box anchoring for this
@@ -158,11 +158,6 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.setAttribute('aria-controls', id);
     this.trigger.setAttribute('aria-expanded', 'false');
 
-    for (const item of this.items()) {
-      ensureMenuItemRole(item);
-      item.setAttribute('tabindex', '-1');
-    }
-
     this.trigger.addEventListener('contextmenu', this.onContextMenu);
     this.trigger.addEventListener('keydown', this.onTriggerKeydown);
     this.trigger.addEventListener('click', this.onTriggerClick);
@@ -170,12 +165,15 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger.addEventListener('pointermove', this.onPointerMove);
     this.trigger.addEventListener('pointerup', this.cancelPress);
     this.trigger.addEventListener('pointercancel', this.cancelPress);
-    this.disposeContent?.();
-    this.disposeContent = bindMenuContent(this.content, {
+    this.tree?.dispose();
+    this.tree = new MenuTree({
       close: (restoreFocus) => this.close(restoreFocus),
-      focusTrigger: () => this.trigger?.focus(),
+      contentSelector: '[data-context-menu-content]',
+      focusRoot: () => this.trigger?.focus(),
+      host: this,
+      idPrefix: 'sb-context-menu-content',
       itemSelector: '[data-context-menu-item]',
-      items: () => this.items(),
+      root: this.content,
     });
   }
 
@@ -189,8 +187,8 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger?.removeEventListener('pointercancel', this.cancelPress);
     this.cancelPress();
     this.swallowClick = false;
-    this.disposeContent?.();
-    this.disposeContent = null;
+    this.tree?.dispose();
+    this.tree = null;
     this.disposeOutside?.();
     this.disposeOutside = null;
     this.anchor.stop();
@@ -208,12 +206,6 @@ export class ContextMenuElement extends HTMLElementBase {
     this.close(false);
     this.pointerRef = point ? pointerReference(point.x, point.y, trigger) : null;
     this.openMenu(0);
-  }
-
-  private items(): HTMLElement[] {
-    return Array.from(
-      this.content?.querySelectorAll<HTMLElement>('[data-context-menu-item]') ?? []
-    );
   }
 
   // Suppress the native context menu only on this trigger (never document-wide: a right-click
@@ -339,7 +331,7 @@ export class ContextMenuElement extends HTMLElementBase {
       },
       () => this.close(false)
     );
-    applyRovingHighlight(this.items(), focusIndex);
+    this.tree?.openRoot(focusIndex);
   }
 
   /**
@@ -351,6 +343,7 @@ export class ContextMenuElement extends HTMLElementBase {
     const { content, trigger } = this;
     if (!content || !trigger || !this.open) return;
     this.open = false;
+    this.tree?.closeFrom(0);
     trigger.setAttribute('aria-expanded', 'false');
     setPopoverVisible(content, false);
     this.anchor.stop();
