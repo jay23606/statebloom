@@ -750,8 +750,10 @@ export class OverlayElement extends HTMLElementBase {
           </button>
         </header>
         <div
+          aria-labelledby=${this.titleId}
           class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           data-overlay-content
+          role="group"
           tabindex="0"
         >
           ${config.content}
