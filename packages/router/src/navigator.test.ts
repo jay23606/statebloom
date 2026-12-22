@@ -142,6 +142,20 @@ describe('createMemoryNavigator — URL resolution against the current entry', (
     expect(seen).toEqual(['/b', '/c', '/a', '/d', '/e']);
   });
 
+  it('stores state as a clone and rejects an uncloneable one without navigating', () => {
+    const nav = createMemoryNavigator(['/a']);
+    const state = { filters: ['open'] };
+    nav.navigate('/b', { state });
+    state.filters.push('closed');
+    expect(nav.getLocation().state).toEqual({ filters: ['open'] });
+
+    expect(() => nav.navigate('/c', { state: { onDone: () => {} } })).toThrow(
+      expect.objectContaining({ name: 'DataCloneError' })
+    );
+    expect(nav.getLocation().pathname).toBe('/b');
+    expect(nav._entries()).toHaveLength(2);
+  });
+
   it('each navigation mints a fresh key', () => {
     const nav = createMemoryNavigator(['/a']);
     const first = nav.getLocation().key;
