@@ -25,6 +25,12 @@
 # The scan prints the rule id and the line's text for a finding, never a pattern, and the line's
 # text is already public in the pull request.
 #
+# GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows
+# it; a blocked run ends in "Startup failure" with no jobs. The repository's policy "Allow
+# pull_request_target for the data-only disclosure scan" allows it for this file only, on the
+# strength of the list above (CONTRIBUTING.md, "Disclosure checks"). Anything that runs pull request
+# code belongs in a `pull_request` workflow.
+#
 # Remedy for a finding: remove the text or the import from the pull request. When it is meant to
 # be public, a maintainer first adds a row with its reason to the allowlist on main; the pull
 # request's run then passes once it is re-run or updated.
