@@ -14,7 +14,7 @@
 // own tree-shaking guarantee for the hook it installs). The proof is twofold: this file's `apply`
 // field (asserted directly in `vite-statebloom-hmr.test.ts`) and a production-build grep for the marker
 // string in `scripts/create-statebloom-smoke.mjs`'s scaffolded-project build step.
-import type { EnvironmentModuleNode, Plugin } from 'vite';
+import { transformWithOxc, type EnvironmentModuleNode, type Plugin } from 'vite';
 import { exportedState } from './exported-state.js';
 import { assertRuntimeCompatibility } from './runtime-compatibility.js';
 
@@ -137,8 +137,17 @@ export function statebloomDefineViewHmr(): Plugin {
     },
     // Leaving the accept footer out is not enough: when every importer accepts its own updates, Vite
     // would re-evaluate them and never reload, and whatever they handed on keeps the old instances.
-    hotUpdate({ modules }) {
-      if (this.environment.name !== 'client') return;
+    async hotUpdate({ file, modules, read }) {
+      if (this.environment.name !== 'client' || modules.length === 0) return;
+      // `stateful` describes the source last served. Judge the edit too, or the one that adds state
+      // would still be accepted by the module it replaces.
+      if (isTransformableModule(file)) {
+        // Types are removed first, as `transform` sees it. A syntax error is Vite's to report.
+        const next = await transformWithOxc(await read(), file).catch(() => null);
+        const state = next === null ? [] : (wrapModule(next.code, file)?.state ?? []);
+        if (state.length > 0)
+          for (const { id } of modules) if (id !== null) stateful.set(id, state);
+      }
       for (const changed of modules) {
         const found = findStateful(changed);
         if (found === undefined) continue;

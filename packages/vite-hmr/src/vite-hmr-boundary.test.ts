@@ -71,11 +71,12 @@ function makeApp(): string {
 }
 
 /** The HMR payload types sent when `edited` changes, after `/src/<module>` for each of `loaded` was
- * served. `extra` adds source files to the scaffold's. */
+ * served. `extra` adds source files to the scaffold's; `nextSource` is what the edit writes. */
 async function editAndCollect(
   edited: string,
   loaded: readonly string[] = ['app.ts', edited],
-  extra: Readonly<Record<string, string>> = {}
+  extra: Readonly<Record<string, string>> = {},
+  nextSource?: string
 ): Promise<string[]> {
   const app = makeApp();
   for (const [name, source] of Object.entries(extra)) {
@@ -102,6 +103,7 @@ async function editAndCollect(
   }) as typeof hot.send;
   try {
     for (const module of loaded) await server.transformRequest(`/src/${module}`);
+    if (nextSource !== undefined) writeFileSync(path.join(app, 'src', edited), nextSource);
     server.watcher.emit('change', path.join(app, 'src', edited));
     await new Promise((r) => setTimeout(r, 400));
   } finally {
@@ -151,6 +153,29 @@ export const Panel = defineView({ tag: 'x-panel', state: () => ({}), template: (
     it('reloads when a module it imports is edited, which re-evaluates it too', async () => {
       const loaded = ['panel-only.ts', 'panel.ts', 'counter.ts', 'label.ts'];
       expect(await editAndCollect('label.ts', loaded, extra)).toEqual(['full-reload']);
+    });
+
+    it('reloads on the edit that turns an export into state', async () => {
+      const loaded = ['main.ts', 'counter.ts', 'panel.ts', 'label.ts'];
+      const plain = {
+        ...extra,
+        'counter.ts': counter.replace('signal(0)', '(): number => 0'),
+      };
+      const typed = `export interface Props { readonly n: number }\n${counter}`;
+      expect(await editAndCollect('counter.ts', loaded, plain, typed)).toEqual(['full-reload']);
+    });
+
+    it('keeps updating when an edit adds a type or a constant export', async () => {
+      const loaded = ['main.ts', 'counter.ts', 'panel.ts', 'label.ts'];
+      const plain = counter.replace('signal(0)', '(): number => 0');
+      const next = `export interface Props { readonly n: number }\nexport const TAG = 'x' as const;\n${plain}`;
+      const sent = await editAndCollect(
+        'counter.ts',
+        loaded,
+        { ...extra, 'counter.ts': plain },
+        next
+      );
+      expect(sent).toEqual(['update']);
     });
 
     it('keeps updating a component that only imports the state', async () => {
