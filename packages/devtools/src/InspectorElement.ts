@@ -29,6 +29,7 @@ import { InspectionSnapshot, StoreHandle, TraceEvent } from '@statebloom/local-f
 import { resourceUsage } from '@statebloom/observe';
 import type { StoreSource } from './store-source.js';
 import { createInspectionStore, type InspectionStore } from './createInspectionStore.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureInspectorStyles } from './styles.js';
 
@@ -195,6 +196,7 @@ export class InspectorElement extends HTMLElementBase {
   // sharing the widget has no production payoff. The handler is ~10 lines, self-contained, and has
   // dedicated a11y coverage (roving tabindex + focus movement).
   private readonly onTabKeyDown = (event: KeyboardEvent): void => {
+    if (hasCommandModifier(event)) return;
     const index = TABS.findIndex((t) => t.id === this.tab);
     if (event.key === 'ArrowRight') {
       this.focusTab(TABS[(index + 1) % TABS.length]!.id);

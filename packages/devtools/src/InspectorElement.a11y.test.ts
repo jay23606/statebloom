@@ -190,6 +190,26 @@ describe('InspectorElement a11y', () => {
     expect(tabsAfter[0]).toHaveAttribute('tabindex', '-1');
   });
 
+  it.each(['altKey', 'ctrlKey', 'metaKey'])(
+    'does not switch tabs on an arrow key with %s',
+    async (modifier) => {
+      const { handle } = fakeStore();
+      const el = await mountOpen(handle);
+      const selected = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+      for (const key of ['ArrowRight', 'ArrowLeft']) {
+        const event = new KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          key,
+          [modifier]: true,
+        });
+        selected.dispatchEvent(event);
+        expect(event.defaultPrevented, key).toBe(false);
+        expect(selected, key).toHaveAttribute('aria-selected', 'true');
+      }
+    }
+  );
+
   it('shows utilization, wait, queue depth, queued and errors per resource in a labelled table', async () => {
     const base = { params: {} as never, traceId: 't', spanId: 's' };
     const inspect = vi.fn(async () => ({
