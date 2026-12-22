@@ -476,7 +476,7 @@ export class ComboboxElement extends HTMLElementBase {
                       const isActive = index === this.#activeIndex;
                       const isSelected = option.value === this.#value;
                       return html`<li
-                        aria-disabled=${option.disabled ? 'true' : nothing}
+                        aria-disabled=${ifDefined(option.disabled ? 'true' : undefined)}
                         aria-posinset=${capped ? index + 1 : nothing}
                         aria-selected=${isSelected ? 'true' : 'false'}
                         aria-setsize=${capped ? filtered.length : nothing}

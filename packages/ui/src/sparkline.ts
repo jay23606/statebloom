@@ -2,7 +2,7 @@
 // not a fixed 24x24 lucide glyph, so it does not fit the icon() shape (variable viewBox, dynamic
 // `points`, no stroke-width/currentColor convention). Views use it instead of raw inline `<svg>`
 // markup, which the design-token-inline-svg guardrail forbids outside sanctioned modules.
-import { html, ifDefined, nothing, type TemplateResult } from '@statebloom/view/view';
+import { html, ifDefined, type TemplateResult } from '@statebloom/view/view';
 
 const WIDTH = 200;
 const HEIGHT = 32;
@@ -31,12 +31,12 @@ export function sparkline(
   color: string,
   { label }: SparklineOptions = {}
 ): TemplateResult {
-  const role = label === undefined ? nothing : 'img';
+  const role = label === undefined ? undefined : 'img';
   // Non-finite samples (NaN/±Infinity) are dropped so one bad point cannot blank the line.
   const values = (data ?? []).filter(Number.isFinite);
   if (values.length < 2) {
     return html`<div
-      role=${role}
+      role=${ifDefined(role)}
       aria-label=${ifDefined(label)}
       class="h-8 bg-[color:var(--surface-muted)] rounded-sm opacity-30"
     ></div>`;
@@ -58,8 +58,8 @@ export function sparkline(
     .join(' ');
   return html`
     <svg
-      aria-hidden=${label === undefined ? 'true' : nothing}
-      role=${role}
+      aria-hidden=${ifDefined(label === undefined ? 'true' : undefined)}
+      role=${ifDefined(role)}
       aria-label=${ifDefined(label)}
       class="w-full h-8"
       preserveAspectRatio="none"
