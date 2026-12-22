@@ -24,7 +24,8 @@ import type { RowChange } from './sync/sync-source.js';
  */
 export type MessageHandler<Data> = { handle(e: { data: Data }): void }['handle'];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+/** Whether an untrusted value is a JSON object: not null and not an array. Its fields stay unknown. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const record = <T>() => z.custom<T>(isRecord);
 
@@ -51,12 +52,13 @@ const evictReasonSchema = z.enum(['teardown', 'revoked']);
  *
  * - `teardown`: the host is releasing this workspace (workspace switch, app dispose). The data is
  *   still the user's: the intent log is kept, unsent writes included, and the next boot of the
- *   workspace sends them. Whether the synced tables are deleted is the store core's choice. A
- *   sibling tab that still has the workspace open must keep its data, so the leader tab of
- *   `createMultiTabRuntime` skips the request while any other tab is attached.
+ *   workspace sends them. The intent quarantine is kept too. Whether the synced tables are deleted
+ *   is the store core's choice. A sibling tab that still has the workspace open must keep its data,
+ *   so the leader tab of `createMultiTabRuntime` skips the request while any other tab is attached.
  * - `revoked`: access to the workspace was confirmed withdrawn. Its intent log is deleted, unsent
- *   writes included, and so are its synced rows: the data must not remain readable from any tab, so
- *   the leader honours it regardless of who else is attached.
+ *   writes included, and so are the intent quarantine and its synced rows: the data must not remain
+ *   readable from any tab, so the leader honours it regardless of who else is attached. A failed or
+ *   interrupted revocation is not resumed by a later boot; the host must request it again.
  *
  * Signing out is neither: `wipe` deletes every table, the intent log and the owner stamp.
  *
@@ -130,8 +132,9 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   // skip. A project revocation must clear every tab's copy of that one project's rows regardless of
   // who else has the workspace open. `multitab/leader.ts`'s `route()` only special-cases
   // `req.kind === 'evict'`, so this kind is unconditionally forwarded by construction. The store
-  // core runs `evictProject`, which deletes the project's rows and the intents for its entities,
-  // unsent writes included, and passes the entities it returns to the coordinator's `evictEntities`.
+  // core runs `evictProject`, which deletes the project's rows, the intents for its entities, unsent
+  // writes included, and the quarantined intents not known to be another project's, and passes the
+  // entities it returns to the coordinator's `evictEntities`.
   traced({
     kind: z.literal('evict-project'),
     scope: z.object({ projectId: z.string().transform(asProjectId) }),

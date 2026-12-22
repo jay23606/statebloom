@@ -3,8 +3,10 @@
 // the in-memory log, so it is never sent; kept in `intents` the SQL overlay would still show it, and
 // dropped with a stale table it would be lost. The quarantine keeps the whole row for the
 // application to show, export or dismiss. The library creates the table on first use, as it does
-// `statebloom_meta`; it is not part of the application's DDL. A stale-schema discard keeps it;
-// `wipeSchema` and a takeover drop it.
+// `statebloom_meta`; it is not part of the application's DDL. A stale-schema discard and a
+// `teardown` eviction keep it; `wipeSchema` and a takeover drop it, revoking the workspace empties
+// it, and revoking a project deletes the rows not known to be another project's
+// (`evict-quarantine.ts`).
 import type { z } from 'zod';
 import type { PgliteEngine, PgliteTransaction } from '../engine.js';
 import { storedSchemaVersion, tableExists } from '../store-meta.js';
@@ -104,7 +106,8 @@ export async function moveLogRowsToQuarantine(
  * Every quarantined intent row, oldest first: the rows a schema discard or a boot could not restore
  * into the intent log. None of them was sent. An application shows them (for example "N changes
  * could not be restored"), lets the user export them, and removes them with
- * {@link deleteQuarantinedIntents}. Empty when nothing was ever quarantined.
+ * {@link deleteQuarantinedIntents}. Revoking the workspace deletes all of them, and revoking a
+ * project those not known to be another project's. Empty when nothing was ever quarantined.
  */
 export async function readQuarantinedIntents(
   engine: Pick<PgliteEngine, 'query'>
@@ -126,6 +129,12 @@ export async function countQuarantinedIntents(
     `SELECT count(*)::integer AS n FROM ${QUARANTINE_TABLE}`
   );
   return res.rows[0]?.n ?? 0;
+}
+
+/** Empty the quarantine, for a workspace revocation. A no-op when nothing was ever quarantined. */
+export async function clearQuarantine(engine: Pick<PgliteEngine, 'query'>): Promise<void> {
+  if (!(await tableExists(engine, QUARANTINE_TABLE))) return;
+  await engine.query(`DELETE FROM ${QUARANTINE_TABLE}`);
 }
 
 /** Delete the quarantine entries whose {@link QuarantinedIntent.id} is in `ids`, once dismissed. */
