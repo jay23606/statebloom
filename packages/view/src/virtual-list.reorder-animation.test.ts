@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Re-rank animation: a `patch` delta that reorders existing rows (same row ids, new
 // positions — e.g. an urgency-driven re-rank) commits at once and slides each moved row host from its
 // old slot to its new one with a Web Animations transform. Gated behind `prefers-reduced-motion`, WAAPI

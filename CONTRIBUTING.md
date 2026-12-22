@@ -159,14 +159,31 @@ the row on `main` first. `pnpm run test:guards` covers both scripts.
 
 ## Writing tests
 
-Unit tests are `*.test.ts` files beside the source. Every file runs under Vitest's `node`
-environment unless its first line says otherwise, so a test that needs a DOM opts in per file:
-`// @vitest-environment happy-dom` (what most `@statebloom/view` tests use) or
-`/** @vitest-environment jsdom */` (for example `packages/view/src/compound-late-root.test.ts`).
-Do not change a package's default environment in its Vitest config. A test that needs a real
-engine (layout, focus, the real upgrade timing of parsed markup) is a `*.browser.test.ts` that
-drives Chromium through Playwright, as `packages/router/src/navigator.browser.test.ts` and
-`packages/view/src/define-view-late-define.browser.test.ts` do. A browser test shares its browser
+Unit tests are `*.test.ts` files beside the source. Do not change which environment a package's
+Vitest config gives a file.
+
+In `@statebloom/view` the file name decides where a test runs:
+
+- `*.test.ts` runs in Vitest Browser Mode, in Chromium, Firefox and WebKit. CI runs Chromium and
+  Firefox in the `unit-tests` job and WebKit on macOS. `STATEBLOOM_ENGINES` picks engines locally,
+  for example `STATEBLOOM_ENGINES=chromium pnpm --filter @statebloom/view test`. These files take
+  no `@vitest-environment` line.
+- `*.node.test.ts` runs in Node, for a test that needs `process`, `node:*` or a production bundle.
+  Its first lines say which. Add `// @vitest-environment happy-dom` when it also needs a DOM.
+- `*.jsdom.test.ts` also runs in Node and tests a DOM simulation itself.
+- `*.browser.test.ts` runs in Node and drives its own Playwright pages, for what Browser Mode cannot
+  do: a served page, a Content-Security-Policy, browser launch options.
+
+In a browser test, drive interactions through `userEvent` from `vitest/browser`, which sends real
+input; `el.click()` and `dispatchEvent` skip the engine's own handling. An exception from
+`connectedCallback`, `disconnectedCallback` or `attributeChangedCallback` is reported to `window`;
+assert it with `surfaceReactionErrors` (`packages/view/src/reaction-errors.test.support.ts`).
+
+In every other package a file runs under Vitest's `node` environment unless its first line says
+otherwise, so a test that needs a DOM opts in per file: `// @vitest-environment happy-dom` or
+`/** @vitest-environment jsdom */`. A test that needs a real engine (layout, focus, the real upgrade
+timing of parsed markup) is a `*.browser.test.ts` that drives Chromium through Playwright, as
+`packages/router/src/navigator.browser.test.ts` does. A browser test shares its browser
 launch, but each test sets up its own page, so it passes alone and under `--sequence.shuffle`.
 
 ### Choosing a test environment
@@ -204,20 +221,19 @@ custom-element callbacks. A test that observes any of them can pass or fail for 
    expect(order).toEqual(['root', 'child']); // happy-dom: ['child', 'root']
    ```
 
-`packages/view/src/happy-dom-departures.test.ts` pins all three and fails when happy-dom fixes one,
+`packages/view/src/happy-dom-departures.jsdom.test.ts` pins all three and fails when happy-dom fixes one,
 which is the cue to revise this section.
 
-Rules for choosing:
+Rules for choosing, where a package simulates the DOM (`@statebloom/view`'s `*.test.ts` files run in
+real engines, so only its `*.node.test.ts` files choose one):
 
 - A test whose assertions depend on connect order, upgrade order, or the number of
   `connectedCallback` calls goes in a jsdom file (`/** @vitest-environment jsdom */`), which follows
-  the specification for all three. `packages/view/src/compound-late-root.test.ts`,
-  `packages/view/src/context-late-provider.test.ts` and
-  `packages/view/src/define-view-content.nested.test.ts` select it this way.
+  the specification for all three.
 - A test of one element created after its tag is defined, connected once, or one that asserts only
   the final rendered state, is fine under happy-dom. It does not see any of the three.
 - Neither simulation has a layout engine. A test that needs layout, or the timing of a real
-  parser, belongs in a `*.browser.test.ts`.
+  parser, belongs in a real browser.
 - When a happy-dom test would need a workaround for one of the three (a guard against the second
   `connectedCallback`, a simulated order), write the test in jsdom or a browser test instead.
 

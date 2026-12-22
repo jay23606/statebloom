@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for `cx`, the shared `clsx`-shaped, dependency-free class-composition helper used by the
 // package's components (forms, overlays/combobox, icon.ts, visually-hidden.ts). The
 // final `it` pins AC5: a stable output string must not provoke a DOM attribute write under

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y and behaviour coverage for the compound Accordion. The asserted behaviours are the
 // parts+context contract (Root provides context, each item generates the id pair, trigger and panel
 // consume it), the APG accordion keyboard model (all triggers stay in the normal tab order; arrow
@@ -111,9 +110,9 @@ describe('Accordion — parts + context wiring', () => {
 
   it('a closed panel is hidden + carries no :state(open); the initially-open one (via `value`) does', () => {
     const { panels } = mount({ value: 'b' });
-    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
     expect(panels[1]!.hidden).toBe(false);
-    expect(panels[2]!.hidden).toBe(true);
+    expect(panels[2]!.getAttribute('hidden')).toBe('until-found');
     expect(panels[0]!.hasCustomState('open')).toBe(false);
     expect(panels[1]!.hasCustomState('open')).toBe(true);
   });
@@ -160,7 +159,7 @@ describe('Accordion — type="single"', () => {
 
     triggers[1]!.click();
     expect(el.value).toBe('b');
-    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
     expect(panels[1]!.hidden).toBe(false);
     expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false');
     expect(triggers[1]!.getAttribute('aria-expanded')).toBe('true');
@@ -178,7 +177,7 @@ describe('Accordion — type="single"', () => {
     const { triggers, panels, el, changes } = mount({ collapsible: true, value: 'a' });
     triggers[0]!.click();
     expect(el.value).toBe('');
-    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
     expect(changes).toEqual([{ type: 'single', value: null, values: [] }]);
   });
 
@@ -196,7 +195,7 @@ describe('Accordion — type="multiple"', () => {
     triggers[2]!.click();
     expect(el.values).toEqual(['a', 'c']);
     expect(panels[0]!.hidden).toBe(false);
-    expect(panels[1]!.hidden).toBe(true);
+    expect(panels[1]!.getAttribute('hidden')).toBe('until-found');
     expect(panels[2]!.hidden).toBe(false);
   });
 
@@ -574,7 +573,7 @@ describe('Accordion — find-in-page (hidden="until-found")', () => {
     // implementation that sets plain `this.hidden = true`) still hides the element, so only the
     // attribute value distinguishes the two. A behavioural assertion alone could not tell them apart.
     expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
-    expect(panels[0]!.hidden).toBe(true); // boolean IDL getter is unaffected by the attribute's string value
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found'); // boolean IDL getter is unaffected by the attribute's string value
 
     triggers[0]!.click();
     expect(el.value).toBe('a');
@@ -583,7 +582,7 @@ describe('Accordion — find-in-page (hidden="until-found")', () => {
 
     triggers[1]!.click(); // single mode: opening b closes a
     expect(el.value).toBe('b');
-    expect(panels[0]!.hidden).toBe(true);
+    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
     expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
   });
 });
@@ -602,7 +601,7 @@ describe('Accordion — motion-neutral (no layout animation shipped by the primi
       expect(panel.style.animation).toBe('');
     };
 
-    expect(panel.hidden).toBe(true);
+    expect(panel.getAttribute('hidden')).toBe('until-found');
     expect(panel.style.display).toBe('block'); // closed: still `block`, so `content-visibility: hidden` behind `hidden="until-found"` can take effect
     expectNoAnimationStyle();
 
@@ -613,7 +612,7 @@ describe('Accordion — motion-neutral (no layout animation shipped by the primi
     expectNoAnimationStyle();
 
     triggers[0]!.click();
-    expect(panel.hidden).toBe(true);
+    expect(panel.getAttribute('hidden')).toBe('until-found');
     expect(panel.style.display).toBe('block');
     expectNoAnimationStyle();
   });

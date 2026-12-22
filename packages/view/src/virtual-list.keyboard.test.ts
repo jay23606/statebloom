@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Keyboard selection and cell navigation of the grid: Ctrl/Cmd+Arrow moves the cursor without
 // touching the selection so Space can build a non-contiguous one, Shift extends the range with every
 // move key, and Left/Right move an active cell among the editable columns, which F2/Enter edit.

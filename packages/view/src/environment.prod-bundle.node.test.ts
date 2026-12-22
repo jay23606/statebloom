@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
 // The shared NODE_ENV probes resolve to production inside a real production-built browser
 // bundle that has no `process` global. Executes the actual Vite-bundled source in Chromium (not a

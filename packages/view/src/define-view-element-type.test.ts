@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // `defineView` returns a constructor typed from its definition: declared `props`/`properties` are
 // typed properties of an instance, and a declared event's `detail` is typed in `addEventListener`.
 // The type assertions are enforced by `tsc` (this package's tsconfig covers `src/**/*`, test files

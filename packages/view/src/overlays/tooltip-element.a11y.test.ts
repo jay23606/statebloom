@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for TooltipElement, with plain DOM assertions: role=tooltip + aria-describedby
 // wiring, show-on-focus/hover, hide-on-blur/leave/Escape without moving focus.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

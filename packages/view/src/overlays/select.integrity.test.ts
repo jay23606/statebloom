@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Select value/option-set integrity and per-highlight write counts.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineSelect, SelectElement } from './select.js';

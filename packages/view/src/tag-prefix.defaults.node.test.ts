@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+// Node only: reads the source files through `node:fs`.
 // `configureTagPrefix()` must rename every element this package registers when a `defineX()` is
 // called with no argument: the factories' default tags come from the prefix in force when
 // `defineX()` runs, not from `sb-*` constants. Otherwise the README's collision fix

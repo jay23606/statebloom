@@ -21,7 +21,7 @@
 //
 // Dev-only, and verified absent from production: `define-view.ts` calls this module only inside a
 // bare `process.env.NODE_ENV !== 'production'` branch, and nothing here is exported from any barrel.
-// `define-view-callback-collision-check.prod-bundle.test.ts` asserts that a production bundle does
+// `define-view-callback-collision-check.prod-bundle.node.test.ts` asserts that a production bundle does
 // not contain it.
 //
 // Per-host measurements and trade-offs: packages/view/DESIGN.md,

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// Node only: forces garbage collection through `node:v8`.
 // Consumer-level proofs for the signals core through defineView: the error-recovery contract — a
 // template reading a computed that failed and then recovered to its pre-error value must repaint
 // with the independent state that changed in the meantime — and the release of derived computeds —

@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: reads `package.json` through `node:fs`.
 // Duplicate-runtime-copy diagnostic.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

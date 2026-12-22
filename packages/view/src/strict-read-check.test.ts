@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // A signal/prop read at the top level of `defineView` `state()` warns in development.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, freshTag, mountElement } from '@statebloom/testing';

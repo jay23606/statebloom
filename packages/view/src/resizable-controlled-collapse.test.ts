@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // An application that mirrors `change` back into the `value` attribute asynchronously must not lose
 // the Enter collapse/restore memory: the echoed write does not move the value.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';

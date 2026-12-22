@@ -1,7 +1,6 @@
-// @vitest-environment happy-dom
 // defineView input channels: attribute-backed `props`, validated declarations, rich `properties`
 // and the reserved-name guard.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
 import { html } from 'lit-html';
 import { signal } from './signals.js';
@@ -14,7 +13,7 @@ import {
   type Renderable,
   type ViewPropDeclaration,
 } from './define-view.js';
-import { withNodeEnv } from './environment.test.support.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
@@ -103,80 +102,24 @@ describe('defineView — external inputs (props)', () => {
     expect(el.querySelector('.v')?.textContent).toBe('7');
   });
 
-  // A property assigned on an element created before its class is defined must not be lost. This is
-  // the standard custom-element "lazy upgrade" case: the parser or `document.createElement` builds
-  // the element first, a consumer assigns a prop, and `customElements.define`/`defineView` runs
-  // later, upgrading that same element in place. The pre-upgrade write is an own data property that
-  // shadows the prototype accessor; the constructor captures and deletes it, so the template sees
-  // the pre-upgrade value instead of the prop's default. This differs from "passes props to state()"
-  // above: that test writes the property after the element is already a real `DefinedView`
-  // instance (post-construction, pre-connect), where the accessor routes the write normally. Here
-  // the write lands before the constructor has run at all.
-  //
-  // happy-dom (this suite's `@vitest-environment`) does not implement the browser's real upgrade
-  // machinery: `customElements.upgrade()` is a no-op, and its "swap in a freshly defined element on
-  // connect" fallback replaces the element object outright, so a plain JS property set on the
-  // original is lost whatever the constructor does. To exercise the real `DefinedView` constructor
-  // against a pre-existing element (object identity preserved across the upgrade, the shape that
-  // matters here), this test supplies the one piece of behaviour happy-dom is missing: it makes
-  // `super()` inside the generated class's constructor return the already-existing element instead
-  // of allocating a new one, which is what a real browser's custom-element upgrade algorithm does.
-  // This is standard ECMAScript (a base constructor invoked via `super()` may return an object,
-  // which becomes `this` for the rest of the derived constructor), and the patched global is
-  // restored in `finally`, so no other test in this file is affected.
-  //
-  // This test proves the constructor's own logic against a real object-identity upgrade; it does not
-  // prove the browser's real upgrade timing or parser ordering, which happy-dom cannot exercise.
-  // `scripts/check-native-upgrade-conformance.mjs` covers that in real browsers: parser-created
-  // markup, a delayed defining-module import, and real Chromium/WebKit/Firefox upgrade reactions,
-  // with no monkeypatching.
+  // A property assigned on an element created before its class is defined must not be lost: the
+  // custom-element "lazy upgrade" case. The pre-upgrade write is an own data property that shadows
+  // the prototype accessor; the constructor captures and deletes it, so the template sees the
+  // pre-upgrade value instead of the prop's default.
   it('preserves a prop value assigned before the element is upgraded (lazy-upgrade own-property shadowing)', () => {
     const tag = freshTag();
     const el = document.createElement(tag); // plain element: `tag` is not registered yet
-    // Pre-upgrade assignment: with no accessor installed, this is an ordinary own data property,
-    // shadowing where the prop accessor will later go. Narrow cast at this DOM-upgrade boundary: a
-    // pre-upgrade element is untyped until its class exists.
+    // Narrow cast at this DOM-upgrade boundary: a pre-upgrade element is untyped until its class
+    // exists.
     (el as unknown as { count: string }).count = '7';
-
-    const RealHTMLElement = globalThis.HTMLElement;
-    let upgradeTarget: HTMLElement | null = null;
-    // Stands in for the one piece of real upgrade behaviour happy-dom does not implement (see
-    // above): reusing the pre-existing element's identity instead of allocating a fresh one.
-    class UpgradeReuseHTMLElement extends RealHTMLElement {
-      // oxlint-disable-next-line constructor-super -- intentional: mimics the browser's
-      // upgrade-reuse of an existing element; the branch that skips `super()` returns an object
-      // instead, which is spec-legal and is exactly what this test needs to simulate.
-      constructor() {
-        if (upgradeTarget) {
-          const target = upgradeTarget;
-          upgradeTarget = null;
-          return target as unknown as UpgradeReuseHTMLElement;
-        }
-        super();
-      }
-    }
-
-    globalThis.HTMLElement = UpgradeReuseHTMLElement as unknown as typeof HTMLElement;
-    try {
-      // `defineView`'s generated `class DefinedView extends HTMLElement` resolves the free variable
-      // `HTMLElement` against the global at this call, so it picks up `UpgradeReuseHTMLElement` above.
-      const Cls = defineView({
-        props: { count: '0' },
-        state: () => ({}),
-        template: (_state, { count }) => html`<span class="v">${count()}</span>`,
-      });
-
-      Object.setPrototypeOf(el, Cls.prototype); // the upgrade's prototype swap
-      upgradeTarget = el; // arm the reuse for the next (and only) construction
-      const constructed: unknown = Reflect.construct(Cls, [], Cls);
-      expect(constructed).toBe(el); // sanity: the same element, not a new one, as in a real upgrade
-
-      customElements.define(tag, Cls);
-      mountElement(el, { parent: document.body });
-      expect(el.querySelector('.v')?.textContent).toBe('7'); // pre-upgrade value survives, not '0'
-    } finally {
-      globalThis.HTMLElement = RealHTMLElement;
-    }
+    defineView({
+      tag,
+      props: { count: '0' },
+      state: () => ({}),
+      template: (_state, { count }) => html`<span class="v">${count()}</span>`,
+    });
+    mountElement(el, { parent: document.body }); // the upgrade happens here
+    expect(el.querySelector('.v')?.textContent).toBe('7'); // pre-upgrade value survives, not '0'
   });
 });
 
@@ -215,7 +158,9 @@ describe('defineView — validated attribute-backed inputs', () => {
     mountElement(el, { parent: document.body });
     expect(el.querySelector('.v')?.textContent).toBe('active');
 
-    expect(() => el.setAttribute('status', 'bogus')).toThrow(DefineViewInvalidAttributeError);
+    expect(() => surfaceReactionErrors(() => el.setAttribute('status', 'bogus'))).toThrow(
+      DefineViewInvalidAttributeError
+    );
     expect(el.querySelector('.v')?.textContent).toBe('active'); // rejected write never lands
 
     el.setAttribute('status', 'inactive');
@@ -232,32 +177,10 @@ describe('defineView — validated attribute-backed inputs', () => {
     });
     const el = document.createElement(tag);
     mountElement(el, { parent: document.body });
-    expect(() => el.setAttribute('volume', 'not-a-number')).toThrow(
+    expect(() => surfaceReactionErrors(() => el.setAttribute('volume', 'not-a-number'))).toThrow(
       DefineViewInvalidAttributeError
     );
     expect(el.querySelector('.v')?.textContent).toBe('50'); // unchanged, never NaN
-  });
-
-  it('falls back to the declared default and warns (does not throw) in production for an invalid attribute (AC4 fail-soft)', () => {
-    withNodeEnv('production', () => {
-      const tag = freshTag();
-      defineView({
-        tag,
-        props: { volume: { default: 50 } satisfies ViewPropDeclaration<number> },
-        state: () => ({}),
-        template: (_s, { volume }) => html`<span class="v">${volume()}</span>`,
-      });
-      const el = document.createElement(tag);
-      mountElement(el, { parent: document.body });
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      expect(() => el.setAttribute('volume', 'not-a-number')).not.toThrow();
-
-      expect(el.querySelector('.v')?.textContent).toBe('50');
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0]?.[0]).toContain('volume'); // names the attribute
-      warn.mockRestore();
-    });
   });
 
   it('validates a bare-default number like a declared one — malformed input throws in dev, never NaN', () => {
@@ -270,7 +193,9 @@ describe('defineView — validated attribute-backed inputs', () => {
     });
     const el = document.createElement(tag);
     mountElement(el, { parent: document.body });
-    expect(() => el.setAttribute('count', 'nope')).toThrow(DefineViewInvalidAttributeError);
+    expect(() => surfaceReactionErrors(() => el.setAttribute('count', 'nope'))).toThrow(
+      DefineViewInvalidAttributeError
+    );
     expect(el.querySelector('.v')?.textContent).toBe('0');
   });
 
@@ -292,7 +217,9 @@ describe('defineView — validated attribute-backed inputs', () => {
     });
     const el = document.createElement(tag);
     mountElement(el, { parent: document.body });
-    expect(() => el.setAttribute('csv', 'bad')).toThrow(DefineViewInvalidAttributeError);
+    expect(() => surfaceReactionErrors(() => el.setAttribute('csv', 'bad'))).toThrow(
+      DefineViewInvalidAttributeError
+    );
 
     el.setAttribute('csv', 'a,b,c');
     expect(el.querySelector('.v')?.textContent).toBe('3');
@@ -780,41 +707,14 @@ describe('defineView rich properties', () => {
     // will land, which the constructor's capture must preserve. Untyped at this DOM-upgrade boundary.
     (el as unknown as { data: { v: string } }).data = { v: 'early' };
 
-    const RealHTMLElement = globalThis.HTMLElement;
-    let upgradeTarget: HTMLElement | null = null;
-    // happy-dom does not implement identity-reusing upgrade; this stands in for it (as in the props
-    // lazy-upgrade test above).
-    class UpgradeReuseHTMLElement extends RealHTMLElement {
-      // oxlint-disable-next-line constructor-super -- intentional: mimics the browser's upgrade-reuse
-      // of an existing element; the branch that returns an object instead of calling super() is
-      // spec-legal and is exactly what this test needs to simulate.
-      constructor() {
-        if (upgradeTarget) {
-          const target = upgradeTarget;
-          upgradeTarget = null;
-          return target as unknown as UpgradeReuseHTMLElement;
-        }
-        super();
-      }
-    }
-
-    globalThis.HTMLElement = UpgradeReuseHTMLElement as unknown as typeof HTMLElement;
-    try {
-      const Cls = defineView({
-        properties: { data: { v: '' } as { v: string } },
-        state: () => ({}),
-        template: (_s, { data }) => html`<span class="v">${data().v}</span>`,
-      });
-      Object.setPrototypeOf(el, Cls.prototype); // the upgrade's prototype swap
-      upgradeTarget = el; // arm the reuse for the next (and only) construction
-      const constructed: unknown = Reflect.construct(Cls, [], Cls);
-      expect(constructed).toBe(el); // sanity: the same element, not a fresh one
-      customElements.define(tag, Cls);
-      mountElement(el, { parent: document.body });
-      expect(el.querySelector('.v')?.textContent).toBe('early'); // pre-upgrade value replayed, not ''
-    } finally {
-      globalThis.HTMLElement = RealHTMLElement;
-    }
+    defineView({
+      tag,
+      properties: { data: { v: '' } as { v: string } },
+      state: () => ({}),
+      template: (_s, { data }) => html`<span class="v">${data().v}</span>`,
+    });
+    mountElement(el, { parent: document.body }); // the upgrade happens here
+    expect(el.querySelector('.v')?.textContent).toBe('early'); // pre-upgrade value replayed, not ''
   });
 
   it('applies a rich property written before connect', () => {

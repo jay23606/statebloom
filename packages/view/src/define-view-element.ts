@@ -420,7 +420,7 @@ function instrumentViewElement<
  * the instrumentation seam only through this binding, assigned by the same bare
  * `process.env.NODE_ENV` gate as {@link viewHotReload}. A production bundle folds the branch, so
  * `instrumentViewElement`, `createInstrumentationTarget` and the inspection helpers
- * (`define-view-inspection.ts`) are dropped (`define-view-hmr.prod-bundle.test.ts`), and nothing
+ * (`define-view-inspection.ts`) are dropped (`define-view-hmr.prod-bundle.node.test.ts`), and nothing
  * reads the hook slot: `installDefineViewProfiler` has no effect there. What remains per
  * constructed element is one `undefined` check. With no `process` at all (an unbundled import map)
  * the seam takes the development posture, as HMR does, so devtools can still instrument such a page.
@@ -949,7 +949,7 @@ const HOT_RELOAD_STEPS: ViewHotReload = {
  * bundler drops with its `catch`; then nothing references `HOT_RELOAD_STEPS`, and the steps, the
  * per-instance and per-definition records only they touch, the `activeOptions` writer and the
  * hook slot they read (`define-view-hooks.ts`) are all dropped.
- * `define-view-hmr.prod-bundle.test.ts` shows this for esbuild and Vite.
+ * `define-view-hmr.prod-bundle.node.test.ts` shows this for esbuild and Vite.
  *
  * The `catch` is reached only where `process` itself is missing: an unbundled consumer (a no-build
  * import map), whose modules are never tree-shaken. Unlike the diagnostics, HMR stays available

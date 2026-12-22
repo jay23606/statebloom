@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Pointer paths into cell editing and multi-selection: a double-click on an editable cell opens its
 // editor, a touch tap makes an editable cell active and a second tap on it edits, and a Ctrl/Cmd
 // click with nothing explicitly selected keeps the cursor row selected as Ctrl/Cmd+Arrow does.

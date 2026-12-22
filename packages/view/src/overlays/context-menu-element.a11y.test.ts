@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for `ContextMenuElement`, in the same plain-DOM-assertion, mount-and-assert shape as
 // `menu-element.a11y.test.ts`, because both primitives share the dropdown behavior/a11y contract
 // (roving-tabindex menuitems, Escape/outside-click/Tab dismissal, activate-runs-then-closes); only the

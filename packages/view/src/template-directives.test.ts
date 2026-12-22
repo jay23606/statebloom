@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for the curated template directives (`keyedRepeat`, `ref`/`createRef`, `styleProperties`). Mirrors
 // render.test.ts's style for the batching assertions (a dependent effect must flush exactly once).
 import { describe, expect, it } from 'vitest';
@@ -167,11 +166,8 @@ describe('keyedRepeat', () => {
       expect((betaInputAfter as (HTMLInputElement & { __marker?: string }) | null)?.__marker).toBe(
         'same-node'
       );
-      // This does not assert that `document.activeElement` survives the move: happy-dom resets
-      // `activeElement` on any `insertBefore`/`appendChild` reparent, even of the currently-focused
-      // node itself (verified directly against the installed happy-dom: moving the exact same,
-      // still-connected, still-focusable <input> via `insertBefore` drops `document.activeElement`
-      // there, unlike a real browser, where `insertBefore`-ing the focused node does not blur it).
+      // This does not assert that `document.activeElement` survives the move: whether a reparent
+      // keeps focus differs between DOM implementations.
       // The `toBe`/`__marker` identity checks above are the real, environment-independent proof of
       // "same DOM node, not recreated" that focus preservation in a real browser actually rests on.
 

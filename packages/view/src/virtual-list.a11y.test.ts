@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // a11y coverage for the grid's ARIA semantics:
 //  1. `aria-multiselectable` advertises the real multi-selection mode.
 //  2. `aria-colcount`/`aria-colindex` give cells real column identity.

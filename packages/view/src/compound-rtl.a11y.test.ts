@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // StateBloom's RTL behaviour for RadioGroup (APG radiogroup: arrows move focus and select) and
 // ToggleGroup (APG toolbar: arrows move focus only), two compound controls whose horizontal arrow
 // keys carry a visual meaning. Both accept an ArrowRight/ArrowDown pair as "next"; under `dir=rtl`

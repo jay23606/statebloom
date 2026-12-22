@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Pins the statements on the site's "Security model" page.
 import { describe, expect, it } from 'vitest';
 import * as view from './index.js';

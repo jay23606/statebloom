@@ -14,7 +14,7 @@
 // `process.env.NODE_ENV !== 'production'` branch that also installs the stringify and strict-read
 // guards, so a production bundle folds the call away and `"sideEffects": false` drops the module.
 // Production cost: one `!== undefined` check per node creation, nothing on the read or write path.
-// `signal-graph-inspect.prod-bundle.test.ts` asserts the absence against a real bundler.
+// `signal-graph-inspect.prod-bundle.node.test.ts` asserts the absence against a real bundler.
 //
 // The registry retains the last changed value of each tracked node (development only), so a large
 // value stays reachable as long as its node does.

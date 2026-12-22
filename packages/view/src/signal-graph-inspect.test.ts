@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computed,
@@ -104,26 +103,6 @@ describe('inspectNode', () => {
 
   it('is undefined for a handle it did not produce', () => {
     expect(inspectNode(() => 1)).toBeUndefined();
-  });
-});
-
-describe('in a production build', () => {
-  it('keeps no registry: inspectNode, getNamedNodes and subscribeNodeChanges are inert', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.resetModules();
-    try {
-      const prod = await import('./signals.js');
-      const s = prod.signal(1, { name: 'prod-signal' });
-      const listener = vi.fn();
-      prod.subscribeNodeChanges(listener)();
-      s.set(2);
-      expect(prod.inspectNode(s)).toBeUndefined();
-      expect(prod.getNamedNodes()).toEqual([]);
-      expect(listener).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-      vi.resetModules();
-    }
   });
 });
 

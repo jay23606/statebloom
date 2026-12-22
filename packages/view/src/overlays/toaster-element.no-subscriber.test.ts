@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A toast emitted while no toaster is connected (boot, route change, toaster moved) must be shown once
 // a toaster mounts, not vanish while `emit` still hands back an id.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y + behavior coverage for the headless Table primitive. Unlike
 // Select/RadioGroup/ToggleGroup/Accordion (native compound parts, ADR-0010), Table is a
 // data/config-driven primitive that composes `createVirtualList` (ADR-0010 §5: simple/config
@@ -18,7 +17,7 @@
 //     not duplication — and header/body share the same column count;
 //  6. selection is delegated, not reimplemented: virtual-list's `aria-multiselectable`/
 //     `aria-selected` seam and `onSelectionChange` still work through the Table.
-// jsdom has no layout engine, so every assertion is on DOM/ARIA structure, never pixels.
+// Every assertion is on DOM/ARIA structure, never pixels.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { createTable, type TableColumn, type TableHandle } from './table.js';
@@ -367,15 +366,18 @@ describe('Table — composes virtual-list for the body (not a re-implementation)
   });
 
   it('lays out header and body rows as grids on --vlist-cols with no stylesheet loaded', () => {
+    const sheets = (): number => document.querySelectorAll('style, link[rel="stylesheet"]').length;
+    // Browser mode's own page carries a `<style>`; the grid must add none.
+    const harnessSheets = sheets();
     mount({ gridTemplateColumns: '2fr 1fr 1fr' }).apply(reset(0, mkRows(0, 2), 2));
-    expect(document.querySelectorAll('style, link[rel="stylesheet"]')).toHaveLength(0);
+    expect(sheets()).toBe(harnessSheets);
     const header = container.querySelector<HTMLElement>('[role="row"][aria-rowindex="1"]')!;
     const body = container.querySelector<HTMLElement>('[data-rowindex="0"]')!;
     for (const row of [header, body]) {
       const style = getComputedStyle(row);
       expect(style.display).toBe('grid');
-      // jsdom does not resolve var(); the container carries the value (test above).
-      expect(style.gridTemplateColumns).toBe('var(--vlist-cols, none)');
+      // The declaration as written; a computed value would be the resolved track widths.
+      expect(row.style.gridTemplateColumns).toBe('var(--vlist-cols, none)');
       expect(style.overflow).toBe('hidden'); // a cell's long text never spills onto the next row
       for (const cell of row.querySelectorAll<HTMLElement>('.cell')) {
         expect(getComputedStyle(cell).maxHeight).toBe('100%');

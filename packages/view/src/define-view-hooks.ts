@@ -38,7 +38,7 @@ export function setDefineViewInstrumentationHook(hook: DefineViewInstrumentation
 // reach those steps only through `viewHotReload`, which is assigned in a bare
 // `process.env.NODE_ENV !== 'production'` branch. A production build folds that branch, so the
 // steps, the `activeOptions` writer, the live-instance sets and this slot lose every reference and
-// are dropped (`define-view-hmr.prod-bundle.test.ts`); the registry, the swap algorithm and the
+// are dropped (`define-view-hmr.prod-bundle.node.test.ts`); the registry, the swap algorithm and the
 // Vite glue (`define-view-hmr.ts`, which this module imports nothing from) are in a bundle only
 // when it installs the hook. Production keeps the captured-constant behavior unchanged.
 

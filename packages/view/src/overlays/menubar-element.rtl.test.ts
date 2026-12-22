@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The RTL half of the menubar's keyboard model, in its own file for the same reason
 // `ui/tabs.rtl.test.ts` is separate from `tabs.a11y.test.ts` (design_system_authoring.md §5j): it
 // keeps `menubar-element.a11y.test.ts`'s orientation-contract assertions separate, and keeps the

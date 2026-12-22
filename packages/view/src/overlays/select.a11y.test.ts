@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y + behavior coverage for the compound Select: the parts+context contract (the root provides
 // context → parts consume + own their DOM), the APG select-only-combobox keyboard model
 // (aria-activedescendant on the trigger, focus stays on the trigger), single and multiple selection,

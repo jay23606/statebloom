@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // A signal converted to a string throws a named error in development builds. The throw
 // fires on exactly the positions lit-html converts with `String()` (text child, attribute) and never
 // on property, event or boolean bindings. Every deliberately-wrong binding is written through a cast
@@ -10,6 +9,7 @@ import { computed, getNodeName, readonly, signal } from './signals.js';
 import { defineView } from './define-view.js';
 import { render } from './render.js';
 import { signalStringifiedMessage } from './signal-stringify-check.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 const ANCHOR = 'https://docs.statebloom.dev/diagnostics/#bare-signal-read';
 
@@ -124,13 +124,6 @@ describe('signal converted to a string throws in development', () => {
     expect(container.querySelector('p')?.textContent).toBe('3');
   });
 
-  it('production builds do not throw', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.resetModules();
-    const { signal: prodSignal } = await import('./signals.js');
-    expect(() => String(prodSignal(1))).not.toThrow();
-  });
-
   it('a defineView template interpolating a bare declared input throws on mount', () => {
     const tag = freshTag('sb-test-view');
     defineView({
@@ -139,7 +132,9 @@ describe('signal converted to a string throws in development', () => {
       state: () => ({}),
       template: (_state, { label }) => html`<span>${label}</span>`,
     });
-    expect(() => mountElement(document.createElement(tag))).toThrow(/was converted to a string/);
+    expect(() => surfaceReactionErrors(() => mountElement(document.createElement(tag)))).toThrow(
+      /was converted to a string/
+    );
   });
 
   it('a defineView mount with a bare state signal throws SignalStringifiedError', () => {
@@ -149,7 +144,9 @@ describe('signal converted to a string throws in development', () => {
       state: () => ({ count: signal(0) }),
       template: (state) => html`${state.count}`,
     });
-    const error = thrownBy(() => mountElement(document.createElement(tag)));
+    const error = thrownBy(() =>
+      surfaceReactionErrors(() => mountElement(document.createElement(tag)))
+    );
     expect(error.name).toBe('SignalStringifiedError');
   });
 });

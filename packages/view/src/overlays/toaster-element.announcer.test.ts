@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The toaster stack container must not carry its own `aria-live` on top of each toast's implicit
 // live region (`role="alert"`/`role="status"`): two simultaneous regions risk a duplicate
 // announcement. See `toaster-element.ts`'s module header for why the per-toast role stays (it is

@@ -19,7 +19,7 @@
 // 'production'` branch that also installs the registry and the guards, so a production bundle folds
 // the call away and `"sideEffects": false` drops the module. Production cost: one `!== undefined`
 // check per computed creation and per flush, nothing on a read or a write.
-// `signal-propagation-meter.prod-bundle.test.ts` asserts the absence against a real bundler.
+// `signal-propagation-meter.prod-bundle.node.test.ts` asserts the absence against a real bundler.
 
 /** What one turn spent in the signal runtime. */
 export interface PropagationTurn {

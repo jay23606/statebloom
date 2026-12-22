@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A toaster that is moved in the DOM (disconnect + connect) must re-arm its visible toast's timer.
 // A persistent head must not starve a later transient toast of visibility/announcement.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for ResizableElement. Modeled on `overlays/menubar-element.a11y.test.ts`'s
 // structure (mount helper + plain DOM assertions), extended for the three things a menubar has no
 // analog of: a numeric `aria-value*` contract on a focusable `role="separator"`, a pointer-drag
@@ -28,8 +27,8 @@ function key(target: HTMLElement, k: string): KeyboardEvent {
   return event;
 }
 
-/** jsdom has no layout engine — every `getBoundingClientRect()` is a zero rect. The pointer path is
- * pure rect arithmetic, so the two rects it reads are stubbed explicitly per test. */
+/** The pointer path is pure rect arithmetic, so the two rects it reads are stubbed explicitly per
+ * test. */
 function stubRect(node: Element, rect: Partial<DOMRect>): void {
   const full: DOMRect = {
     bottom: 0,
@@ -361,8 +360,7 @@ describe('resizable pointer drag', () => {
     return mounted;
   }
 
-  // jsdom implements neither `setPointerCapture` nor `releasePointerCapture` (confirmed: spying on
-  // the former throws "The property is not defined on the object"), which is exactly why
+  // A synthetic pointer is never active, so the platform's pointer capture throws for it, which is why
   // `resizable.ts` wraps both in try/catch. Installing them as own properties here proves the
   // element does call capture in a real UA — and the sibling test below proves the absent-API path
   // still drags rather than throwing.
@@ -379,7 +377,7 @@ describe('resizable pointer drag', () => {
 
   it('still drags on a platform that does not implement pointer capture', () => {
     const { el, handle } = mountDraggable();
-    expect('setPointerCapture' in handle).toBe(false);
+    Object.assign(handle, { releasePointerCapture: undefined, setPointerCapture: undefined });
     pointer(handle, 'pointerdown', 66);
     pointer(handle, 'pointermove', 106);
     expect(el.value).toBe(50);
@@ -457,6 +455,7 @@ describe('resizable pointer drag', () => {
 
   it('does not divide by a zero-sized host', () => {
     const { el, handle } = mount({ value: '30' });
+    stubRect(el, {});
     pointer(handle, 'pointerdown', 66);
     pointer(handle, 'pointermove', 106);
     expect(el.value).toBe(30);

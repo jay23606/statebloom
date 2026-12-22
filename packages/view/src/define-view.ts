@@ -202,7 +202,7 @@ export function defineView<
   // read, unlike `isProductionEnvironment()`'s runtime-safe `globalThis` form: only the bare
   // expression is what bundlers statically replace, so only it lets a production build fold this
   // branch and drop the whole module (verified by
-  // `define-view-callback-collision-check.prod-bundle.test.ts`). It is `try`-wrapped rather than
+  // `define-view-callback-collision-check.prod-bundle.node.test.ts`). It is `try`-wrapped rather than
   // `typeof process`-guarded because Vite's dev server replaces the expression without defining a
   // `process` global, so a `typeof` guard would switch the diagnostic off in the browser dev loop
   // it exists for. The one environment that reaches the `catch` is an unbundled consumer with no

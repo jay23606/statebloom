@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for the low-ceremony authoring factory (§5.2). Verifies that the generated element
 // renders on connect, re-renders on a signal write (surgical, effect-driven), and disposes its
 // effect on disconnect so a post-removal write does not touch the DOM (the disposal assertion
@@ -16,6 +15,7 @@ import {
   installDefineViewHotReload,
   uninstallDefineViewHotReload,
 } from './define-view-hmr.js';
+import { surfaceReactionErrors } from './reaction-errors.test.support.js';
 
 // Registry-safe unique tags from @statebloom/testing's `freshTag()`, wrapped to produce the
 // `sb-test-view-N` format used throughout this file.
@@ -143,7 +143,9 @@ describe('defineView', () => {
       template: () => html`<span class="v">ok</span>`,
     });
     const el = document.createElement(tag);
-    expect(() => mountElement(el, { parent: document.body })).toThrow('not ready');
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
+      'not ready'
+    );
     el.remove();
     fail = false;
     document.body.append(el); // reconnect the same tracked el (see this file's header)
@@ -177,7 +179,9 @@ describe('defineView', () => {
       hostConnected: () => events.push('ext+'),
       hostDisconnected: () => events.push('ext-'),
     });
-    expect(() => mountElement(el, { parent: document.body })).toThrow('not ready');
+    expect(() => surfaceReactionErrors(() => mountElement(el, { parent: document.body }))).toThrow(
+      'not ready'
+    );
     expect(events).toEqual([]); // nothing acquired, nothing released
     el.remove();
     fail = false;
@@ -212,7 +216,7 @@ describe('defineView', () => {
       el.remove();
       // The reconnect retries the swapped-in `state()` (the instance never derived it), which
       // throws again; neither attempt leaves a controller behind to be acquired.
-      expect(() => document.body.append(el)).toThrow('bad swap');
+      expect(() => surfaceReactionErrors(() => document.body.append(el))).toThrow('bad swap');
       expect(connects).toBe(0);
       // Once the edit is fixed, the next reconnect attaches exactly one controller.
       expect(applyDefineViewHotUpdate(tag, makeOpts(false)).kind).toBe('swapped');

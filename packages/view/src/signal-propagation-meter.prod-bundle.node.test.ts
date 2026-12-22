@@ -1,8 +1,13 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
-// The scheduled-render spans (`flush-trace.ts`) and the `@statebloom/observe` code behind them are
-// absent from a production bundle of the render hosts, shown with esbuild (method of
-// `strict-read-check.prod-bundle.test.ts`). A development bundle has them (positive control).
+// The signal propagation meter (`signal-propagation-meter.ts`, the data behind the devtools render
+// HUD's signal rows) is absent from a production bundle, shown rather than assumed. Same method
+// `define-view-callback-collision-check.prod-bundle.node.test.ts` uses: bundle a tiny entry with a real bundler, once as production and once as development, and compare. The
+// entry imports only `signal`; the gate in `signals.ts` is a bare `process.env.NODE_ENV` branch, so
+// the define below is the exact replacement every bundler performs. If the branch folds,
+// `"sideEffects": false` drops `signal-propagation-meter.ts` with its tag text and constructor. The
+// development build is the positive control: the same two tokens must be present there.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,6 +15,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// Kept in step with the `Symbol.toStringTag` value in `signal-propagation-meter.ts`.
+const LABEL_FRAGMENT = 'PropagationMeter';
+const REGISTRY_IDENT = 'createPropagationMeter';
 
 type EsbuildBuild = (options: Record<string, unknown>) => Promise<{
   outputFiles?: ReadonlyArray<{ text: string }>;
@@ -45,13 +54,11 @@ const tsResolvePlugin = {
   },
 };
 
-const OBSERVE_IDENTS = ['activeTrace', 'startSpan', 'FlushTracer', 'defaultNewId'];
-
-async function bundleHosts(nodeEnv: 'development' | 'production'): Promise<string> {
+async function bundleSignal(nodeEnv: 'development' | 'production'): Promise<string> {
   const build = await loadEsbuild();
   const result = await build({
     stdin: {
-      contents: `export { MountHost } from './reactive-controller.js'; export { defineView } from './define-view.js';`,
+      contents: `export { signal } from './signals.js';`,
       resolveDir: here,
       sourcefile: 'entry.ts',
       loader: 'ts',
@@ -75,18 +82,17 @@ async function bundleHosts(nodeEnv: 'development' | 'production'): Promise<strin
   return output;
 }
 
-describe('production bundle drops the scheduled-render spans', () => {
-  it('NODE_ENV=production: no observe code is reachable from the render hosts', async () => {
-    const output = await bundleHosts('production');
-    expect(output).toContain('var MountHost = class');
-    expect(output).toContain('defineView');
-    for (const ident of OBSERVE_IDENTS) expect(output).not.toContain(ident);
-    // The hosts keep only the null-checked tracer reference, which nothing ever assigns.
-    expect(output).toMatch(/var flushTracer;/);
+describe('production bundle drops the signal propagation meter', () => {
+  it('NODE_ENV=production: the tag text and the meter constructor are absent', async () => {
+    const output = await bundleSignal('production');
+    expect(output).toContain('function signal');
+    expect(output).not.toContain(LABEL_FRAGMENT);
+    expect(output).not.toContain(REGISTRY_IDENT);
   });
 
-  it('NODE_ENV=development (positive control): the tracer and observe are bundled', async () => {
-    const output = await bundleHosts('development');
-    for (const ident of ['activeTrace', 'startSpan']) expect(output).toContain(ident);
+  it('NODE_ENV=development (positive control): the same tokens are present', async () => {
+    const output = await bundleSignal('development');
+    expect(output).toContain(LABEL_FRAGMENT);
+    expect(output).toContain(REGISTRY_IDENT);
   });
 });

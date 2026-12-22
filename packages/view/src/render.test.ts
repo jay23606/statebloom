@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Coverage for the wrapping `render()` that auto-batches template-bound `@event=` handlers.
 import { describe, expect, it, vi } from 'vitest';
 import { html, nothing, type TemplateResult } from 'lit-html';

@@ -3,7 +3,6 @@
 // is the single registration guard for custom elements (the `if (!customElements.get(name))`
 // pattern); `tag()` + `configureTagPrefix()` give templates a single source of truth for the tag
 // prefix (default `sb`, overridable once at bootstrap) instead of bare string literals.
-// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TAG_PREFIX, configureTagPrefix, defineElement, tag } from './define-element.js';
 import { withNodeEnv } from './environment.test.support.js';
@@ -84,23 +83,6 @@ describe('defineElement', () => {
 
         defineElement(name, FirstCtor);
         expect(() => defineElement(name, SecondCtor)).toThrow(name);
-      });
-    });
-
-    it('warns and no-ops (does not throw) when NODE_ENV is production', () => {
-      withNodeEnv('production', () => {
-        const name = freshName();
-        class FirstCtor extends HTMLElement {}
-        class SecondCtor extends HTMLElement {}
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-        defineElement(name, FirstCtor);
-        expect(() => defineElement(name, SecondCtor)).not.toThrow();
-
-        expect(customElements.get(name)).toBe(FirstCtor); // first registration wins
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0]?.[0]).toContain(name); // the warning names the colliding tag
-        warn.mockRestore();
       });
     });
 
@@ -185,23 +167,6 @@ describe('defineElement', () => {
 
         defineElement(firstName, SharedCtor);
         expect(() => defineElement(secondName, SharedCtor)).toThrow();
-      });
-    });
-
-    it('warns and no-ops (does not throw) when NODE_ENV is production', () => {
-      withNodeEnv('production', () => {
-        const firstName = freshName();
-        const secondName = freshName();
-        class SharedCtor extends HTMLElement {}
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-        defineElement(firstName, SharedCtor);
-        expect(() => defineElement(secondName, SharedCtor)).not.toThrow();
-
-        expect(customElements.get(secondName)).toBeUndefined();
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0]?.[0]).toContain(firstName);
-        warn.mockRestore();
       });
     });
 

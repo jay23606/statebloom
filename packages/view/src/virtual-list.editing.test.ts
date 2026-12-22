@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Dedicated a11y + behaviour coverage for the owned grid's inline cell-editing primitive.
 // An editable column exposes an `edit` config; F2 swaps the focused row's editable cell for a
 // keyboard-operable <select>; Enter/blur commit (firing onEditCommit), Escape cancels, and focus
@@ -285,9 +284,7 @@ describe('VirtualList — identity-keyed inline editor under live sync', () => {
     list.beginEdit(); // edit t0's status
     const before = editorOf(0);
     if (!before) throw new Error('no editor at rank 0');
-    // The user arrows to "In progress" but has not pressed Enter. (Not "Completed": happy-dom
-    // resolves a freshly rendered <select> whose last option carries `selected` to the middle one,
-    // in plain DOM too, so that value could not be observed on the re-created editor here.)
+    // The user arrows to "In progress" but has not pressed Enter.
     before.value = 'in_progress';
 
     // A sync re-ranks t0 from rank 0 to rank 2 while the editor is open.

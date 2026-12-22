@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Lifecycle coverage for the Toggle/ToggleGroup: re-insertion keeps user state, and a re-keyed
 // grouped toggle re-syncs against the group value.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

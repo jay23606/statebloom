@@ -18,7 +18,7 @@
 // Dev-only and absent from production. `signals.ts` reaches this module only inside a bare
 // `process.env.NODE_ENV !== 'production'` branch, so a production bundle folds the call away and
 // `"sideEffects": false` drops the module. Production cost: one `!== undefined` check per signal
-// creation. `signal-stringify-check.prod-bundle.test.ts` asserts the absence against a real
+// creation. `signal-stringify-check.prod-bundle.node.test.ts` asserts the absence against a real
 // bundler. Nothing here is exported from any package entry point: no public surface.
 
 import { BARE_SIGNAL_READ } from './diagnostic-registry.js';

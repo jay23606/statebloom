@@ -2,7 +2,7 @@
 // in-memory row model (`applyTableQuery`), with the same names the root barrel exports for them.
 // Its module graph is the table, the virtual list it composes and lit-html; it reaches neither
 // `motion` nor `@floating-ui/dom`, so a no-build page loading it does not fetch either
-// (`subpath-graph.test.ts`). `table.ts` does not import `table-query.ts`, so this file joins them.
+// (`subpath-graph.node.test.ts`). `table.ts` does not import `table-query.ts`, so this file joins them.
 export {
   createTable,
   type SortDirection,

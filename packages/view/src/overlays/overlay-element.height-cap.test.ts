@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The overlay's small-viewport height cap: one `dvh` value, written through the CSSOM once per change.
 // An earlier `vh`-then-`dvh` pair wrote twice; it also never worked as a fallback, because both
 // values contain `env()` and so are valid at parse time whichever unit the engine knows.

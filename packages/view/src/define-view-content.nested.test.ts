@@ -1,7 +1,5 @@
-/** @vitest-environment jsdom */
-// A defineView element projected as content of another defineView element. jsdom, not happy-dom:
-// the outer element's connect-time capture must run before the nested one connects, as in a
-// browser, and happy-dom connects an inserted subtree's children before its root.
+// A defineView element projected as content of another defineView element: the outer element's
+// connect-time capture must run before the nested one connects.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
 import { html } from 'lit-html';

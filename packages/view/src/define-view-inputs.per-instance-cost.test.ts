@@ -1,10 +1,8 @@
-/** @vitest-environment jsdom */
 // The fixed work a `defineView` element pays per instance must not scale with the number of
 // declared inputs. The input set is fixed per definition, so its accessors live on the generated
 // class's prototype (installed once, at definition time); an instance only creates its backing
 // signals. Own accessors installed by `Object.defineProperty` in the constructor would cost 8
-// installs per row for the 8-input view below. jsdom (not happy-dom) because the pre-upgrade case
-// needs the platform's in-place upgrade, as in `define-view-inputs.upgrade.test.ts`.
+// installs per row for the 8-input view below.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, freshTag, mountElement } from '@statebloom/testing';
 import { html } from 'lit-html';
@@ -18,8 +16,8 @@ afterEach(() => {
 
 const ROW_PROPS = { a: '', b: '', c: 0, d: 0, e: false, f: false };
 const ROW_PROPERTIES = { item: null as object | null, onPick: null as (() => void) | null };
-/** The declared input names. jsdom installs its own symbol-keyed wrapper link on every element, so
- * the count is narrowed to these. */
+/** The declared input names. Only these are counted: a DOM implementation may install properties of
+ * its own on an element. */
 const ROW_INPUTS: ReadonlySet<PropertyKey> = new Set([
   ...Object.keys(ROW_PROPS),
   ...Object.keys(ROW_PROPERTIES),

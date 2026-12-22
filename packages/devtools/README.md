@@ -57,7 +57,7 @@ The input listeners and the signal subscription run only while the HUD is open. 
 come from `getPropagationStats` and `subscribePropagationStats` in `@statebloom/view`, which measure
 only in development builds; a production build reports `undefined`, the HUD says so, and the meter
 costs one `!== undefined` check per computed creation and per flush
-(`signal-propagation-meter.prod-bundle.test.ts` in `@statebloom/view` checks the absence). The
+(`signal-propagation-meter.prod-bundle.node.test.ts` in `@statebloom/view` checks the absence). The
 input measure is `observeInputLatency` from `@statebloom/view/latency-budget`, which
 any page can use without the HUD.
 
@@ -85,7 +85,7 @@ your own browser. Name the nodes you want to find.
 The data comes from `inspectNode`, `getNamedNodes` and `subscribeNodeChanges` in `@statebloom/view`,
 which exist only in development builds: a production build never creates the registry behind them, so
 the nodes cost one `!== undefined` check at creation and nothing on a read or a write
-(`signal-graph-inspect.prod-bundle.test.ts` in `@statebloom/view` checks this).
+(`signal-graph-inspect.prod-bundle.node.test.ts` in `@statebloom/view` checks this).
 
 ## Keyboard
 

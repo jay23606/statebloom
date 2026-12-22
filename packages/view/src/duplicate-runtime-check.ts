@@ -14,13 +14,13 @@
 // Dev-only, and verified absent from production. `index.ts` and `view.ts` call
 // `noteRuntimeCopy` only inside a bare `process.env.NODE_ENV !== 'production'` branch, so a
 // production bundle folds the call away and `"sideEffects": false` drops this module
-// (`duplicate-runtime-check.prod-bundle.test.ts`). Not exported from any package entry point.
+// (`duplicate-runtime-check.prod-bundle.node.test.ts`). Not exported from any package entry point.
 // Doc anchor: the public docs site's diagnostics page, "#duplicate-runtime-copies".
 
 import { DUPLICATE_RUNTIME } from './diagnostic-registry.js';
 import { emitDiagnostic } from './diagnostics.js';
 
-/** Keep in step with `package.json`'s `version` (`duplicate-runtime-check.test.ts` fails otherwise). */
+/** Keep in step with `package.json`'s `version` (`duplicate-runtime-check.node.test.ts` fails otherwise). */
 export const RUNTIME_VERSION = '0.1.0';
 
 const COPIES_KEY = Symbol.for('statebloom.runtime.copies');

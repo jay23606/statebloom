@@ -1,6 +1,5 @@
-// @vitest-environment happy-dom
 // defineView's declared custom-event and CSS-state channels.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, freshTag as statebloomFreshTag, mountElement } from '@statebloom/testing';
 import { html } from 'lit-html';
 import {
@@ -9,7 +8,6 @@ import {
   setDefineViewInstrumentationHook,
   type DefineViewInstrumentationTarget,
 } from './define-view.js';
-import { withNodeEnv } from './environment.test.support.js';
 
 const freshTag = (): `${string}-${string}` => statebloomFreshTag('sb-test-view');
 
@@ -22,8 +20,8 @@ afterEach(cleanup);
 // channel of `CustomStates`). Both are opt-in and additive; the last suite below is the AC1
 // additivity proof (a definition declaring neither channel behaves as one written without them).
 //
-// happy-dom (this file's environment) implements no `attachInternals()`, so the CSS-state suites
-// install a stub on `HTMLElement.prototype` and assert against the `CSSStateSet` it returns. That
+// The CSS-state suites
+// install an `attachInternals()` stub on `HTMLElement.prototype` and assert against the `CSSStateSet` it returns. That
 // makes "the name reached the real internals channel" (not merely `CustomStates`' own `#present`
 // record) assertable here, and lets a test prove `attachInternals()` is not called at all for a
 // definition that declares no CSS states.
@@ -177,33 +175,6 @@ describe('defineView — declared events', () => {
     expect(() => (el as unknown as { emit: (type: string) => boolean }).emit('undeclared')).toThrow(
       /emit\("undeclared"\)/
     );
-  });
-
-  it('warns and does not dispatch, instead of throwing, when emitting an undeclared event in production', () => {
-    const tag = freshTag();
-    defineView({
-      tag,
-      events: { declared: eventType() },
-      state: () => ({}),
-      template: () => html`<i></i>`,
-    });
-    const container = mountedContainer();
-    const el = document.createElement(tag);
-    container.append(el);
-    const seen: Event[] = [];
-    container.addEventListener('undeclared', (event) => seen.push(event));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      withNodeEnv('production', () => {
-        expect(() =>
-          (el as unknown as { emit: (type: string) => boolean }).emit('undeclared')
-        ).not.toThrow();
-      });
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(seen).toHaveLength(0);
-    } finally {
-      warn.mockRestore();
-    }
   });
 
   it('throws at definition time for an empty event name', () => {

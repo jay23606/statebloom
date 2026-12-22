@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the field-array primitive, in field.a11y.test.ts's render-into-container style.
 // Covers: fieldset+legend group semantics, N item rows via `renderItem`, a Remove button per row
 // carrying an accessible label, one Add button, and that activating Add/Remove invokes the caller's

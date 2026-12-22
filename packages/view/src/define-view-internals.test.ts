@@ -1,24 +1,14 @@
-/** @vitest-environment jsdom */
 // The one-handle invariant for a `defineView` element's `ElementInternals`.
 //
-// Why this file is separate from `define-view.test.ts`: that suite runs under happy-dom, which
-// implements no `attachInternals()`. Under happy-dom every attach path resolves to `null`, so an
-// element that attaches a second handle looks identical to one that shares the first; the bug this
-// file catches is invisible there, and a happy-dom test asserting it would pass vacuously. jsdom 29
-// implements `attachInternals()`, including the spec's "at most once per element" rule, so the
-// invariant is observable here.
-//
-// What jsdom cannot prove: `ElementInternals.states` is absent in jsdom 29, so nothing here asserts
-// that `:state()` matches. No automated check in this repository asserts that half in a real
-// engine; the writer's own record is
-// covered by `custom-states.test.ts`. This file asserts only the handle's identity and arity.
+// `:state()` matching is covered by `custom-states.test.ts`. This file asserts only the handle's
+// identity and arity.
 //
 // The contract: `host.cssStates` and `host.ariaDefaults` both need the element's
 // `ElementInternals`. `attachInternals()` may be called at most once per element and throws on the
 // second call, so exactly one of them owns the handle and the other borrows it (the same ownership
 // split `CompoundHostElement` uses for this pair). A CSS-state writer that called
-// `this.attachInternals()` itself would pass every happy-dom test and then throw
-// `NotSupportedError` in every real browser as soon as both are used on one element.
+// `this.attachInternals()` itself would throw
+// `NotSupportedError` as soon as both are used on one element.
 import { afterEach, describe, expect, it } from 'vitest';
 import { html } from 'lit-html';
 import { defineView } from './define-view.js';
@@ -32,7 +22,7 @@ afterEach(() => {
 });
 
 /**
- * Wraps jsdom's real `attachInternals` so a test can count calls and capture the handles handed out,
+ * Wraps the platform's `attachInternals` so a test can count calls and capture the handles handed out,
  * while keeping the platform's own "at most once" enforcement intact. It delegates rather than
  * stubbing, because a stub that hands back a fresh object every time would remove the rule under
  * test.
@@ -62,9 +52,9 @@ function withAttachInternalsSpy(
 
 describe('defineView ElementInternals ownership', () => {
   // The control. Everything below asserts "attached exactly once"; that assertion is only meaningful
-  // if a second attach fails in this environment. Assert that directly, so a jsdom that stopped
+  // if a second attach fails in this environment. Assert that directly, so an environment that stopped
   // enforcing the rule turns this file red instead of leaving it passing for nothing.
-  it('jsdom really does reject a second attachInternals() on the same element', () => {
+  it('the platform does reject a second attachInternals() on the same element', () => {
     const tag = freshTag();
     defineView({ tag, state: () => ({}), template: () => html`<i></i>` });
     const el = document.createElement(tag);

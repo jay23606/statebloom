@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // `OverlayElement`'s focus trap moves focus itself on every Tab and Shift+Tab, so containment does not
 // depend on which controls the browser's own Tab would visit (#232: with macOS keyboard navigation
 // off, Safari's Tab skips buttons, and a trap that waited for Tab to land on the last stop let one

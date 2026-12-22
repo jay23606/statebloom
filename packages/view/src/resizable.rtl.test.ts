@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The RTL half of the splitter's interaction model, kept in its own file like
 // `overlays/menubar-element.rtl.test.ts` and `ui/tabs.rtl.test.ts` are kept apart from their a11y
 // suites (design_system_authoring.md §5j): the orientation-contract assertions stay in

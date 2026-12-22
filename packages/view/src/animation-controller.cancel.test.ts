@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // With the real engine, Motion's `stop()` cancels the WAAPI animation, which fires no `finish`
 // event, so the controller itself settles `handle.finished` on cancel()/stop().
 import { afterEach, describe, expect, it } from 'vitest';

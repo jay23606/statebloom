@@ -19,7 +19,7 @@
 // Dev-only and absent from production. `signals.ts` and `define-view-element.ts` reach this
 // module only inside bare `process.env.NODE_ENV !== 'production'` branches, so a production bundle
 // folds them away and `"sideEffects": false` drops the module; the production read path has no
-// extra branch (`strict-read-check.prod-bundle.test.ts`). Nothing here is exported from any package
+// extra branch (`strict-read-check.prod-bundle.node.test.ts`). Nothing here is exported from any package
 // entry point: no public surface.
 import { UNTRACKED_STATE_READ } from './diagnostic-registry.js';
 import { emitDiagnostic } from './diagnostics.js';

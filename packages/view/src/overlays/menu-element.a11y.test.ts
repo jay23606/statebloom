@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for MenuElement, with plain DOM assertions: menu-button ARIA, the roving-tabindex
 // keyboard model (open/highlight/activate/dismiss), outside-click and activate close.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

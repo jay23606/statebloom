@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // One parent commit that changes k props of a `defineView` child must render that child once, with
 // the consistent prop set. lit commits one property part at a time and each `el.prop = x` is a
 // signal write; outside a signals flush each write would flush on its own, rendering the child k

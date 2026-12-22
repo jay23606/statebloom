@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y + behavior coverage for the compound RadioGroup. The asserted behaviors are the
 // parts+context contract (Root provides context -> the radio part consumes + owns its own DOM), the
 // APG radiogroup keyboard model (roving tabindex, arrow keys move focus and select, Space selects

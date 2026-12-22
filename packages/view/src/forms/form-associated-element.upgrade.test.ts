@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A host that assigns `.configuration`/`.readOnly` before the form element's class is registered (a
 // lazy chunk, a late `defineElement` call) creates an own data property on the not-yet-upgraded
 // element. jsdom implements the real upgrade algorithm (the same object is upgraded in place), so it

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Row DOM ids must be unique per list instance, not merely per position within one list.
 //
 // If ids were derived from the row's rank alone, two lists on one page would both emit the same

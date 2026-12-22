@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Timer holds on a toast that need no layout: a hidden document stops the timers and they go on with
 // the time they had left, and a touch or pen press holds a toast until a grace period after the lift.
 // (Hover and keyboard-focus holds are in `toaster-element.a11y.test.ts`.)

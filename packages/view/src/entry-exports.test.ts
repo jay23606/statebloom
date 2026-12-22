@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Public names an adopter needs from this package's entry points. The type assertions are
 // enforced by `tsc` (this package's tsconfig covers `src/**/*`, test files included); the runtime
 // assertions keep the file a test vitest executes.

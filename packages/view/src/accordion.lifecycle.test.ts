@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Lifecycle coverage for the Accordion: re-insertion keeps user state, and a re-keyed item re-syncs
 // trigger, panel and item.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

@@ -122,7 +122,7 @@ the same synchronous patch as the listener, and a listener for a name the elemen
 `events` (the paired channel working as designed). One blind spot: a listener registered before the
 tag is defined lands on the pre-upgrade `HTMLElement` and is not seen. The diagnostic adds no export
 and folds out of production builds; `@statebloom/view`'s
-`define-view-callback-collision-check.prod-bundle.test.ts` asserts its text is absent from an
+`define-view-callback-collision-check.prod-bundle.node.test.ts` asserts its text is absent from an
 esbuild production bundle.
 
 ### A callback nested inside a rich object prop survives every host

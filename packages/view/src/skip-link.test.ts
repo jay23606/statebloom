@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Coverage for the skip-to-content link (WCAG 2.4.1 Bypass Blocks).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { skipLink } from './skip-link.js';

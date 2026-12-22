@@ -12,7 +12,7 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 // SB201 exchange and the size budget are read at build time from the files below, through
 // site/scripts/lib/intro.mjs, and scripts/gen-statebloom-intro.mjs stamps the same text into the
 // README (`pnpm check:generated` fails when it drifts). The SB201 output is captured by
-// packages/view/src/sb201-exchange.test.ts, which fails when the emitted text changes. The host
+// packages/view/src/sb201-exchange.node.test.ts, which fails when the emitted text changes. The host
 // list comes from examples/framework-interop-conformance.
 // @ts-expect-error — Vite's `?raw` suffix import has no ambient type declaration in this standalone
 // project (see astro/client env types); the string it returns is exactly the file's text content.
@@ -34,7 +34,7 @@ const sample = counterSample(counterSource);
 const exchange = sb201Exchange(sample, sb201Thrown, sb201Help);
 const budget = viewEntryBudget(sizeBudget);
 const COUNTER_TEST = publicSourceUrl('examples/devtools-demo/src/hello-counter.test.ts');
-const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.test.ts');
+const EXCHANGE_TEST = publicSourceUrl('packages/view/src/sb201-exchange.node.test.ts');
 const INTEROP = publicSourceUrl('examples/framework-interop-conformance', { tree: true });
 const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.html');
 ---
@@ -65,7 +65,7 @@ const NO_BUILD = publicSourceUrl('packages/create-statebloom/template/no-build.h
     StateBloom is built for code that coding agents write and people review. A mistake it can detect
     raises a coded diagnostic that names the fix, so an agent can repair the code without asking a
     person. This exchange is captured from a real run by
-    <a href={EXCHANGE_TEST}><code>sb201-exchange.test.ts</code></a>. The counter's template line with
+    <a href={EXCHANGE_TEST}><code>sb201-exchange.node.test.ts</code></a>. The counter's template line with
     the signal read but not called:
   </p>
   <CodeBlock lang="html" code={exchange.wrong} />

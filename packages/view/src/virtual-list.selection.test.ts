@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // Dedicated a11y + behaviour coverage for the owned grid's multi-selection primitive.
 // Single-row roving focus lives alongside an explicit selection set: `aria-activedescendant`
 // tracks focus, `aria-selected` tracks the selection set, and the set survives windowing because

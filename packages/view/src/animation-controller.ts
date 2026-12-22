@@ -28,7 +28,7 @@ import type { ReactiveController, ReactiveControllerHost } from './reactive-cont
 // The type surface: StateBloom's own subset of Motion's option, keyframe and playback types, not a
 // re-export of Motion's. A re-export makes every importer of the root barrel type-check Motion's
 // `.d.ts` files, which reference `HTMLWebViewElement` (absent from TypeScript's `DOM` lib), so the
-// import failed under `skipLibCheck: false` (`lib-check.test.ts`). Each type below is assignable to
+// import failed under `skipLibCheck: false` (`lib-check.node.test.ts`). Each type below is assignable to
 // Motion's type of the same name; `defaultAnimationEngine` passing them straight to Motion's
 // functions is what checks that.
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Node only: builds a production bundle and reads it.
 //
 // The `defineView` dev-only seams, the HMR machinery and the instrumentation target with the
 // inspection helpers behind it, are absent from an application's production bundle, shown with both
@@ -152,7 +153,7 @@ async function bundleWithEsbuild(
   return output;
 }
 
-// `vite build --mode <nodeEnv>` with `NODE_ENV` set to match, as `environment.prod-bundle.test.ts`
+// `vite build --mode <nodeEnv>` with `NODE_ENV` set to match, as `environment.prod-bundle.node.test.ts`
 // builds; Vite replaces `process.env.NODE_ENV` from it. Keeping identifiers turns off only the
 // minifier's renaming; dead-code removal and whitespace removal still run.
 async function bundleWithVite(

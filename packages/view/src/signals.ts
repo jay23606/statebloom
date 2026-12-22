@@ -287,7 +287,7 @@ function refreshNothing(): void {}
 // (`${count}` in a template, `String(count)`) is a named error instead of function source text (see
 // `signal-stringify-check.ts`). The branch is a bare `process.env.NODE_ENV` read: only the bare
 // expression is what bundlers statically replace, so only it lets a production build fold the
-// branch and drop the module (`signal-stringify-check.prod-bundle.test.ts` verifies this). It is
+// branch and drop the module (`signal-stringify-check.prod-bundle.node.test.ts` verifies this). It is
 // `try`-wrapped rather than `typeof process`-guarded because Vite's dev server replaces the
 // expression without defining a `process` global, so a `typeof` guard would switch the diagnostic
 // off in exactly the browser dev loop it exists for. The one environment that reaches the `catch` is

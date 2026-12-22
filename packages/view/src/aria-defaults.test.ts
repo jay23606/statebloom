@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Unit coverage for the dual-channel default-ARIA writer. The three behaviours under test are the
 // three the mechanism exists to provide:
 //   1. the default reaches `ElementInternals` (the spec-correct fallback layer for real AT),
