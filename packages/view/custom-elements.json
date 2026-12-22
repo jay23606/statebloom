@@ -138,7 +138,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "The stable id the `trigger` part sets as its own DOM `id` — the `panel`'s `aria-labelledby` target.",
+              "description": "The `trigger` part's DOM `id`, the `panel`'s `aria-labelledby` target: the author's, else a generated one.",
               "readonly": true
             },
             {
@@ -147,7 +147,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "The stable id the `panel` part sets as its own DOM `id` — the `trigger`'s `aria-controls` target.",
+              "description": "The `panel` part's DOM `id`, the `trigger`'s `aria-controls` target: the author's, else a generated one.",
               "readonly": true
             }
           ],

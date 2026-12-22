@@ -14,11 +14,12 @@ It has four parts where RadioGroup and ToggleGroup have a Root and one part. `sb
 groups a trigger and panel pair and carries `value`; the trigger and panel have no `value` of their
 own. The id pairing (`triggerId`/`panelId`) belongs to the item rather than to the Root's context.
 Select's Root generates `optionId`/`triggerId`/`contentId` because Select has no per-option grouping
-element; an accordion does. The trigger sets its `id` to `item.triggerId` and `aria-controls` to
-`item.panelId`, and the panel does the mirror image. `AccordionItemElement` does not use the
-`AccordionPartElement` base: its id generation must run even with no Root ancestor, and the base only
-runs its `onContext`/`sync` hooks when a Root answers. The parts find their item by the
-`data-accordion-item` marker rather than a tag name, so the lookup works under any tag prefix.
+element; an accordion does. The trigger reports its `id` to the item, taking the item's generated one
+when the author set none, and sets `aria-controls` to `item.panelId`; the panel does the mirror image.
+`AccordionItemElement` does not use the `AccordionPartElement` base: its id generation must run even
+with no Root ancestor, and the base only runs its `onContext`/`sync` hooks when a Root answers. The
+parts find their item by the `data-accordion-item` marker rather than a tag name, so the lookup works
+under any tag prefix.
 A part that joined before its item's tag was defined re-resolves it when the item connects, so the
 order in which the four tags are defined does not matter.
 
