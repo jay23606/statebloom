@@ -14,4 +14,5 @@ either in `restoresMember`.
 
 `DeclarativeFormElement` restores each declared field whose saved value suits the field's kind, also
 when `initialValues` leaves the field out, and ignores members that are neither a field nor in the
-draft ([#286](https://github.com/statebloom/statebloom/issues/286)).
+draft. Migration: list a conditional field, one that `onDraftChange` adds to `fields` later, in
+`initialValues`, or its saved value is dropped on restore ([#286](https://github.com/statebloom/statebloom/issues/286)).

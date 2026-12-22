@@ -1193,7 +1193,8 @@ both values have the same JSON type; any other member is ignored. Override the h
 optional member that starts absent, to accept `null` for a member that starts with a value, or to
 validate what is inside an array or object. `__proto__` is never restored. A `DeclarativeFormElement`
 accepts every declared field except a secret one, listed in `initialValues` or not, when the value
-suits the field's kind.
+suits the field's kind. A conditional field, one your `onDraftChange` adds to `fields` later, is not
+declared yet when the state is restored: list it in `initialValues`, or its saved value is dropped.
 
 ## `checkboxGroup`: form participation
 
