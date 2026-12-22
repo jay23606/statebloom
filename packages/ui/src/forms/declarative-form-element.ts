@@ -384,12 +384,22 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     super.resetDraft();
   }
 
-  /** The number inputs holding text that is not a number yet (`1e`, `-`). Their `value` is `''`, and
+  /** The declared number fields' inputs holding text that is not a number yet (`1e`, `-`). Their `value` is `''`, and
    * so is the draft's, so neither shows that text is there. */
   #partialNumbers(): HTMLInputElement[] {
-    return [...this.querySelectorAll<HTMLInputElement>('input[type="number"][name]')].filter(
-      (input) => input.validity.badInput
-    );
+    // Nothing is rendered, and no configuration readable, before the first configuration.
+    if (this.#initialValues === undefined) {
+      return [];
+    }
+    return this.currentConfiguration.fields.flatMap((field) => {
+      if (field.kind !== 'number') {
+        return [];
+      }
+      const input = this.querySelector<HTMLInputElement>(
+        `[id="${this.fieldControlId(field.name)}"]`
+      );
+      return input?.validity.badInput === true ? [input] : [];
+    });
   }
 
   /** Empty the partial number inputs before the draft is replaced: a render would leave one alone

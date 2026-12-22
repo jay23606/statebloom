@@ -2,6 +2,7 @@
 // that is not a number yet (`1e`, `-`), so the draft and the visible text disagree while typing.
 import '../test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { html } from '@statebloom/view/view';
 import { userEvent } from 'vitest/browser';
 import {
   defineDeclarativeForm,
@@ -74,5 +75,24 @@ describe('DeclarativeFormElement number field', () => {
     await userEvent.keyboard('3{Enter}');
     expect(onCommit).toHaveBeenCalledWith({ count: input.value });
     expect(input.valueAsNumber).toBe(1000);
+  });
+
+  it('leaves a number input inside `content` to the consumer', async () => {
+    const { configuration, element, onCommit } = mount('7');
+    element.configuration = {
+      ...configuration,
+      content: html`<input name="extra" type="number" />`,
+    };
+    const extra = element.querySelector<HTMLInputElement>('[name="extra"]')!;
+    await typePartial(extra);
+    element.resetDraft();
+    expect(extra.validity.badInput).toBe(true);
+    await userEvent.click(element.querySelector('button[type="submit"]')!);
+    expect(onCommit).toHaveBeenCalledWith({ count: '7' });
+  });
+
+  it('a reset before the first configuration does nothing', () => {
+    const element = document.createElement('sb-declarative-form') as DeclarativeFormElement;
+    expect(() => element.resetDraft()).not.toThrow();
   });
 });
