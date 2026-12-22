@@ -29,7 +29,10 @@ const isOpen = (trigger: HTMLElement): boolean => trigger.getAttribute('aria-exp
 const waitOpen = (trigger: HTMLElement, open: boolean): Promise<void> =>
   vi.waitFor(() => expect(isOpen(trigger)).toBe(open));
 
+// The pointer stays where the last test left it, and a list that opens under it highlights the option
+// there; over the trigger, which the list never covers, it cannot take the highlight from the keys.
 async function openWithKeyboard(trigger: HTMLElement): Promise<void> {
+  await userEvent.hover(trigger);
   trigger.focus();
   await userEvent.keyboard('{Enter}');
   await waitOpen(trigger, true);
