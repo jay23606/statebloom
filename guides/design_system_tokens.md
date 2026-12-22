@@ -32,8 +32,8 @@ emission rules below are what that script does.
 **Naming.** A token's CSS name is its path segments joined by `-`: `accent.soft-border` →
 `--accent-soft-border`. Two documented modifiers, both recorded as `$extensions` in the artifact: a
 group with `prefix: false` contributes no segment (used by `structural`, whose members are
-`--app-bg`, `--surface`, … with no shared prefix), and a token named `DEFAULT` elides its own
-segment (`destructive.DEFAULT` → `--color-destructive`). Two tokens that would get the same name
+`--app-bg`, `--surface`, … with no shared prefix), and a group's `$root` token (DTCG's name
+for it) adds no segment (`destructive.$root` → `--color-destructive`). Two tokens that would get the same name
 fail the generator.
 
 **Emission.** `tokens.css` has these blocks: the light block (every token with `rootVar !== false`
