@@ -695,10 +695,13 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   the eviction again until it succeeds. Repeating one that succeeded deletes nothing more.
 - Revoking one project (`evict-project`): `evictProject` (`@statebloom/local-first/internal`)
   deletes, in one transaction, the project's rows and the intents for its entities, unsent writes
-  included: the entities of its rows, and its creates that have not synced yet, found by the
-  project column or pivot key in their `change`. It returns those entities, and the store core
-  passes them to the coordinator's `evictEntities`, so none of their writes is sent, overlays or is
-  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). In the same transaction it
+  included: the entities of its rows (the project itself, a `kind: 'self'` entry such as
+  `projects`, and the likes of its `tasks` and their `comments`), and its creates that have not
+  synced yet, found by the project column or pivot key in their `change`. Once an entity has a
+  synced row, the row decides: a task that moved to another project keeps its writes, even with its
+  create still in the log. It returns those entities, and the store core passes them to the
+  coordinator's `evictEntities`, so none of their writes is sent, overlays or is listed as a reject
+  (`evict.test.ts`, "evictProject and the intent log"). In the same transaction it
   deletes the quarantined rows that name the project or one of its entities, and those it cannot
   attribute to any project, because they may hold the project's content. A quarantined row stays
   only when it is attributable to another project: by its entity, by a project column or by a pivot

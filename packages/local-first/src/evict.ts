@@ -3,6 +3,7 @@
 import { asEntityId, type EntityId, type ProjectId, type WorkspaceId } from '@statebloom/core';
 import type { PgliteEngine, PgliteTransaction } from './engine.js';
 import { purgeProjectQuarantine } from './evict-quarantine.js';
+import { idKey, UUID_KEY } from './id-key.js';
 
 /**
  * The eviction allowlist: each workspace-scoped table mapped to the column holding its workspace
@@ -151,19 +152,6 @@ export function projectEvictionOrder(
   return ordered;
 }
 
-const UUID_KEY = /^[0-9a-f]{32}$/;
-
-/**
- * An id as eviction compares it: a UUID in any spelling Postgres reads (upper case, without
- * hyphens, in braces) as its 32 lower-case hex digits, any other id unchanged. A uuid column prints
- * the canonical form, while a `change` payload, a text column and the caller keep the one they were
- * given.
- */
-function idKey(id: string): string {
-  const hex = id.toLowerCase().replaceAll(/[{}-]/g, '');
-  return UUID_KEY.test(hex) ? hex : id;
-}
-
 /** The {@link idKey} of a UUID, for a SQL text expression. Conflates other ids. */
 function sqlUuidKey(text: string): string {
   return `translate(lower(${text}), '{}-', '')`;
@@ -249,6 +237,23 @@ function entityKey(resolution: ProjectScopedResolution): string | undefined {
   return resolution.kind === 'pivot-endpoints' ? undefined : (resolution.idColumn ?? undefined);
 }
 
+/** Drop from `keys`, a set of {@link idKey}s, those of the rows `table` holds. */
+async function dropSynced(
+  tx: PgliteTransaction,
+  keys: Set<string>,
+  table: string,
+  idColumn: string
+): Promise<void> {
+  if (keys.size === 0) return;
+  const id = `"${idColumn}"::text`;
+  const params = new Params();
+  const synced = await tx.query<{ id: string }>(
+    `SELECT ${id} AS id FROM "${table}" WHERE ${params.isAnyOf(id, [...keys])}`,
+    params.values
+  );
+  for (const row of synced.rows) keys.delete(idKey(row.id));
+}
+
 /**
  * The project's pivots that have no row, by the creates that name the project: those in the log, and
  * `quarantined`, the {@link idKey}s of the entities only a quarantined create ties to it. One with a
@@ -271,15 +276,7 @@ async function unsyncedPivots(
       ofCreates.values
     );
     const keys = new Set([...quarantined, ...creates.rows.map((row) => idKey(row.id))]);
-    if (keys.size > 0) {
-      const id = `"${pivot.idColumn}"::text`;
-      const ofRows = new Params();
-      const synced = await tx.query<{ id: string }>(
-        `SELECT ${id} AS id FROM "${pivot.table}" WHERE ${ofRows.isAnyOf(id, [...keys])}`,
-        ofRows.values
-      );
-      for (const row of synced.rows) keys.delete(idKey(row.id));
-    }
+    await dropSynced(tx, keys, pivot.table, pivot.idColumn);
     pivots.set(pivot, [...keys]);
   }
   return pivots;
@@ -287,9 +284,10 @@ async function unsyncedPivots(
 
 /**
  * The entities of the project the intent log may hold writes for: the keys of its rows in every
- * entity table, and the entities of its creates not synced yet. Read before any row is deleted,
- * since a `via-pivot` table and an unsynced create of a dependent row both resolve through the
- * pivot's rows.
+ * entity table, and the entities of its creates not synced yet. A create still in the log whose
+ * entity has a row is not one of those: the row decides, since it may have moved to another project
+ * since its create. Read before any row is deleted, since a `via-pivot` table and an unsynced create
+ * of a dependent row both resolve through the pivot's rows.
  */
 async function projectEntities(
   tx: PgliteTransaction,
@@ -297,19 +295,33 @@ async function projectEntities(
   scopedTables: EvictProjectScopedTables
 ): Promise<ReadonlyArray<EntityId>> {
   const ids = new Set<string>();
+  const created = new Set<string>();
   for (const [table, resolution] of Object.entries(scopedTables)) {
     const key = entityKey(resolution);
     if (key === undefined) continue;
-    const params = new Params();
-    const found = await tx.query<{ id: string }>(
+    const ofRows = new Params();
+    const rows = await tx.query<{ id: string }>(
       `SELECT "${key}"::text AS id FROM "${table}" ` +
-        `WHERE ${inProject(resolution, 'rows', evicted, params)} ` +
-        `UNION SELECT entity_id::text FROM intents ` +
-        `WHERE expected_revision = 0 AND ${inProject(resolution, 'creates', evicted, params)}`,
-      params.values
+        `WHERE ${inProject(resolution, 'rows', evicted, ofRows)}`,
+      ofRows.values
     );
-    for (const row of found.rows) ids.add(row.id);
+    for (const row of rows.rows) ids.add(row.id);
+    const ofCreates = new Params();
+    const creates = await tx.query<{ id: string }>(
+      `SELECT entity_id::text AS id FROM intents ` +
+        `WHERE expected_revision = 0 AND (${inProject(resolution, 'creates', evicted, ofCreates)})`,
+      ofCreates.values
+    );
+    for (const row of creates.rows) created.add(row.id);
   }
+  // Against every entity table: a create does not say which table it is for, and one can match the
+  // entry of a table other than its own, which has no row for it.
+  const unsynced = new Set([...created].map(idKey));
+  for (const [table, resolution] of Object.entries(scopedTables)) {
+    const key = entityKey(resolution);
+    if (key !== undefined) await dropSynced(tx, unsynced, table, key);
+  }
+  for (const id of created) if (unsynced.has(idKey(id))) ids.add(id);
   return [...ids].map((id) => asEntityId(id));
 }
 
@@ -319,8 +331,11 @@ async function projectEntities(
  *
  * The narrow sibling of `evictWorkspace`: the primitive a host calls when the application's server
  * withdraws the user's access to one project. In one transaction it reads the project's entities
- * (see {@link ProjectScopedResolution}), deletes their rows in the store's `intents` table, queued
- * and unsent writes included, then deletes the project's rows table by table. It also deletes the
+ * (see {@link ProjectScopedResolution}): with a map of `projects`, `tasks` and `comments`, the
+ * project itself, its tasks and the comments on them. It deletes their rows in the store's `intents`
+ * table, queued and unsent writes included, then the project's rows table by table. An entity with a
+ * synced row belongs to the project that row names, whatever its create in the log says, so a task
+ * that moved to another project keeps its row and its writes. It also deletes the
  * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
  * those that cannot be attributed to any project, since they may hold the project's content; a row
  * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the
