@@ -488,3 +488,83 @@ describe('date-picker without textEntry — the trigger-only shape', () => {
     expect(el.querySelector('[data-dp-input]')).toBeNull();
   });
 });
+
+// ── An Enter that confirms an IME candidate belongs to the IME ───────────────────────────────────
+describe('date-picker typed entry: Enter during an IME composition', () => {
+  const composingEnters: ReadonlyArray<[string, KeyboardEventInit]> = [
+    ['isComposing', { isComposing: true }],
+    // WebKit sends the confirming Enter after `compositionend`, marked only by the key code.
+    ['keyCode 229', { keyCode: 229 }],
+  ];
+  const enter = (input: HTMLInputElement, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+      ...init,
+    });
+    input.dispatchEvent(event);
+    return event;
+  };
+  const type = (input: HTMLInputElement, text: string): void => {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  /** Mounts the picker in a form and records its submits. */
+  function mountInForm(config: SingleDatePickerConfiguration | RangeDatePickerConfiguration) {
+    const form = document.createElement('form');
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', onSubmit);
+    const el = document.createElement('sb-date-picker') as DatePickerElement;
+    form.append(el);
+    document.body.append(form);
+    el.configuration = config;
+    return { el, onSubmit };
+  }
+
+  it.each(composingEnters)('single mode ignores it (%s); a plain Enter commits', (_name, init) => {
+    const onChange = vi.fn();
+    const { el, onSubmit } = mountInForm({
+      label: 'Due',
+      locale: 'en-US',
+      onChange,
+      textEntry: true,
+    });
+    const input = el.querySelector<HTMLInputElement>('[data-dp-input]')!;
+    type(input, '２０２６-０６');
+    expect(enter(input, init).defaultPrevented).toBe(false);
+    expect(errorNode(el)).toBeNull();
+    type(input, '２０２６-０６-２０');
+    enter(input, init);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    enter(input);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-06-20');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(composingEnters)('range mode ignores it (%s); a plain Enter commits', (_name, init) => {
+    const onChange = vi.fn();
+    const { el, onSubmit } = mountInForm({
+      label: 'Window',
+      locale: 'en-US',
+      mode: 'range',
+      onChange,
+      textEntry: true,
+    });
+    const start = el.querySelector<HTMLInputElement>('[data-dp-input-start]')!;
+    const end = el.querySelector<HTMLInputElement>('[data-dp-input-end]')!;
+    type(start, '２０２６-０６-０１');
+    enter(start, init);
+    expect(errorNode(el)).toBeNull();
+    type(end, '２０２６-０６-２０');
+    enter(end, init);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    enter(end);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ end: '2026-06-20', start: '2026-06-01' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});

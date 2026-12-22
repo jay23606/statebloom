@@ -1133,6 +1133,9 @@ export class DatePickerElement extends HTMLElementBase {
   };
 
   readonly #onEntryKeydown = (event: KeyboardEvent): void => {
+    // Enter confirming an IME candidate is not a commit: the text is still being composed. WebKit sends
+    // it after `compositionend`, so `isComposing` is already false and only the key code tells.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet.
@@ -1374,6 +1377,8 @@ export class DatePickerElement extends HTMLElementBase {
   };
 
   readonly #onRangeEntryKeydown = (event: KeyboardEvent): void => {
+    // As in `#onEntryKeydown`: an Enter that confirms an IME candidate is not a commit.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet. Enter is the explicit commit.
