@@ -126,12 +126,13 @@ describe('select styling: roles, ARIA and custom states match the plain primitiv
     expect(highlighted[0]!.className).toContain('data-[highlighted]:bg-accent-soft');
   });
 
-  it('a disabled item carries :state(disabled) and is never highlighted', () => {
+  it('a highlighted disabled item carries both :state(disabled) and data-highlighted', () => {
     const { items, trigger } = mount();
     expect(items[2]!.hasCustomState('disabled')).toBe(true);
     trigger.focus();
+    key(trigger, 'ArrowDown');
     key(trigger, 'End');
-    expect(items[2]!.hasAttribute('data-highlighted')).toBe(false);
+    expect(items[2]!.hasAttribute('data-highlighted')).toBe(true);
   });
 
   it('a disabled Root reaches the trigger only through its disabled attribute, the in-[[disabled]] hook', () => {

@@ -961,8 +961,8 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 | Combobox | Alt + Arrow Down | Open a closed list.                                                                                          |
 | Combobox | Home, End        | Left to the text field: they move the caret, because the list is open whenever the user is typing.           |
 | Select   | Arrow Up/Down    | Open the list, then move the highlight.                                                                      |
-| Select   | Page Up/Down     | Move the highlight ten items, stopping at the first or last enabled item.                                    |
-| Select   | Home, End        | Highlight the first or last enabled item.                                                                    |
+| Select   | Page Up/Down     | Move the highlight ten items, stopping at the first or last item.                                            |
+| Select   | Home, End        | Highlight the first or last item.                                                                            |
 | Select   | Enter, Space     | Open the list, then select the highlighted option. Space is a search character while type-ahead is active.   |
 | Select   | Tab              | Select the highlighted option, close the list and let focus move on, as a native `<select>` does on Windows. |
 | Select   | Alt + Arrow Up   | Select the highlighted option and close the list; focus stays on the trigger. Opens a closed list.           |
@@ -973,6 +973,10 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 
 A `multiple` select keeps the list open on Enter and Space, and Tab and Alt + Arrow Up only close it:
 leaving the control never adds or removes a value.
+
+A disabled option can be highlighted by these keys, and by type-ahead while the list is open, but
+cannot be selected: Enter and Space leave the list open, and Tab and Alt + Arrow Up close it.
+Type-ahead on a closed single select, which selects, matches enabled options only.
 
 Alt, Ctrl and Cmd chords not listed here (Alt or Cmd + Arrow Left goes back in the browser's history)
 are left to the browser and the system. The same holds for the arrow-key widgets: the accordion,

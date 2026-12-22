@@ -671,10 +671,18 @@ Two consequences worth knowing before you style or test one:
   This repository has no such check: `pnpm check:gallery` runs axe, which skips these nodes, and
   no other browser check measures disabled text.
 
-Whether a disabled part stays tab-reachable is a **separate** decision from exposing `aria-disabled`.
-The rule for the whole family: disabled parts are **not** tab-reachable and are **skipped** (never
-landed on) by arrow/Home/End navigation, rather than made reachable-but-inert or made a
-traversal-halting dead end. `sb-tabs` (`packages/ui/src/tabs.ts`) is the reference: arrow, Home, and
+Whether a disabled part stays keyboard-reachable is a **separate** decision from exposing
+`aria-disabled`. There are two rules, one for each kind of widget:
+
+- **Popup lists** (select, combobox, command, menu, context menu, menubar): a disabled item **can be
+  highlighted by keyboard and cannot be activated** (APG, _Focusability of disabled controls_). Arrow,
+  Home and End keys and type-ahead in an open list land on it; type-ahead that would select, on a
+  closed single select, matches enabled items only. A key that leaves the list (Tab) still closes it.
+- **Tabs, radios, toggles and accordion**: disabled parts are **not** tab-reachable and are
+  **skipped** (never landed on) by arrow/Home/End navigation, rather than made reachable-but-inert or
+  made a traversal-halting dead end.
+
+`sb-tabs` (`packages/ui/src/tabs.ts`) is the reference for the second rule: arrow, Home, and
 End all compute the next/first/last _enabled_ tab, bounded by the tab count so an all-disabled list
 returns no target instead of looping. `RadioElement`/`ToggleElement`/`AccordionTriggerElement` drop a
 disabled part to `tabindex="-1"` and out of arrow navigation, and additionally emit `aria-disabled`

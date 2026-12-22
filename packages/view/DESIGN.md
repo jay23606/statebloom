@@ -889,6 +889,8 @@ The root owns all state: the selected value or values, open, the highlighted val
 
 DOM focus stays on the trigger the whole time, like `ComboboxElement` and the APG Select-Only Combobox pattern, because focus never enters the popover; that is why the active option is tracked with `aria-activedescendant` rather than roving tabindex. `AnchorController` is the single floating-ui site, and the root starts and stops it as the listbox opens and closes.
 
+A disabled option can be highlighted by the keyboard but not selected, the rule every popup list here follows (APG, "Focusability of disabled controls"; design_system_authoring.md §"reach"), so a user can discover the option and hear that it is unavailable. Opening therefore highlights the first selected option even when it is disabled. Type-ahead on a closed single select selects its match, so there alone it passes over disabled options. Tab and Alt+ArrowUp close the list even when the highlighted option cannot be committed.
+
 `asChild` is not supported, a rejected alternative in ADR-0010. In custom elements the part element already is the re-taggable composable unit, so React's "merge props onto an arbitrary child" escape hatch solves a problem light-DOM custom elements do not have.
 
 A multiple select follows native `<select multiple>` form semantics. It builds its own entries, so it reads the host `name` itself: an absent or empty `name` submits nothing, and a renamed `name` or a toggled `multiple` rebuilds the entries at once. Disabling an open select also releases its listeners.

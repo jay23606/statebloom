@@ -20,7 +20,10 @@
 // one (every other Alt, Ctrl or Meta chord is left alone), Escape closes without selecting, and Tab
 // selects the highlighted option and lets focus move on (APG select-only combobox, and a native
 // `<select>` on Windows). In a multiple select, Tab and Alt+ArrowUp only close: toggling a value is
-// Enter/Space or a click, so leaving the control never changes the selection.
+// Enter/Space or a click, so leaving the control never changes the selection. A disabled option can be
+// highlighted by the keyboard, and by type-ahead in an open list, but nothing selects it: Enter and
+// Space leave the list open, Tab and Alt+ArrowUp close it, and type-ahead on a closed single select
+// (which selects) matches enabled options only (APG, "Focusability of disabled controls").
 //
 // Invariants:
 //   - The root (`SelectElement`) owns all state and provides it through one `ContextProvider` over
@@ -424,10 +427,6 @@ export class SelectElement extends CompoundHostElement {
     );
   }
 
-  #enabledItems(): SelectItemHandle[] {
-    return this.#orderedItems().filter((item) => !item.disabled());
-  }
-
   #registerItem(handle: SelectItemHandle): () => void {
     this.#items.add(handle);
     // An item re-registers when its value changes, so the key it was added under is fixed here.
@@ -500,12 +499,9 @@ export class SelectElement extends CompoundHostElement {
     // element; `ComboboxElement.#openList` uses the same render-then-anchor order.
     this.#openSig.set(next);
     if (next) {
-      // Highlight the first enabled selected item (or the first enabled item) so the keyboard has a
-      // start point; a disabled value is never highlighted.
-      const selected = this.#selectedSig
-        .peek()
-        .find((value) => this.#itemOf(value)?.disabled() === false);
-      const start = selected ?? this.#enabledItems()[0]?.value() ?? null;
+      // Highlight the first selected item, else the first item, disabled or not.
+      const selected = this.#selectedSig.peek().find((value) => this.#itemsByValue.has(value));
+      const start = selected ?? this.#orderedItems()[0]?.value() ?? null;
       this.#highlightedSig.set(start);
       this.#disposeOutside ??= listenOutsidePointer(
         (target) => this.contains(target),
@@ -568,12 +564,12 @@ export class SelectElement extends CompoundHostElement {
   }
 
   #moveHighlight(delta: number): void {
-    const items = this.#enabledItems();
+    const items = this.#orderedItems();
     if (items.length === 0) return;
     const current = this.#highlightedSig.peek();
     const index = items.findIndex((item) => item.value() === current);
-    // A highlight that is not an enabled item (e.g. a selected-but-disabled value) has no position:
-    // ArrowDown starts from before the first enabled item so it lands on it.
+    // A highlight no item carries (e.g. the item was removed) has no position: ArrowDown starts from
+    // before the first item so it lands on it.
     const from = index < 0 ? (delta > 0 ? -1 : 0) : index;
     const nextIndex = Math.max(0, Math.min(from + delta, items.length - 1));
     this.#highlightedSig.set(items[nextIndex]?.value() ?? null);
@@ -581,7 +577,7 @@ export class SelectElement extends CompoundHostElement {
   }
 
   #highlightEdge(edge: 'first' | 'last'): void {
-    const items = this.#enabledItems();
+    const items = this.#orderedItems();
     if (items.length === 0) return;
     const item = edge === 'first' ? items[0] : items.at(-1);
     this.#highlightedSig.set(item?.value() ?? null);
@@ -595,8 +591,11 @@ export class SelectElement extends CompoundHostElement {
     this.#typeaheadTimer = setTimeout(() => {
       this.#typeahead = '';
     }, 500);
-    const match = this.#enabledItems().find((item) =>
-      item.label().toLowerCase().startsWith(this.#typeahead)
+    // On a closed single select a match is selected, so a disabled item cannot be one.
+    const selects = !this.#multiple && !this.#openSig.peek();
+    const match = this.#orderedItems().find(
+      (item) =>
+        !(selects && item.disabled()) && item.label().toLowerCase().startsWith(this.#typeahead)
     );
     if (!match) return;
     if (this.#openSig.peek()) {
@@ -615,7 +614,8 @@ export class SelectElement extends CompoundHostElement {
   #commitAndClose(): void {
     const highlighted = this.#highlightedSig.peek();
     if (!this.#multiple && highlighted !== null) this.#select(highlighted);
-    else this.#setOpen(false);
+    // `#select` refuses a disabled item without closing; already closed, this does nothing.
+    this.#setOpen(false);
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {

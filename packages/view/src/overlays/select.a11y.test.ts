@@ -199,7 +199,7 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
   });
 
-  it('PageDown/PageUp skip disabled items and leave a closed select alone', () => {
+  it('PageDown/PageUp count disabled items and leave a closed select alone', () => {
     const many = Array.from({ length: 14 }, (_, i) => ({
       disabled: i === 10,
       label: `Item ${i}`,
@@ -216,8 +216,8 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     key(trigger, 'ArrowDown'); // open at item 0
-    key(trigger, 'PageDown'); // ten enabled steps on: item 10 is disabled, so 0 + 10 lands on item 11
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[11]!.id);
+    key(trigger, 'PageDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[10]!.id);
   });
 
   it('type-ahead highlights the matching option when open', () => {
@@ -228,17 +228,28 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(items[2]!.hasAttribute('data-highlighted')).toBe(true);
   });
 
-  it('skips disabled items during navigation', () => {
+  it('highlights disabled items with arrows, Home, End and type-ahead', () => {
     const { trigger, items } = mount({
       options: [
-        { label: 'Alpha', value: 'a' },
-        { disabled: true, label: 'Beta', value: 'b' },
-        { label: 'Gamma', value: 'c' },
+        { disabled: true, label: 'Alpha', value: 'a' },
+        { label: 'Beta', value: 'b' },
+        { disabled: true, label: 'Gamma', value: 'c' },
       ],
     });
-    key(trigger, 'ArrowDown'); // open → item 0 (Alpha)
-    key(trigger, 'ArrowDown'); // skip disabled Beta → Gamma
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    const active = (): string | null => trigger.getAttribute('aria-activedescendant');
+    key(trigger, 'ArrowDown'); // open → first item, although disabled
+    expect(active()).toBe(items[0]!.id);
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+    key(trigger, 'End');
+    expect(active()).toBe(items[2]!.id);
+    key(trigger, 'ArrowUp');
+    key(trigger, 'ArrowUp');
+    expect(active()).toBe(items[0]!.id);
+    key(trigger, 'End');
+    key(trigger, 'Home');
+    expect(active()).toBe(items[0]!.id);
+    key(trigger, 'g');
+    expect(active()).toBe(items[2]!.id);
   });
 });
 
@@ -678,14 +689,11 @@ describe("Select — an item's own `disabled` attribute is reactive", () => {
     expect(items[1]!.hasCustomState('disabled')).toBe(true);
   });
 
-  it('a newly disabled item is skipped by keyboard navigation and a re-enabled one is reachable again', () => {
+  it('a newly disabled item stays reachable by keyboard', () => {
     const { trigger, items } = mount();
     items[1]!.setAttribute('disabled', '');
-    key(trigger, 'ArrowDown'); // open → Alpha
-    key(trigger, 'ArrowDown'); // skip newly-disabled Beta → Gamma
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
-    items[1]!.removeAttribute('disabled');
-    key(trigger, 'ArrowUp'); // Gamma → Beta (reachable again)
+    key(trigger, 'ArrowDown'); // open → item 0
+    key(trigger, 'ArrowDown');
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
   });
 
@@ -931,7 +939,7 @@ describe('Select — disabled item ARIA state and first-ArrowDown highlight', ()
     expect(items[1]!.getAttribute('aria-disabled')).toBe('false');
   });
 
-  it('opening with a selected-but-disabled value highlights the first enabled item instead', () => {
+  it('opening with a selected-but-disabled value highlights it', () => {
     const { trigger, items } = mount({
       options: [
         { label: 'Alpha', value: 'a' },
@@ -940,12 +948,10 @@ describe('Select — disabled item ARIA state and first-ArrowDown highlight', ()
       ],
       value: 'b',
     });
-    key(trigger, 'ArrowDown'); // open → highlight skips disabled Beta
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
     key(trigger, 'ArrowDown');
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
-    key(trigger, 'ArrowUp');
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
   });
 });
 
@@ -979,13 +985,13 @@ describe('Select — a selected-but-disabled option is inert for the keyboard', 
     expect(changes).toEqual([]);
   });
 
-  it('multiple: opening seeds the highlight on the first enabled selected item', () => {
+  it('multiple: opening highlights the first selected item even when disabled', () => {
     const { trigger, el, items } = mount({ multiple: true, options: DISABLED_FIRST });
     el.values = ['a', 'b'];
     key(trigger, 'Enter');
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
-    key(trigger, 'Enter'); // toggles enabled Beta off, Alpha stays
-    expect(el.values).toEqual(['a']);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'Enter');
+    expect(el.values).toEqual(['a', 'b']);
   });
 
   it('single: re-picking the selected disabled item keeps the value and the listbox open', () => {
@@ -1019,6 +1025,54 @@ describe('Select — a selected-but-disabled option is inert for the keyboard', 
     items[0]!.remove();
     key(trigger, 'Enter');
     expect(el.values).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  const toDisabled = (multiple = false): Mounted => {
+    const mounted = mount({ multiple, options: DISABLED_FIRST, value: 'b' });
+    key(mounted.trigger, 'ArrowDown'); // open at Beta
+    key(mounted.trigger, 'ArrowUp'); // disabled Alpha
+    return mounted;
+  };
+
+  it.each(['Enter', ' '])('single: "%s" on a disabled option keeps the list open', (k) => {
+    const { trigger, el, content, changes } = toDisabled();
+    key(trigger, k);
+    expect(content.hidden).toBe(false);
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([]);
+  });
+
+  it.each([
+    ['Tab', false],
+    ['Tab', true],
+    ['ArrowUp', false],
+    ['ArrowUp', true],
+  ])('%s (multiple: %s) on a disabled option closes without selecting', (k, multiple) => {
+    const { trigger, el, content, changes } = toDisabled(multiple);
+    trigger.dispatchEvent(
+      new KeyboardEvent('keydown', { altKey: k === 'ArrowUp', bubbles: true, key: k })
+    );
+    expect(content.hidden).toBe(true);
+    expect(el.values).toEqual(['b']);
+    expect(changes).toEqual([]);
+  });
+
+  it('an all-disabled list can be walked and closed, and selects nothing', () => {
+    const { trigger, el, content, items, changes } = mount({
+      options: [
+        { disabled: true, label: 'Alpha', value: 'a' },
+        { disabled: true, label: 'Beta', value: 'b' },
+      ],
+    });
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
+    key(trigger, 'Enter');
+    expect(content.hidden).toBe(false);
+    key(trigger, 'Tab');
+    expect(content.hidden).toBe(true);
+    expect(el.value).toBe('');
     expect(changes).toEqual([]);
   });
 
