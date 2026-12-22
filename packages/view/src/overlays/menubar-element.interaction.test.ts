@@ -1,9 +1,13 @@
 // Documented interactions of the menubar, driven with real input in each engine.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { defineMenu } from './menu-element.js';
 import { defineMenubar } from './menubar-element.js';
 
-beforeAll(() => defineMenubar());
+beforeAll(() => {
+  defineMenu();
+  defineMenubar();
+});
 afterEach(async () => {
   document.body.replaceChildren();
   // Park the pointer: an item opening under a resting pointer takes the highlight.
@@ -154,6 +158,49 @@ describe('menubar with real input', () => {
     await focused(item('Budget'));
     await userEvent.keyboard('{ArrowRight}');
     await focused(item('Recent'));
+  });
+
+  it('a press on a separator or padding keeps focus in the menus, so the keys still work', async () => {
+    const { file, item, focused, open } = mount();
+    const submenu = item('Recent').nextElementSibling as HTMLElement;
+    item('New').insertAdjacentHTML('afterend', '<hr style="height:10px">');
+    submenu.style.padding = '20px';
+    await userEvent.click(file);
+    await focused(item('New'));
+    await userEvent.click(document.querySelector('hr')!);
+    expect(document.activeElement).toBe(item('New'));
+    await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+    await focused(item('Budget'));
+    await userEvent.click(submenu, { position: { x: 5, y: 5 } });
+    expect(document.activeElement).toBe(item('Budget'));
+    await userEvent.keyboard('{Escape}');
+    await focused(item('Recent'));
+    await open(file, true);
+  });
+
+  it('a press on a control or a nested menu in a popup still reaches it', async () => {
+    const { file, item, focused } = mount();
+    item('New').insertAdjacentHTML(
+      'afterend',
+      `<input aria-label="Filter"><div class="shadow"></div><p contenteditable>Note</p>
+      <sb-menu><button type="button" data-menu-trigger>More</button><div data-menu-content>
+        <button type="button" data-menu-item>Inner</button><hr style="height:10px"></div></sb-menu>`
+    );
+    const shadow = document.querySelector('.shadow')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<input aria-label="Shadow">';
+    await userEvent.click(file);
+    await focused(item('New'));
+    for (const selector of ['input', '[contenteditable]']) {
+      const control = document.querySelector(selector)!;
+      await userEvent.click(control);
+      await focused(control);
+    }
+    await userEvent.click(shadow.querySelector('input')!);
+    await vi.waitFor(() => expect(shadow.activeElement).toBe(shadow.querySelector('input')));
+    await userEvent.click(document.querySelector('[data-menu-trigger]')!);
+    await focused(item('Inner'));
+    await userEvent.click(document.querySelector('hr')!);
+    expect(document.activeElement).toBe(item('Inner'));
   });
 
   it('is one tab stop, and Tab closes the open menu and moves on', async () => {

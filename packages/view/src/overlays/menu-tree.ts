@@ -94,6 +94,7 @@ export class MenuTree {
     this.#listenOn.addEventListener('click', this.#onClickCapture, true);
     this.#listenOn.addEventListener('click', this.#onClick);
     this.#listenOn.addEventListener('pointerover', this.#onPointerOver);
+    this.#listenOn.addEventListener('mousedown', this.#onMouseDown);
   }
 
   /** Whether any popup owned by an item is open. */
@@ -108,6 +109,7 @@ export class MenuTree {
     this.#listenOn.removeEventListener('click', this.#onClickCapture, true);
     this.#listenOn.removeEventListener('click', this.#onClick);
     this.#listenOn.removeEventListener('pointerover', this.#onPointerOver);
+    this.#listenOn.removeEventListener('mousedown', this.#onMouseDown);
     this.#open.forEach((level) => level.anchor.stop());
     this.#open.length = 0;
   }
@@ -337,6 +339,21 @@ export class MenuTree {
     }
     // A checkbox or radio item keeps the menu open. Any other leaf item closes the whole tree.
     if (!isCheckableMenuItem(item)) close(true);
+  };
+
+  // A press on a separator, a label or padding would move focus to <body>, where the menu keys do not
+  // reach. Anything focusable up to the popup keeps its press; the composed path also sees a control
+  // in a shadow root. A menu nested in the popup acts on its own.
+  readonly #onMouseDown = (event: MouseEvent): void => {
+    const content = (event.target as HTMLElement).closest<HTMLElement>(
+      this.#options.contentSelector
+    );
+    if (!content || this.#depthOf(content) < 0) return;
+    for (const node of event.composedPath() as HTMLElement[]) {
+      if (node === content) break;
+      if (node.tabIndex >= 0 || node.isContentEditable || node.matches?.('[tabindex]')) return;
+    }
+    event.preventDefault();
   };
 
   // APG: the highlight follows the pointer, moving the roving tabindex and focus with it so keyboard
