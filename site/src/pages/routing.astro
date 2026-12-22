@@ -172,6 +172,10 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
       nothing.
     </li>
     <li>
+      The navigators do not move focus on a route change by themselves, so without a transition it
+      stays where it is. A URL with a fragment is the exception, below.
+    </li>
+    <li>
       A route can choose another target with <code>focus</code> in the second argument:
       <code>'container'</code>, <code>'none'</code> (then the page is always announced), an element,
       or a function that returns one.
@@ -180,6 +184,23 @@ const ROUTER_README = publicSourceUrl('packages/router/README.md');
       <code>createHistoryNavigator</code> scrolls to the element a URL's fragment names and moves
       focus there too, so the next Tab continues from that section. The Navigation API navigator
       leaves fragments to the browser.
+    </li>
+  </ul>
+
+  <h2 id="scroll">Scroll position</h2>
+
+  <ul>
+    <li>
+      A navigation starts at the top of the page, or at the element its fragment names. Pass
+      <code>{'{'} scroll: 'preserve' {'}'}</code> to <code>navigate</code> to stay where the user is.
+      <code>bindUrlCodec(…).update(patch, {'{'} replace: true {'}'})</code>, the call for a filter or a
+      sort order, does so by default.
+    </li>
+    <li>
+      Back and forward return to the position the entry was left at. When a route loads its view or
+      its data first, return a promise from the <code>subscribe</code> listener that settles once the
+      view is in the DOM. Both page navigators wait for it before they scroll; without it the page is
+      still short when the browser restores the position, and the user lands at the top.
     </li>
   </ul>
 

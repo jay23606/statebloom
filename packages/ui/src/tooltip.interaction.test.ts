@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineTooltip } from '@statebloom/view/overlays';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineTooltip());
 afterEach(() => document.body.replaceChildren());
@@ -33,5 +34,21 @@ describe('tooltip with real input', () => {
     await userEvent.keyboard('{Escape}');
     await shown(false);
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Tab to the trigger shows it, and Tab or Shift+Tab away hides it', async () => {
+    const { trigger, shown } = mount();
+    const { after, before } = between(document.querySelector('sb-tooltip')!);
+    before.focus();
+    await tab();
+    expect(document.activeElement).toBe(trigger);
+    await shown(true);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await shown(false);
+    await tab({ shift: true });
+    await shown(true);
+    await tab({ shift: true });
+    await shown(false);
   });
 });

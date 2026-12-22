@@ -149,6 +149,13 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
   // `_gitignore` and the scaffold restores the name.
   await rename(join(targetDir, '_gitignore'), join(targetDir, '.gitignore'));
 
+  // Claude Code looks for project skills in `.claude/skills` and reads `CLAUDE.md`. Both are derived
+  // here from the files other agents read, so the template keeps one copy of each.
+  await cp(join(targetDir, '.agents/skills'), join(targetDir, '.claude/skills'), {
+    recursive: true,
+  });
+  await writeFile(join(targetDir, 'CLAUDE.md'), '@AGENTS.md\n', 'utf8');
+
   const projectName = sanitizeProjectName(basename(targetDir));
   const packageJsonPath = join(targetDir, 'package.json');
   const packageJsonContents = await readFile(packageJsonPath, 'utf8');

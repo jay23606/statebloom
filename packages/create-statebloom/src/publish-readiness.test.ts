@@ -350,6 +350,39 @@ describe('create-statebloom publish readiness', () => {
     expect(existsSync(join(target, '_gitignore'))).toBe(false);
   });
 
+  it('sets up Claude Code: the skill where it looks for one, and a CLAUDE.md importing AGENTS.md', async () => {
+    const target = join(scratch, 'claude-app');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await run([target])).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const skills = (root: string) =>
+      filesUnder(target, root).map((file) => [
+        relative(root, file),
+        readFileSync(join(target, file), 'utf8'),
+      ]);
+    expect(skills('.claude/skills')).toEqual(skills('.agents/skills'));
+    expect(skills('.claude/skills').map(([file]) => file)).toContain('statebloom/SKILL.md');
+    expect(readFileSync(join(target, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n');
+    // Generated, so the template holds one copy of the skill.
+    expect(existsSync(join(REPO_ROOT, 'packages/create-statebloom/template/.claude'))).toBe(false);
+  });
+
+  it('loads the development build from esm.sh in the no-build page', () => {
+    const page = readFileSync(
+      join(REPO_ROOT, 'packages/create-statebloom/template/no-build.html'),
+      'utf8'
+    );
+    const [, json] = /<script type="importmap">([\s\S]*?)<\/script>/.exec(page) ?? [];
+    const { imports } = JSON.parse(json ?? '') as { imports: Record<string, string> };
+    const urls = Object.values(imports).map((url) => new URL(url));
+    expect(urls.map((url) => [url.origin, url.searchParams.has('dev')])).toEqual([
+      ['https://esm.sh', true],
+    ]);
+  });
+
   it('prints next steps for the package manager that launched it', () => {
     expect(detectPackageManager('pnpm/11.13.1 npm/? node/v24.4.0 darwin arm64')).toBe('pnpm');
     expect(detectPackageManager('yarn/4.9.0 npm/? node/v24.4.0')).toBe('yarn');

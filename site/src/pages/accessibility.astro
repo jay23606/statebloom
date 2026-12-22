@@ -101,10 +101,20 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </ul>
 
   <p>
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox, and its roles
+    are wrong for anything else. Pass <code>role: 'toolbar'</code> for a toolbar, or
+    <code>role: null</code> for a native list of links or buttons; see
+    <a href="/controllers/">the controllers page</a> for the other options.
+  </p>
+
+  <p>
     <strong>Proven by:</strong>
     <code>packages/view/src/roving-tabindex-controller.a11y.test.ts</code> — "ArrowDown moves the
     active item forward, updating tabindex, aria-selected, and focus", "Home and End jump to the first
-    and last item and focus them". In the scaffold: "cancels on Escape without saving, and returns
+    and last item and focus them", "role: "toolbar" alone keeps the item roles, marks no selection and
+    moves on Left and Right", "swaps Left and Right in a right-to-left container, read at each key
+    press", "role: null keeps the semantics of native list markup and moves on Up and Down",
+    "itemRole and selectionAttribute override what the role implies". In the scaffold: "cancels on Escape without saving, and returns
     focus to Rename" and "reaches Save and Cancel in order with Tab from the field". In a real
     browser, <code>pnpm check:gallery</code> presses Tab through the whole component gallery and
     fails on a stop with no visible focus indicator, a stop outside the viewport, a second Tab stop

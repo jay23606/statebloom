@@ -88,6 +88,22 @@ describe('TimeTravelPanelElement a11y (AC3)', () => {
     expect(el.step).toBe(3);
   });
 
+  it.each(['altKey', 'ctrlKey', 'metaKey'])('leaves a navigation key with %s alone', (modifier) => {
+    const el = mount(fourStepSource());
+    el.setStep(1);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']) {
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key,
+        [modifier]: true,
+      });
+      slider(el).dispatchEvent(event);
+      expect(event.defaultPrevented, key).toBe(false);
+      expect(el.step, key).toBe(1);
+    }
+  });
+
   it('returns focus to the element that had it before the panel opened', () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);

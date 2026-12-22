@@ -36,6 +36,7 @@ import {
   type TemplateResult,
 } from '@statebloom/view/view';
 import { HTMLElementBase } from './html-element-base.js';
+import { hasCommandModifier } from './modifier-keys.js';
 
 /** One tab and its panel in `<sb-tabs>`. */
 export interface TabSpec {
@@ -176,6 +177,7 @@ export class TabsElement extends HTMLElementBase {
   // the DOM), so behavior is deterministic regardless of whether a prior selection's re-render has
   // completed; each tab's handler is anchored to its own index.
   #onKeydown = (event: KeyboardEvent, index: number): void => {
+    if (hasCommandModifier(event)) return;
     const config = this.#config;
     const tabs = config?.tabs ?? [];
     if (tabs.length === 0) return;

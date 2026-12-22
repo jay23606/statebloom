@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineToggleGroup } from '@statebloom/view';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineToggleGroup());
 afterEach(() => document.body.replaceChildren());
@@ -44,14 +45,38 @@ describe('segmented control with real input', () => {
     expect(document.activeElement).toBe(day);
   });
 
-  // Skipped: the component gallery documents Arrow Down / Arrow Up for this strip, but a horizontal
-  // `sb-toggle-group` leaves them to the page (see the header of view's `toggle-group.ts`).
-  it.skip('Arrow Down and Arrow Up move focus, as the gallery documents', async () => {
-    const [day, week] = mount();
-    day!.focus();
-    await userEvent.keyboard('{ArrowDown}');
+  it('the strip is one tab stop, entered on the pressed segment', async () => {
+    const [, week] = mount();
+    const { after, before } = between(document.querySelector('sb-toggle-group')!);
+    await userEvent.click(week!);
+    before.focus();
+    await tab();
     expect(document.activeElement).toBe(week);
-    await userEvent.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(day);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(week);
+  });
+
+  it('swaps the horizontal arrows in right-to-left', async () => {
+    const [day, week] = mount();
+    document.querySelector('sb-toggle-group')!.setAttribute('dir', 'rtl');
+    day!.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(week);
+  });
+
+  it('Arrow Down and Arrow Up are left to the page', async () => {
+    const [, week] = mount();
+    week!.focus();
+    const left: string[] = [];
+    const record = (event: KeyboardEvent): void => {
+      if (!event.defaultPrevented) left.push(event.key);
+    };
+    document.addEventListener('keydown', record);
+    await userEvent.keyboard('{ArrowDown}{ArrowUp}');
+    document.removeEventListener('keydown', record);
+    expect(left).toEqual(['ArrowDown', 'ArrowUp']);
+    expect(document.activeElement).toBe(week);
   });
 });

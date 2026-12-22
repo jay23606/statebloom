@@ -48,6 +48,8 @@ function clickButton(host: HTMLElement, textContent: string): void {
     b.textContent?.includes(textContent)
   );
   expect(button, `expected a button containing "${textContent}"`).toBeTruthy();
+  // A real activation focuses the button first; `click()` alone does not.
+  button!.focus();
   button!.click();
 }
 
@@ -96,6 +98,39 @@ describe('lazy-panel-loader demo ', () => {
       b.textContent?.includes('Retry')
     );
     expect(retry).toBeTruthy();
+  });
+
+  it('keeps focus on the button while loading and after a failure', async () => {
+    const tag = freshTag();
+    let fail!: (reason: Error) => void;
+    let calls = 0;
+    const fake = createLazyComponent<CustomElementConstructor>(() => {
+      calls++;
+      return new Promise((_, reject) => {
+        fail = reject;
+      });
+    });
+    createLazyPanelLoaderElement(tag, fake);
+    const host = mount(tag);
+    const button = host.querySelector('button')!;
+
+    clickButton(host, 'Load heavy panel');
+    expect(host.querySelector('[role="status"]')).toBeTruthy();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+
+    fail(new Error('network down'));
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).toBeTruthy(), {
+      timeout: scaledTimeout(1000),
+    });
+    expect(document.activeElement).toBe(button);
+    expect(button.textContent).toContain('Retry');
+    expect(button.getAttribute('aria-disabled')).toBe('false');
+
+    clickButton(host, 'Retry');
+    expect(host.querySelector('[role="status"]')).toBeTruthy();
+    expect(document.activeElement).toBe(button);
+    expect(calls).toBe(2);
   });
 
   it('retry after a failure starts a fresh attempt and succeeds, moving focus to the loaded region (AC6/AC7)', async () => {

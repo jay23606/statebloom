@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineResizable } from '@statebloom/view';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineResizable());
 afterEach(() => document.body.replaceChildren());
@@ -16,7 +17,10 @@ function mount(orientation = 'vertical') {
     <div data-resizable-pane>Right</div>
   </sb-resizable>`;
   const handle = document.querySelector<HTMLElement>('[data-resizable-handle]')!;
-  return { handle, now: (): number => Number(handle.getAttribute('aria-valuenow')) };
+  return {
+    handle,
+    now: (): number => Number(handle.getAttribute('aria-valuenow')),
+  };
 }
 
 describe('resizable with real input', () => {
@@ -58,5 +62,29 @@ describe('resizable with real input', () => {
     const { handle, now } = mount();
     await userEvent.dragAndDrop(handle, document.querySelectorAll('[data-resizable-pane]')[1]!);
     expect(now()).toBeGreaterThan(30);
+  });
+
+  it('Tab and Shift+Tab move between the separator and its step buttons', async () => {
+    const { handle } = mount();
+    const [decrease, increase] = document.querySelectorAll('[data-resizable-step]');
+    const { before } = between(document.querySelector('sb-resizable')!);
+    before.focus();
+    for (const stop of [handle, decrease, increase]) {
+      await tab();
+      expect(document.activeElement).toBe(stop);
+    }
+    await tab({ shift: true });
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(handle);
+  });
+
+  it('swaps the horizontal arrows in right-to-left', async () => {
+    const { handle, now } = mount();
+    document.querySelector('sb-resizable')!.setAttribute('dir', 'rtl');
+    handle.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(now()).toBe(35);
+    await userEvent.keyboard('{ArrowRight}');
+    expect(now()).toBe(30);
   });
 });

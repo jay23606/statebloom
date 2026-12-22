@@ -67,6 +67,26 @@ The scaffold avoids this: every component is a top-level `const X = defineView({
 each module accepts its own updates. Prefer that shape; a factory needs the importer wiring above,
 and without an accepting importer, editing a factory module falls back to a full page reload.
 
+### Components that export module-scope state
+
+An edit re-evaluates the module, so a signal, store or other object it creates at module scope is a
+new instance afterwards, while an importer that was not re-evaluated still holds the old one. When a
+module with a top-level `defineView(` also exports such state, the plugin therefore reloads the page
+on every edit that would re-evaluate it, and the dev server logs which exports caused it:
+
+```ts
+export const count = signal(0); // module-scope state: editing this module reloads the page
+export const Counter = defineView({ tag: 'my-counter' /* … */ });
+```
+
+To keep in-place updates, move the shared state to its own module and import it from the component.
+
+These exports count as state: anything created when the module runs (`signal(0)`, `new Map()`, a
+call, an object or array literal), a `let` or `var`, and a function or class that uses one of those,
+exported or not. These do not, and stay hot: the class `defineView` returns, strings and numbers such
+as a tag constant, other functions and classes, and re-exports of another module's state. State the
+module keeps to itself does not reload the page either, but an edit creates it anew.
+
 ## Protocol compatibility
 
 `installDefineViewHotReload`/`acceptDefineViewHotReload` are a `@statebloom/view` implementation

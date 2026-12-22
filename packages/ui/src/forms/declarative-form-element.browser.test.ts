@@ -29,11 +29,23 @@ const formPath = resolve(here, 'declarative-form-element.ts');
 // `window.calls` records what reached the page: each `submit` event of the inner form (captured on
 // the document, so it counts whether or not the form handles it), `cancel` and `commit`. With
 // `window.holdCommit` set, a commit stays in flight until the test calls `window.failCommit()`, and
-// `window.commitIssues` is what `onCommitError` then returns.
+// `window.commitIssues` is what `onCommitError` then returns. `window.trail` lists the focus and
+// pointer events with the Cancel button's top edge at each, to explain a click that never came.
 const entry = `
 import { defineDeclarativeForm } from ${JSON.stringify(formPath)};
 defineDeclarativeForm();
 window.calls = [];
+window.trail = [];
+for (const type of ['blur', 'click', 'focus', 'focusin', 'focusout', 'mousedown', 'mouseup',
+  'pointercancel', 'pointerdown', 'pointerup', 'resize']) {
+  window.addEventListener(type, (event) => {
+    const target = event.target === window ? 'window' : (event.target.dataset?.testid ??
+      event.target.name ?? event.target.nodeName);
+    const cancel = document.querySelector('[data-testid="cancel"]')?.getBoundingClientRect().top;
+    window.trail.push([Math.round(event.timeStamp) + 'ms', type, target,
+      'y=' + event.clientY, 'cancel=' + cancel].join(' '));
+  }, true);
+}
 document.addEventListener('submit', () => window.calls.push('submit'), true);
 const form = document.getElementById('form');
 form.configuration = {
@@ -146,6 +158,10 @@ const failCommit = (page: Page): Promise<void> =>
 const calls = (page: Page): Promise<string[]> =>
   page.evaluate(() => (globalThis as unknown as { calls: string[] }).calls);
 
+/** The assertion message for a press: the events the page saw, so a failure shows where it went. */
+const trail = (page: Page): Promise<string> =>
+  page.evaluate(() => (globalThis as unknown as { trail: string[] }).trail.join('\n'));
+
 /** One press and release of the primary button at the centre `selector` had before the press, as a
  * user aiming at it does. */
 async function clickWhereItWas(page: Page, selector: string): Promise<void> {
@@ -184,7 +200,7 @@ describe.each(engines)('sb-declarative-form pointer and focus in %s', (_name, ty
 
     await clickWhereItWas(page, '[data-testid="submit"]');
 
-    expect(await calls(page)).toEqual(['submit']);
+    expect(await calls(page), await trail(page)).toEqual(['submit']);
     expect(await page.getAttribute('input[name="email"]', 'aria-invalid')).toBe('true');
     expect(await page.locator('[role="alert"]').count()).toBe(1);
   });
@@ -195,7 +211,7 @@ describe.each(engines)('sb-declarative-form pointer and focus in %s', (_name, ty
 
     await clickWhereItWas(page, '[data-testid="cancel"]');
 
-    expect(await calls(page)).toEqual(['cancel']);
+    expect(await calls(page), await trail(page)).toEqual(['cancel']);
     // The blur still validates the field, once the press has ended.
     expect(await page.getAttribute('input[name="email"]', 'aria-invalid')).toBe('true');
   });

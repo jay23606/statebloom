@@ -10,9 +10,10 @@
 //
 // Four parts. The Root (`AccordionElement`) owns all state and provides it through one
 // `ContextProvider` over `ACCORDION_CONTEXT` (ADR-0010, design_system_authoring.md §5d). Each
-// `AccordionItemElement` carries `value` and generates a stable `triggerId`/`panelId` pair in its
-// constructor, with or without a Root. Trigger and panel share the `AccordionPartElement` base and
-// find their item through the `data-accordion-item` marker (`closestAccordionItem`), never by tag.
+// `AccordionItemElement` carries `value` and the `triggerId`/`panelId` pair: the ids the author set
+// on its parts, else ones generated in its constructor. Trigger and panel share the
+// `AccordionPartElement` base and find their item through the `data-accordion-item` marker
+// (`closestAccordionItem`), never by tag.
 //
 // Pattern: WAI-ARIA APG "Accordion". Each trigger is `role="button"` with `aria-expanded` and
 // `aria-controls`; each panel is `role="region"` with `aria-labelledby`. The Root has no role. The
@@ -41,6 +42,7 @@ import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';
 import { isInsideEditableControl } from './editable-control.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import {
   effect,
   readonly,
@@ -369,7 +371,7 @@ export class AccordionElement extends CompoundHostElement {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.hasAttribute('disabled')) return;
+    if (this.hasAttribute('disabled') || hasCommandModifier(event)) return;
     // Only keys on one of this root's own triggers move focus; panel content and nested accordions
     // keep their own keys.
     if (this.#triggerAt(event.target) === undefined) return;
@@ -458,6 +460,42 @@ abstract class AccordionPartElement extends CompoundHostElement {
 
 let accordionItemSeq = 0;
 
+/** An id this module generated. A clone, or a part moved to another item, carries such an id; it is
+ * replaced, and any other id is the author's and is kept. */
+const GENERATED_ID = /^sb-accordion-item-\d+-(?:panel|trigger)$/;
+
+/** The id of one part of an item: the one in use, the one generated for a part without its own, and
+ * the part that claimed it last. */
+interface PartId {
+  readonly current: Signal<string>;
+  readonly generated: string;
+  owner: HTMLElement | null;
+}
+
+const itemPartIds = new WeakMap<
+  AccordionItemElement,
+  { readonly panel: PartId; readonly trigger: PartId }
+>();
+
+/** Give `part` its generated id unless the author set one, and make its id the item's. Returns the
+ * undo for when the part leaves the item. */
+function claimPartId(
+  item: AccordionItemElement,
+  kind: 'panel' | 'trigger',
+  part: HTMLElement
+): () => void {
+  const id = itemPartIds.get(item)![kind];
+  if (part.id === '' || GENERATED_ID.test(part.id)) part.id = id.generated;
+  id.owner = part;
+  id.current.set(part.id);
+  return () => {
+    // A replacement may have claimed the id before this part left.
+    if (id.owner !== part) return;
+    id.owner = null;
+    id.current.set(id.generated);
+  };
+}
+
 /**
  * Groups a `trigger` + `panel` pair and carries the `value` both act on. Generates a stable id pair
  * (`triggerId`/`panelId`) once, in the constructor; see the module header's "Four parts" section
@@ -466,8 +504,8 @@ let accordionItemSeq = 0;
  * (the trigger/panel carry the canonical state).
  */
 export class AccordionItemElement extends CompoundHostElement {
-  readonly #itemTriggerId: string; // parse-once-exempt: DOM element id (aria-controls target), not a domain identifier.
-  readonly #itemPanelId: string; // parse-once-exempt: DOM element id (aria-labelledby target), not a domain identifier.
+  readonly #triggerIdSig: Signal<string>;
+  readonly #panelIdSig: Signal<string>;
   #disposeEffect: Dispose | undefined = undefined;
   // The item's own `disabled` attribute as a signal: the `disabled` getter below reads it, so a
   // trigger's sync effect that reads `item.disabled` re-runs when the attribute flips.
@@ -479,8 +517,14 @@ export class AccordionItemElement extends CompoundHostElement {
   constructor() {
     super();
     const seq = (accordionItemSeq += 1);
-    this.#itemTriggerId = `sb-accordion-item-${seq}-trigger`;
-    this.#itemPanelId = `sb-accordion-item-${seq}-panel`;
+    const triggerId = `sb-accordion-item-${seq}-trigger`;
+    const panelId = `sb-accordion-item-${seq}-panel`;
+    this.#triggerIdSig = signal(triggerId);
+    this.#panelIdSig = signal(panelId);
+    itemPartIds.set(this, {
+      panel: { current: this.#panelIdSig, generated: panelId, owner: null },
+      trigger: { current: this.#triggerIdSig, generated: triggerId, owner: null },
+    });
     // One-shot: used only to re-sync this item's own `:state(open)`. Registration + keyboard live on the
     // `trigger` part, not here.
     new ContextConsumer<AccordionContext>(
@@ -509,15 +553,16 @@ export class AccordionItemElement extends CompoundHostElement {
     return this.#disabledSig();
   }
 
-  /** The stable id the `trigger` part sets as its own DOM `id` — the `panel`'s `aria-labelledby`
-   * target. */
+  /** The `trigger` part's DOM `id`, the `panel`'s `aria-labelledby` target: the author's, else a
+   * generated one. */
   public get triggerId(): string {
-    return this.#itemTriggerId;
+    return this.#triggerIdSig();
   }
 
-  /** The stable id the `panel` part sets as its own DOM `id` — the `trigger`'s `aria-controls` target. */
+  /** The `panel` part's DOM `id`, the `trigger`'s `aria-controls` target: the author's, else a
+   * generated one. */
   public get panelId(): string {
-    return this.#itemPanelId;
+    return this.#panelIdSig();
   }
 
   public connectedCallback(): void {
@@ -561,11 +606,15 @@ const itemUpgradeListeners = new WeakMap<Element, () => void>();
  * `connectedCallback`, rather than `closest` (which needs a tag name or selector) or `instanceof`
  * (this repo's `@nkzw/no-instanceof` convention). It works under any tag prefix: a parent connects
  * before its children, so an item carries the marker by the time any child part's
- * `connectedCallback` runs. */
+ * `connectedCallback` runs. Parsed markup can carry the marker on an item whose tag is not defined
+ * yet; that is no item until it upgrades (`itemUpgradeListeners`). */
 function closestAccordionItem(el: HTMLElement): AccordionItemElement | null {
   let node: HTMLElement | null = el.parentElement;
   while (node !== null) {
-    if (node.hasAttribute('data-accordion-item')) return node as AccordionItemElement;
+    if (node.hasAttribute('data-accordion-item')) {
+      const item = node as AccordionItemElement;
+      return itemPartIds.has(item) ? item : null;
+    }
     node = node.parentElement;
   }
   return null;
@@ -583,6 +632,7 @@ export class AccordionTriggerElement extends AccordionPartElement {
   readonly #itemSig: Signal<AccordionItemElement | null> = signal<AccordionItemElement | null>(
     null
   );
+  #releaseId: (() => void) | undefined = undefined;
   // The trigger's own `disabled` attribute as a signal, so `sync` re-runs when it flips.
   readonly #ownDisabledSig: Signal<boolean> = signal(false);
 
@@ -613,21 +663,24 @@ export class AccordionTriggerElement extends AccordionPartElement {
       this.removeEventListener('click', this.#onClick);
       this.removeEventListener('keydown', this.#onKeydown);
       unregister();
+      this.#releaseId?.();
+      this.#releaseId = undefined;
     };
   }
 
   #bindItem(): void {
     const item = closestAccordionItem(this);
+    this.#releaseId?.();
+    this.#releaseId = item ? claimPartId(item, 'trigger', this) : undefined;
     this.#itemSig.set(item);
-    if (item) {
-      this.id = item.triggerId;
-      this.setAttribute('aria-controls', item.panelId);
-    }
   }
 
   protected override sync(context: AccordionContext): void {
     const expandedValues = context.expandedValues();
-    const value = this.#itemSig()?.value ?? '';
+    const item = this.#itemSig();
+    // The panel connects after the trigger and may bring its own id.
+    if (item) this.setAttribute('aria-controls', item.panelId);
+    const value = item?.value ?? '';
     const expanded = expandedValues.includes(value);
     const groupDisabled = context.disabled();
     const disabled = groupDisabled || this.#ownDisabled();
@@ -703,6 +756,7 @@ export class AccordionPanelElement extends AccordionPartElement {
   readonly #itemSig: Signal<AccordionItemElement | null> = signal<AccordionItemElement | null>(
     null
   );
+  #releaseId: (() => void) | undefined = undefined;
 
   protected override onContext(): () => void {
     this.#bindItem();
@@ -719,20 +773,22 @@ export class AccordionPanelElement extends AccordionPartElement {
     return () => {
       itemUpgradeListeners.delete(this);
       this.removeEventListener('beforematch', this.#onBeforeMatch);
+      this.#releaseId?.();
+      this.#releaseId = undefined;
     };
   }
 
   #bindItem(): void {
     const item = closestAccordionItem(this);
+    this.#releaseId?.();
+    this.#releaseId = item ? claimPartId(item, 'panel', this) : undefined;
     this.#itemSig.set(item);
-    if (item) {
-      this.id = item.panelId;
-      this.setAttribute('aria-labelledby', item.triggerId);
-    }
   }
 
   protected override sync(context: AccordionContext): void {
-    const value = this.#itemSig()?.value ?? '';
+    const item = this.#itemSig();
+    if (item) this.setAttribute('aria-labelledby', item.triggerId);
+    const value = item?.value ?? '';
     const expanded = context.expandedValues().includes(value);
     // `hidden="until-found"` (not plain `hidden`) while collapsed keeps the panel out of layout and
     // AT exposure while leaving it reachable to the browser's find-in-page search (see the module

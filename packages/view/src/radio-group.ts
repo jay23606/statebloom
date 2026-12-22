@@ -31,8 +31,8 @@
 // inside a radio (an `input`, `textarea`, `select`, `contenteditable` region or form-associated custom
 // element, see `editable-control.ts`): its keys and clicks neither select the radio nor move focus.
 //
-// The keyboard model is hand-rolled here: `RovingTabindexController` hardcodes `role="listbox"`/
-// `role="option"`/`aria-selected`, the wrong roles for a radiogroup.
+// The keyboard model is hand-rolled here: `RovingTabindexController` can write a radiogroup's roles,
+// but its arrows only move focus and stop at the ends, while a radiogroup's also check, and wrap.
 //
 // The Root is form-associated: the selected value is submitted under its `name` through
 // `ElementInternals.setFormValue`. It emits a `change` `CustomEvent` on every selection commit.
@@ -43,6 +43,7 @@ import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';
 import { isInsideEditableControl } from './editable-control.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import {
   effect,
   readonly,
@@ -332,7 +333,7 @@ export class RadioGroupElement extends CompoundHostElement {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.#disabledSig.peek()) return;
+    if (this.#disabledSig.peek() || hasCommandModifier(event)) return;
     // Only keys on one of this root's own radios are handled; a nested input, textarea or button,
     // and an editable control inside a radio, keep their own keys (typing, caret movement,
     // activation).

@@ -33,6 +33,7 @@ import { html, nothing, type TemplateResult } from 'lit-html';
 import { ifDefined } from 'lit-html/directives/if-defined.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import { render } from '../render.js';
 import { visuallyHiddenClass } from '../visually-hidden.js';
 import { clampedStep, scrollActiveIntoView } from './list-active-index.js';
@@ -248,7 +249,7 @@ class CommandView {
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     // The keydown that confirms an IME composition must not move or run the active command.
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229 || hasCommandModifier(event)) return;
     const count = this.#renderedCount();
     if (event.key === 'ArrowDown') {
       event.preventDefault();

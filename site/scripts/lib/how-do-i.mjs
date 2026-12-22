@@ -117,7 +117,7 @@ export const HOW_DO_I = [
     from: '@statebloom/view',
   },
   {
-    need: 'Arrow-key navigation in a list, listbox or toolbar (roving tabindex)',
+    need: 'Arrow-key focus in a listbox, or in a toolbar or list (set its role)',
     guide: { title: 'Keyboard interaction', path: '/accessibility/#keyboard' },
     example: { label: 'member-picker-stage2.ts', repoPath: 'examples/devtools-demo/src/member-picker-stage2.ts' },
     exports: ['RovingTabindexController'],

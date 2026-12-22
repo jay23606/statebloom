@@ -342,6 +342,41 @@ describe('evictProject and the intent log', () => {
     await engine.close();
   });
 
+  it('drops a write emitted with an upper-case UUID, which the uuid column returns in lower case', async () => {
+    const engine = await seed();
+    const ws = asWorkspaceId(WS);
+    const sent: string[] = [];
+    const coordinator = createWritePathCoordinator<Row>({
+      workspaceId: ws,
+      persistence: createPgliteIntentPersistence<Row>(engine, ws),
+      submit: {
+        submit: async (intent) => {
+          sent.push(intent.id);
+          return { type: 'reject' };
+        },
+      },
+    });
+    const task = 'ABCDEF01-1111-4111-8111-111111111111';
+    await coordinator.emit(
+      write(
+        'a0000000-0000-4000-8000-000000000008',
+        task,
+        { workspace_id: WS, project_id: PROJECT_EVICTED, title: 'secret plan' },
+        0,
+        'task.create'
+      )
+    );
+
+    const evicted = await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
+    expect(evicted).toContain(task.toLowerCase());
+    await coordinator.evictEntities(evicted);
+
+    expect(coordinator.project(asEntityId(task))).toBeUndefined();
+    await coordinator.flush();
+    expect(sent).toEqual([]);
+    await engine.close();
+  });
+
   it('keeps every intent when the project holds no rows and no creates', async () => {
     const engine = await seed();
     const ws = asWorkspaceId(WS);
@@ -457,7 +492,28 @@ describe('evictProject and rows on a task with no synced row', () => {
     await evictProject(engine, PROJECT_EVICTED, SCOPED_TABLES);
     expect(await countRows(engine, 'comments')).toBe(1);
     expect(await countRows(engine, 'task_status_events')).toBe(1);
-    expect(await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents')).toEqual([ON_KEPT]);
+    expect(
+      await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents ORDER BY entity_id')
+    ).toEqual([T2A, ON_KEPT]);
+    await engine.close();
+  });
+
+  it('keeps the writes of a task that moved out of the project while its create is in the log', async () => {
+    const engine = await seed();
+    // A table whose entry reads the same project column, so the task's create matches it too.
+    await engine.exec('CREATE TABLE milestones (id uuid PRIMARY KEY, project_id uuid NOT NULL);');
+    await logWrite(engine, T2A, { project_id: PROJECT_EVICTED, title: 'before the move' });
+    await logWrite(engine, T2A, { title: 'mine' }, 2);
+    await logWrite(engine, NEW_EVICTED, { project_id: PROJECT_EVICTED });
+
+    const evicted = await evictProject(engine, PROJECT_EVICTED, {
+      ...SCOPED_TABLES,
+      milestones: { kind: 'direct', column: 'project_id', idColumn: 'id' },
+    });
+
+    expect(evicted).not.toContain(T2A);
+    expect(evicted).toContain(NEW_EVICTED);
+    expect(await idsLeft(engine, 'SELECT entity_id::text AS id FROM intents')).toEqual([T2A, T2A]);
     await engine.close();
   });
 
@@ -485,6 +541,30 @@ describe('evictProject and rows on a task with no synced row', () => {
       ]);
       await engine.close();
     }
+  });
+
+  it('evicts an unsynced create whose id, not a UUID, is that of a row in another table', async () => {
+    const engine = await openEngine({ dataDir: 'memory://' });
+    await engine.exec(`
+      CREATE TABLE tasks (id integer PRIMARY KEY, project_id integer NOT NULL);
+      CREATE TABLE comments (id integer PRIMARY KEY, task_id integer NOT NULL);
+      CREATE TABLE intents (
+        id serial PRIMARY KEY, entity_id integer NOT NULL, change jsonb NOT NULL,
+        expected_revision integer NOT NULL
+      );
+      INSERT INTO tasks VALUES (70, 7), (5, 8);
+      INSERT INTO intents (entity_id, change, expected_revision) VALUES
+        (5, '{"task_id": 70, "body": "secret"}', 0);
+    `);
+    const evicted = await evictProject(engine, asProjectId('7'), {
+      tasks: { kind: 'direct', column: 'project_id', idColumn: 'id' },
+      comments: { kind: 'via-pivot', column: 'task_id', idColumn: 'id', pivot: TASK_PIVOT },
+    });
+    expect([...evicted].sort()).toEqual(['5', '70']);
+    expect(await countRows(engine, 'intents')).toBe(0);
+    // Task 5, of the other project, stays.
+    expect(await idsLeft(engine, 'SELECT id::text AS id FROM tasks')).toEqual(['5']);
+    await engine.close();
   });
 
   it('matches ids in text columns: a UUID in any spelling, any other id by exact case', async () => {

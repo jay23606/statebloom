@@ -33,7 +33,7 @@
 // totality: an old key's value can be migrated forward inside a field's schema (`z.union([...])`
 // with a transform) without any consumer noticing.
 import { createPath } from './location.js';
-import type { RouterNavigator } from './navigator.js';
+import type { NavigateOptions, RouterNavigator } from './navigator.js';
 import type { z } from 'zod';
 
 /**
@@ -250,7 +250,7 @@ export type UrlStateNavigator = Pick<RouterNavigator, 'getLocation' | 'navigate'
 export interface BoundUrlState<State> {
   /**
    * If the current URL is not canonical, replace it with its canonical form, keeping the history
-   * entry's `state`. Returns whether it navigated, so a caller can skip the render it would
+   * entry's `state` and its scroll position, also one that is still being restored. Returns whether it navigated, so a caller can skip the render it would
    * otherwise duplicate.
    */
   canonicalize(): boolean;
@@ -260,8 +260,11 @@ export interface BoundUrlState<State> {
    * Navigate to the current path with `patch` applied to the current state. With `replace: true`
    * the history entry keeps its `state`; a push (the default) makes a new entry whose `state` is
    * `null`.
+   *
+   * A replace keeps the scroll position and a push starts at the top (or at the current fragment);
+   * `scroll` overrides either, with `'auto'` or `'preserve'` as in {@link NavigateOptions.scroll}.
    */
-  update(patch: Partial<State>, options?: { replace?: boolean }): void;
+  update(patch: Partial<State>, options?: Pick<NavigateOptions, 'replace' | 'scroll'>): void;
 }
 
 /**
@@ -272,24 +275,34 @@ export function bindUrlCodec<State>(
   codec: UrlCodec<State>,
   navigator: UrlStateNavigator
 ): BoundUrlState<State> {
-  const navigateWith = (params: URLSearchParams, replace: boolean): void => {
+  const navigateWith = (
+    params: URLSearchParams,
+    replace: boolean,
+    scroll: NonNullable<NavigateOptions['scroll']>
+  ): void => {
     const loc = navigator.getLocation();
     navigator.navigate(
       createPath({ pathname: loc.pathname, search: params.toString(), hash: loc.hash }),
       // A replace rewrites the current entry, so its state goes with it; a push is a new entry.
-      replace ? { replace, state: loc.state } : { replace }
+      { replace, scroll, ...(replace && { state: loc.state }) }
     );
   };
 
   return {
     read: () => codec.parse(navigator.getLocation().search).state,
-    update: (patch, options) =>
-      navigateWith(codec.patch(patch, navigator.getLocation().search), options?.replace ?? false),
+    update: (patch, options) => {
+      const replace = options?.replace ?? false;
+      navigateWith(
+        codec.patch(patch, navigator.getLocation().search),
+        replace,
+        options?.scroll ?? (replace ? 'preserve' : 'auto')
+      );
+    },
     canonicalize: () => {
       const { canonicalSearchParams, hasCanonicalChanges } = codec.parse(
         navigator.getLocation().search
       );
-      if (hasCanonicalChanges) navigateWith(canonicalSearchParams, true);
+      if (hasCanonicalChanges) navigateWith(canonicalSearchParams, true, 'preserve');
       return hasCanonicalChanges;
     },
   };

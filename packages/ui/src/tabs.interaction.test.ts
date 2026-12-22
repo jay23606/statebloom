@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineTabs, type TabsElement } from './tabs.js';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineTabs());
 afterEach(() => document.body.replaceChildren());
@@ -63,5 +64,27 @@ describe('tabs with real input', () => {
     expect(document.activeElement).toBe(two);
     await userEvent.keyboard('{ArrowUp}');
     expect(document.activeElement).toBe(one);
+  });
+
+  it('Tab enters on the selected tab and leaves the strip', async () => {
+    const { two } = mount();
+    const { after, before } = between(document.querySelector('sb-tabs')!);
+    await userEvent.click(two);
+    before.focus();
+    await tab();
+    expect(document.activeElement).toBe(two);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(two);
+  });
+
+  it('swaps the horizontal arrows in right-to-left', async () => {
+    const { one, two } = mount();
+    document.querySelector('sb-tabs')!.setAttribute('dir', 'rtl');
+    one.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(two);
+    expect(two.getAttribute('aria-selected')).toBe('true');
   });
 });

@@ -40,6 +40,7 @@ import { AriaDefaults } from '../aria-defaults.js';
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import { resolveTextDirection } from '../text-direction.js';
 import type { Dispose } from '../signals.js';
 import {
@@ -47,12 +48,14 @@ import {
   ensureMenuItemRole,
   isCheckableMenuItem,
   isMenuItemDisabled,
+  menuItemLabel,
   MenuTypeAhead,
   menuKeyIntent,
 } from './menu-level.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
+  nameFromOwner,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -141,6 +144,7 @@ export class MenubarElement extends HTMLElementBase {
     item.setAttribute('aria-expanded', 'false');
     const id = initPopoverContent(content, 'sb-menubar-content', { role: 'menu' });
     item.setAttribute('aria-controls', id);
+    this.#nameLevel(item, content);
 
     this.#anchors.get(content)?.stop();
     this.#anchors.set(
@@ -167,6 +171,12 @@ export class MenubarElement extends HTMLElementBase {
       child.setAttribute('tabindex', '-1');
       this.#initOwner(child, depth + 1);
     }
+  }
+
+  /** Name a level after its owner. The owner contains the level, so pointing `aria-labelledby` at it
+   * would read the level's own items into the name; its label text is copied instead. */
+  #nameLevel(owner: HTMLElement, content: HTMLElement): void {
+    nameFromOwner(content, owner, menuItemLabel(owner));
   }
 
   // ── Open/close ────────────────────────────────────────────────────────────────────────────────────
@@ -197,6 +207,7 @@ export class MenubarElement extends HTMLElementBase {
     if (!content || isMenuItemDisabled(owner)) return;
     this.#closeFrom(depth);
     this.#typeAhead.reset();
+    this.#nameLevel(owner, content);
     owner.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.#anchors.get(content)?.start();
@@ -287,6 +298,8 @@ export class MenubarElement extends HTMLElementBase {
   // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────────
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
+    // Option+Tab moves focus in Safari, so Tab still closes the menus.
+    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
     const target = event.target as HTMLElement;
     // §5j rule 5: resolved from computed style (falling back to a `[dir]` ancestor walk), read fresh on
     // every keystroke, never cached, so a runtime `dir` flip takes effect immediately.

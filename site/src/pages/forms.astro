@@ -69,6 +69,19 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
   </p>
 
   <p>
+    The browser keeps the draft with the history entry and hands it back on Back or tab reopen. That
+    saved state can come from an older version of your page, so a saved member is used only when the
+    new draft has that key and the value has the same JSON type, or the draft's value is
+    <code>null</code> or <code>undefined</code>. Override <code>restoresMember(name, value, draft)</code> to
+    accept a member the draft leaves out, or to validate one:
+  </p>
+
+  <CodeBlock lang="ts" code={`protected override restoresMember(name: string, value: unknown, draft: TaskDraft): boolean {
+  if (name === 'nickname') return typeof value === 'string'; // optional, absent at first
+  return super.restoresMember(name, value, draft);
+}`} />
+
+  <p>
     The form composer in <code>@statebloom/ui/forms</code> builds a whole form from a schema with
     these parts. The <a href="/api/view/forms/">API reference for <code>@statebloom/view/forms</code></a>
     lists every member, and <a href="/accessibility/#names">Accessible names and descriptions</a>

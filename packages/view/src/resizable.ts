@@ -41,6 +41,7 @@
 import { AriaDefaults } from './aria-defaults.js';
 import { defineElement, tag as resolveTag } from './define-element.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { resolveTextDirection } from './text-direction.js';
 import { upgradeProperties } from './upgrade-properties.js';
 
@@ -418,6 +419,7 @@ export class ResizableElement extends HTMLElementBase {
   // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
+    if (hasCommandModifier(event)) return;
     const vertical = this.orientation === 'vertical';
     const step = this.step;
     switch (event.key) {

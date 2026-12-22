@@ -14,7 +14,7 @@ environment detection, dependency-injection binder) entirely to the host.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `location`     | `parsePath`, `createPath`, `joinPaths`, `stripBasename`, `resolveTo`, `Location`, `To`                                                                                      | Pure string functions that parse, build, join, and resolve the pieces of a URL. No DOM.                                                    |
 | `intercept`    | `shouldHandleLinkClick`, `shouldInterceptNavigateEvent`                                                                                                                     | The two predicates that decide whether a link click / a `navigate` event should be handled as an in-app (SPA) transition.                  |
-| `navigator`    | `createMemoryNavigator`, `createHistoryNavigator`, `createNavigationApiNavigator`, `RouterNavigator`                                                                        | Three interchangeable `RouterNavigator` implementations behind one interface — in-memory (tests), the History API, and the Navigation API. |
+| `navigator`    | `createMemoryNavigator`, `createHistoryNavigator`, `createNavigationApiNavigator`, `RouterNavigator`, `NavigateOptions`                                                     | Three interchangeable `RouterNavigator` implementations behind one interface — in-memory (tests), the History API, and the Navigation API. |
 | `match`        | `matchRoutes`, `matchPath`, `compilePath`, `listRoutePaths`, `RouteObject`, `RouteMatch`, `MountLayout`, `ParamsFromPath`, `RouteParamKeys`                                 | A `RouteObject[]` matcher: ranked-branch matching, type-level param-key extraction, and optional per-route Zod param validation.           |
 | `urlCodec`     | `urlCodec`, `bindUrlCodec`, `UrlCodec`, `UrlParam`, `UrlParamsFor`, `ParsedUrlState`, `BoundUrlState`, `UrlStateNavigator`                                                  | The inverse of `match`: a bidirectional codec between a query string and typed state, with a Zod schema per field.                         |
 | `currentMatch` | `currentMatch`, `setCurrentMatch`, `RouteMatchState`                                                                                                                        | A module-level signal holding the active route match — written by the host's router loop, read reactively by param accessors / views.      |
@@ -98,6 +98,13 @@ const userRoute = {
 A navigation changes the URL and must also notify keyboard and screen-reader users. `createRouteTransition` is the framework default for the three things every SPA has to do
 and most forget: move focus into the new view (SC 2.4.3), announce the change (SC 4.1.3), and update
 `document.title` (SC 2.4.2).
+
+The navigators do not move focus on route changes by themselves: a push, replace or traversal
+leaves it where it is, such as in a filter field being typed in, and `createRouteTransition` is the
+one place that moves it. The exception is a push or replace to a URL with a fragment:
+`createHistoryNavigator` focuses the [fragment's target](#scroll-restoration-across-the-three-navigators),
+and with the Navigation API the browser moves focus as it does for a native fragment navigation.
+Focus on an element the new view removes is lost either way.
 
 It is host-invoked: consistent with the rest of this package, nothing here subscribes to a
 navigator on your behalf:
@@ -198,9 +205,12 @@ plain `<a href>`. `resolveTo()` throws the same `TypeError` when its result star
 ## History entry state
 
 All three navigators keep a structured clone of `navigate(to, { state })`, as `history.pushState()`
-does, so changing the object afterwards does not change the entry. `createMemoryNavigator` and
-`createHistoryNavigator` throw a `DataCloneError` before any entry changes for a value that cannot
-be cloned, such as a function.
+does, so changing the object afterwards does not change the entry. They throw a `DataCloneError`
+before any entry changes for a value that cannot be cloned, such as a function.
+
+Read the state from `getLocation().state`. `createHistoryNavigator` stores it in `history.state`
+inside an envelope that also names the entry, which is how it knows where a traversal arrived.
+`history.state` written by other code is read as it is.
 
 A navigation that passes no `state` leaves the entry's `state` `null`, including a replace.
 `bindUrlCodec` passes the current state through on `canonicalize()` and
@@ -212,11 +222,46 @@ A navigation that passes no `state` leaves the entry's `state` `null`, including
 The three implementations deliberately differ, and the divergence is documented at the top of
 `navigator.ts`:
 
-| Navigator                      | Push / replace                                                                                                                                        | Traversal (back/forward)                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `createNavigationApiNavigator` | Platform default — `intercept()` is called with no `scroll` option, so `"after-transition"` applies.                                                  | Platform restores the saved position. Nothing may be added here.                                                    |
-| `createHistoryNavigator`       | Scrolls to the document start, matching the Navigation API's default — except a URL with a fragment, which scrolls to its target element (see below). | Untouched — the browser's `history.scrollRestoration` (default `'auto'`) restores the saved position on `popstate`. |
-| `createMemoryNavigator`        | No DOM, no viewport — scroll is not a concept it can have; it never touches `window`.                                                                 | Same.                                                                                                               |
+| Navigator                      | Push / replace                                                                                                             | Traversal (back/forward)                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `createNavigationApiNavigator` | The platform's `"after-transition"` scroll: the fragment's target, or the top.                                             | Restores the position the entry was left at, after the view is mounted.                                                      |
+| `createHistoryNavigator`       | The same, done by the navigator: the document start, or the fragment's target element (see below).                         | The browser's `history.scrollRestoration` on `popstate`; the navigator restores the position itself for a view mounted late. |
+| `createMemoryNavigator`        | No DOM, no viewport — scroll is not a concept it can have; it never touches `window`.                                      | Same.                                                                                                                        |
+| any, `scroll: 'preserve'`      | The viewport stays where it is, also for a target with a fragment. The memory navigator accepts the option and ignores it. | Does not apply.                                                                                                              |
+
+**Keeping the scroll position.** `navigate(to, { scroll: 'preserve' })` changes the URL without
+scrolling, for a change that keeps the view: a filter, a sort order, a selected row.
+`bindUrlCodec(…).update(patch, { replace: true })` preserves by default. A push (`update(patch)`)
+starts at the top, which suits pagination. Pass `scroll: 'auto'` or `scroll: 'preserve'` to `update()`
+to choose the other. A preserving replace, `canonicalize()` included, does not cancel a scroll that is still due: when a
+subscriber canonicalizes the URL it was notified of, or a filter changes while a view loads, the
+navigator still goes to the top, the fragment or the restored position.
+
+**Views that mount later.** A position can be restored only once the page is tall enough. When a
+route is lazy or waits for data, return a promise from the `subscribe` listener that settles after the
+view is in the document:
+
+```ts
+navigator.subscribe(async () => {
+  const { mount } = await loadRoute(navigator.getLocation().pathname);
+  mount(main);
+});
+```
+
+Both DOM navigators wait for the promises of all listeners, then restore the traversal's position or
+scroll to the fragment's target. A push or replace without a fragment goes to the top at once. A
+navigation that starts in the meantime cancels the pending scroll, except a preserving replace. A rejected promise ends the wait
+and is still reported as an unhandled rejection. Without a promise, a view that mounts late owns its
+own scroll. Two limits apply:
+
+- The navigator records positions in memory, for the document's viewport only. After a reload,
+  entries left before it depend on the browser's own restoration, and a nested scroll container is
+  the app's to restore.
+- With the Navigation API the navigation stays in progress while it waits: the browser may show its
+  loading indicator, and `navigation.transition` and `navigatesuccess` wait too. Do not return a
+  promise that may never settle.
+
+Setting `history.scrollRestoration = 'manual'` turns the navigators' own restoration off.
 
 **Fragments through the History API.** `pushState`/`replaceState` change the URL but never run the
 platform's fragment navigation, so `createHistoryNavigator` performs the scroll itself for any
@@ -225,12 +270,13 @@ replace: the element the fragment indicates is scrolled into view, found as the 
 (an element id, then an `<a name>`, each as written and then percent-decoded). The empty fragment
 and `#top` go to the document start; a fragment with no element is a no-op on the same document (as
 it is natively) and starts at the top on another path. The lookup runs in a microtask after
-subscribers are notified, so it resolves against the destination view the host just mounted. As the
+subscribers are notified, or once the promises they returned settle, so it resolves against the
+destination view. As the
 platform does, the navigator also moves the sequential-focus starting point to the target, so the next
 Tab continues from the section and not from the link that was activated: the target gets focus with
 `preventScroll` (no second scroll), and `tabindex="-1"` is injected only when it is not already
 focusable and removed again on blur. There
-is no retry or polling: a view that mounts later than that owns its own scroll. Pinned by
+is no retry or polling. Pinned by
 `navigator.scroll.test.ts` and, against real Chromium geometry, `navigator.browser.test.ts`.
 
 ## URL-state codecs and repeated query keys
@@ -256,7 +302,7 @@ when several subscribers threw. Unsubscribing from inside a listener takes effec
 
 ## Disposing a navigator
 
-`createHistoryNavigator` adds a `popstate` listener to `window`, and `createNavigationApiNavigator`
+`createHistoryNavigator` adds a `popstate` and a `scroll` listener to `window`, and `createNavigationApiNavigator`
 adds `currententrychange` and `navigate` listeners to the `Navigation` object. `dispose()` removes
 them; a disposed navigator does not follow traversals. Call it when you replace a navigator (a
 test or a host remounting its app); otherwise every navigator created on one window keeps its

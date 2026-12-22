@@ -93,4 +93,74 @@ describe('menubar with real input', () => {
     await open(file, false);
     expect(chosen).toHaveBeenCalledExactlyOnceWith('New');
   });
+
+  it.each([' ', '{ArrowDown}'])('%j opens a menu on its first item', async (key) => {
+    const { file, item, focused } = mount();
+    file.focus();
+    await userEvent.keyboard(key);
+    await focused(item('New'));
+  });
+
+  it('typing and Home and End move within a menu, stopping at the ends', async () => {
+    const { edit, item, focused } = mount();
+    edit.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(item('Undo'));
+    await userEvent.keyboard('r');
+    await focused(item('Redo'));
+    await userEvent.keyboard('{ArrowDown}');
+    await focused(item('Redo'));
+    await userEvent.keyboard('{Home}');
+    await focused(item('Undo'));
+    await userEvent.keyboard('{ArrowUp}');
+    await focused(item('Undo'));
+    await userEvent.keyboard('{End}');
+    await focused(item('Redo'));
+  });
+
+  it('a disabled item does nothing from the keyboard or the pointer', async () => {
+    const { edit, item, chosen, focused, open } = mount();
+    const redo = item('Redo');
+    redo.setAttribute('aria-disabled', 'true');
+    redo.addEventListener('click', () => chosen('Redo'));
+    edit.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    await focused(redo);
+    await userEvent.keyboard('{Enter} ');
+    await userEvent.click(redo, { force: true });
+    await open(edit, true);
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
+  it('swaps the submenu arrows in right-to-left', async () => {
+    const { file, item, focused } = mount('rtl');
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(item('New'));
+    await userEvent.keyboard('{ArrowDown}{ArrowLeft}');
+    await focused(item('Budget'));
+    await userEvent.keyboard('{ArrowRight}');
+    await focused(item('Recent'));
+  });
+
+  it('is one tab stop, and Tab closes the open menu and moves on', async () => {
+    const { file, edit, item, focused, open } = mount();
+    const bar = file.parentElement!;
+    const before = document.createElement('input');
+    const after = document.createElement('input');
+    bar.before(before);
+    bar.after(after);
+    before.focus();
+    await userEvent.tab();
+    await focused(file);
+    await userEvent.tab();
+    await focused(after);
+    await userEvent.tab({ shift: true });
+    await focused(file);
+    await userEvent.keyboard('{ArrowRight}{Enter}');
+    await focused(item('Undo'));
+    await userEvent.tab();
+    await open(edit, false);
+    await focused(after);
+  });
 });

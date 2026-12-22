@@ -38,6 +38,7 @@ import {
   type IntentLogSource,
   type RedactedIntentLogSource,
 } from './intent-log-source.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureTimeTravelStyles } from './styles.js';
 
@@ -186,6 +187,7 @@ export class TimeTravelPanelElement extends HTMLElementBase {
   }
 
   private readonly onSliderKeyDown = (event: KeyboardEvent): void => {
+    if (hasCommandModifier(event)) return;
     const total = this.total();
     let next: number | null = null;
     switch (event.key) {

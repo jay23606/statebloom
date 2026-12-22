@@ -12,6 +12,7 @@
 import type { EntityId, IntentId, WorkspaceId } from '@statebloom/core';
 import type { Intent } from '@statebloom/boundaries';
 import { recordGauge, traced } from '@statebloom/observe';
+import { idKey } from '../id-key.js';
 import type { EvictReason } from '../protocol.js';
 import { spanClock, spanOptions, traceParent, type TraceSettings } from '../trace.js';
 import {
@@ -154,7 +155,9 @@ export interface WritePathCoordinator<V extends object> {
    * on a submit of one of them drops the server's answer and goes on with the other writes. Their
    * durable rows were deleted in `evictProject`'s transaction; this deletes the rows of the dropped
    * intents again, behind every emit's durable write already under way, so an insert that was still
-   * being written does not outlive the eviction. Idempotent.
+   * being written does not outlive the eviction. A UUID matches in any spelling Postgres reads
+   * (upper case, without hyphens, in braces), since a uuid column returns another than the one
+   * emitted; any other id matches exactly. Idempotent.
    */
   evictEntities(entityIds: ReadonlyArray<EntityId>): Promise<void>;
   /**
@@ -1021,23 +1024,21 @@ export function createWritePathCoordinator<V extends object>(
     applySyncBatch,
 
     async evictEntities(entityIds) {
-      const evicted = new Set(entityIds);
-      const dropped = log.intents.filter((it) => evicted.has(it.entityId)).map((it) => it.id);
-      // Their base rows go as for a synced delete; every intent of theirs goes below, not only the
-      // confirmed ones a synced delete collects.
-      log = syncBaseInto(
-        log,
-        writableBase(),
-        entityIds.map((entityId) => ({ entityId, deleted: true as const }))
-      );
+      const keys = new Set(entityIds.map(idKey));
+      const isEvicted = (entityId: EntityId): boolean => keys.has(idKey(entityId));
+      const dropped = log.intents.filter((it) => isEvicted(it.entityId)).map((it) => it.id);
+      const base = writableBase();
+      for (const entityId of base.keys()) if (isEvicted(entityId)) base.delete(entityId);
       log = {
-        base: log.base,
-        intents: log.intents.filter((it) => !evicted.has(it.entityId)),
-        conflicts: log.conflicts.filter((conflict) => !evicted.has(conflict.entityId)),
-        rejects: log.rejects.filter((reject) => !evicted.has(reject.entityId)),
+        base,
+        intents: log.intents.filter((it) => !isEvicted(it.entityId)),
+        conflicts: log.conflicts.filter((conflict) => !isEvicted(conflict.entityId)),
+        rejects: log.rejects.filter((reject) => !isEvicted(reject.entityId)),
       };
       transitioned();
-      for (const entityId of entityIds) deletedWhileUnanswered.delete(entityId);
+      for (const entityId of deletedWhileUnanswered) {
+        if (isEvicted(entityId)) deletedWhileUnanswered.delete(entityId);
+      }
       for (const id of dropped) {
         retryAttempts.delete(id);
         intentTraces.delete(id);

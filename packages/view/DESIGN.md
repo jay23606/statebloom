@@ -14,11 +14,12 @@ It has four parts where RadioGroup and ToggleGroup have a Root and one part. `sb
 groups a trigger and panel pair and carries `value`; the trigger and panel have no `value` of their
 own. The id pairing (`triggerId`/`panelId`) belongs to the item rather than to the Root's context.
 Select's Root generates `optionId`/`triggerId`/`contentId` because Select has no per-option grouping
-element; an accordion does. The trigger sets its `id` to `item.triggerId` and `aria-controls` to
-`item.panelId`, and the panel does the mirror image. `AccordionItemElement` does not use the
-`AccordionPartElement` base: its id generation must run even with no Root ancestor, and the base only
-runs its `onContext`/`sync` hooks when a Root answers. The parts find their item by the
-`data-accordion-item` marker rather than a tag name, so the lookup works under any tag prefix.
+element; an accordion does. The trigger reports its `id` to the item, taking the item's generated one
+when the author set none, and sets `aria-controls` to `item.panelId`; the panel does the mirror image.
+`AccordionItemElement` does not use the `AccordionPartElement` base: its id generation must run even
+with no Root ancestor, and the base only runs its `onContext`/`sync` hooks when a Root answers. The
+parts find their item by the `data-accordion-item` marker rather than a tag name, so the lookup works
+under any tag prefix.
 A part that joined before its item's tag was defined re-resolves it when the item connects, so the
 order in which the four tags are defined does not matter.
 
@@ -452,9 +453,10 @@ because, unlike Select, Menu and Combobox, it has no popover or anchoring.
 
 A radiogroup moves real DOM focus among its radios, per APG, rather than using Select's
 `aria-activedescendant`. Checked state follows arrow focus, so there is no separate highlight step like
-Select's listbox. `RovingTabindexController` hardcodes listbox roles and `aria-selected`, which are
-wrong for a radiogroup; `MenuElement` has the same mismatch for `role="menu"` and hand-rolls its own
-model inline, and this module does the same.
+Select's listbox. `RovingTabindexController` can be given a radiogroup's roles, but it has no
+selection of its own: its arrows clamp at the ends and mark the focused item, and it knows nothing of
+an unchecked group, a disabled radio or a `change` event. `MenuElement` hand-rolls its own model
+inline for similar reasons, and this module does the same.
 
 The Root is form-associated in the same way as Select (`static formAssociated = true` plus
 `attachInternals()`).
@@ -681,7 +683,7 @@ switches to grouped and drops its standalone Enter/Space handler, because the gr
 The group is a toolbar rather than a radiogroup, and that drives every keyboard difference from
 `radio-group.ts`. In a radiogroup arrow movement selects in the same stroke; a toolbar's arrows only
 move focus, and Enter or Space toggles the focused toggle as a separate action. Neither
-`RovingTabindexController` (listbox roles) nor RadioGroup's inline model (arrow movement tied to
+`RovingTabindexController` (no wrapping, no pressed state to start from) nor RadioGroup's inline model (arrow movement tied to
 selection) fits, so the module hand-rolls its own.
 
 `type="single"` is deselectable, unlike a radio selection, which can only move to a different radio.
@@ -821,7 +823,7 @@ Where submenu support lives. `MenuElement` is single-level: no ArrowRight/ArrowL
 
 The DOM contract. An owner is any element that directly contains a `[data-menu-content]` child: a top-level item (`[data-menubar-item]`, a direct child of `<sb-menubar>`) or a submenu-owning item (`[data-menu-item]` nested inside another `[data-menu-content]`). Both shapes are structurally identical, which lets one recursive walk (`#initOwner`) and one keydown model (`#onLevelKeydown`) handle a menubar dropdown and an arbitrarily nested submenu the same way, differing only by a `depth` number. A submenu-owning item is not a `<button>` because it must contain further interactive content, which `<button>` children forbid. Items are found with `:scope > [data-menu-item]` and `:scope > [data-menubar-item]` because `querySelectorAll` without `:scope >` would see through the whole subtree. Owned content is likewise found structurally with `item.querySelector(':scope > [data-menu-content]')` rather than through a separate submenu-trigger attribute, because ownership is exactly "this item's direct child is a menu".
 
-Why not `RovingTabindexController`. `roving-tabindex-controller.ts` implements the WAI-ARIA Listbox pattern (`role="listbox"`, `role="option"`, `aria-selected`, no wrap, no submenu concept). Those are the wrong roles for a menubar, which needs `menubar`, `menuitem` and `aria-expanded`; it does not wrap, while APG menubars do; and it has no hook for opening a menu on arrow-move or for lateral traversal between adjacent open dropdowns, which is the hard part of this primitive. `menu-element.ts` makes the same call for its single-level roving highlight for the same role-mismatch reason.
+Why not `RovingTabindexController`. `roving-tabindex-controller.ts` implements the WAI-ARIA Listbox pattern by default, and its role options cover flat sets such as a toolbar. A menubar also needs `aria-expanded` and submenus, which it has no concept of; it does not wrap, while APG menubars do; and it has no hook for opening a menu on arrow-move or for lateral traversal between adjacent open dropdowns, which is the hard part of this primitive. `menu-element.ts` makes the same call for its single-level roving highlight.
 
 The menubar-distinguishing behavior. With a menu open, ArrowLeft and ArrowRight do not move the roving highlight inside that menu, which is ArrowUp and ArrowDown's job; they close the current top-level dropdown and open the adjacent one, wrapping. APG treats this lateral hop as the point of the composite widget. The rule that resolves the "ArrowRight also opens a submenu" ambiguity at every depth follows the Windows, macOS and GTK convention: the open-direction key opens the highlighted item's submenu when it has one, and only otherwise does depth matter. At depth 0 the key hops laterally; deeper, the open submenu has nowhere further to go. The close-direction key steps out one level and returns focus to the owning item, or hops to the previous top-level menu at depth 0.
 
@@ -845,7 +847,7 @@ The cap is an inline `max-height` written through the CSSOM (never a `style` att
 
 The content region owns scrolling while the `<dialog>` stays fixed. The dialog is a fixed-max-height flex column whose header (title and close, `shrink-0`) never scrolls out of reach, followed by the content region, the one scroll surface. `min-h-0` is required because a flex child's default `min-height: auto` refuses to shrink below its content's natural height, which would push the dialog past its own `max-height` instead of scrolling internally.
 
-The content region is a tab stop so it is reachable and scrollable by keyboard (arrow keys, Page Down, Space) even when none of its descendants are focusable: a scrollable region with no focusable content is a keyboard dead end in some browsers, and making the scrolling container itself a tab stop is the SCR29-style technique. It is a Tab stop, so it is one of the stops the focus trap moves through. The initial-focus lookup searches only the region's descendants, excluding the region itself, so it does not change which element receives initial focus.
+The content region is a tab stop so it is reachable and scrollable by keyboard (arrow keys, Page Down, Space) even when none of its descendants are focusable: a scrollable region with no focusable content is a keyboard dead end in some browsers, and making the scrolling container itself a tab stop is the SCR29-style technique. It is a Tab stop, so it is one of the stops the focus trap moves through. A focusable element needs a role and a name to announce, so it is a `role="group"` labelled by the dialog title; `region` would add a landmark inside the dialog. The initial-focus lookup searches only the region's descendants, excluding the region itself, so it does not change which element receives initial focus.
 
 Finding actual Tab stops. The focus trap's stops and the initial focus come from `tabbable.ts`, shared with `popover-element.ts`: a broad candidate selector (links, buttons, form controls, `summary`, `[contenteditable]`, `[tabindex]` and the rest), filtered by a test of each element: `tabIndex` of 0 or more (an editing host without a `tabindex` counts as 0), enabled, outside `inert`, and passing `checkVisibility()`. Hidden inputs are excluded. `checkVisibility()` is false inside `hidden`, `display: none`, a closed `<details>` and `visibility: hidden`. A selector cannot see any of those, and a stop that is not a real Tab stop (a combobox's hidden input) would be focused by the trap or, as an end, never reached. `tabOrder` puts them in the browser's sequential order: positive `tabindex` values first, ascending, and a named radio group as one stop (its checked button, or its first going forward and its last going back).
 

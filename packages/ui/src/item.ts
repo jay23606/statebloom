@@ -57,7 +57,7 @@ const itemLeadingClass = 'flex items-start gap-4 min-w-0';
 const itemMediaClass = 'p-2 bg-surface-muted rounded-surface shrink-0';
 const itemTextStackClass = 'min-w-0';
 const itemActionsClass = 'flex items-center justify-between @sb-lg:justify-end gap-6 shrink-0';
-const itemTitleClass = 'font-semibold text-app-fg truncate';
+const itemTitleClass = 'font-semibold text-app-fg break-words';
 const itemDescriptionClass = 'text-sm text-text-muted';
 
 /**
@@ -78,7 +78,7 @@ export function itemClass(options: ItemOptions): string {
  * ```ts
  * item({
  *   media: icon('Contact', { size: 'md', class: 'text-text-muted' }),
- *   title: html`<h3 class="font-semibold text-app-fg truncate">${discipline.name}</h3>`,
+ *   title: html`<h3 class="font-semibold text-app-fg break-words">${discipline.name}</h3>`,
  *   description: html`<p class="text-sm text-text-muted line-clamp-1">${discipline.description}</p>`,
  *   actions: html`${badge}${editButton}`,
  * });

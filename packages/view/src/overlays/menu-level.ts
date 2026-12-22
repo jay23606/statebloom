@@ -21,6 +21,7 @@
 // Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
 // typing the same character again cycles through the matches, and a quick run of different characters
 // matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
+import { hasCommandModifier } from '../modifier-keys.js';
 import type { Dispose } from '../signals.js';
 
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
@@ -73,30 +74,30 @@ export function ensureMenuItemRole(item: HTMLElement): void {
 /** How long a pause ends a type-ahead run. */
 const TYPE_AHEAD_RESET_MS = 700;
 
-/** The text type-ahead matches on: `aria-label` when the item has one, otherwise its own text with
- * any nested submenu content left out, lowercased and with whitespace collapsed. */
+/** An item's own label: `aria-label` when it has one, otherwise its text without nested submenu
+ * content, `aria-hidden` children or comments (a rendered template leaves markers), with whitespace
+ * collapsed. */
 export function menuItemLabel(item: HTMLElement): string {
   let text = item.getAttribute('aria-label') ?? '';
   if (!text) {
     for (const node of item.childNodes) {
-      if (node.nodeType === 1 && (node as Element).matches('[data-menu-content]')) continue;
+      if (node.nodeType === Node.COMMENT_NODE) continue;
+      if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).matches('[data-menu-content], [aria-hidden="true"]')
+      ) {
+        continue;
+      }
       text += node.textContent ?? '';
     }
   }
-  return text.replaceAll(/\s+/g, ' ').trim().toLocaleLowerCase();
+  return text.replaceAll(/\s+/g, ' ').trim();
 }
 
-/** True for a key press that types a character: one printable character, no Ctrl, Meta or Alt, and
- * not Space (which activates). Shift is allowed: it only changes the case. */
+/** True for a key press that types a character: one printable character other than Space (which
+ * activates). The menus' keydown handlers have already returned on Ctrl, Meta and Alt chords. */
 function isTypeAheadKey(event: KeyboardEvent): boolean {
-  return (
-    event.key.length === 1 &&
-    event.key !== ' ' &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.isComposing
-  );
+  return event.key.length === 1 && event.key !== ' ' && !event.isComposing;
 }
 
 /**
@@ -127,7 +128,7 @@ export class MenuTypeAhead {
     for (let i = 0; i < count; i += 1) {
       const index = (start + i) % count;
       const item = items[index];
-      if (item && menuItemLabel(item).startsWith(needle)) return index;
+      if (item && menuItemLabel(item).toLocaleLowerCase().startsWith(needle)) return index;
     }
     return null;
   }
@@ -184,6 +185,8 @@ export function bindMenuContent(
     (event.target as HTMLElement).closest<HTMLElement>(itemSelector);
 
   const onKeydown = (event: KeyboardEvent): void => {
+    // Option+Tab moves focus in Safari, so Tab still closes the menu.
+    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
     const list = items();
     const current = list.findIndex((item) => item.getAttribute('tabindex') === '0');
     const intent = menuKeyIntent(event.key, current, list.length);

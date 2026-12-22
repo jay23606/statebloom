@@ -11,18 +11,16 @@
 // Landmark requirement (read before wiring this into a host). This primitive does not make its
 // target focusable. Most browsers do not move focus to a `href="#id"` target unless it is in the tab
 // order or has `tabindex="-1"`, so the consumer must give its landmark a permanent `tabindex="-1"`.
-// `skip-link.test.ts` covers the contract this module guarantees: focus, not merely scroll.
+// `skip-link.test.ts` covers the contract this module guarantees: focus, not merely scroll. A target
+// without a `tabindex` gets one for as long as it holds focus.
 //
-// Router interaction (see `transition.ts`'s header). Activating the link prevents the browser's
-// fragment navigation and moves focus with one synchronous `Element.focus()` call below; it never
-// calls a `RouterNavigator.navigate()`. The router loop and `createRouteTransition` never contend
-// with it:
-//   1. `createHistoryNavigator` subscribes to `popstate` only, which a fragment navigation does not
-//      fire.
-//   2. `createRouteTransition.apply()` dedupes on `pathname` by default, so a hash-only change is
-//      `skipped: 'hash-only'` and never moves focus.
+// Router interaction (see `transition.ts`'s header). Activating the link moves focus with one
+// synchronous `Element.focus()` call below and prevents the browser's fragment navigation; it never
+// calls a `RouterNavigator.navigate()`. The fragment navigation is never the fallback: under a
+// `<base href>`, `#id` resolves against the base and would load another page.
 //
 // Rationale and trade-offs: packages/view/DESIGN.md, `skip-link.ts`.
+import { focusTransiently } from './transient-focus.js';
 import { visuallyHiddenClass } from './visually-hidden.js';
 
 /** The focus-indicator utilities every other StateBloom control uses (button/checkbox/switch/
@@ -48,8 +46,10 @@ export interface SkipLinkOptions {
  * appearance never shifts layout. Activating it (a `click`; Enter on a focused `<a>` synthesizes
  * one) moves focus directly into the fragment target via `Element.focus()`, rather than relying on
  * inconsistent cross-browser "focus the scroll-to fragment" behavior, and calls `preventDefault()` so
- * the browser's own fragment navigation never runs alongside it. When the target does not exist in
- * the document at activation time, the handler does nothing (no throw, no `preventDefault()`).
+ * the browser's own fragment navigation never runs alongside it. A target that does not take focus is
+ * scrolled to and given `tabindex="-1"` until it loses focus.
+ * When the target does not exist in the document at activation time, the handler does nothing (no
+ * throw, no `preventDefault()`).
  *
  * The caller owns two things this module does not: making the target itself focusable (see the
  * module header's "Landmark requirement"), and placing the returned node as the first tabbable
@@ -88,7 +88,10 @@ export function skipLink(options: SkipLinkOptions): HTMLAnchorElement {
     const target = document.getElementById(id);
     if (!target) return;
     event.preventDefault();
-    target.focus({ preventScroll: false });
+    target.focus();
+    if (document.activeElement === target) return;
+    focusTransiently(target);
+    target.scrollIntoView();
   });
   return link;
 }

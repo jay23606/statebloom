@@ -92,7 +92,7 @@ const TOKEN_FLAGS = new Set(['follow']);
  * Flatten tokens.json into its tokens, in file order:
  * `{ path, name, type, token, flags, follow, groupDescription }`. `name` is the CSS name without `--`:
  * the group and token keys joined by `-`, with no group segment under `prefix: false` and no token
- * segment for `DEFAULT`. `groupDescription` is set on a group's first token only.
+ * segment for `$root`. `groupDescription` is set on a group's first token only.
  */
 export function flattenTokens(tokens) {
   const list = [];
@@ -110,14 +110,15 @@ export function flattenTokens(tokens) {
     }
     let groupDescription = group.$description;
     for (const [key, token] of Object.entries(group)) {
-      if (key.startsWith('$')) continue;
+      // `$root` is DTCG's one `$`-prefixed token: the group's own value.
+      if (key.startsWith('$') && key !== '$root') continue;
       const path = `${groupKey}.${key}`;
       if (token === null || typeof token !== 'object' || !('$value' in token)) {
         throw new Error(`${path}: nested groups are not supported; give it a $value`);
       }
       const type = token.$type ?? group.$type;
       if (type === undefined) throw new Error(`${path}: no $type on the token or its group`);
-      const segments = [flags.prefix ? groupKey : null, key === 'DEFAULT' ? null : key];
+      const segments = [flags.prefix ? groupKey : null, key === '$root' ? null : key];
       const name = segments.filter((segment) => segment !== null).join('-');
       const tokenFlags = token.$extensions?.[TAILWIND_EXTENSION] ?? {};
       for (const flag of Object.keys(tokenFlags)) {

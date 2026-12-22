@@ -160,13 +160,23 @@ function draftValuesEqual(a: unknown, b: unknown): boolean {
   );
 }
 
+/** The JSON type of `value`, told apart as far as a restored member needs it. */
+function jsonTypeOf(value: unknown): string {
+  return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+}
+
 /**
  * `current` with the members of a serialised draft (`state`, as `serializeFormValue`'s default wrote
- * it) laid over it, or `null` when `state` is not a JSON object. A member whose current value is one
- * of the structured-clone values JSON cannot round-trip (`Set`, `Map`, `Date`, bigint) keeps its
- * current value: the serialised form is lossy for them.
+ * it) that `accepts` laid over it, or `null` when `state` is not a JSON object. A member whose current
+ * value is one of the structured-clone values JSON cannot round-trip (`Set`, `Map`, `Date`, bigint)
+ * keeps its current value: the serialised form is lossy for them. `__proto__` is never copied:
+ * assigning it would replace the draft's prototype.
  */
-function mergeSerialisedDraft<Draft extends object>(current: Draft, state: string): Draft | null {
+function mergeSerialisedDraft<Draft extends object>(
+  current: Draft,
+  state: string,
+  accepts: (name: string, value: unknown) => boolean
+): Draft | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(state);
@@ -178,13 +188,16 @@ function mergeSerialisedDraft<Draft extends object>(current: Draft, state: strin
   }
   const merged = { ...current } as Record<string, unknown>;
   for (const [key, member] of Object.entries(parsed)) {
+    if (key === '__proto__') {
+      continue;
+    }
     const existing = merged[key];
     const lossy =
       typeof existing === 'bigint' ||
       (typeof existing === 'object' &&
         existing !== null &&
         (isSet(existing) || isMap(existing) || isDate(existing)));
-    if (!lossy) {
+    if (!lossy && accepts(key, member)) {
       merged[key] = member;
     }
   }
@@ -603,16 +616,43 @@ export abstract class FormAssociatedElement<
   /**
    * Turn a restored `state` (what {@link restorableState} produced; `null` when it was empty) into
    * the draft to restore over `draft`, or `null` to ignore it. The default is the inverse of the
-   * default JSON serialisation: a JSON object's members are laid over `draft` (`Set`/`Map`/`Date`/
-   * bigint members keep their current value, JSON being lossy for them), and anything else is
-   * ignored. A subclass that overrides `restorableState` (or `serializeFormValue`, which it defaults
+   * default JSON serialisation: the members of a JSON object that {@link restoresMember} accepts are
+   * laid over `draft` (`Set`/`Map`/`Date`/bigint members keep their current value, JSON being lossy
+   * for them), and anything else is ignored. A subclass that overrides `restorableState` (or `serializeFormValue`, which it defaults
    * to) overrides this too. A state can arrive before the first `configuration`; it is then passed
    * here once that configuration is set, so `currentConfiguration` is always readable. A control
    * whose value must never be restored (a password) returns `null` here as well, which also discards
    * a state an older version stored.
    */
   protected restoreDraft(draft: Draft, state: string | null): Draft | null {
-    return state === null ? null : mergeSerialisedDraft(draft, state);
+    return state === null
+      ? null
+      : mergeSerialisedDraft(draft, state, (name, value) =>
+          this.restoresMember(name, value, draft)
+        );
+  }
+
+  /**
+   * Whether the member `name` of a restored state may replace that member of `draft` with `value`, a
+   * parsed JSON value. The state can come from an older version of the page, so it can hold members
+   * the draft no longer has or whose type has changed; one refused here keeps its current value.
+   *
+   * The default accepts a member the draft has as an own key when its current value is `null` or
+   * `undefined`, or has the same JSON type as `value` (`null` and arrays count as types of their own).
+   * It compares the top level only. Override it to declare or validate members the draft's current
+   * values do not describe, and return `super.restoresMember(name, value, draft)` for the rest: an
+   * optional member that starts absent, a nullable one that starts with a value, or the contents of
+   * an array or object.
+   *
+   * Called by the default {@link restoreDraft} for each member of the state, except `__proto__` and
+   * a member whose current value JSON cannot round-trip, which are never restored.
+   */
+  protected restoresMember(name: string, value: unknown, draft: Draft): boolean {
+    if (!Object.hasOwn(draft, name)) {
+      return false;
+    }
+    const current = (draft as Record<string, unknown>)[name];
+    return current === null || current === undefined || jsonTypeOf(current) === jsonTypeOf(value);
   }
 
   public get associatedForm(): HTMLFormElement | null {

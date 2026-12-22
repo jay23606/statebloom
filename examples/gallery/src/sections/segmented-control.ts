@@ -16,10 +16,6 @@ export const section: GallerySection = {
       keys: 'Arrow Right / Arrow Left',
       action: 'Move focus to the next or previous segment, wrapping. Swapped in right-to-left.',
     },
-    {
-      keys: 'Arrow Down / Arrow Up',
-      action: 'Move focus to the next or previous segment, wrapping.',
-    },
     { keys: 'Home / End', action: 'Move focus to the first or last segment.' },
     {
       keys: 'Enter or Space',

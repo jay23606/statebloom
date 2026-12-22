@@ -35,6 +35,10 @@
 // Trigger focusability. `connectedCallback` adds `tabindex="0"` only when the trigger's `.tabIndex`
 // is `< 0`. `aria-haspopup`/`aria-expanded` go on that same element, never a wrapper.
 //
+// Menu name. The trigger is an area whose text can be a whole row or card, so the menu takes only the
+// trigger's own `aria-label` or `aria-labelledby`. Without one the author names the content with
+// `aria-label` or `aria-labelledby`.
+//
 // Disabled items use `aria-disabled`, never `disabled`, enforced by `menu-level.ts` (see its header).
 // No live region: moving focus into the menu is the announcement.
 import { AnchorController, type Placement, type VirtualElement } from '../anchor-controller.js';
@@ -45,6 +49,7 @@ import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './men
 import {
   initPopoverContent,
   listenOutsidePointer,
+  nameFromOwner,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -111,6 +116,7 @@ export class ContextMenuElement extends HTMLElementBase {
       this.placement = placement as Placement;
     }
     const id = initPopoverContent(this.content, 'sb-context-menu', { role: 'menu' });
+    nameFromOwner(this.content, this.trigger);
     // Same reconnect resync as `MenuElement`: a disconnect while open (including a lit-html reorder,
     // which is a disconnect+reconnect) must not leave `open` stale `true` against the freshly-closed
     // DOM just re-initialized above.
@@ -303,6 +309,7 @@ export class ContextMenuElement extends HTMLElementBase {
     const { content, trigger } = this;
     if (!content || !trigger || this.open) return;
     this.open = true;
+    nameFromOwner(content, trigger);
     trigger.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.anchor.start();

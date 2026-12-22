@@ -59,9 +59,10 @@ import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
     itself, as the scaffold's Vite setup does.
   </p>
   <p>
-    esm.sh also serves a production build by default, so StateBloom's development-time
-    <a href="/diagnostics/">diagnostics</a> are off on this page. Add <code>?dev</code> to the esm.sh
-    address for the <a href="https://esm.sh/#development-build">development build</a>. A copy of
+    The <code>?dev</code> in the esm.sh address asks for the
+    <a href="https://esm.sh/#development-build">development build</a>, so StateBloom's development-time
+    <a href="/diagnostics/">diagnostics</a> are on. Remove it for production: esm.sh then serves its
+    default, a production build with the diagnostics off. A copy of
     <code>dist</code> you host yourself and load without a bundler runs in the development posture.
   </p>
   <p>

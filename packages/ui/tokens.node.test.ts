@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   contrastRatio,
+  flattenTokens,
   FOCUS_RING_SURFACES,
   renderTokensCss,
   THEME_NAMES,
@@ -22,6 +23,14 @@ const tokensJson = readFileSync(new URL('./tokens.json', import.meta.url), 'utf8
 const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 
 describe('tokens.css generation', () => {
+  it('names a group root from DTCG $root, so tools and tokens.css agree on `destructive`', () => {
+    const tokens = JSON.parse(tokensJson);
+    expect(Object.keys(tokens.destructive)).not.toContain('DEFAULT');
+    expect(flattenTokens(tokens)).toContainEqual(
+      expect.objectContaining({ path: 'destructive.$root', name: 'destructive' })
+    );
+  });
+
   it('the committed tokens.css is what tokens.json generates', () => {
     // A hand edit to tokens.css, or a tokens.json change without regenerating, fails here.
     // Remedy: node scripts/gen-ui-tokens.mjs

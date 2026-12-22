@@ -29,7 +29,9 @@ describe('nested layers with real input', () => {
         </sb-select>
         <sb-menu>
           <button type="button" data-menu-trigger>More</button>
-          <div data-menu-content><button type="button" data-menu-item>Copy</button></div>
+          <div data-menu-content>
+            <button type="button" data-menu-item>Copy</button>
+          </div>
         </sb-menu>`,
     });
     for (const selector of ['sb-select-trigger', '[data-menu-trigger]']) {
@@ -68,5 +70,33 @@ describe('nested layers with real input', () => {
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(document.querySelector('dialog[open]')).toBeNull();
+  });
+
+  it('Tab and Shift+Tab wrap inside a dialog and never reach the page', async () => {
+    document.body.innerHTML = '<button type="button">behind</button>';
+    const handle = dialog({
+      title: 'Move task',
+      onClose: () => handle.destroy(),
+      body: html`<input aria-label="Name" /><button type="button">Apply</button>`,
+    });
+    const modal = document.querySelector('dialog')!;
+    await vi.waitFor(() => expect(modal.contains(document.activeElement)).toBe(true));
+    const first = document.activeElement;
+    const visit = async (shift: boolean): Promise<Element[]> => {
+      const seen: Element[] = [];
+      do {
+        // The trap claims a plain Tab itself (#232), so no engine needs Option here.
+        await userEvent.tab({ shift });
+        expect(modal.contains(document.activeElement)).toBe(true);
+        seen.push(document.activeElement!);
+      } while (document.activeElement !== first && seen.length < 10);
+      return seen;
+    };
+    const forward = await visit(false);
+    expect(forward.length).toBeGreaterThan(1);
+    expect(forward.at(-1)).toBe(first);
+    const backward = await visit(true);
+    expect(backward).toEqual([...forward.slice(0, -1).reverse(), first]);
+    handle.destroy();
   });
 });

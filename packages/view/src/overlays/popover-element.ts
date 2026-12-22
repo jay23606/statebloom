@@ -9,6 +9,7 @@ import type { Dispose } from '../signals.js';
 import {
   initPopoverContent,
   listenOutsidePointer,
+  nameFromTrigger,
   togglePlatformPopover,
 } from './popover-visibility.js';
 import { firstTabbable } from './tabbable.js';
@@ -32,6 +33,16 @@ function supportsInvokerCommands(): boolean {
   return 'command' in HTMLButtonElement.prototype;
 }
 
+/** The `aria-haspopup` value for each popup role. Content with another role gets none. */
+const HASPOPUP_BY_ROLE: Readonly<Record<string, string>> = {
+  alertdialog: 'dialog',
+  dialog: 'dialog',
+  grid: 'grid',
+  listbox: 'listbox',
+  menu: 'menu',
+  tree: 'tree',
+};
+
 /** Map the trigger-relative `align` to a floating-ui bottom placement (D6). */
 const PLACEMENT_BY_ALIGN: Record<'center' | 'end' | 'start', Placement> = {
   center: 'bottom',
@@ -44,7 +55,9 @@ const PLACEMENT_BY_ALIGN: Record<'center' | 'end' | 'start', Placement> = {
  * `[data-popover-trigger]` and a `[data-popover-content]`. Uses the platform `popover` attribute for
  * top-layer stacking where available, with a deterministic attribute fallback (jsdom). Self-manages
  * open state, click-outside, focus-leaves and Escape light-dismiss, position relative to the
- * trigger, and `aria-expanded`/`aria-controls`.
+ * trigger, and `aria-expanded`/`aria-controls`. Content without a `role` becomes a `dialog`; a dialog
+ * without `aria-label` or `aria-labelledby` is named by the trigger. The trigger's `aria-haspopup`
+ * follows the content's role.
  *
  * Consumers render the children declaratively; this element wires the behavior on connect.
  *
@@ -93,7 +106,11 @@ export class PopoverElement extends HTMLElementBase {
     this.open = false;
     this.trigger.setAttribute('aria-controls', id);
     this.trigger.setAttribute('aria-expanded', 'false');
-    this.trigger.setAttribute('aria-haspopup', 'dialog');
+    if (!this.content.hasAttribute('role')) this.content.setAttribute('role', 'dialog');
+    this.nameDialog(this.content, this.trigger);
+    const haspopup = HASPOPUP_BY_ROLE[this.content.getAttribute('role') ?? ''];
+    if (haspopup) this.trigger.setAttribute('aria-haspopup', haspopup);
+    else this.trigger.removeAttribute('aria-haspopup');
     // Declarative `popovertarget` as a progressive enhancement, feature-detected per
     // {@link supportsInvokerCommands}'s doc comment. Not both: a real browser dispatches a `click`
     // event and runs the `popovertarget` default action from the same interaction (observed in
@@ -122,6 +139,10 @@ export class PopoverElement extends HTMLElementBase {
     this.disposeOutside = null;
     // Release the scroll/resize listeners `autoUpdate` installs if we're torn down while open.
     this.anchor.stop();
+  }
+
+  private nameDialog(content: HTMLElement, trigger: HTMLElement): void {
+    if (content.getAttribute('role') === 'dialog') nameFromTrigger(content, trigger);
   }
 
   private readonly toggle = (): void => {
@@ -167,6 +188,7 @@ export class PopoverElement extends HTMLElementBase {
     // ADR-0008 styling seam: the open/closed state as a valued `data-state` on the content node.
     content.setAttribute('data-state', next ? 'open' : 'closed');
     if (next) {
+      this.nameDialog(content, trigger);
       content.hidden = false;
       // Collision-aware anchoring; tracks the trigger on scroll/resize until closed.
       this.anchor.start();

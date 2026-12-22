@@ -44,12 +44,34 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
     Acquire in <code>hostConnected</code> and release in <code>hostDisconnected</code>. Both run on
     every connect and disconnect, so an element that is moved or removed and put back starts its
     timer again. <code>@statebloom/view</code> ships <code>RovingTabindexController</code>, which
-    gives a list one Tab stop and moves focus with the arrow keys, Home and End, and
+    gives a listbox, toolbar or list one Tab stop and moves focus with the arrow keys, Home and End, and
     <code>AnchorController</code>, which positions a floating element.
     The <a href="/tutorial/">tutorial</a> adds <code>RovingTabindexController</code> to a component
     in its second stage, and <a href="/accessibility/#keyboard">Keyboard interaction</a> lists the
     keyboard rules it follows.
   </p>
+
+  <p>
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox. For anything
+    else, say what the set is:
+  </p>
+
+  <ul>
+    <li>
+      <strong>A toolbar:</strong> <code>role: 'toolbar'</code> moves on Left and Right (swapped in
+      right-to-left), keeps the buttons' own role and writes no <code>aria-selected</code>. Add
+      <code>orientation: 'vertical'</code> to move on Up and Down, and name the toolbar with
+      <code>aria-label</code>.
+    </li>
+    <li>
+      <strong>A native list of links or buttons:</strong> <code>role: null</code> writes no role and
+      manages only the Tab stop and the arrow keys.
+    </li>
+    <li>
+      <code>itemRole</code> sets each item's role, and <code>selectionAttribute: null</code> leaves
+      <code>aria-selected</code> to your template.
+    </li>
+  </ul>
 
   <h2 id="add-disposer">Work that ends with the component</h2>
 

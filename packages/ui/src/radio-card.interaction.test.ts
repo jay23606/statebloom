@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineRadioGroup } from '@statebloom/view';
 import { radioCardClass, radioGroupCardClass } from './radio-card.js';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineRadioGroup());
 afterEach(() => document.body.replaceChildren());
@@ -46,5 +47,18 @@ describe('radio card with real input', () => {
     ask.focus();
     await userEvent.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(server);
+  });
+
+  it('the group is one tab stop, on the selected card', async () => {
+    const { ask } = mount();
+    const { after, before } = between(document.querySelector('sb-radio-group')!);
+    await userEvent.click(ask);
+    before.focus();
+    await tab();
+    expect(document.activeElement).toBe(ask);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(ask);
   });
 });
