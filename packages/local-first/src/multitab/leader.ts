@@ -31,6 +31,12 @@
 // `wipe` always reach the core; a rejected `wipe` is followed by a `dispose`, so the engine is
 // closed either way.
 //
+// Which requests it takes: a request names the leader it was sent to, and one sent to an earlier
+// leader is dropped, because its follower sends it again on this leader's announcement. A closing
+// leader takes nothing more, so its core gets no request after `dispose`; the followers hold what
+// it dropped for the next leader (`follower.ts` says which kinds). A tab that said `gone` is not
+// attached again by a request that arrives late.
+//
 // A window request is latest-wins: a `setWindow` for a subscription whose previous `setWindow` is
 // still queued and not started replaces that one, in its place in the queue, so a fast scroll does
 // not leave a backlog of windowed queries nobody will see. Every other request keeps its place, in
@@ -100,6 +106,7 @@ export interface LeaderDeps {
 }
 
 export interface Leader {
+  /** Take no further request, run the ones already taken, then dispose of the core. */
   dispose(): Promise<void>;
   handleTabRequest(req: StoreRequest): void;
   onChannelMessage(msg: ChannelMessage): void;
@@ -107,7 +114,8 @@ export interface Leader {
 
 export function createLeader(deps: LeaderDeps): Leader {
   const { clientId: ownId, channel, emitToTab, createCore, locks } = deps;
-  const epoch = deps.epoch ?? Date.now();
+  // Random, because two tabs can lead within one millisecond.
+  const epoch = deps.epoch ?? Math.random();
   const clients = new Set<string>([ownId]);
   // clientId to its local subscription ids, each with the request kind that ends it
   const subsByClient = new Map<string, Map<string, 'unsubscribe' | 'unsubscribeSyncState'>>();
@@ -120,11 +128,15 @@ export function createLeader(deps: LeaderDeps): Leader {
   let ownBoot: 'none' | 'pending' | 'ready' | 'failed' = 'none';
   let bootFailure: StoreEvent | undefined;
   const waitingBoots = new Map<string, BootRequest>();
-  const refused = new Set<string>(); // tabs whose user is not the store's
-  // `closing`: a wipe was routed or the own boot was refused, so no later request is routed.
+  // Tabs that said `gone` or whose user is not the store's: nothing they send is taken.
+  const detached = new Set<string>();
+  // `closing`: a wipe was routed, the own boot was refused or the leader is being disposed of, so
+  // no later request is taken.
   // `ended`: the store is closed, so a request still queued is not handed to the core.
+  // `wiped`: a wipe closed the core, so it is not disposed of again.
   let closing = false;
   let ended = false;
+  let wiped = false;
 
   let activeClientId = ownId;
   const sendToClient = (target: string, event: StoreEvent): void => {
@@ -176,7 +188,8 @@ export function createLeader(deps: LeaderDeps): Leader {
   // Each subscription's queued `setWindow` that has not started, by prefixed subscription id. A
   // later `setWindow` for it overwrites `req` instead of queueing a step of its own.
   const queuedWindows = new Map<string, { req: StoreRequest }>();
-  const enqueue = (from: string, req: StoreRequest): void => {
+  const enqueue = (from: string, req: StoreRequest, reqId?: string): void => {
+    if (closing) return;
     const slot = { req };
     if (req.kind === 'setWindow') {
       const waiting = queuedWindows.get(req.subscriptionId);
@@ -198,10 +211,24 @@ export function createLeader(deps: LeaderDeps): Leader {
       // A follower holds its emit until a core has handled it, to replay it to the next leader if
       // this one goes away first; this tells it to let go. An emit the core rejected is not acked:
       // the follower drops it on the rejection event instead.
-      if (handled && started.kind === 'emit' && from !== ownId) {
-        channel?.postMessage({ type: 'emitted', clientId: from, intentId: started.spec.id });
+      if (started.kind === 'emit') {
+        if (handled && from !== ownId)
+          channel?.postMessage({ type: 'emitted', clientId: from, intentId: started.spec.id });
+      } else if (reqId !== undefined) {
+        channel?.postMessage({ type: 'handled', clientId: from, reqId });
       }
     });
+  };
+  // Queues the core's `dispose`, once, behind every request already taken.
+  let coreClosed: Promise<void> | undefined;
+  const closeCore = (): Promise<void> => {
+    if (coreClosed === undefined) {
+      coreClosed = q.then(async () => {
+        if (!wiped) await run(ownId, { kind: 'dispose' });
+      });
+      q = coreClosed;
+    }
+    return coreClosed;
   };
 
   const dropClient = (from: string): void => {
@@ -249,7 +276,7 @@ export function createLeader(deps: LeaderDeps): Leader {
   };
 
   const refuse = (from: string): void => {
-    refused.add(from);
+    detached.add(from);
     dropClient(from);
     sendToClient(from, OWNER_ERROR_EVENT);
   };
@@ -279,9 +306,7 @@ export function createLeader(deps: LeaderDeps): Leader {
       // the next leader.
       ownBoot = 'failed';
       end();
-      q = q.then(async () => {
-        await run(ownId, { kind: 'dispose' });
-      });
+      void closeCore();
       return;
     }
     ownBoot = outcome;
@@ -296,9 +321,11 @@ export function createLeader(deps: LeaderDeps): Leader {
   // rejected may have left the engine open, so the core then disposes of it, which also answers the
   // tab that asked with `closed`.
   function wipe(from: string, req: StoreRequest): void {
+    if (closing) return; // a takeover boot judged while closing: the next leader runs its wipe
     closing = true;
     q = q.then(async () => {
       if (!(await run(from, req))) await run(from, { kind: 'dispose' });
+      wiped = true;
       channel?.postMessage({ type: 'wiped', clientId: from });
       if (from !== ownId) {
         emitToTab(WIPED_ERROR_EVENT);
@@ -308,13 +335,15 @@ export function createLeader(deps: LeaderDeps): Leader {
     });
   }
 
-  function route(from: string, req: StoreRequest): void {
+  function route(from: string, req: StoreRequest, reqId?: string): void {
     if (closing) return;
     if (req.kind === 'boot') {
       judge(from, req); // only a follower's boot is routed; the leader's own is enqueued
       return;
     }
-    if (req.kind === 'dispose') return; // leader owns engine lifecycle
+    // The runtime answers its own tab's `dispose`, and a follower its own: one on the channel must
+    // not close the core under the other tabs.
+    if (req.kind === 'dispose') return;
     if (req.kind === 'setAuth') {
       if (from !== ownId) return; // followers' auth dropped
       // Credentials for another user than the store's never reach the core's submit port.
@@ -353,7 +382,7 @@ export function createLeader(deps: LeaderDeps): Leader {
     } else if (req.kind === 'sync' && req.syncId !== undefined) {
       prefixed = { ...req, syncId: prefixSub(from, req.syncId) };
     }
-    enqueue(from, prefixed);
+    enqueue(from, prefixed, reqId);
   }
 
   announce();
@@ -371,23 +400,28 @@ export function createLeader(deps: LeaderDeps): Leader {
       route(ownId, req);
     },
     onChannelMessage(msg) {
-      // A refused tab is not attached: its hello and requests are ignored.
-      if (msg.type === 'hello' && !refused.has(msg.clientId)) {
+      if (closing || msg.type === 'leader-announce' || detached.has(msg.clientId)) return;
+      if (msg.type === 'hello') {
         clients.add(msg.clientId);
         watch(msg.clientId, msg.livenessLock);
         announce(); // let a late joiner send its boot
       } else if (msg.type === 'gone') {
+        detached.add(msg.clientId);
         dropClient(msg.clientId);
-      } else if (msg.type === 'req' && !refused.has(msg.clientId)) {
+      } else if (msg.type === 'req') {
+        if (msg.to !== undefined && msg.to !== epoch) {
+          announce(); // its follower sends it again, to this leader
+          return;
+        }
         clients.add(msg.clientId);
-        route(msg.clientId, msg.req);
+        route(msg.clientId, msg.req, msg.reqId);
       }
     },
-    async dispose() {
+    dispose() {
+      closing = true;
       clearInterval(probeTimer);
       probeTimer = undefined;
-      await q;
-      await run(ownId, { kind: 'dispose' });
+      return closeCore();
     },
   };
 }

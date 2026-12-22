@@ -1311,10 +1311,10 @@ const stop = store.subscribeSyncState<Task>((state) =>
 );
 ```
 
-Call `stop()` when the view goes away. In a follower tab the state comes from the leader tab's store
-core. The store core answers the subscription with `createSyncStateFeed` from
-`@statebloom/local-first/internal`; the `@statebloom/local-first` README, "Showing it to the user",
-has the wiring.
+Call `stop()` when the view goes away. When tabs share a store through `createMultiTabRuntime`, a
+follower tab's state comes from the leader tab's store core. The store core answers the subscription
+with `createSyncStateFeed` from `@statebloom/local-first/internal`; the `@statebloom/local-first`
+README, "Showing it to the user", has the wiring.
 
 `examples/react-kernel-demo` uses both over a `createLocalStore`.
 

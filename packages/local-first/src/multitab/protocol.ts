@@ -8,7 +8,7 @@
 // message never reaches the leader or a follower. That protects against malformed input, not
 // against a hostile script on the same origin, which can post well-formed messages.
 import { z } from 'zod';
-import { storeEventSchema, storeRequestSchema } from '../protocol.js';
+import { storeEventSchema, storeRequestSchema, type MessageHandler } from '../protocol.js';
 
 // `clientId` is a transport-internal tab id (a uuid for cross-tab routing), not a domain entity,
 // so it crosses as a plain string.
@@ -24,11 +24,21 @@ import { storeEventSchema, storeRequestSchema } from '../protocol.js';
 // field), so a newer leader never drops it: it leaves the leader's client set only through its own
 // `gone`.
 export const channelMessageSchema = z.discriminatedUnion('type', [
-  // follower to leader
-  z.object({ clientId: z.string(), req: storeRequestSchema, type: z.literal('req') }),
+  // follower to leader. `to` is the epoch of the leader the follower sent it to: any other leader
+  // drops it, since the follower sends what it still holds again, in order, once it hears of that
+  // leader. Without the check a request could reach a new leader twice, the second time behind
+  // later ones. `reqId` asks for a `handled` once the core has answered the request. Both are
+  // absent from builds without them: such a request is taken by any leader and not acknowledged.
+  z.object({
+    clientId: z.string(),
+    req: storeRequestSchema,
+    reqId: z.string().exactOptional(),
+    to: z.number().exactOptional(),
+    type: z.literal('req'),
+  }),
   // leader to tab
   z.object({ clientId: z.string(), event: storeEventSchema, type: z.literal('event') }),
-  // a leader exists / changed
+  // a leader exists / changed; `epoch` identifies it and is compared for equality only
   z.object({ epoch: z.number(), type: z.literal('leader-announce') }),
   // a tab joined; `livenessLock` is the lock it holds while alive, absent from builds without one
   z.object({
@@ -41,6 +51,9 @@ export const channelMessageSchema = z.discriminatedUnion('type', [
   // leader to follower: the leader's core has handled that tab's `emit` of `intentId`, so the
   // follower stops holding it for replay to a next leader.
   z.object({ clientId: z.string(), intentId: z.string(), type: z.literal('emitted') }),
+  // leader to follower: the leader's core has handled or rejected that tab's request `reqId` (a
+  // rejection also reaches the tab as an `error` event), so the follower stops holding it.
+  z.object({ clientId: z.string(), reqId: z.string(), type: z.literal('handled') }),
   // leader to every tab: the core has handled the `wipe` that tab `clientId` sent, so every tab
   // attached to the store closes it and drops what it held for replay.
   z.object({ clientId: z.string(), type: z.literal('wiped') }),
@@ -48,13 +61,15 @@ export const channelMessageSchema = z.discriminatedUnion('type', [
 
 export type ChannelMessage = z.infer<typeof channelMessageSchema>;
 
+/** The part of a `BroadcastChannel` the multi-tab runtime uses; `new BroadcastChannel(name)` is one. */
 export interface ChannelLike {
   close(): void;
-  /** Receives whatever was posted under the channel name: parse `data` with `channelMessageSchema`. */
-  onmessage: ((e: { data: unknown }) => void) | null;
+  /** Set by the runtime, which parses whatever `data` was posted under the channel name. */
+  onmessage: MessageHandler<unknown> | null;
   postMessage(msg: ChannelMessage): void;
 }
 
+/** The part of the Web Locks API the multi-tab runtime uses; `navigator.locks` is one. */
 export interface LockManagerLike {
   /** The locks held right now across the origin; `navigator.locks.query()` satisfies it. */
   query(): Promise<{ held?: readonly { name?: string }[] }>;
