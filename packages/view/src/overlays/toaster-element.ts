@@ -616,9 +616,11 @@ export class ToasterElement extends HTMLElementBase {
     `;
   }
 
-  // Both buttons are `border-0 bg-transparent`: without a CSS reset a `<button>` keeps the browser's
-  // button face, mid-grey under a dark `color-scheme`. The dismiss glyph is the toast's full text
-  // colour: dimmed to 70% it fell below 3:1 against the success toast in the Catppuccin Latte theme.
+  // Both buttons are `border-0 bg-transparent` and take the toast's font (`font-[inherit] text-sm`).
+  // Without a CSS reset a `<button>` keeps the browser's button face (mid-grey under a dark
+  // `color-scheme`) and the UA font (Arial 13.33px) rather than the toast's. The dismiss glyph is
+  // the toast's full text colour: dimmed to 70% it fell below 3:1 against the success toast in the
+  // Catppuccin Latte theme.
   // Both are at least 24 CSS px high (SC 2.5.8) through padding and a literal `px` floor, which does
   // not shrink if a stylesheet rescales `--spacing`; the dismiss glyph also gets the width floor, the
   // action's label clears it through its own width.
@@ -647,7 +649,7 @@ export class ToasterElement extends HTMLElementBase {
           ${
             toast.action
               ? html`<button
-                  class="inline-flex min-h-[24px] items-center rounded-control border-0 bg-transparent px-2 py-1 font-medium underline underline-offset-2 hover:no-underline"
+                  class="inline-flex min-h-[24px] items-center rounded-control border-0 bg-transparent px-2 py-1 font-[inherit] text-sm font-medium underline underline-offset-2 hover:no-underline"
                   type="button"
                   @click=${() => this.runAction(toast)}
                 >
@@ -657,7 +659,7 @@ export class ToasterElement extends HTMLElementBase {
           }
           <button
             aria-label=${resolveDefaultOverlayMessages().dismiss}
-            class="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-control border-0 bg-transparent p-1 text-current"
+            class="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-control border-0 bg-transparent p-1 font-[inherit] text-sm text-current"
             type="button"
             @click=${() => this.dismiss(toast.id)}
           >
