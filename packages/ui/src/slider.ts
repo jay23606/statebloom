@@ -200,8 +200,8 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // leave an author-specified SystemColor alone, unlike `--focus-ring`'s themed value) gives a second,
 // glanceable signal that survives forced colors without depending on the shadow-based
 // `focus-visible:ring-*` above, which forced colors suppresses entirely (`box-shadow` is one of the
-// color-adjusted properties). See index.css's global `:focus-visible` rule for the general case; this
-// is the drag-specific (non-focus) case that rule does not cover.
+// color-adjusted properties). Focus is covered by `focus:outline-hidden`, whose transparent outline
+// forced colors paints, plus the ring; this is the drag-specific (non-focus) case.
 // `-translate-x-1/2 [&:dir(rtl)]:translate-x-1/2`: centres the box on its `inset-inline-start`, in
 // both directions. `translate` has no logical counterpart in CSS, so the sign flip is explicit.
 // `[&:dir(rtl)]:` compiles to `.cls:dir(rtl)`, one class plus one pseudo-class, so it outranks the
