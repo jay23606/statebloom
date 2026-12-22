@@ -13,9 +13,10 @@
 // rendering no attribute at all (a native `<dialog>` opened with `showModal()` already exposes the
 // implicit `dialog` role), so the element's other consumers render no explicit role.
 import './test-setup.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { html } from '@statebloom/view';
-import { alertDialog, dialog, type DialogOptions } from './dialog.js';
+import type { OverlayConfiguration } from '@statebloom/view/overlays';
+import { alertDialog, dialog, type DialogHandle, type DialogOptions } from './dialog.js';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -400,6 +401,20 @@ describe('alertDialog() a11y', () => {
       initialFocus: 'missing',
     });
     expect(document.activeElement).toBe(document.getElementById('discard'));
+  });
+
+  it('focuses an element passed as initialFocus, not the first Tab stop in the body', () => {
+    const field = document.createElement('input');
+    openAlert({ body: html`<input />${field}`, initialFocus: field });
+    expect(document.activeElement).toBe(field);
+  });
+
+  // Type-level: `tsc` checks this. Property syntax, because a method signature would be compared
+  // bivariantly and hide a narrower option type.
+  it('returns a handle assignable to a host handle over OverlayConfiguration', () => {
+    expectTypeOf<DialogHandle>().toExtend<{
+      update: (partial: Partial<OverlayConfiguration>) => void;
+    }>();
   });
 
   // WAI-ARIA APG: `alertdialog` is for a message that interrupts the user's workflow and requires a

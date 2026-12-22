@@ -106,13 +106,13 @@ export interface DialogOptions {
    */
   readonly fallbackFocus?: () => HTMLElement | null | undefined;
   /**
-   * The `id` of the element to focus when the dialog opens: a footer action (give the action an
-   * `id`) or an element in `body`. Use it to start an alert dialog on its safe action when the
-   * destructive one comes first. Without it, or when no element in the dialog has that id, focus
-   * goes to an element in `body` with the `autofocus` attribute, else to the first Tab stop in the
-   * body, else to the close button.
+   * The element to focus when the dialog opens: the element itself (one you put in `body`), or the
+   * `id` of one in the dialog, which is how to name a footer action (give the action an `id`). Use
+   * it to start an alert dialog on its safe action when the destructive one comes first. Without it,
+   * or when no element in the dialog has that id, focus goes to an element in `body` with the
+   * `autofocus` attribute, else to the first Tab stop in the body, else to the close button.
    */
-  readonly initialFocus?: string;
+  readonly initialFocus?: string | HTMLElement;
   /**
    * Supporting copy at the top of the body stack, rendered as a muted `<p data-dialog-message>`. This
    * body content does not provide the dialog's accessible description; use {@link DialogOptions.description}
@@ -160,9 +160,10 @@ export interface AlertDialogOptions extends Omit<DialogOptions, 'description'> {
 
 /**
  * Imperative handle over an open dialog. Its own type rather than a reuse of an application's
- * `OverlayHandle` (which this package cannot import), but structurally compatible with such a
- * type, so an application helper may declare `OverlayHandle` as its return type and hand this
- * back unchanged.
+ * `OverlayHandle` (which this package cannot import), but structurally compatible with one whose
+ * `update` takes `Partial<OverlayConfiguration>`, so an application helper may declare
+ * `OverlayHandle` as its return type and hand this back unchanged. `update` applies only the fields
+ * {@link DialogOptions} has; configuration-only fields such as `content` or `role` are ignored.
  */
 export interface DialogHandle {
   /** Close the dialog, restore focus, and remove the element. Does not fire `onClose`. Idempotent. */
