@@ -13,6 +13,7 @@ import {
   createRef,
   defineView,
   html,
+  nothing,
   ref,
   signal,
   type LazyComponent,
@@ -70,6 +71,8 @@ export function createLazyPanelLoaderElement(
       const attempted = signal(false);
       const panelHostRef = createRef<HTMLDivElement>();
       const trigger = (): void => {
+        // `aria-disabled` does not stop clicks, so a click during the load is ignored here.
+        if (attempted.peek() && lazy.loading.peek()) return;
         attempted.set(true);
         lazy
           .load()
@@ -82,21 +85,24 @@ export function createLazyPanelLoaderElement(
       return { attempted, panelHostRef, trigger };
     },
     template: ({ attempted, panelHostRef, trigger }) => {
-      if (!attempted()) {
-        return html`<button type="button" @click=${trigger}>Load heavy panel</button>`;
-      }
-      if (lazy.loading()) {
-        // An accessible pending announcement: role="status" + aria-live="polite" so assistive tech
-        // announces the wait without interrupting (a "polite", not "assertive", update).
-        return html`<p role="status" aria-live="polite">Loading heavy panel…</p>`;
-      }
-      if (lazy.error() !== undefined) {
-        // An accessible error announcement (role="alert", assertive, since a failure does warrant
-        // interrupting) plus an explicit, keyboard-reachable retry action reusing the same
-        // `trigger` handler (a fresh `load()` after a failed attempt starts a new attempt).
+      const loading = attempted() && lazy.loading();
+      const failed = attempted() && !loading && lazy.error() !== undefined;
+      if (!attempted() || loading || failed) {
+        // One button for all three states: it stays mounted, so focus stays on it while the panel
+        // loads and after a failure. `aria-disabled` rather than `disabled`, which would drop focus.
+        // role="status" with aria-live="polite" announces the wait without interrupting;
+        // role="alert" is assertive, since a failure does warrant interrupting. Retry reuses
+        // `trigger`: a `load()` after a failed attempt starts a new one.
         return html`
-          <p role="alert">Couldn't load the heavy panel. Please try again.</p>
-          <button type="button" @click=${trigger}>Retry</button>
+          ${loading ? html`<p role="status" aria-live="polite">Loading heavy panel…</p>` : nothing}
+          ${
+            failed
+              ? html`<p role="alert">Couldn't load the heavy panel. Please try again.</p>`
+              : nothing
+          }
+          <button type="button" aria-disabled=${loading ? 'true' : 'false'} @click=${trigger}>
+            ${failed ? 'Retry' : 'Load heavy panel'}
+          </button>
         `;
       }
       // Focus moves to the newly available region once it exists (the `trigger` handler above,
