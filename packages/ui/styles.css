@@ -1196,9 +1196,6 @@
   .opacity-50 {
     opacity: 50%;
   }
-  .opacity-60 {
-    opacity: 60%;
-  }
   .shadow {
     --tw-shadow:
       0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)),
@@ -2181,6 +2178,12 @@
     .forced-colors\:font-bold {
       --tw-font-weight: var(--font-weight-bold);
       font-weight: var(--font-weight-bold);
+    }
+    .forced-colors\:text-\[GrayText\] {
+      color: GrayText;
+    }
+    .forced-colors\:line-through {
+      text-decoration-line: line-through;
     }
     .forced-colors\:underline {
       text-decoration-line: underline;
