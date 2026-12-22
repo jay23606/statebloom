@@ -471,6 +471,82 @@ describe('ComboboxElement a11y', () => {
     expect(listbox(el)).not.toBeNull();
   });
 
+  describe('disabled options', () => {
+    const DISABLED = [{ ...OPTIONS[0]!, disabled: true }, OPTIONS[1]!];
+
+    it('announces them and lets the arrow keys highlight them', () => {
+      const { el, input } = mount({ options: DISABLED });
+      key(input, 'ArrowDown');
+      const [first, second] = options(el);
+      expect(first!.getAttribute('aria-disabled')).toBe('true');
+      expect(first!.hasAttribute('data-disabled')).toBe(true);
+      expect(second!.hasAttribute('aria-disabled')).toBe(false);
+      expect(second!.hasAttribute('data-disabled')).toBe(false);
+      expect(input.getAttribute('aria-activedescendant')).toBe(first!.id);
+      key(input, 'ArrowDown');
+      key(input, 'ArrowUp');
+      expect(input.getAttribute('aria-activedescendant')).toBe(first!.id);
+    });
+
+    it.each(['Enter', 'click'])('%s on one selects nothing and keeps the list open', (how) => {
+      const { el, input, onChange } = mount({ name: 'who', options: DISABLED });
+      key(input, 'ArrowDown');
+      if (how === 'click') options(el)[0]!.click();
+      else key(input, 'Enter');
+      expect(listbox(el)).not.toBeNull();
+      expect(input.value).toBe('');
+      expect(el.querySelector<HTMLInputElement>('input[type="hidden"]')!.value).toBe('');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('Alt+ArrowUp on one closes the list without selecting it', () => {
+      const { el, input, onChange } = mount({ options: DISABLED });
+      key(input, 'ArrowDown');
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { altKey: true, bubbles: true, key: 'ArrowUp' })
+      );
+      expect(listbox(el)).toBeNull();
+      expect(input.value).toBe('');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('Tab away from one closes the list without selecting it', () => {
+      const { el, input, onChange } = mount({ options: DISABLED });
+      key(input, 'ArrowDown');
+      key(input, 'Tab');
+      input.dispatchEvent(new FocusEvent('blur'));
+      expect(listbox(el)).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('an all-disabled list can be walked and selects nothing', () => {
+      const { el, input, onChange } = mount({
+        options: OPTIONS.map((option) => ({ ...option, disabled: true })),
+      });
+      key(input, 'ArrowDown');
+      key(input, 'ArrowDown');
+      expect(input.getAttribute('aria-activedescendant')).toBe(options(el)[1]!.id);
+      key(input, 'Enter');
+      expect(listbox(el)).not.toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('refuses an option disabled while highlighted', () => {
+      const { el, input, onChange } = mount();
+      key(input, 'ArrowDown');
+      el.configuration = { ...el.configuration!, options: DISABLED };
+      expect(options(el)[0]!.getAttribute('aria-disabled')).toBe('true');
+      key(input, 'Enter');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('still displays and submits a controlled value that names a disabled option', () => {
+      const { el, input } = mount({ name: 'who', options: DISABLED, value: 'ada' });
+      expect(input.value).toBe('Ada Lovelace');
+      expect(el.querySelector<HTMLInputElement>('input[type="hidden"]')!.value).toBe('ada');
+    });
+  });
+
   describe('controlled value reconciliation', () => {
     const cfg = (el: ComboboxElement): ComboboxConfiguration => {
       if (!el.configuration) throw new Error('no configuration');

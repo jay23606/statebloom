@@ -2228,6 +2228,9 @@
     .forced-colors\:aria-disabled\:\[color\:GrayText\][aria-disabled='true'] {
       color: GrayText;
     }
+    .forced-colors\:aria-disabled\:text-\[GrayText\][aria-disabled='true'] {
+      color: GrayText;
+    }
     .forced-colors\:aria-disabled\:line-through[aria-disabled='true'] {
       text-decoration-line: line-through;
     }
