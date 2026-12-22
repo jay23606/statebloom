@@ -41,6 +41,7 @@ import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';
 import { isInsideEditableControl } from './editable-control.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import {
   effect,
   readonly,
@@ -369,7 +370,7 @@ export class AccordionElement extends CompoundHostElement {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.hasAttribute('disabled')) return;
+    if (this.hasAttribute('disabled') || hasCommandModifier(event)) return;
     // Only keys on one of this root's own triggers move focus; panel content and nested accordions
     // keep their own keys.
     if (this.#triggerAt(event.target) === undefined) return;

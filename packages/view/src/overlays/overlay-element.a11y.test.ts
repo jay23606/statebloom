@@ -4,6 +4,7 @@
 // `OverlayMessages` default ('Close dialog'); that it re-renders on a live locale change is for the
 // consuming application to check.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { OverlayElement, type OverlayConfiguration } from './overlay-element.js';
 import { nativeClose } from '../native-close.test.support.js';
 
@@ -47,6 +48,23 @@ describe('OverlayElement a11y', () => {
       'body goes here'
     );
     expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('names the scroll region, a Tab stop, after the title, and it scrolls by keyboard', async () => {
+    const content = document.createElement('div');
+    content.textContent = 'Long';
+    content.style.height = '5000px';
+    const { element } = mount({ content });
+    const region = element.querySelector<HTMLElement>('[data-overlay-content]')!;
+    expect(page.getByRole('group', { exact: true, name: 'Resolve conflict' }).query()).toBe(region);
+    // The cap and the overflow come from utility classes, which this page does not load.
+    region.style.height = '100px';
+    region.style.overflowY = 'auto';
+    closeButtonOf(element).focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(region);
+    await userEvent.keyboard('{End}');
+    await expect.poll(() => region.scrollTop).toBeGreaterThan(0);
   });
 
   it('applies the optional testId to the dialog', () => {

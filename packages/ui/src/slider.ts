@@ -47,6 +47,7 @@ import {
 import { cn } from './cn.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
 /** A single tick mark rendered along the track at `value` (as a percentage of `min..max`), with an
@@ -199,8 +200,8 @@ const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]'
 // leave an author-specified SystemColor alone, unlike `--focus-ring`'s themed value) gives a second,
 // glanceable signal that survives forced colors without depending on the shadow-based
 // `focus-visible:ring-*` above, which forced colors suppresses entirely (`box-shadow` is one of the
-// color-adjusted properties). See index.css's global `:focus-visible` rule for the general case; this
-// is the drag-specific (non-focus) case that rule does not cover.
+// color-adjusted properties). Focus is covered by `focus:outline-hidden`, whose transparent outline
+// forced colors paints, plus the ring; this is the drag-specific (non-focus) case.
 // `-translate-x-1/2 [&:dir(rtl)]:translate-x-1/2`: centres the box on its `inset-inline-start`, in
 // both directions. `translate` has no logical counterpart in CSS, so the sign flip is explicit.
 // `[&:dir(rtl)]:` compiles to `.cls:dir(rtl)`, one class plus one pseudo-class, so it outranks the
@@ -393,7 +394,7 @@ export class SliderElement extends HTMLElementBase {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.#isDisabled()) return;
+    if (this.#isDisabled() || hasCommandModifier(event)) return;
     const { largeStep, max, min, step } = this.#bounds();
     const delta = event.shiftKey ? largeStep : step;
     // The horizontal pair follows the visual axis, so it inverts under RTL. `ArrowUp`/
@@ -433,7 +434,7 @@ export class SliderElement extends HTMLElementBase {
   };
 
   #handleRangeKeydown(event: KeyboardEvent, index: 0 | 1): void {
-    if (this.#isDisabled()) return;
+    if (this.#isDisabled() || hasCommandModifier(event)) return;
     const current = this.#rangeValue;
     if (!current) return;
     const { largeStep, max, min, step } = this.#bounds();

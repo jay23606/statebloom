@@ -52,6 +52,7 @@ import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';
 import { isInsideEditableControl } from './editable-control.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import {
   effect,
   readonly,
@@ -387,7 +388,7 @@ export class ToggleGroupElement extends CompoundHostElement {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.hasAttribute('disabled')) return;
+    if (this.hasAttribute('disabled') || hasCommandModifier(event)) return;
     // Only keys on one of this root's own toggles are handled; a nested input, textarea or button,
     // and an editable control inside a toggle, keep their own keys (typing, caret movement,
     // activation).

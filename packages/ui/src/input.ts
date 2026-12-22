@@ -644,9 +644,8 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
     // `forced-colors:border-dashed`: `border-destructive` vs. `border-border-control` is a
     // color-only distinction, and both resolve to the same forced-colors border color once the
     // author's palette is replaced. `border-style` is not color-adjusted, so a dashed border
-    // stays the invalid signal even when the color channel collapses (paired with `data-invalid`'s
-    // `[data-invalid]` reference styling in index.css and this file's `aria-invalid` for the
-    // a11y-tree channel). The border sits on the `<input>` without an addon and on the wrapper
+    // stays the invalid signal even when the color channel collapses (`aria-invalid` carries it for
+    // the accessibility tree). The border sits on the `<input>` without an addon and on the wrapper
     // with one.
     const borderClass = invalid
       ? 'border-2 border-destructive forced-colors:border-dashed'

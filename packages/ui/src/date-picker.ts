@@ -69,6 +69,7 @@ import { cn } from './cn.js';
 import { normalizeDigits } from './digits.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
 // The dialog's Tab stops, in order: its native buttons (month navigation, presets, Clear) and the one
@@ -1601,6 +1602,13 @@ export class DatePickerElement extends HTMLElementBase {
   readonly #onGridKeydown = (event: KeyboardEvent): void => {
     const focused = this.#focused;
     if (!focused) return;
+    // Ctrl+PageUp/PageDown is the year step; every other chord is the browser's or the system's.
+    const yearChord =
+      event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      (event.key === 'PageUp' || event.key === 'PageDown');
+    if (!yearChord && hasCommandModifier(event)) return;
     const firstDay = firstDayOfWeek(this.#locale());
     // The grid's columns mirror under `dir=rtl`, so the horizontal pair inverts too: the
     // visually-left cell is the next day. Read per keystroke (never cached, never a config flag) so a

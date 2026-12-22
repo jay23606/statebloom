@@ -130,8 +130,8 @@ const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-ce
 const loadingSpinnerClass =
   'inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent';
 
-// A size recipe here is padding + type scale, never a height, so the rendered height is `py-*` +
-// whatever line box the content establishes:
+// A size recipe here is padding + type scale, never a height, so the rendered height is `py-*` (plus
+// the border, on `outline`/`subtle`) + whatever line box the content establishes:
 //
 //   sm + a text label  →  py-1.5 (2×6px) + `text-sm`'s 20px line box  = 32px
 //   sm + a lone icon   →  py-1.5 (2×6px) + `size-4`'s 16px box        = 28px
@@ -145,6 +145,15 @@ const buttonSizes: Record<ButtonSize, string> = {
   sm: 'px-3 py-1.5 text-sm',
   md: 'px-4 py-2 text-sm',
   lg: 'px-6 py-2.5 text-base',
+};
+
+// `outline` and `subtle` draw a 1px border, so their block padding gives that pixel back and every
+// variant of one size has one height. A transparent border on `primary`/`ghost` instead would turn
+// visible under forced colors.
+const borderedButtonSizes: Record<ButtonSize, string> = {
+  sm: 'px-3 py-[calc(var(--spacing)*1.5-1px)] text-sm',
+  md: 'px-4 py-[calc(var(--spacing)*2-1px)] text-sm',
+  lg: 'px-6 py-[calc(var(--spacing)*2.5-1px)] text-base',
 };
 
 // tone × variant colour matrix. Every tone has a strong fill + paired contrast fg
@@ -243,7 +252,7 @@ export function buttonClass(options: ButtonOptions = {}): string {
   // `@statebloom/ui/merge` is loaded (the override contract, §2/§9).
   return cn(
     buttonBase,
-    buttonSizes[size],
+    (variant === 'outline' || variant === 'subtle' ? borderedButtonSizes : buttonSizes)[size],
     buttonTones[tone][variant],
     // Loading blocks interaction without the native `disabled` attribute (see file header), so the
     // pointer/cursor treatment `disabled:pointer-events-none` would otherwise give it is applied

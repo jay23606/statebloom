@@ -997,6 +997,15 @@
   .py-6 {
     padding-block: calc(var(--spacing) * 6);
   }
+  .py-\[calc\(var\(--spacing\)\*1\.5-1px\)\] {
+    padding-block: calc(var(--spacing) * 1.5 - 1px);
+  }
+  .py-\[calc\(var\(--spacing\)\*2-1px\)\] {
+    padding-block: calc(var(--spacing) * 2 - 1px);
+  }
+  .py-\[calc\(var\(--spacing\)\*2\.5-1px\)\] {
+    padding-block: calc(var(--spacing) * 2.5 - 1px);
+  }
   .ps-5 {
     padding-inline-start: calc(var(--spacing) * 5);
   }
@@ -2045,8 +2054,21 @@
     font-weight: var(--font-weight-semibold);
   }
   @media (prefers-reduced-motion: reduce) {
+    .motion-reduce\:w-full {
+      width: 100%;
+    }
     .motion-reduce\:animate-none {
       animation: none;
+    }
+    .motion-reduce\:bg-transparent {
+      background-color: transparent;
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--accent-strong\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--accent-strong) 0 4px,
+        transparent 4px 8px
+      );
     }
     .motion-reduce\:after\:transition-none::after {
       content: var(--tw-content);
@@ -2313,6 +2335,16 @@
     .forced-colors\:data-\[invalid\]\:data-\[state\=unchecked\]\:border-dashed[data-invalid][data-state='unchecked'] {
       --tw-border-style: dashed;
       border-style: dashed;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    @media (forced-colors: active) {
+      .motion-reduce\:forced-colors\:bg-transparent {
+        background-color: transparent;
+      }
+      .motion-reduce\:forced-colors\:bg-\[repeating-linear-gradient\(135deg\,Highlight_0_4px\,transparent_4px_8px\)\] {
+        background-image: repeating-linear-gradient(135deg, Highlight 0 4px, transparent 4px 8px);
+      }
     }
   }
   .state-open\:ring-focus:state(open) {

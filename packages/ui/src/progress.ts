@@ -29,7 +29,9 @@
 // guardrail (which targets width/height/top/left/right/bottom/margin/padding
 // transitions/keyframes), and pairs it with `motion-reduce:animate-none` so
 // `prefers-reduced-motion: reduce` users get a static bar instead (design_system.md's motion-tokens
-// convention). Both utilities are Tailwind built-ins, so no `@keyframes` are defined for this.
+// convention). Both utilities are Tailwind built-ins, so no `@keyframes` are defined for this. A
+// static two-fifths bar would read as 40%, so under reduced motion the fill covers the whole track
+// in diagonal stripes, which no determinate value paints.
 import { html, nothing, styleProperties, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 
@@ -70,8 +72,10 @@ const trackSizes: Record<ProgressSize, string> = {
 
 const determinateFill =
   'h-full rounded-full bg-[color:var(--accent-strong)] forced-colors:bg-[Highlight]';
+// The `motion-reduce:forced-colors:` pair repeats the stripes in `Highlight`: the plain
+// `forced-colors:` fill would otherwise paint the whole track solid, which reads as 100%.
 const indeterminateFill =
-  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none forced-colors:bg-[Highlight]';
+  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none motion-reduce:w-full motion-reduce:bg-transparent motion-reduce:bg-[repeating-linear-gradient(135deg,var(--accent-strong)_0_4px,transparent_4px_8px)] forced-colors:bg-[Highlight] motion-reduce:forced-colors:bg-transparent motion-reduce:forced-colors:bg-[repeating-linear-gradient(135deg,Highlight_0_4px,transparent_4px_8px)]';
 
 const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
 

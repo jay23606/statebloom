@@ -1373,6 +1373,10 @@ three.
   `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
   that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
   menubar writes.
+- `<sb-menu>` names its popup after the trigger, and `<sb-menubar>` after the item that owns it. The
+  trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
+  area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
+  `[data-context-menu-content]`.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
 - Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and
@@ -1425,11 +1429,12 @@ Both modules style elements of `@statebloom/view/overlays` that render nothing: 
 markup.
 
 - `popover`: put `popoverTriggerClass()` on the `[data-popover-trigger]` button and
-  `popoverContentClass()` on the `[data-popover-content]` panel. The element marks the trigger
-  `aria-haspopup="dialog"`, so give the panel `role="dialog"` and an `aria-labelledby` that points
-  at its title. The element closes the panel on Escape, on a press outside it, when focus moves
-  from the trigger or the panel to anything outside both (Tab past the panel's last control), and
-  on a second click of the trigger, and has no close method: a close button inside the panel
+  `popoverContentClass()` on the `[data-popover-content]` panel. A panel without a `role` becomes a
+  `dialog` named by its trigger; give it an `aria-labelledby` that points at its title when it has
+  one. Your own `role` is kept, and the trigger's `aria-haspopup` follows it. The element closes the
+  panel on Escape, on a press outside it, when focus moves from the trigger or the panel to anything
+  outside both (Tab past the panel's last control), and on a second click of the trigger, and has no
+  close method: a close button inside the panel
   clicks the trigger, then focuses it. `align="start"`, `"center"` (the default) or `"end"` lines
   the panel up with the trigger.
 - `tooltip`: put `tooltipContentClass()` on the `[data-tooltip-content]` bubble. The trigger keeps

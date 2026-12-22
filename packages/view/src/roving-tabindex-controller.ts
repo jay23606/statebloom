@@ -16,6 +16,7 @@
 // `hostUpdated` re-runs `applyRoles`/`applyActive` against the current `options.items()` so a
 // filtered/re-rendered item set (the normal case for the signal-driven views this attaches to) never
 // leaves new items without a role or extra Tab stops behind, and it does not move focus.
+import { hasCommandModifier } from './modifier-keys.js';
 import type { ReactiveController, ReactiveControllerHost } from './reactive-controller.js';
 
 /** Construction options for {@link RovingTabindexController}. */
@@ -148,7 +149,7 @@ export class RovingTabindexController implements ReactiveController {
   /** Enter or Space on an item itself: report it through `onActivate`, once per press. */
   private handleActivationKey(event: KeyboardEvent, items: HTMLElement[]): void {
     const { onActivate } = this.options;
-    if (!onActivate || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!onActivate) return;
     const index = items.indexOf(event.target as HTMLElement);
     const item = items[index];
     if (!item) return; // a nested control or the container itself: not an activation of an item
@@ -157,6 +158,7 @@ export class RovingTabindexController implements ReactiveController {
   }
 
   private readonly handleKeydown = (event: KeyboardEvent): void => {
+    if (hasCommandModifier(event)) return;
     const items = this.options.items();
     if (items.length === 0) return;
     if (event.key === 'Enter' || event.key === ' ') {
