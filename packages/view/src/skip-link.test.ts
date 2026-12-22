@@ -1,5 +1,6 @@
 // Coverage for the skip-to-content link (WCAG 2.4.1 Bypass Blocks).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { skipLink } from './skip-link.js';
 
 afterEach(() => {
@@ -56,6 +57,24 @@ describe('skipLink', () => {
     const preventDefault = vi.spyOn(event, 'preventDefault');
     link.dispatchEvent(event);
     expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it('leaves the fragment navigation to the browser when the target cannot take focus', async () => {
+    const url = location.href;
+    const main = document.createElement('main');
+    main.id = 'main-content';
+    main.style.marginTop = '5000px';
+    main.style.height = '5000px';
+    const link = skipLink({ href: '#main-content', label: 'Skip to content' });
+    document.body.append(link, main);
+    link.focus();
+
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(() => window.scrollY).toBeGreaterThan(1000);
+    expect(location.hash).toBe('#main-content');
+    history.replaceState(null, '', url);
+    window.scrollTo(0, 0);
   });
 
   it('is a no-op — never a throw — when the target does not exist in the document', () => {
