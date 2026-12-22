@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineAccordion } from '@statebloom/view';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineAccordion());
 afterEach(() => document.body.replaceChildren());
@@ -47,5 +48,17 @@ describe('accordion with real input', () => {
     expect(document.activeElement).toBe(third);
     await userEvent.keyboard('{Home}');
     expect(document.activeElement).toBe(first);
+  });
+
+  it('each heading is a tab stop for Tab and Shift+Tab', async () => {
+    const [first, second, third] = mount();
+    const { after, before } = between(document.querySelector('sb-accordion')!);
+    before.focus();
+    for (const stop of [first, second, third, after]) {
+      await tab();
+      expect(document.activeElement).toBe(stop);
+    }
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(third);
   });
 });

@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineMenu } from '@statebloom/view/overlays';
+import { between } from './tab.test.support.js';
 
 beforeAll(() => defineMenu());
 afterEach(async () => {
@@ -79,8 +80,9 @@ describe('menu with real input', () => {
     await focused(rename);
   });
 
-  it('Escape closes it and returns focus, and Tab closes it', async () => {
+  it('Escape closes it and returns focus, and Tab closes it and moves on', async () => {
     const { trigger, open, focused } = mount();
+    const { after } = between(document.querySelector('sb-menu')!);
     trigger.focus();
     await userEvent.keyboard('{Enter}');
     await open(true);
@@ -91,5 +93,49 @@ describe('menu with real input', () => {
     await open(true);
     await userEvent.tab();
     await open(false);
+    await focused(after);
   });
+
+  it('a disabled item does nothing from the keyboard or the pointer', async () => {
+    const { trigger, archive, chosen, open, focused } = mount();
+    trigger.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    await focused(archive);
+    await userEvent.keyboard('{Enter} ');
+    await userEvent.click(archive, { force: true });
+    await open(true);
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
+  it('typing a letter again cycles through the matching items', async () => {
+    const { trigger, rename, duplicate, focused } = mount();
+    duplicate.textContent = 'Reveal';
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(rename);
+    await userEvent.keyboard('r');
+    await focused(duplicate);
+    await userEvent.keyboard('r');
+    await focused(rename);
+  });
+
+  it.each(['menuitemcheckbox', 'menuitemradio'])(
+    'Enter, Space and a click run a %s item and keep the menu open',
+    async (role) => {
+      document.body.innerHTML = `<sb-menu><button type="button" data-menu-trigger>View</button><div data-menu-content>
+        <button type="button" data-menu-item role="${role}" aria-checked="false">Grid</button></div></sb-menu>`;
+      const trigger = document.querySelector<HTMLButtonElement>('[data-menu-trigger]')!;
+      const item = document.querySelector<HTMLButtonElement>('[data-menu-item]')!;
+      const run = vi.fn();
+      item.addEventListener('click', run);
+      trigger.focus();
+      await userEvent.keyboard('{Enter}');
+      await vi.waitFor(() => expect(document.activeElement).toBe(item));
+      await userEvent.keyboard('{Enter}');
+      await userEvent.keyboard(' ');
+      await userEvent.click(item);
+      expect(run).toHaveBeenCalledTimes(3);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    }
+  );
 });

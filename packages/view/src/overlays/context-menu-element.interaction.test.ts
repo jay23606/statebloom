@@ -33,7 +33,15 @@ function mount() {
     vi.waitFor(() => expect(content.checkVisibility({ visibilityProperty: true })).toBe(value));
   const focused = (element: Element): Promise<void> =>
     vi.waitFor(() => expect(document.activeElement).toBe(element));
-  return { target, first: first!, second: second!, last: last!, chosen, open, focused };
+  return {
+    target,
+    first: first!,
+    second: second!,
+    last: last!,
+    chosen,
+    open,
+    focused,
+  };
 }
 
 describe('context menu with real input', () => {
@@ -78,12 +86,29 @@ describe('context menu with real input', () => {
     await focused(target);
   });
 
-  it('Tab closes it', async () => {
-    const { target, open } = mount();
+  it('Tab closes it and moves on from the target', async () => {
+    const { target, open, focused } = mount();
+    const after = document.createElement('input');
+    document.body.append(after);
     target.focus();
     await userEvent.keyboard('{Enter}');
     await open(true);
     await userEvent.tab();
     await open(false);
+    await focused(after);
+  });
+
+  it('a disabled item does nothing from the keyboard or the pointer', async () => {
+    const { target, last, chosen, open, focused } = mount();
+    target.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{End}');
+    await focused(last);
+    await userEvent.keyboard('{ArrowDown}');
+    await focused(last);
+    await userEvent.keyboard('{Enter} ');
+    await userEvent.click(last, { force: true });
+    await open(true);
+    expect(chosen).not.toHaveBeenCalled();
   });
 });

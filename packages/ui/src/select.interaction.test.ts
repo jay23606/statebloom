@@ -3,6 +3,7 @@ import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { defineSelect } from '@statebloom/view/overlays';
+import { between } from './tab.test.support.js';
 
 beforeAll(() => defineSelect());
 afterEach(() => document.body.replaceChildren());
@@ -85,5 +86,64 @@ describe('select with real input', () => {
     await waitOpen(trigger, true);
     await userEvent.click(document.querySelector('button')!, { force: true });
     await waitOpen(trigger, false);
+  });
+
+  it.each(['{ArrowDown}', '{ArrowUp}'])('%s opens the closed list', async (key) => {
+    const { trigger } = mount();
+    trigger.focus();
+    await userEvent.keyboard(key);
+    await waitOpen(trigger, true);
+  });
+
+  it.each([
+    ['{PageDown}', 'o10'],
+    ['{PageDown}{PageDown}', 'o14'],
+    ['{End}{PageUp}', 'o4'],
+    ['{End}{PageUp}{PageUp}', 'o0'],
+    ['{End}{Home}', 'o0'],
+  ])('%s moves the highlight, stopping at the ends', async (keys, expected) => {
+    const options = Array.from(
+      { length: 15 },
+      (_, i) => `<sb-select-item value="o${i}">Option ${i}</sb-select-item>`
+    ).join('');
+    document.body.innerHTML = `<sb-select><sb-select-trigger aria-label="Number">Choose</sb-select-trigger><sb-select-content aria-label="Number">${options}</sb-select-content></sb-select>`;
+    const root = document.querySelector('sb-select') as HTMLElement & {
+      value: string;
+    };
+    const trigger = document.querySelector<HTMLElement>('sb-select-trigger')!;
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard(`${keys}{Enter}`);
+    await waitOpen(trigger, false);
+    expect(root.value).toBe(expected);
+  });
+
+  it('Alt+Arrow Up chooses the highlighted option and closes', async () => {
+    const { root, trigger } = mount();
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard('{End}{Alt>}{ArrowUp}{/Alt}');
+    await waitOpen(trigger, false);
+    expect(root.value).toBe('pt');
+  });
+
+  it('Tab chooses the highlighted option, closes and moves on', async () => {
+    const { root, trigger } = mount();
+    const { after } = between(document.querySelector('sb-select')!);
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard('{End}');
+    await userEvent.tab();
+    await waitOpen(trigger, false);
+    expect(root.value).toBe('pt');
+    expect(document.activeElement).toBe(after);
+  });
+
+  it('Tab only closes a multiple select', async () => {
+    const { root, trigger } = mount(true);
+    const { after } = between(document.querySelector('sb-select')!);
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard('{End}');
+    await userEvent.tab();
+    await waitOpen(trigger, false);
+    expect(root.values).toEqual([]);
+    expect(document.activeElement).toBe(after);
   });
 });

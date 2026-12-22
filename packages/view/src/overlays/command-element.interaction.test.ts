@@ -56,4 +56,22 @@ describe('command with real input', () => {
     await userEvent.click(options()[1]!);
     expect(run).toHaveBeenCalledExactlyOnceWith('open');
   });
+
+  it('Tab and Shift+Tab move from and to the field, past the rows', async () => {
+    const { input } = mount();
+    const element = input.closest('sb-command')!;
+    const before = document.createElement('input');
+    const after = document.createElement('input');
+    element.before(before);
+    element.after(after);
+    before.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(input);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(after);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(input);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(before);
+  });
 });

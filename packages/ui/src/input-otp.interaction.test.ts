@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cdp, server, userEvent } from 'vitest/browser';
 import type {} from '@vitest/browser-playwright';
 import { defineInputOtp, type InputOtpElement } from './input-otp.js';
+import { between, tab } from './tab.test.support.js';
 
 beforeAll(() => defineInputOtp());
 afterEach(() => document.body.replaceChildren());
@@ -33,6 +34,32 @@ describe('input OTP with real input', () => {
     await userEvent.click(input);
     await userEvent.keyboard('1a2-34567');
     expect(input.value).toBe('1234');
+  });
+
+  it('a pasted code drops spaces and dashes and is cut to the length', async () => {
+    const { input, onInput } = mount();
+    const source = document.createElement('input');
+    source.value = '12 3-456';
+    document.body.append(source);
+    await userEvent.click(source);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+    await userEvent.copy();
+    await userEvent.click(input);
+    await userEvent.paste();
+    expect(input.value).toBe('1234');
+    expect(onInput).toHaveBeenLastCalledWith('1234');
+  });
+
+  it('the field is one tab stop', async () => {
+    const { input } = mount();
+    const { after, before } = between(input.closest('sb-input-otp')!);
+    before.focus();
+    await tab();
+    expect(document.activeElement).toBe(input);
+    await tab();
+    expect(document.activeElement).toBe(after);
+    await tab({ shift: true });
+    expect(document.activeElement).toBe(input);
   });
 });
 
@@ -100,11 +127,21 @@ describe('input OTP highlight follows the caret and the selection', () => {
   it('follows a value pushed from code', async () => {
     const { input } = mount();
     const element = input.closest('sb-input-otp') as InputOtpElement;
-    element.configuration = { controlled: true, label: 'Code', length: 4, value: '123' };
+    element.configuration = {
+      controlled: true,
+      label: 'Code',
+      length: 4,
+      value: '123',
+    };
     await userEvent.click(input);
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     await highlighted(input).toEqual([0]);
-    element.configuration = { controlled: true, label: 'Code', length: 4, value: '12' };
+    element.configuration = {
+      controlled: true,
+      label: 'Code',
+      length: 4,
+      value: '12',
+    };
     await highlighted(input).toEqual([input.selectionStart]);
   });
 });
