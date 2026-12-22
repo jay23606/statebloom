@@ -4,13 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { html } from 'lit-html';
 import { effect, signal } from './signals.js';
 import { render } from './render.js';
-import {
-  createRef,
-  keyedRepeat,
-  ref,
-  styleProperties,
-  type StyleProperties,
-} from './template-directives.js';
+import { styleProperties, type StyleProperties } from './style-properties.js';
+import { createRef, keyedRepeat, ref } from './template-directives.js';
 
 interface Row {
   readonly id: string;

@@ -653,8 +653,10 @@ curated: none has shown a gap the way keyed lists and refs did. `until`, `async-
 `async-replace` resolve or stream values asynchronously, a different hazard from `repeat`'s lazy
 callback, so each would need its own auto-batching review.
 
-`styleProperties` is owned rather than a `styleMap` re-export because inline styles must survive a
-strict `style-src 'self'` CSP, which blocks every `style` attribute write but no CSSOM write.
+`styleProperties` is in its own module, `style-properties.ts`: a bundler keeps lit-html's `repeat` and
+`ref` modules once anything imports them, and the virtual list needs neither. It is owned rather than
+a `styleMap` re-export because inline styles must survive a strict `style-src 'self'` CSP, which
+blocks every `style` attribute write but no CSSOM write.
 `styleMap` writes its first render as a `style` attribute (it returns a string for lit-html to
 `setAttribute`, the path that also serves server rendering), and so does a template-literal
 `style=${…}` binding. `styleProperties` is an element-position directive that only calls
@@ -772,6 +774,16 @@ instead would build one host and one effect per row for an in-memory result of a
 rows fills a typical first paint, so a list shown in an environment without `ResizeObserver` is not
 blank until the first scroll. Pool hosts beyond a later, smaller slice are hidden, as after a
 scroll-driven shrink.
+
+The preview key of `keymap` opens on key down, so a hold shows the preview without a delay; the
+release then decides whether the press was a tap (stay open) or a hold (close). A press on an open
+preview closes it on release either way. The list owns the open state because tap and hold need it,
+and `closePreview()` keeps it in step with a host that dismisses its own preview. The release is
+matched by `KeyboardEvent.code`, since `key` changes when Shift goes up first. A blur ends the press
+because the key up would go to another element.
+
+`aria-multiselectable` stays on a list without `keymap` whether or not it has `onSelectionChange`, for
+compatibility: `selectedRanks` makes such a selection readable. `keymap` opts into the stricter rule.
 
 ## forms/field-array.ts
 

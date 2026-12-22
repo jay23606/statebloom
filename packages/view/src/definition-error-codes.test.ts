@@ -7,7 +7,7 @@ import { freshTag } from '@statebloom/testing';
 import { defineView, eventType } from './define-view.js';
 import { findDiagnostic } from './diagnostic-registry.js';
 import { onCleanup } from './signals.js';
-import { styleProperties } from './template-directives.js';
+import { styleProperties } from './style-properties.js';
 
 const define = (options: object) => () =>
   defineView({

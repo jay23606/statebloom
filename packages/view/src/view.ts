@@ -89,13 +89,12 @@ export {
   createRef,
   keyedRepeat,
   ref,
-  styleProperties,
   type KeyedRepeatItemTemplate,
   type KeyedRepeatKeyFn,
   type Ref,
   type RefOrCallback,
-  type StyleProperties,
 } from './template-directives.js';
+export { styleProperties, type StyleProperties } from './style-properties.js';
 export { fromObject, type SignalBag } from './from-object.js';
 export { cx, type CxInput } from './cx.js';
 

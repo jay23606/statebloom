@@ -44,6 +44,41 @@ export interface EditCommit<Row> {
   value: string;
 }
 
+/**
+ * Opt-in changes to the grid's key map (`VirtualListOptions.keymap`). Every field is optional, and a
+ * key none of them names keeps its built-in action.
+ *
+ * A key is named by its `KeyboardEvent.key`, with `Space` for the space bar and an optional `Shift+`
+ * prefix: `'x'`, `'Shift+Space'`. Letter case is ignored. Ctrl, Cmd and Alt chords cannot be named.
+ */
+export interface VirtualListKeymap<Row> {
+  /**
+   * When true, moving the cursor (a bare move key, a press on a row, `selectIndex`,
+   * `moveSelection`) leaves the multi-selection as it is, and the cursor row does not count as
+   * selected until it is toggled. Default false: a move collapses the selection onto the cursor row.
+   */
+  keepSelection?: boolean;
+  /**
+   * A key that previews the cursor row. A tap opens the preview and the next tap closes it. Holding
+   * the key shows it until release, or until the grid loses focus. Auto-repeat does not toggle it.
+   */
+  preview?: {
+    key: string;
+    /**
+     * Fired with `open` true when the preview opens, and again whenever it should show something
+     * else: the cursor moved, or a delta changed the row's rank or data, delivered a row that was
+     * null, or put another row under the cursor. Fired once with `open` false when it closes, which
+     * a delta that leaves no row at the cursor also does. Not fired by `destroy()`.
+     */
+    onPreview: (rank: number, row: Row | null, open: boolean) => void;
+  };
+  /**
+   * The keys that toggle the cursor row's selection, in place of Space. Ctrl/Cmd+Space still
+   * toggles too. Default: Space, unless it is the preview key.
+   */
+  toggleSelection?: readonly string[];
+}
+
 /** Configuration accepted by {@link createVirtualList}: the columns to render, the row height/keying
  * strategy, and the callbacks it fires for activation, selection, editing, and windowing. */
 export interface VirtualListOptions<Row> {
@@ -57,6 +92,13 @@ export interface VirtualListOptions<Row> {
   columns: ReadonlyArray<Column<Row>>;
   /** Scroll viewport; the list builds its spacer/layer inside it. */
   container: HTMLElement;
+  /**
+   * Opt-in key bindings: a row preview key, selection-toggle keys, a selection that survives cursor
+   * moves. With a keymap and no `onSelectionChange`, the grid is not multi-selectable: it sets no
+   * `aria-multiselectable` and leaves every selection key and modifier click alone. With a keymap
+   * the grid also takes no key from another element inside the container, or during IME composition.
+   */
+  keymap?: VirtualListKeymap<Row>;
   /**
    * Fired when a row is activated (Enter while the row itself (excluding its editable cells) has
    * focus, or a pointer tap); the host opens its detail. A mouse press activates on `pointerdown`.
@@ -182,6 +224,12 @@ export interface VirtualList<Row> {
   cancelEdit(): void;
   /** Clear the multi-selection set (roving cursor is unaffected). */
   clearSelection(): void;
+  /**
+   * Close the preview the `keymap`'s preview key opened, firing `onPreview` with `open` false. Call
+   * it when the host dismisses its preview without that key, so the next tap opens it again. A
+   * no-op when none is open.
+   */
+  closePreview(): void;
   destroy(): void;
   /** The cell currently in edit mode, or null. */
   readonly editing: { columnKey: string; rank: number } | null;

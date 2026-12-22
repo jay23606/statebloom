@@ -37,6 +37,7 @@ import {
   type VirtualListOptions,
   createVirtualList,
 } from './virtual-list.js';
+import { keymapAction } from './vlist-keymap.js';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 
 /** The two directed sort states a column can be in (the third, `none`, is the absence of a sort). */
@@ -125,6 +126,8 @@ export interface TableOptions<Row> {
    * borders, gaps, the sticky header's background) targets `[data-vlist]` in your own CSS.
    */
   gridTemplateColumns?: string;
+  /** See `VirtualListOptions.keymap`. Its keys do nothing while the header row has focus. */
+  keymap?: VirtualListOptions<Row>['keymap'];
   onActivate?: (rank: number, row: Row | null) => void;
   onEditCommit?: VirtualListOptions<Row>['onEditCommit'];
   onSelect?: (rank: number, row: Row | null) => void;
@@ -219,26 +222,10 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
   const { columns, container } = options;
 
   // ── Compose virtual-list for the body ──────────────────────────────────────
-  // Thread every pass-through field explicitly (the exactOptionalPropertyTypes-safe spread idiom)
-  // so an omitted optional never becomes an explicit `undefined`.
-  const list = createVirtualList<Row>({
-    columns,
-    container,
-    rowHeight: options.rowHeight,
-    ...(options.overscan === undefined ? {} : { overscan: options.overscan }),
-    ...(options.announce === undefined ? {} : { announce: options.announce }),
-    ...(options.viewportHeight === undefined ? {} : { viewportHeight: options.viewportHeight }),
-    ...(options.onActivate === undefined ? {} : { onActivate: options.onActivate }),
-    ...(options.onSelect === undefined ? {} : { onSelect: options.onSelect }),
-    ...(options.onSelectionChange === undefined
-      ? {}
-      : { onSelectionChange: options.onSelectionChange }),
-    ...(options.onWindowChange === undefined ? {} : { onWindowChange: options.onWindowChange }),
-    ...(options.onEditCommit === undefined ? {} : { onEditCommit: options.onEditCommit }),
-    ...(options.rowId === undefined ? {} : { rowId: options.rowId }),
-    ...(options.rowAttrs === undefined ? {} : { rowAttrs: options.rowAttrs }),
-    ...(options.rowTestId === undefined ? {} : { rowTestId: options.rowTestId }),
-  });
+  // `TableOptions` is a superset of the list's options, so it is passed whole: the list ignores the
+  // fields only Table reads. The cast is for `exactOptionalPropertyTypes`: Table's pass-through
+  // fields admit an explicit `undefined`, which the list treats as omitted.
+  const list = createVirtualList(options as VirtualListOptions<Row>);
 
   // ── Caption: the grid's accessible name ────────────────────────────────────
   // virtual-list snapshots container attrs for restore on destroy but not aria-label, so Table owns
@@ -373,7 +360,9 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
       showHeaderFocus();
       return;
     }
-    const taken = chord ? !e.shiftKey && HEADER_CHORD_KEYS.has(e.key) : HEADER_NAV_KEYS.has(e.key);
+    const taken = chord
+      ? !e.shiftKey && HEADER_CHORD_KEYS.has(e.key)
+      : HEADER_NAV_KEYS.has(e.key) || keymapAction(options.keymap, e) !== undefined;
     if (!taken) return;
     e.preventDefault();
     e.stopImmediatePropagation();

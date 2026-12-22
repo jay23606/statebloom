@@ -2,7 +2,7 @@
 import { html } from 'lit-html';
 // The package's own batching `render()` wrapper, not lit-html's raw export.
 import { render } from './render.js';
-import { styleProperties, type StyleProperties } from './template-directives.js';
+import { styleProperties, type StyleProperties } from './style-properties.js';
 import type { Column } from './vlist-types.js';
 
 /**
@@ -46,11 +46,12 @@ export interface VListScaffold {
 
 /**
  * ARIA grid semantics. Multi-selection is real (Ctrl/Cmd+click, Ctrl/Cmd+Arrow then Space,
- * Shift-range, Ctrl+A), so `aria-multiselectable` is advertised. `aria-colcount`/`aria-colindex`
- * give each gridcell real column identity. A `role="columnheader"` header row is built below: it
- * lives outside `layer` (the recycled data-row pool) as its own sticky, normal-flow sibling, so
- * `layer`'s per-row `translateY(pos * rowHeight)` formula is untouched; only `layer`'s own `top`
- * gets a one-time `headerHeight` offset to make room.
+ * Shift-range, Ctrl+A), so `aria-multiselectable` is advertised, except on a list that is not
+ * `selectable` (see `VListState.selectable`). `aria-colcount`/`aria-colindex` give each gridcell
+ * real column identity. A `role="columnheader"` header row is built below: it lives outside
+ * `layer` (the recycled data-row pool) as its own sticky, normal-flow sibling, so `layer`'s
+ * per-row `translateY(pos * rowHeight)` formula is untouched; only `layer`'s own `top` gets a
+ * one-time `headerHeight` offset to make room.
  *
  * Focus stays on the container and `aria-activedescendant` names what has focus inside it. The
  * selection model is row-granular (the cursor and the selection are row ranks or ids), so focus
@@ -63,7 +64,8 @@ export interface VListScaffold {
 export function mountVirtualListScaffold<Row>(
   container: HTMLElement,
   columns: ReadonlyArray<Column<Row>>,
-  rowHeight: number
+  rowHeight: number,
+  selectable: boolean
 ): VListScaffold {
   // Snapshot everything about to be touched on the caller's element so destroy() can restore it:
   // this widget decorates the container in place rather than owning a private inner element, so a
@@ -91,7 +93,7 @@ export function mountVirtualListScaffold<Row>(
   // the caller's element.
   container.setAttribute('data-vlist', '');
   container.setAttribute('role', 'grid');
-  container.setAttribute('aria-multiselectable', 'true');
+  if (selectable) container.setAttribute('aria-multiselectable', 'true');
   container.setAttribute('aria-colcount', String(columns.length));
   container.tabIndex = 0;
   container.style.position = 'relative';
