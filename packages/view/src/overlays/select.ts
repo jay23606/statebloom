@@ -49,6 +49,7 @@ import {
   effect,
   readonly,
   signal,
+  untrack,
   type Computed,
   type Dispose,
   type ReadonlySignal,
@@ -74,7 +75,8 @@ export interface SelectItemHandle {
  * root and its parts; nothing else crosses it.
  */
 export interface SelectContext {
-  /** The content listbox's stable id (`aria-controls` target). */
+  /** The content listbox's id (`aria-controls` target): the author's, else a generated one. Reading it
+   * in an effect tracks it. */
   readonly contentId: string; // parse-once-exempt: DOM element id (aria-controls target), not a domain identifier.
   /** Whether the root is effectively disabled. While `true` the root refuses to open, select or
    * highlight, so a part reads this to expose accurate disabled semantics. */
@@ -95,7 +97,8 @@ export interface SelectContext {
   readonly multiple: boolean;
   /** Whether the listbox popover is open. */
   readonly open: ReadonlySignal<boolean>;
-  /** The stable DOM id for a given option value (for `aria-activedescendant` + the option's own id). */
+  /** The DOM id for a given option value (for `aria-activedescendant` + the option's own id): the
+   * author's id on that option, else a generated one. */
   optionId(value: string): string;
   /** Register the content element (the anchored floating listbox); returns an unregister. */
   registerContent(element: HTMLElement): () => void;
@@ -109,7 +112,8 @@ export interface SelectContext {
   readonly selectedValues: ReadonlySignal<readonly string[]>;
   /** Open or close the listbox (the root orchestrates anchoring/focus/aria as a side effect). */
   setOpen(next: boolean): void;
-  /** The trigger's stable id (target of labelling wiring). */
+  /** The trigger's id (target of labelling wiring): the author's, else a generated one. Reading it in
+   * an effect tracks it. */
   readonly triggerId: string; // parse-once-exempt: DOM element id (labelling-wiring target), not a domain identifier.
 }
 
@@ -133,6 +137,15 @@ const PAGE_SIZE = 10;
 
 let selectSeq = 0;
 
+/** An id this module generated. A clone of a select, or a part moved to another one, carries such an
+ * id; it is replaced, and any other id is the author's and is kept. */
+const GENERATED_ID = /^sb-select-\d+-(?:content|opt-\d+|trigger)$/;
+
+function claimId(part: HTMLElement, generated: string): void {
+  if (part.id === generated || (part.id !== '' && !GENERATED_ID.test(part.id))) return;
+  part.id = generated;
+}
+
 /**
  * The Select root. Owns state, provides {@link SELECT_CONTEXT}, owns keyboard/focus, hosts the
  * {@link AnchorController}, and is form-associated. Renders nothing itself: its light-DOM children
@@ -151,6 +164,8 @@ export class SelectElement extends CompoundHostElement {
   readonly #itemsVersionSig: Signal<number> = signal(0);
   // The root's effective disabled state: the single guard every interaction path reads.
   readonly #disabledSig: Signal<boolean> = signal(false);
+  readonly #triggerIdSig: Signal<string> = signal(`${this.#baseId}-trigger`);
+  readonly #contentIdSig: Signal<string> = signal(`${this.#baseId}-content`);
   // Disabled state inherited from an ancestor `<fieldset disabled>` / disabled form, as reported by the
   // browser's `formDisabledCallback`. Combined with the root's own `disabled` attribute in
   // `#syncDisabled`, never derived from either alone, so enabling the fieldset cannot override an
@@ -163,6 +178,9 @@ export class SelectElement extends CompoundHostElement {
 
   #multiple = false;
   readonly #items = new Set<SelectItemHandle>();
+  // The registered items by value, in registration order; more than one only when the author repeats a
+  // value.
+  readonly #itemsByValue = new Map<string, SelectItemHandle[]>();
   readonly #optionIds = new Map<string, string>();
   #reconcilePending = false;
   #trigger: HTMLElement | null = null;
@@ -171,27 +189,7 @@ export class SelectElement extends CompoundHostElement {
   #typeaheadTimer: ReturnType<typeof setTimeout> | undefined = undefined;
   #contextProvider: ContextProvider<SelectContext> | null = null;
 
-  readonly #context: SelectContext = {
-    multiple: false, // updated to the resolved value in connectedCallback
-    open: readonly(this.#openSig),
-    selectedValues: readonly(this.#selectedSig),
-    highlighted: readonly(this.#highlightedSig),
-    itemsVersion: readonly(this.#itemsVersionSig),
-    triggerId: `${this.#baseId}-trigger`,
-    contentId: `${this.#baseId}-content`,
-    disabled: readonly(this.#disabledSig),
-    optionId: (value) => this.#optionId(value),
-    isSelected: (value) => this.#selectedSig.peek().includes(value),
-    labelOf: (value) => this.#labelOf(value),
-    registerItem: (handle) => this.#registerItem(handle),
-    registerTrigger: (element) => this.#registerTrigger(element),
-    registerContent: (element) => this.#registerContent(element),
-    setOpen: (next) => this.#setOpen(next),
-    select: (value) => this.#select(value),
-    highlight: (value) => {
-      if (!this.#disabledSig.peek()) this.#highlightedSig.set(value);
-    },
-  };
+  readonly #context: SelectContext = this.#createContext();
 
   #disposeOutside: Dispose | null = null;
   readonly #anchor = new AnchorController(this, {
@@ -200,6 +198,36 @@ export class SelectElement extends CompoundHostElement {
     placement: 'bottom-start',
     reference: () => this.#trigger,
   });
+
+  #createContext(): SelectContext {
+    const triggerId = this.#triggerIdSig;
+    const contentId = this.#contentIdSig;
+    return {
+      multiple: false, // updated to the resolved value in connectedCallback
+      open: readonly(this.#openSig),
+      selectedValues: readonly(this.#selectedSig),
+      highlighted: readonly(this.#highlightedSig),
+      itemsVersion: readonly(this.#itemsVersionSig),
+      get triggerId() {
+        return triggerId();
+      },
+      get contentId() {
+        return contentId();
+      },
+      disabled: readonly(this.#disabledSig),
+      optionId: (value) => this.#optionId(value),
+      isSelected: (value) => this.#selectedSig.peek().includes(value),
+      labelOf: (value) => this.#labelOf(value),
+      registerItem: (handle) => this.#registerItem(handle),
+      registerTrigger: (element) => this.#registerTrigger(element),
+      registerContent: (element) => this.#registerContent(element),
+      setOpen: (next) => this.#setOpen(next),
+      select: (value) => this.#select(value),
+      highlight: (value) => {
+        if (!this.#disabledSig.peek()) this.#highlightedSig.set(value);
+      },
+    };
+  }
 
   public static get observedAttributes(): readonly string[] {
     return ['value', 'multiple', 'disabled', 'name'];
@@ -337,7 +365,14 @@ export class SelectElement extends CompoundHostElement {
     this.#typeaheadTimer = undefined;
   }
 
+  /** The registered item carrying `value`. */
+  #itemOf(value: string): SelectItemHandle | undefined {
+    return this.#itemsByValue.get(value)?.[0];
+  }
+
   #optionId(value: string): string {
+    const current = this.#itemOf(value)?.element.id ?? '';
+    if (current !== '' && !GENERATED_ID.test(current)) return current;
     let id = this.#optionIds.get(value);
     if (id === undefined) {
       id = `${this.#baseId}-opt-${this.#optionIds.size}`;
@@ -367,11 +402,19 @@ export class SelectElement extends CompoundHostElement {
 
   #registerItem(handle: SelectItemHandle): () => void {
     this.#items.add(handle);
+    // An item re-registers when its value changes, so the key it was added under is fixed here.
+    const value = handle.value();
+    const sameValue = this.#itemsByValue.get(value);
+    if (sameValue) sameValue.push(handle);
+    else this.#itemsByValue.set(value, [handle]);
     // Bump so a part deriving from the item set (the trigger's label) re-syncs. Safe: registration
     // runs in the item's `connectedCallback` (its one-shot context callback), never inside an effect.
     this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
     return () => {
       this.#items.delete(handle);
+      const remaining = this.#itemsByValue.get(value)?.filter((item) => item !== handle) ?? [];
+      if (remaining.length > 0) this.#itemsByValue.set(value, remaining);
+      else this.#itemsByValue.delete(value);
       this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
       this.#scheduleReconcile();
     };
@@ -400,15 +443,21 @@ export class SelectElement extends CompoundHostElement {
 
   #registerTrigger(element: HTMLElement): () => void {
     this.#trigger = element;
+    this.#triggerIdSig.set(element.id);
     return () => {
-      if (this.#trigger === element) this.#trigger = null;
+      if (this.#trigger !== element) return;
+      this.#trigger = null;
+      this.#triggerIdSig.set(`${this.#baseId}-trigger`);
     };
   }
 
   #registerContent(element: HTMLElement): () => void {
     this.#content = element;
+    this.#contentIdSig.set(element.id);
     return () => {
-      if (this.#content === element) this.#content = null;
+      if (this.#content !== element) return;
+      this.#content = null;
+      this.#contentIdSig.set(`${this.#baseId}-content`);
     };
   }
 
@@ -748,9 +797,11 @@ export class SelectTriggerElement extends SelectPartElement {
     // Static aria/role + focusability (APG "Select-Only Combobox": the trigger is the combobox).
     this.ariaDefaults.set('role', 'combobox');
     this.setAttribute('aria-haspopup', 'listbox');
-    this.setAttribute('aria-controls', context.contentId);
     this.setAttribute('data-select-trigger', '');
-    this.id = context.triggerId;
+    claimId(
+      this,
+      untrack(() => context.triggerId)
+    );
     this.addEventListener('click', this.#onClick);
     const unregister = context.registerTrigger(this);
     return () => {
@@ -764,6 +815,8 @@ export class SelectTriggerElement extends SelectPartElement {
     const selected = context.selectedValues();
     context.itemsVersion(); // re-run when late-registering items resolve a label
     const highlighted = context.highlighted();
+    // The content connects after the trigger and may bring its own id.
+    this.setAttribute('aria-controls', context.contentId);
     this.ariaDefaults.set('aria-expanded', open ? 'true' : 'false');
     // A disabled root is exposed as `aria-disabled` and leaves the tab order (the radio group's and a
     // native `<select disabled>`'s policy); re-enabling restores the authored tabindex (or `0`).
@@ -807,7 +860,10 @@ export class SelectContentElement extends SelectPartElement {
   protected override onContext(context: SelectContext): () => void {
     this.ariaDefaults.set('role', 'listbox');
     this.setAttribute('data-select-content', '');
-    this.id = context.contentId;
+    claimId(
+      this,
+      untrack(() => context.contentId)
+    );
     if (context.multiple) this.setAttribute('aria-multiselectable', 'true');
     this.style.position = 'fixed';
     this.style.margin = '0';
@@ -911,8 +967,7 @@ export class SelectItemElement extends SelectPartElement {
   protected override sync(context: SelectContext): void {
     const selected = this.#isSelected?.() ?? false;
     const highlighted = this.#isHighlighted?.() ?? false;
-    const id = context.optionId(this.#valueSig());
-    if (this.id !== id) this.id = id;
+    claimId(this, context.optionId(this.#valueSig()));
     this.ariaDefaults.set('aria-selected', selected ? 'true' : 'false');
     // `:state(selected)`/`:state(disabled)` instead of `data-selected`/`data-disabled` attributes.
     //
