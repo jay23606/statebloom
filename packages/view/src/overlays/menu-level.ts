@@ -21,6 +21,7 @@
 // Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
 // typing the same character again cycles through the matches, and a quick run of different characters
 // matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
+import { hasCommandModifier } from '../modifier-keys.js';
 import type { Dispose } from '../signals.js';
 
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
@@ -86,17 +87,10 @@ export function menuItemLabel(item: HTMLElement): string {
   return text.replaceAll(/\s+/g, ' ').trim().toLocaleLowerCase();
 }
 
-/** True for a key press that types a character: one printable character, no Ctrl, Meta or Alt, and
- * not Space (which activates). Shift is allowed: it only changes the case. */
+/** True for a key press that types a character: one printable character other than Space (which
+ * activates). The menus' keydown handlers have already returned on Ctrl, Meta and Alt chords. */
 function isTypeAheadKey(event: KeyboardEvent): boolean {
-  return (
-    event.key.length === 1 &&
-    event.key !== ' ' &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.isComposing
-  );
+  return event.key.length === 1 && event.key !== ' ' && !event.isComposing;
 }
 
 /**
@@ -184,6 +178,8 @@ export function bindMenuContent(
     (event.target as HTMLElement).closest<HTMLElement>(itemSelector);
 
   const onKeydown = (event: KeyboardEvent): void => {
+    // Option+Tab moves focus in Safari, so Tab still closes the menu.
+    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
     const list = items();
     const current = list.findIndex((item) => item.getAttribute('tabindex') === '0');
     const intent = menuKeyIntent(event.key, current, list.length);

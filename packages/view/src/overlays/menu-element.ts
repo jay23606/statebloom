@@ -24,6 +24,7 @@
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import type { Dispose } from '../signals.js';
 import { applyRovingHighlight, bindMenuContent, ensureMenuItemRole } from './menu-level.js';
 import {
@@ -122,6 +123,7 @@ export class MenuElement extends HTMLElementBase {
   };
 
   private readonly onTriggerKeydown = (event: KeyboardEvent): void => {
+    if (hasCommandModifier(event)) return;
     switch (event.key) {
       case 'ArrowDown':
       case 'Enter':

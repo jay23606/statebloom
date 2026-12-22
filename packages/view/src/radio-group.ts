@@ -43,6 +43,7 @@ import { CompoundHostElement } from './compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from './context.js';
 import { defineElement, getTagPrefix } from './define-element.js';
 import { isInsideEditableControl } from './editable-control.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import {
   effect,
   readonly,
@@ -332,7 +333,7 @@ export class RadioGroupElement extends CompoundHostElement {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.#disabledSig.peek()) return;
+    if (this.#disabledSig.peek() || hasCommandModifier(event)) return;
     // Only keys on one of this root's own radios are handled; a nested input, textarea or button,
     // and an editable control inside a radio, keep their own keys (typing, caret movement,
     // activation).

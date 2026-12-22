@@ -47,6 +47,7 @@ import {
 import { cn } from './cn.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { hasCommandModifier } from './modifier-keys.js';
 import { TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
 /** A single tick mark rendered along the track at `value` (as a percentage of `min..max`), with an
@@ -393,7 +394,7 @@ export class SliderElement extends HTMLElementBase {
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (this.#isDisabled()) return;
+    if (this.#isDisabled() || hasCommandModifier(event)) return;
     const { largeStep, max, min, step } = this.#bounds();
     const delta = event.shiftKey ? largeStep : step;
     // The horizontal pair follows the visual axis, so it inverts under RTL. `ArrowUp`/
@@ -433,7 +434,7 @@ export class SliderElement extends HTMLElementBase {
   };
 
   #handleRangeKeydown(event: KeyboardEvent, index: 0 | 1): void {
-    if (this.#isDisabled()) return;
+    if (this.#isDisabled() || hasCommandModifier(event)) return;
     const current = this.#rangeValue;
     if (!current) return;
     const { largeStep, max, min, step } = this.#bounds();

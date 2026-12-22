@@ -40,6 +40,7 @@ import { AriaDefaults } from '../aria-defaults.js';
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import { resolveTextDirection } from '../text-direction.js';
 import type { Dispose } from '../signals.js';
 import {
@@ -287,6 +288,8 @@ export class MenubarElement extends HTMLElementBase {
   // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────────
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
+    // Option+Tab moves focus in Safari, so Tab still closes the menus.
+    if (event.key !== 'Tab' && hasCommandModifier(event)) return;
     const target = event.target as HTMLElement;
     // §5j rule 5: resolved from computed style (falling back to a `[dir]` ancestor walk), read fresh on
     // every keystroke, never cached, so a runtime `dir` flip takes effect immediately.

@@ -21,6 +21,7 @@ import { render } from '../render.js';
 import { AnchorController } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import { clampedStep, scrollActiveIntoView } from './list-active-index.js';
 import type { Dispose } from '../signals.js';
 import { listenOutsidePointer } from './popover-visibility.js';
@@ -349,7 +350,7 @@ export class ComboboxElement extends HTMLElementBase {
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
     // The Enter/Arrow keydown that drives an IME composition is not a command to the list.
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229 || hasCommandModifier(event)) return;
     const filtered = this.#filtered();
     const count = this.#renderedCount(filtered);
     switch (event.key) {

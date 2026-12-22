@@ -16,7 +16,8 @@
 // `aria-haspopup="listbox"` / `aria-expanded` / `aria-controls`; the content is `role="listbox"`
 // (+ `aria-multiselectable` in multiple mode); each item is `role="option"` + `aria-selected`.
 // Keys: type-ahead, ArrowUp/Down, PageUp/PageDown (ten items, clamped at the ends), Home/End,
-// Enter/Space select, Alt+ArrowUp selects and closes, Escape closes without selecting, and Tab
+// Enter/Space select, Alt+ArrowDown/Up opens a closed list, Alt+ArrowUp selects and closes an open
+// one (every other Alt, Ctrl or Meta chord is left alone), Escape closes without selecting, and Tab
 // selects the highlighted option and lets focus move on (APG select-only combobox, and a native
 // `<select>` on Windows). In a multiple select, Tab and Alt+ArrowUp only close: toggling a value is
 // Enter/Space or a click, so leaving the control never changes the selection.
@@ -41,6 +42,7 @@ import { AnchorController } from '../anchor-controller.js';
 import { CompoundHostElement } from '../compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from '../context.js';
 import { defineElement, getTagPrefix } from '../define-element.js';
+import { hasCommandModifier } from '../modifier-keys.js';
 import {
   batch,
   computed,
@@ -542,6 +544,12 @@ export class SelectElement extends CompoundHostElement {
     // A disabled root is inert to the keyboard: no open, navigate, select or typeahead.
     if (this.#disabledSig.peek()) return;
     const open = this.#openSig.peek();
+    if (hasCommandModifier(event)) {
+      const altOnly = event.altKey && !event.ctrlKey && !event.metaKey;
+      const altArrow = altOnly && (event.key === 'ArrowUp' || (event.key === 'ArrowDown' && !open));
+      // Option+Tab moves focus in Safari, so Tab still commits and closes.
+      if (!altArrow && event.key !== 'Tab') return;
+    }
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -607,7 +615,7 @@ export class SelectElement extends CompoundHostElement {
         if (open) this.#commitAndClose();
         break;
       default:
-        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key.length === 1) {
           event.preventDefault();
           this.#typeaheadMatch(event.key);
         }
