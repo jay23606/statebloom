@@ -694,10 +694,11 @@ export class OverlayElement extends HTMLElementBase {
     const size = SIZE_CLASS[config.size ?? 'md'];
     const placement = config.placement ?? 'center';
     // The true branch is the centered surface every caller gets when `placement` is unset; the false
-    // branch is reached only for the three edge values.
+    // branch is reached only for the three edge values. Its width leaves a 1rem gutter on each side:
+    // the size's `max-w-*` replaces the browser's own `max-width` gutter for a `<dialog>`.
     const surfaceClass =
       placement === 'center'
-        ? `m-auto w-full ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden`
+        ? `m-auto w-[calc(100%-2rem)] ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden`
         : drawerSurfaceClass(placement, size);
     return html`
       <dialog
