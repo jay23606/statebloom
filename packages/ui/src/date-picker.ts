@@ -66,6 +66,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { normalizeDigits } from './digits.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
@@ -233,7 +234,8 @@ export interface SingleDatePickerConfiguration extends DatePickerSharedConfigura
   readonly mode?: undefined;
   /** Called with the committed `YYYY-MM-DD` string on day-select, or `''` when cleared. */
   readonly onChange?: (value: string) => void;
-  /** The currently-selected date as `YYYY-MM-DD`, or `''`/absent for no selection (controlled). */
+  /** The currently-selected date as `YYYY-MM-DD`, or `''`/absent for no selection (controlled). A
+   * date that does not exist, such as `2026-02-31`, reads as no selection. */
   readonly value?: string;
 }
 
@@ -306,13 +308,21 @@ interface CivilRange {
 // ── Timezone-safe civil-date helpers (all arithmetic on a UTC epoch; never a local Date) ───────────
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * Parse `YYYY-MM-DD`, for configured values, the `min`/`max` bounds and the first step of
+ * {@link parseEntryText}. `null` for anything else, never a guess. The day is checked against the real
+ * days in the month: `utcInstant` would roll `2026-02-30` forward to March 2, a different date.
+ *
+ * `new Date(text)` is never used: its parsing of non-ISO strings is implementation-defined, so it
+ * produces silent wrong dates for exactly the inputs this function must reject.
+ */
 function parseISO(value: string): CalendarDate | null {
   const match = ISO_RE.exec(value);
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]) - 1;
   const day = Number(match[3]);
-  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
+  if (month < 0 || month > 11 || day < 1 || day > daysInMonth(year, month)) return null;
   return { day, month, year };
 }
 
@@ -404,50 +414,6 @@ function parseRange(value: DateRange | null | undefined): CivilRange | null {
 }
 
 // ── Typed-entry parsing + bounds ───────────────────────────────────────────────────────────────────
-/**
- * Parse text as the canonical format, `YYYY-MM-DD`. Returns `null` for anything else, never a guess.
- * It reads the `min`/`max` bounds, and is the first step of {@link parseEntryText}.
- *
- * Stricter than `parseISO` in one way: `parseISO` accepts any `day` in 1..31 (it only sees strings
- * this component itself produced, which are always real dates), whereas typed text can be
- * `2026-02-30`. Handing that to `utcInstant` would roll it forward to March 2, a different date than
- * the user typed, so the real days-in-month is checked here and an impossible day is rejected
- * without rolling over.
- *
- * `new Date(text)` is never used: its parsing of non-ISO strings is implementation-defined, so it
- * produces silent wrong dates for exactly the inputs this function must reject.
- */
-function parseTypedDate(raw: string): CalendarDate | null {
-  const date = parseISO(raw.trim());
-  if (!date) return null;
-  return date.day <= daysInMonth(date.year, date.month) ? date : null;
-}
-
-const DECIMAL_DIGITS = /\p{Nd}/gu;
-const DECIMAL_DIGIT = /^\p{Nd}$/u;
-const asciiDigits = new Map<string, string>();
-
-/** The ASCII digit a Unicode decimal digit stands for. Unicode encodes every decimal digit set as ten
- * contiguous code points from zero, so the digit is the count of `Nd` code points directly before
- * this one, modulo ten (the sets that sit next to each other, such as the mathematical digits, are
- * whole multiples of ten). Cached per character. */
-function asciiDigit(char: string): string {
-  const known = asciiDigits.get(char);
-  if (known !== undefined) return known;
-  const code = char.codePointAt(0) ?? 0;
-  let before = 0;
-  while (DECIMAL_DIGIT.test(String.fromCodePoint(code - before - 1))) before += 1;
-  const digit = String(before % 10);
-  asciiDigits.set(char, digit);
-  return digit;
-}
-
-/** `text` with every Unicode decimal digit (Arabic-Indic, Devanagari, full-width, …) as its ASCII
- * digit. ASCII digits and every other character are left as they are. */
-function normalizeDigits(text: string): string {
-  return text.replaceAll(DECIMAL_DIGITS, (char) => (char <= '9' ? char : asciiDigit(char)));
-}
-
 type DateField = 'day' | 'month' | 'year';
 
 const entryOrders = new Map<string, ReadonlyArray<DateField> | null>();
@@ -494,7 +460,7 @@ const DIRECTION_MARKS = /[\u200e\u200f\u061c]/g;
  */
 function parseEntryText(raw: string, locale: string): CalendarDate | null {
   const text = normalizeDigits(raw).replaceAll(DIRECTION_MARKS, '').trim();
-  const iso = parseTypedDate(text);
+  const iso = parseISO(text);
   if (iso) return iso;
   const order = entryOrder(locale);
   const match = order ? NUMERIC_DATE.exec(text) : null;
@@ -531,8 +497,8 @@ interface DateBounds {
  * resolve the same window through this helper. */
 function resolveBounds(config: DatePickerConfiguration): DateBounds {
   return {
-    max: config.max ? parseTypedDate(config.max) : null,
-    min: config.min ? parseTypedDate(config.min) : null,
+    max: config.max ? parseISO(config.max.trim()) : null,
+    min: config.min ? parseISO(config.min.trim()) : null,
   };
 }
 
@@ -1157,6 +1123,9 @@ export class DatePickerElement extends HTMLElementBase {
   };
 
   readonly #onEntryKeydown = (event: KeyboardEvent): void => {
+    // Enter confirming an IME candidate is not a commit: the text is still being composed. WebKit sends
+    // it after `compositionend`, so `isComposing` is already false and only the key code tells.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet.
@@ -1398,6 +1367,8 @@ export class DatePickerElement extends HTMLElementBase {
   };
 
   readonly #onRangeEntryKeydown = (event: KeyboardEvent): void => {
+    // As in `#onEntryKeydown`: an Enter that confirms an IME candidate is not a commit.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       // Commit in place rather than letting the keypress reach an enclosing form's implicit submit
       // with text that may not have been parsed yet. Enter is the explicit commit.

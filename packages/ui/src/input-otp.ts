@@ -13,23 +13,29 @@
 //     `border-0 bg-transparent text-base text-transparent caret-transparent` (`text-base`: a
 //     focused field below 16px makes iOS Safari zoom the page) and keeps
 //     `focus:ring-focus focus:ring-focus-ring` on the element that holds focus.
+//   - Forced colors would repaint that transparent text over the boxes (Chromium), so the input opts
+//     out with `forced-color-adjust-none` and names a system color for its focus outline itself.
+//     `selection:*-transparent` keeps the native selection highlight off the boxes in every mode.
 //   - Paste, auto-advance and Backspace are the native behaviour of that one input; there is no
-//     focus-moving code. The "active box" highlight is derived from `draft.value.length` and is
-//     display only.
+//     focus-moving code. The highlighted boxes are derived from that input's own caret and selection
+//     (`selectionchange`), which its transparent paint hides, and are display only.
 //
 // Built on `FormAssociatedElement` + `defineElement`, and uses `composeDescribedBy`
 // (`./aria.js`). The code lives only in the in-memory `draft`: never persisted, never logged. It is
 // submitted, but never handed to the browser as restorable form state (`restorableState`), and a
 // restored state is ignored (`restoreDraft`).
 import {
+  createRef,
   html,
   ifDefined,
   nothing,
+  ref,
   tag as resolveTag,
   type TemplateResult,
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { normalizeDigits } from './digits.js';
 import { fieldLabel } from './field-label.js';
 import { defineElement } from '@statebloom/view/view';
 import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
@@ -96,23 +102,30 @@ interface InputOtpDraft {
 export const DEFAULT_INPUT_OTP_LENGTH = 6;
 
 /**
- * Keep only ASCII digits from `raw`, then truncate to `length`. The single sanitization rule for
+ * Turn every Unicode decimal digit of `raw` into its ASCII digit (an IME in full-width mode types
+ * `１２３`), drop everything else, then truncate to `length`. The single sanitization rule for
  * both typed keystrokes and paste. There is no separate paste handler (see the file header): a
  * paste fires the same native `input` event a keystroke does, with `.value` already containing the
  * pasted text, so one function covers "reject a non-digit character", "strip whitespace/punctuation
  * out of a pasted, formatted code (`123 456`, `123-456`)", and "never exceed `length`" uniformly.
  */
 function sanitizeCode(raw: string, length: number): string {
-  return raw.replaceAll(/\D+/gu, '').slice(0, length);
+  return normalizeDigits(raw).replaceAll(/\D+/gu, '').slice(0, length);
+}
+
+/** The digits the caret (`start === end`) or selection of the real input spans, as box indices. */
+interface OtpSelection {
+  readonly end: number;
+  readonly start: number;
 }
 
 /**
- * The box index that would receive the next typed digit: the presentational readout of native
- * caret advancement (see the file header on auto-advance). Clamped to the
- * last box once the code is complete, so a full code still highlights a box rather than none.
+ * Whether the next keystroke edits the box at `index`: every selected box, or with a bare caret the
+ * box the next digit lands in, clamped to the last box so the caret after a complete code still
+ * highlights one.
  */
-function activeBoxIndex(valueLength: number, length: number): number {
-  return Math.min(valueLength, Math.max(length - 1, 0));
+function isActiveBox(index: number, { end, start }: OtpSelection, length: number): boolean {
+  return start < end ? index >= start && index < end : index === Math.min(start, length - 1);
 }
 
 // SC 1.4.12 (Text Spacing, AA): `min-h-12 min-w-10`, never a fixed `h-*`/`w-*`. Unlike `input.ts`'s
@@ -128,7 +141,7 @@ function activeBoxIndex(valueLength: number, length: number): number {
 //
 // Forced colors: "filled" is signalled by the character's own presence, not a color-only
 // distinction, so it needs no forced-colors companion channel (unlike `date-picker.ts`'s day-cell
-// selected state, whose only signal is a raw background color). "Active" (see `activeBoxIndex`)
+// selected state, whose only signal is a raw background color). "Active" (see `isActiveBox`)
 // follows `date-picker.ts`'s idiom: an `outline` (a different rendered box, not a color-only cue)
 // shown only while the real input has focus (`group-focus-within:`, gated on the `group relative`
 // wrapper below), with an explicit `forced-colors:[outline-color:Highlight]` so it resolves to the
@@ -173,6 +186,21 @@ export class InputOtpElement extends FormAssociatedElement<
    */
   readonly #otpId = `sb-input-otp-${(inputOtpSeq += 1)}`;
 
+  /** The input this instance rendered. Cloned or re-parsed markup can already hold another one before
+   * the first configuration, so the DOM is never queried for it. */
+  readonly #input = createRef<HTMLInputElement>();
+
+  /** The digits of the text an IME is composing, shown in the boxes until the composition ends;
+   * `undefined` when none is in progress. The draft and `onInput` see only the finished text, and the
+   * input's own `.value` is left alone meanwhile: assigning it would cancel the composition. */
+  #composing: string | undefined;
+
+  /** The real input's caret or selection as of the last render. */
+  #selection: OtpSelection = { end: 0, start: 0 };
+
+  /** Ends the `selectionchange` listener when the element disconnects. */
+  #listening: AbortController | undefined;
+
   /** Observed so a host `name` added or removed after the first render re-renders the inner
    * control: it carries `configuration.name` only while the host has no `name`. */
   public static readonly observedAttributes: readonly string[] = ['name'];
@@ -185,7 +213,20 @@ export class InputOtpElement extends FormAssociatedElement<
     // Light-DOM custom elements are inline by default; a block host makes the `w-full` control size
     // to its container, as in `input.ts`/`textarea.ts`.
     this.style.display = 'block';
+    this.#listening?.abort();
+    this.#listening = new AbortController();
+    // On the document, where every engine reports the caret of the focused text control.
+    this.ownerDocument.addEventListener('selectionchange', this.#handleSelectionChange, {
+      signal: this.#listening.signal,
+    });
     super.connectedCallback();
+  }
+
+  public override disconnectedCallback(): void {
+    // Removing the focused input ends a composition without a `compositionend`.
+    this.#composing = undefined;
+    this.#listening?.abort();
+    super.disconnectedCallback();
   }
 
   /**
@@ -194,8 +235,8 @@ export class InputOtpElement extends FormAssociatedElement<
    * a bare `focus()` on it silently no-ops without delegation.
    */
   public override focus(options?: FocusOptions): void {
-    const input = this.querySelector('input');
-    if (input === null) {
+    const input = this.#input.value;
+    if (input === undefined) {
       // Not rendered yet (no configuration assigned, or called pre-connect): fall back to the
       // inherited behavior rather than throwing, so an early call is a harmless no-op.
       super.focus(options);
@@ -213,9 +254,18 @@ export class InputOtpElement extends FormAssociatedElement<
    */
   public override formResetCallback(): void {
     super.formResetCallback();
-    const input = this.querySelector('input');
-    if (input !== null && input.value !== this.draft.value) {
+    const input = this.#input.value;
+    if (input !== undefined && input.value !== this.draft.value) {
       input.value = this.draft.value;
+    }
+    this.requestRender();
+  }
+
+  /** A render that writes `.value` moves the caret, so the boxes are rendered again when it did. */
+  protected override requestRender(): void {
+    super.requestRender();
+    if (this.#readSelection()) {
+      super.requestRender();
     }
   }
 
@@ -291,6 +341,7 @@ export class InputOtpElement extends FormAssociatedElement<
     const disabled = this.disabled || config.disabled === true;
     const length = config.length ?? DEFAULT_INPUT_OTP_LENGTH;
     const value = this.draft.value;
+    const shown = this.#composing ?? value;
     const hintId = `${this.#otpId}-hint`;
     const errorId = `${this.#otpId}-error`;
     const showHint = Boolean(config.hint);
@@ -300,7 +351,6 @@ export class InputOtpElement extends FormAssociatedElement<
       showHint ? hintId : undefined,
       showError ? errorId : undefined
     );
-    const active = activeBoxIndex(value.length, length);
     const boxes = Array.from({ length }, (_unused, index) => index);
 
     return html`
@@ -315,7 +365,7 @@ export class InputOtpElement extends FormAssociatedElement<
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
           autocomplete="one-time-code"
-          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-base text-transparent caret-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed"
+          class="absolute inset-0 z-raised h-full w-full cursor-text border-0 bg-transparent text-base text-transparent caret-transparent forced-color-adjust-none selection:bg-transparent selection:text-transparent focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed forced-colors:focus:[outline-color:Highlight]"
           data-testid=${config.testId ?? nothing}
           ?disabled=${disabled}
           id=${this.#otpId}
@@ -325,20 +375,22 @@ export class InputOtpElement extends FormAssociatedElement<
           ?required=${config.required === true}
           type="text"
           .value=${value}
+          @compositionend=${this.#handleCompositionEnd}
           @input=${this.#handleInput}
+          ${ref(this.#input)}
         />
         <div
           aria-hidden="true"
           class=${cn('pointer-events-none flex flex-wrap gap-2', config.class)}
         >
           ${boxes.map((index) => {
-            const filled = index < value.length;
-            const isActive = index === active;
+            const filled = index < shown.length;
+            const isActive = isActiveBox(index, this.#selection, length);
             return html`<span
               class=${otpBoxClass({ active: isActive, disabled, filled, invalid })}
               data-otp-active=${isActive ? '' : nothing}
               data-otp-index=${index}
-              >${filled ? value[index] : ''}</span
+              >${filled ? shown[index] : ''}</span
             >`;
           })}
         </div>
@@ -362,20 +414,72 @@ export class InputOtpElement extends FormAssociatedElement<
     `;
   }
 
-  readonly #handleInput = (event: Event): void => {
+  readonly #handleInput = (event: InputEvent): void => {
     const input = event.currentTarget as HTMLInputElement;
-    const length = this.currentConfiguration.length ?? DEFAULT_INPUT_OTP_LENGTH;
-    const sanitized = sanitizeCode(input.value, length);
+    if (event.isComposing) {
+      this.#composing = this.#sanitize(input.value);
+      this.#readSelection();
+      this.requestRender();
+      return;
+    }
+    this.#commitInput(input);
+  };
+
+  readonly #handleCompositionEnd = (event: CompositionEvent): void => {
+    this.#composing = undefined;
+    this.#commitInput(event.currentTarget as HTMLInputElement);
+    this.requestRender();
+  };
+
+  readonly #handleSelectionChange = (): void => {
+    if (this.#readSelection()) {
+      this.requestRender();
+    }
+  };
+
+  /** Record the real input's selection; returns whether it changed. Offsets count the digits before
+   * them, because text still being composed can hold characters the boxes do not show. */
+  #readSelection(): boolean {
+    const input = this.#input.value;
+    if (input === undefined) {
+      return false;
+    }
+    const digitsBefore = (offset: number | null): number =>
+      this.#sanitize(input.value.slice(0, offset ?? input.value.length)).length;
+    const start = digitsBefore(input.selectionStart);
+    const end = digitsBefore(input.selectionEnd);
+    if (start === this.#selection.start && end === this.#selection.end) {
+      return false;
+    }
+    this.#selection = { end, start };
+    return true;
+  }
+
+  #sanitize(raw: string): string {
+    return sanitizeCode(raw, this.currentConfiguration.length ?? DEFAULT_INPUT_OTP_LENGTH);
+  }
+
+  #commitInput(input: HTMLInputElement): void {
+    const sanitized = this.#sanitize(input.value);
     // Only touch `.value` when sanitization changed something (a non-digit character was
     // typed/pasted, or the paste overflowed `length`): a plain, already-clean digit keystroke never
     // gets its value reassigned, which leaves the browser's own native caret placement (the
     // auto-advance behavior; see the file header) alone rather than fighting it.
+    // The assignment moves the caret to the end, so it is put back after the digits it followed.
     if (sanitized !== input.value) {
+      const typed = input.value.slice(0, input.selectionStart ?? input.value.length);
+      const caret = this.#sanitize(typed).length;
       input.value = sanitized;
+      input.setSelectionRange(caret, caret);
     }
+    // Nothing changed: a rejected character, or the `input` Firefox fires after `compositionend`.
+    if (sanitized === this.draft.value) {
+      return;
+    }
+    this.#readSelection();
     this.updateDraft({ value: sanitized });
     this.currentConfiguration.onInput?.(sanitized);
-  };
+  }
 }
 
 /** StateBloom's default tag for the input OTP (the `sb-*` prefix, ADR-0006 §2). Pass an explicit

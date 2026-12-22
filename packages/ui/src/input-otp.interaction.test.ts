@@ -1,7 +1,8 @@
 // Documented interactions of the input OTP, driven with real input in each engine.
 import './test-setup.js';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cdp, server, userEvent } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
 import { defineInputOtp, type InputOtpElement } from './input-otp.js';
 
 beforeAll(() => defineInputOtp());
@@ -32,5 +33,191 @@ describe('input OTP with real input', () => {
     await userEvent.click(input);
     await userEvent.keyboard('1a2-34567');
     expect(input.value).toBe('1234');
+  });
+});
+
+/** An `input` event as an IME fires it while the text is still being composed. */
+function compose(input: HTMLInputElement, text: string): void {
+  input.value = text;
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, isComposing: true }));
+}
+
+const boxText = (input: HTMLInputElement): string =>
+  [...input.parentElement!.querySelectorAll('[data-otp-index]')]
+    .map((box) => box.textContent)
+    .join('');
+
+/** The highlighted boxes, once the engine has reported the last caret move. */
+const highlighted = (input: HTMLInputElement) =>
+  expect.poll(() =>
+    [...input.parentElement!.querySelectorAll<HTMLElement>('[data-otp-active]')].map((box) =>
+      Number(box.dataset['otpIndex'])
+    )
+  );
+
+describe('input OTP highlight follows the caret and the selection', () => {
+  it('moves with the caret, and typing lands in the highlighted box', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('123');
+    await highlighted(input).toEqual([3]);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([1]);
+    await userEvent.keyboard('9');
+    expect(boxText(input)).toBe('1923');
+    await highlighted(input).toEqual([2]);
+    await userEvent.keyboard('{Backspace}');
+    expect(boxText(input)).toBe('123');
+    await highlighted(input).toEqual([1]);
+  });
+
+  it('highlights every selected box, and typing replaces them', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('1234');
+    await highlighted(input).toEqual([3]);
+    await userEvent.keyboard('{ArrowLeft}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}');
+    await highlighted(input).toEqual([1, 2]);
+    await userEvent.keyboard('9');
+    expect(boxText(input)).toBe('194');
+    await highlighted(input).toEqual([2]);
+  });
+
+  it('keeps the caret in place when the typed text is cleaned up', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('1234{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([1]);
+    await userEvent.keyboard('a');
+    expect(input.value).toBe('1234');
+    await highlighted(input).toEqual([1]);
+    // A full code: the digit is inserted at the caret and the last one is cut.
+    await userEvent.keyboard('9');
+    expect(input.value).toBe('1923');
+    await highlighted(input).toEqual([2]);
+  });
+
+  it('follows a value pushed from code', async () => {
+    const { input } = mount();
+    const element = input.closest('sb-input-otp') as InputOtpElement;
+    element.configuration = { controlled: true, label: 'Code', length: 4, value: '123' };
+    await userEvent.click(input);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([0]);
+    element.configuration = { controlled: true, label: 'Code', length: 4, value: '12' };
+    await highlighted(input).toEqual([input.selectionStart]);
+  });
+});
+
+describe('input OTP with Unicode digits and an IME', () => {
+  it.each([
+    ['full-width', '１２３'],
+    ['Arabic-Indic', '١٢٣'],
+    ['Devanagari', '१२३'],
+    ['mathematical bold (outside the BMP)', '𝟏𝟐𝟑'],
+  ])('turns %s digits into ASCII digits', async (_name, text) => {
+    const { input, onInput } = mount();
+    await userEvent.click(input);
+    await userEvent.fill(input, text);
+    expect(input.value).toBe('123');
+    expect(onInput).toHaveBeenLastCalledWith('123');
+  });
+
+  it('turns pasted full-width digits into ASCII digits', async () => {
+    const { input, onInput } = mount();
+    const source = document.createElement('input');
+    source.value = '１２３ ４';
+    document.body.append(source);
+    await userEvent.click(source);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+    await userEvent.copy();
+    await userEvent.click(input);
+    await userEvent.paste();
+    expect(input.value).toBe('1234');
+    expect(onInput).toHaveBeenLastCalledWith('1234');
+  });
+
+  it('shows the digits being composed but publishes only the finished ones, once', () => {
+    const { input, onInput } = mount();
+    compose(input, '１');
+    compose(input, '１２');
+    expect(input.value).toBe('１２');
+    expect(boxText(input)).toBe('12');
+    expect(onInput).not.toHaveBeenCalled();
+
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '１２' }));
+    // Firefox fires the final `input` after `compositionend`; the others fire it before.
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, data: '１２' }));
+    expect(input.value).toBe('12');
+    expect(boxText(input)).toBe('12');
+    expect(onInput).toHaveBeenCalledTimes(1);
+    expect(onInput).toHaveBeenCalledWith('12');
+  });
+
+  it.skipIf(server.browser !== 'chromium')(
+    'keeps a real composition alive until it is committed',
+    async () => {
+      const { input, onInput } = mount();
+      const starts = vi.fn();
+      input.addEventListener('compositionstart', starts);
+      await userEvent.click(input);
+      const session = cdp();
+      for (const text of ['１', '１２', '１２３']) {
+        await session.send('Input.imeSetComposition', {
+          selectionEnd: text.length,
+          selectionStart: text.length,
+          text,
+        });
+        expect(input.value).toBe(text);
+      }
+      expect(starts).toHaveBeenCalledTimes(1);
+      expect(onInput).not.toHaveBeenCalled();
+      await session.send('Input.insertText', { text: '１２３' });
+      expect(input.value).toBe('123');
+      expect(onInput).toHaveBeenCalledTimes(1);
+      expect(onInput).toHaveBeenCalledWith('123');
+    }
+  );
+});
+
+describe('input OTP markup that is not configured yet', () => {
+  const reactionErrors: unknown[] = [];
+  const record = (event: ErrorEvent): void => {
+    event.preventDefault();
+    reactionErrors.push(event.error);
+  };
+  beforeEach(() => {
+    reactionErrors.length = 0;
+    window.addEventListener('error', record);
+  });
+  afterEach(() => window.removeEventListener('error', record));
+
+  it.each([
+    ['cloned', (source: Element) => source.cloneNode(true) as InputOtpElement],
+    [
+      're-parsed',
+      (source: Element) => {
+        const template = document.createElement('div');
+        template.innerHTML = source.outerHTML;
+        return template.firstElementChild as InputOtpElement;
+      },
+    ],
+  ])('%s markup stays inert until `configuration` is set', async (_name, copy) => {
+    const { input } = mount();
+    const element = copy(input.closest('sb-input-otp')!);
+    document.body.replaceChildren(element);
+    element.setAttribute('name', 'code');
+    element.formResetCallback();
+    const stale = element.querySelector('input')!;
+    stale.value = '12';
+    stale.focus();
+    stale.setSelectionRange(0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reactionErrors).toEqual([]);
+
+    element.configuration = { label: 'Code', length: 4, value: '123' };
+    const active = [...element.querySelectorAll<HTMLElement>('[data-otp-active]')].at(-1);
+    expect(active?.dataset['otpIndex']).toBe('3');
+    expect(reactionErrors).toEqual([]);
   });
 });

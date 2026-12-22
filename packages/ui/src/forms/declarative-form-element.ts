@@ -33,9 +33,11 @@ import {
   defineElement,
   html,
   ifDefined,
+  live,
   nothing,
   tag as resolveTag,
   type TemplateResult,
+  visuallyHiddenClass,
 } from '@statebloom/view/view';
 import {
   FormAssociatedElement,
@@ -43,6 +45,7 @@ import {
   type FormSchemaIssue,
   type FormSchemaResult,
 } from '@statebloom/view/forms';
+import { fieldLabel, requiredMarker } from '../field-label.js';
 import { defineInput, InputElement, type InputConfiguration } from '../input.js';
 import { isSecretAutocomplete } from '../secret-autocomplete.js';
 import { defineTextarea, TextareaElement, type TextareaConfiguration } from '../textarea.js';
@@ -63,6 +66,12 @@ type NestedControl = InputElement | TextareaElement;
 interface FieldBase {
   label: string;
   name: string;
+  /**
+   * Marks the field as required: a visible ` *` after the label, hidden from assistive tech, which
+   * hears "required" from the control (from the group's name for `checkboxes`). It states the rule and
+   * does not enforce it: `parse` still decides whether an empty value is accepted.
+   */
+  required?: boolean;
   testId?: string;
 }
 
@@ -76,6 +85,9 @@ export type DeclarativeField =
   | (FieldBase & {
       kind: 'checkboxes';
       options: readonly { label: string; value: string }[];
+      /** The word a `required` group's accessible name ends with, since a group has no required state
+       * of its own to expose. Default `'required'`; pass a translated word for a non-English form. */
+      requiredLabel?: string;
     })
   | (FieldBase & {
       /**
@@ -368,7 +380,34 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     for (const control of this.#nestedControls.values()) {
       this.#resyncControls.add(control);
     }
+    this.#clearPartialNumbers();
     super.resetDraft();
+  }
+
+  /** The declared number fields' inputs holding text that is not a number yet (`1e`, `-`). Their `value` is `''`, and
+   * so is the draft's, so neither shows that text is there. */
+  #partialNumbers(): HTMLInputElement[] {
+    // Nothing is rendered, and no configuration readable, before the first configuration.
+    if (this.#initialValues === undefined) {
+      return [];
+    }
+    return this.currentConfiguration.fields.flatMap((field) => {
+      if (field.kind !== 'number') {
+        return [];
+      }
+      const input = this.querySelector<HTMLInputElement>(
+        `[id="${this.fieldControlId(field.name)}"]`
+      );
+      return input?.validity.badInput === true ? [input] : [];
+    });
+  }
+
+  /** Empty the partial number inputs before the draft is replaced: a render would leave one alone
+   * whose new value is `''` too. */
+  #clearPartialNumbers(): void {
+    for (const input of this.#partialNumbers()) {
+      input.value = '';
+    }
   }
 
   /**
@@ -448,8 +487,19 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       .map((field) => field.name);
   }
 
+  /** The configuration's `parse`, plus an issue for each number field holding text that is not a
+   * number: `parse` sees `''` there, and could accept it as an empty optional field. */
   protected parseDraft(draft: DeclarativeDraft): FormSchemaResult<unknown> {
-    return this.currentConfiguration.parse(draft);
+    const parsed = this.currentConfiguration.parse(draft);
+    const partial = this.#partialNumbers();
+    if (partial.length === 0) {
+      return parsed;
+    }
+    const issues = partial.map(({ name }) => ({ message: 'not a number', path: [name] }));
+    return {
+      error: { issues: parsed.success ? issues : [...parsed.error.issues, ...issues] },
+      success: false,
+    };
   }
 
   /** The names of `input` fields whose `autocomplete` marks a password or one-time code. */
@@ -495,6 +545,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       for (const control of this.#nestedControls.values()) {
         this.#resyncControls.add(control);
       }
+      this.#clearPartialNumbers();
     }
     const secrets = this.#secretFields();
     if (restored === null || secrets.length === 0) {
@@ -764,16 +815,23 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   // delegated kinds do not use this: the primitives own their invalid border treatment, driven by the
   // `invalid` flag they are handed, which is read from that same map. `formClasses.invalid` is still
   // used by custom form elements.
+  //
+  // `required` on the raw controls is `aria-required`, not the native attribute: an empty native
+  // `required` control matches `:user-invalid` as soon as it loses focus, which would paint it invalid
+  // while `aria-invalid` says otherwise. `aria-required` is not allowed on a `group`, and on each
+  // checkbox it would claim that every option is required, so a `checkboxes` group says it in its name.
   private fieldTemplate(field: DeclarativeField, disabled: boolean) {
     // In flight: marked and guarded, never natively disabled (see `requestRender`).
     const busy = this.submitting ? 'true' : undefined;
     const invalid = this.isFieldInvalid(field.name);
     const value = this.draft[field.name];
+    const required = field.required === true ? 'true' : undefined;
     if (field.kind === 'checkbox') {
       return html`
         <label class="flex items-center gap-2 ${formClasses.label}">
           <input
             aria-disabled=${ifDefined(busy)}
+            aria-required=${ifDefined(required)}
             .checked=${value === true}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
@@ -785,7 +843,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
                 [field.name]: (event.currentTarget as HTMLInputElement).checked,
               })}
           />
-          ${field.label}
+          <span>${field.label}${requiredMarker(field.required)}</span>
         </label>
         ${this.fieldErrorTemplate(field)}
       `;
@@ -794,7 +852,15 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       const selected = Array.isArray(value) ? value : [];
       return html`
         <fieldset class="space-y-2" ?disabled=${disabled}>
-          <legend class=${formClasses.label}>${field.label}</legend>
+          <legend class=${formClasses.label}>
+            ${field.label}${requiredMarker(field.required)}${
+              field.required === true
+                ? html`<span class=${visuallyHiddenClass()}>
+                    ${field.requiredLabel ?? 'required'}</span
+                  >`
+                : nothing
+            }
+          </legend>
           <div
             class="grid grid-cols-2 gap-2 rounded border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3"
           >
@@ -843,6 +909,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         ...(field.inputmode === undefined ? {} : { inputMode: field.inputmode }),
         ...(field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
         ...(field.placeholder === undefined ? {} : { placeholder: field.placeholder }),
+        ...(field.required === undefined ? {} : { required: field.required }),
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
@@ -862,6 +929,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         rows: field.rows ?? 3,
         value: typeof value === 'string' ? value : '',
         ...(field.placeholder === undefined ? {} : { placeholder: field.placeholder }),
+        ...(field.required === undefined ? {} : { required: field.required }),
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
@@ -869,7 +937,12 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     }
 
     const id = this.fieldControlId(field.name);
-    const label = html`<label class=${formClasses.label} for=${id}>${field.label}</label>`;
+    const label = fieldLabel({
+      class: formClasses.label,
+      for: id,
+      label: field.label,
+      required: field.required,
+    });
     if (field.kind === 'select') {
       return html`
         <div class="space-y-2">
@@ -877,6 +950,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           <select
             aria-disabled=${ifDefined(busy)}
             aria-invalid=${invalid ? 'true' : 'false'}
+            aria-required=${ifDefined(required)}
             class=${`${formClasses.select} ${formClasses.userInvalid}`}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
@@ -911,12 +985,15 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     }
     // `kind: 'number'`: the only remaining raw `<input>` branch. `autocomplete`/`inputmode`/
     // `maxlength` apply only to `kind: 'input'`, which returns above, so they are not bound here.
+    // `live`: the input reports `''` for partial text such as `1e`, and writing that `''` back would
+    // erase it. Comparing with the input's own value writes only a draft changed from outside it.
     return html`
       <div class="space-y-2">
         ${label}
         <input
           aria-disabled=${ifDefined(busy)}
           aria-invalid=${invalid ? 'true' : 'false'}
+          aria-required=${ifDefined(required)}
           class=${`${formClasses.input} ${formClasses.userInvalid}`}
           data-testid=${field.testId ?? nothing}
           ?disabled=${disabled}
@@ -927,7 +1004,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           ?readonly=${this.submitting}
           step=${ifDefined(field.step)}
           type="number"
-          .value=${typeof value === 'string' ? value : ''}
+          .value=${live(typeof value === 'string' ? value : '')}
           @input=${(event: Event) => this.updateDraft({ [field.name]: inputValue(event) })}
         />
         ${this.fieldErrorTemplate(field)}
