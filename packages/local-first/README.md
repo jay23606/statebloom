@@ -28,9 +28,11 @@ Compatibility and deprecation expectations for this entry-point table are define
 The kernel's external runtime dependencies match `package.json`:
 
 - **PGlite** (`@electric-sql/pglite`) — the local SQL engine (`engine.ts`, behind `@statebloom/local-first/internal`).
-  An **optional peer dependency** (`^0.5.12`): only `@statebloom/local-first/internal`'s `openEngine` loads it, so
+  An **optional peer dependency** (`^0.5.12 || ^0.6.0`): only `@statebloom/local-first/internal`'s `openEngine` loads it, so
   install it yourself (`npm i @electric-sql/pglite`) if you import `/internal`; the root entry (`createLocalStore`,
   the intent machine) never does and `npm i @statebloom/local-first` does not install it.
+  PGlite 0.6 runs Postgres 19 and 0.5 runs Postgres 18, and neither opens a data directory the other wrote: see
+  "Moving a stored database to PGlite 0.6".
 - **Kysely** (`kysely`) — typed query building (`client-db.ts`, behind `@statebloom/local-first/internal`).
 - **Zod** (`zod`) — contract parsing at the boundary (`intent/store.ts`; the worker and multi-tab
   messages in `protocol.ts` and `multitab/protocol.ts`).
@@ -383,6 +385,19 @@ checks that no IndexedDB value or private file of the origin holds it after `wip
   the browser and the disk overwrite the freed bytes is up to them. Empty parent directories of a
   nested `opfs-ahp://` or `memfs2opfs://` path stay.
 
+### Moving a stored database to PGlite 0.6
+
+PGlite 0.6 cannot open a persistent `dataDir` that 0.5 wrote, because the Postgres major version
+differs. `openEngine` rejects ("PGlite failed to initialize properly"), so the store does not boot.
+The failed open leaves the directory as it was, and PGlite 0.5 still opens it. Nothing here converts
+it. `memory://` stores are not affected.
+
+An application with stores on users' devices ships the upgrade with a new `dataDir`, for example
+`idb://notes-pg19` instead of `idb://notes`, and syncs the new store from the server. Unsent writes
+stay behind in the old directory, so let `flush` send them while the application still runs 0.5.
+Then call `removeDataDir` with the old `dataDir`: it needs no engine, and it deletes any write still
+unsent there.
+
 ## Bring your own entity
 
 Wiring a new entity (your own projections, commands, and overlay descriptor) onto the
@@ -695,10 +710,13 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   the eviction again until it succeeds. Repeating one that succeeded deletes nothing more.
 - Revoking one project (`evict-project`): `evictProject` (`@statebloom/local-first/internal`)
   deletes, in one transaction, the project's rows and the intents for its entities, unsent writes
-  included: the entities of its rows, and its creates that have not synced yet, found by the
-  project column or pivot key in their `change`. It returns those entities, and the store core
-  passes them to the coordinator's `evictEntities`, so none of their writes is sent, overlays or is
-  listed as a reject (`evict.test.ts`, "evictProject and the intent log"). In the same transaction it
+  included: the entities of its rows (the project itself, a `kind: 'self'` entry such as
+  `projects`, and the likes of its `tasks` and their `comments`), and its creates that have not
+  synced yet, found by the project column or pivot key in their `change`. Once an entity has a
+  synced row, the row decides: a task that moved to another project keeps its writes, even with its
+  create still in the log. It returns those entities, and the store core passes them to the
+  coordinator's `evictEntities`, so none of their writes is sent, overlays or is listed as a reject
+  (`evict.test.ts`, "evictProject and the intent log"). In the same transaction it
   deletes the quarantined rows that name the project or one of its entities, and those it cannot
   attribute to any project, because they may hold the project's content. A quarantined row stays
   only when it is attributable to another project: by its entity, by a project column or by a pivot
@@ -710,9 +728,10 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   synced row"). A UUID matches in upper case, without hyphens or in braces too; any other id matches
   exactly. An edit in the log of an entity with no row, and no create left in the log or the
   quarantine, names no project and is not evicted, and neither is a synced row whose pivot is such
-  an entity. Each `kind: 'direct'` and `kind: 'via-pivot'` entry sets `idColumn`: the column naming
-  its rows' entities, or `null` for a table whose rows are not entities the intent log writes to (a
-  link table with no single id column).
+  an entity. A create whose `emit` has not persisted it yet is not evicted either: the next flush
+  sends it and the server refuses it. Each `kind: 'direct'` and `kind: 'via-pivot'` entry sets
+  `idColumn`: the column naming its rows' entities, or `null` for a table whose rows are not entities
+  the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, and removes the data directory, so the next user starts empty
   (`schema-loader.test.ts`, suite "wipeStore"; `data-dir.browser.test.ts`).

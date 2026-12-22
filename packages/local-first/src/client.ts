@@ -250,13 +250,13 @@ export interface StoreAdmin {
    */
   evict(workspaceId: WorkspaceId, reason?: EvictReason): void;
   /**
-   * Drop one project's local data, its rows and the intents for its entities with their unsent
-   * writes, leaving the rest of the workspace intact. Always honoured across every tab regardless
-   * of who else has the workspace open (see `EvictReason`'s doc comment for why a workspace
-   * `teardown` needs that skip and a project revocation does not): a project id disappearing from
-   * the caller's own project snapshot is only ever a confirmed access change, never a "this tab is
-   * closing" signal. One made while the leader changes runs on the next leader, as long as this tab
-   * stays open until then.
+   * Drop one project's local data, its rows and the intents for its entities (the project itself
+   * included) with their unsent writes, leaving the rest of the workspace intact. Always honoured
+   * across every tab regardless of who else has the workspace open (see `EvictReason`'s doc comment
+   * for why a workspace `teardown` needs that skip and a project revocation does not): a project id
+   * disappearing from the caller's own project snapshot is only ever a confirmed access change, never
+   * a "this tab is closing" signal. One made while the leader changes runs on the next leader, as
+   * long as this tab stays open until then.
    */
   evictProject(projectId: ProjectId): void;
   /**
