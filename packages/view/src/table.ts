@@ -126,7 +126,10 @@ export interface TableOptions<Row> {
    * borders, gaps, the sticky header's background) targets `[data-vlist]` in your own CSS.
    */
   gridTemplateColumns?: string;
-  /** See `VirtualListOptions.keymap`. Its keys do nothing while the header row has focus. */
+  /**
+   * See `VirtualListOptions.keymap`. While the header row has focus, its keys neither preview nor
+   * select a row, and the header's own keys keep their action (Enter and Space sort).
+   */
   keymap?: VirtualListOptions<Row>['keymap'];
   onActivate?: (rank: number, row: Row | null) => void;
   onEditCommit?: VirtualListOptions<Row>['onEditCommit'];

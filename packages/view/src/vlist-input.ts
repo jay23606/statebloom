@@ -150,11 +150,19 @@ export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
 function runKeymapKey<Row>(s: VListState<Row>, e: KeyboardEvent): boolean {
   const { keymap } = s.options;
   if (!keymap) return false;
+  // Repeats of the held preview key are its own whatever the modifiers: Shift may change mid-hold.
+  const press = s.previewPress;
+  if (e.repeat && press?.code === e.code) {
+    e.preventDefault();
+    press.held = true;
+    return true;
+  }
   const action = keymapAction(keymap, e);
   if (action === 'preview' || (action && s.selectable)) {
     e.preventDefault();
+    if (e.repeat) return true;
     if (action === 'preview') pressPreview(s, e);
-    else if (!e.repeat) toggleSelection(s);
+    else toggleSelection(s);
     return true;
   }
   const chord = e.ctrlKey || e.metaKey;

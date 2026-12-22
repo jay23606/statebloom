@@ -3,7 +3,7 @@
 import { rowAt, type VListState } from './vlist-state.js';
 import type { VirtualListKeymap } from './vlist-types.js';
 
-/** A preview key released this long (ms) after its press was held, not tapped. */
+/** A press of the preview key at least this long (ms) is a hold; a shorter one is a tap. */
 const HOLD_MS = 400;
 
 /** Whether `e` is the key `name` names (see {@link VirtualListKeymap}), letter case aside. */
@@ -24,12 +24,9 @@ export function keymapAction<Row>(
 
 /** The preview key went down: open the preview, or start the press that closes the open one. */
 export function pressPreview<Row>(s: VListState<Row>, e: KeyboardEvent): void {
-  if (e.repeat) {
-    if (s.previewPress) s.previewPress.held = true;
-  } else if (s.count > 0) {
-    s.previewPress = { at: e.timeStamp, code: e.code, held: s.preview !== null };
-    if (!s.preview) showPreview(s);
-  }
+  if (s.count === 0) return;
+  s.previewPress = { at: e.timeStamp, code: e.code, held: s.preview !== null };
+  if (!s.preview) showPreview(s);
 }
 
 function showPreview<Row>(s: VListState<Row>): void {
@@ -51,11 +48,13 @@ export function followPreview<Row>(s: VListState<Row>): void {
   else if (rank !== s.preview.rank || (row && row !== s.preview.row)) showPreview(s);
 }
 
-/** Close the preview, if one is open, and forget the key press that may be holding it. */
+/**
+ * Close the preview, if one is open. A key still holding it stays recorded until it goes up, so its
+ * auto-repeat is still swallowed.
+ */
 export function closePreview<Row>(s: VListState<Row>): void {
   const shown = s.preview;
   s.preview = null;
-  s.previewPress = null;
   if (shown) s.options.keymap?.preview?.onPreview(shown.rank, shown.row, false);
 }
 
@@ -66,13 +65,9 @@ export function closePreview<Row>(s: VListState<Row>): void {
 export function endPreviewPress<Row>(s: VListState<Row>, e: FocusEvent | KeyboardEvent): void {
   const press = s.previewPress;
   if (!press) return;
-  if ('code' in e) {
-    // By physical key: `key` changes when Shift goes up before the key it modified.
-    if (e.code !== press.code) return;
-    if (!press.held && e.timeStamp - press.at < HOLD_MS) {
-      s.previewPress = null;
-      return;
-    }
-  }
+  // By physical key: `key` changes when Shift goes up before the key it modified.
+  if ('code' in e && e.code !== press.code) return;
+  s.previewPress = null;
+  if (e.type === 'keyup' && !press.held && e.timeStamp - press.at < HOLD_MS) return;
   closePreview(s);
 }

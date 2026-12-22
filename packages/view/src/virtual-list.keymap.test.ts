@@ -144,6 +144,28 @@ describe('VirtualList keymap: preview key', () => {
     expect(onPreview.mock.calls.map((c) => c[2])).toEqual([true, false]);
   });
 
+  it.each([
+    ['Shift+Space', true, false],
+    ['Space', false, true],
+  ])('swallows the auto-repeat of a held %s when Shift changes mid-hold', (key, before, after) => {
+    const calls: boolean[] = [];
+    const onSelectionChange = vi.fn();
+    const list = mount({
+      keymap: { preview: { key, onPreview: (_rank, _row, open) => calls.push(open) } },
+      onSelectionChange,
+    });
+    const press = down(' ', { code: 'Space', shiftKey: before });
+    const changed = { code: 'Space', repeat: true, shiftKey: after };
+    expect(down(' ', changed).defaultPrevented).toBe(true);
+    list.closePreview(); // the key is still down, so its repeats are still the preview's
+    expect(down(' ', changed).defaultPrevented).toBe(true);
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    const up = new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true });
+    Object.defineProperty(up, 'timeStamp', { value: press.timeStamp + HELD_MS });
+    container.dispatchEvent(up);
+    expect(calls).toEqual([true, false]);
+  });
+
   it('follows the cursor while open, by keyboard and through the handle, and not once closed', () => {
     const { calls, list } = mountPreview();
     down('ArrowDown');
