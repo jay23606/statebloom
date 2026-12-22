@@ -154,7 +154,7 @@ async function navigateIn(scenario: Scenario): Promise<Observation> {
       }
     ).routerUnderTest;
     interface RouterLike {
-      getLocation(): { hash: string; pathname: string; search: string };
+      getLocation(): { hash: string; pathname: string; search: string; state: unknown };
       navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
     }
     history.replaceState(null, '', s.start ?? '/repro?q=1');
@@ -182,7 +182,7 @@ async function navigateIn(scenario: Scenario): Promise<Observation> {
       routerSearch: here.search,
       scrollY,
       search: location.search,
-      state: history.state,
+      state: here.state,
       targetTop: el === null ? null : el.getBoundingClientRect().top,
     };
   }, scenario);
@@ -339,4 +339,131 @@ describe('history entry state in a real browser', () => {
       });
     }
   );
+});
+
+type Under = typeof import('./navigator.js') & typeof import('./urlCodec.js');
+const DOM_NAVIGATORS = ['createHistoryNavigator', 'createNavigationApiNavigator'] as const;
+
+describe('a view that mounts after the navigation, in a real browser', () => {
+  it.each(DOM_NAVIGATORS)(
+    '%s restores back and forward positions once the promise a subscriber returned settles',
+    async (factory) => {
+      const positions = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const main = document.createElement('main');
+        document.body.replaceChildren(main);
+        const mount = () => {
+          main.innerHTML = '<div style="height:5000px"></div>';
+        };
+        mount();
+        const nav = under[name]();
+        let settled = 0;
+        nav.subscribe(async () => {
+          main.replaceChildren();
+          await wait(150);
+          mount();
+          settled += 1;
+        });
+        const step = async (go: () => void) => {
+          const before = settled;
+          go();
+          await wait(75);
+          const early = scrollY;
+          while (settled === before) await wait(10);
+          await wait(75);
+          return { early, late: scrollY };
+        };
+        scrollTo(0, 2000);
+        await wait(50);
+        const pushed = await step(() => nav.navigate('/item', { state: { n: 1 } }));
+        scrollTo(0, 700);
+        await wait(50);
+        const back = await step(() => history.back());
+        const forward = await step(() => history.forward());
+        const { pathname, state } = nav.getLocation();
+        return { back, forward, pathname, pushed, state };
+      }, factory);
+      expect(positions).toEqual({
+        pushed: { early: 0, late: 0 },
+        back: { early: 0, late: 2000 },
+        forward: { early: 0, late: 700 },
+        pathname: '/item',
+        state: { n: 1 },
+      });
+    }
+  );
+
+  it.each(DOM_NAVIGATORS)(
+    '%s scrolls to a fragment target the late view mounts',
+    async (factory) => {
+      const top = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const nav = under[name]();
+        nav.subscribe(async () => {
+          document.body.replaceChildren();
+          await wait(100);
+          document.body.innerHTML =
+            '<div style="height:3000px"></div><h2 id="late">Late</h2><div style="height:3000px"></div>';
+        });
+        nav.navigate('/item#late');
+        await wait(250);
+        return document.getElementById('late')!.getBoundingClientRect().top;
+      }, factory);
+      expect(Math.abs(top)).toBeLessThan(2);
+    }
+  );
+
+  it.each(DOM_NAVIGATORS)(
+    '%s does not restore a traversal that a later navigation superseded',
+    async (factory) => {
+      const result = await page.evaluate(async (name) => {
+        const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const nav = under[name]();
+        let delay = 0;
+        nav.subscribe(() => (delay === 0 ? undefined : wait(delay)));
+        scrollTo(0, 2000);
+        await wait(50);
+        nav.navigate('/item');
+        await wait(50);
+        delay = 150;
+        history.back();
+        await wait(50);
+        delay = 0;
+        nav.navigate('/other');
+        await wait(300);
+        return { pathname: nav.getLocation().pathname, scrollY };
+      }, factory);
+      expect(result).toEqual({ pathname: '/other', scrollY: 0 });
+    }
+  );
+});
+
+describe('a view that fails to load, in a real browser', () => {
+  it.each(DOM_NAVIGATORS)('%s ends the wait and leaves the rejection reported', async (factory) => {
+    const result = await page.evaluate(async (name) => {
+      const under = (globalThis as unknown as { routerUnderTest: Under }).routerUnderTest;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const reported: string[] = [];
+      addEventListener('unhandledrejection', (e) => {
+        e.preventDefault();
+        reported.push((e.reason as Error).message);
+      });
+      const nav = under[name]();
+      scrollTo(0, 2000);
+      await wait(50);
+      nav.navigate('/item');
+      await wait(50);
+      nav.subscribe(async () => {
+        await wait(20);
+        throw new Error('chunk failed');
+      });
+      history.back();
+      await wait(200);
+      return { reported, scrollY };
+    }, factory);
+    expect(result).toEqual({ reported: ['chunk failed'], scrollY: 2000 });
+  });
 });
