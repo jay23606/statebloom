@@ -711,15 +711,15 @@ are the same values in seconds for JavaScript animation; `tokens.node.test.ts` f
 - `--text-soft` equals `--text-muted` in the dark and both high-contrast themes; only the light
   theme sets placeholder text (`text-soft`) slightly lighter than hint text (`text-muted`).
 
-### Figma and Style Dictionary are optional
+### Token tools are optional
 
-They are **optional consumers** of `tokens.json`. StateBloom requires neither, ships
-neither, and Figma is **not** a source of truth. The artifact is plain DTCG, so any conforming tool
-(Style Dictionary, Terrazzo, Cobalt, a design tool's importer, or something you write) can read it
-without StateBloom's involvement. The package's own generator has no dependencies, so adopting one
-of those tools stays a choice rather than a prerequisite.
+Style Dictionary is an **optional consumer** of `tokens.json`. StateBloom neither requires nor ships
+it, and no design tool is a source of truth. The artifact is plain DTCG, so a tool that reads DTCG
+colour objects in the `oklch` colour space, or something you write, can read it without StateBloom's
+involvement. The package's own generator has no dependencies, so adopting such a tool stays a choice
+rather than a prerequisite.
 
-### Exporting the themes as modes (Figma Variables, Tokens Studio, Style Dictionary)
+### Exporting the themes as modes (Style Dictionary)
 
 A DTCG tool reads `$value`, which is the light theme. The dark, high-contrast and
 dark-high-contrast values sit in `$extensions["app.statebloom.themes"]` (see "Vendor metadata"
@@ -742,17 +742,38 @@ for (const mode of ['light', 'dark', 'high-contrast', 'dark-high-contrast']) {
 
 It writes one `tokens.<mode>.json` file for each of the four modes, with the same token names in
 each. Aliases such as `{accent.strong}` stay aliases, so they resolve to the right mode's value
-inside each file. Then:
+inside each file. Then run one Style Dictionary build per file, each with its own output selector.
+This needs **Style Dictionary 5.7 or later**: earlier versions write `[object Object]` for some or all
+of the values.
 
-- **Figma Variables:** create a collection with four modes (light, dark, high-contrast,
-  dark-high-contrast) and import each file into its mode from the Variables view. Figma variables
-  hold colours and numbers only, so
-  import the colour groups (`structural`, `accent`, `success`, `warning`, `danger`, `info`,
-  `neutral`) and leave out shadows, motion and typography.
-- **Tokens Studio:** set the token format to W3C DTCG, load each file as a token set, and create
-  one theme per file that enables its set.
-- **Style Dictionary** (version 4 or later reads DTCG): run one build per file, each with its own
-  output selector, for example `[data-theme='dark']` for the dark file.
+```js
+// build-modes.mjs: node build-modes.mjs, beside the four files
+import StyleDictionary from 'style-dictionary';
+
+for (const mode of ['light', 'dark', 'high-contrast', 'dark-high-contrast']) {
+  const dictionary = new StyleDictionary({
+    source: [`tokens.${mode}.json`],
+    platforms: {
+      css: {
+        transformGroup: 'css',
+        files: [
+          {
+            destination: `tokens.${mode}.css`,
+            format: 'css/variables',
+            options: { selector: `[data-theme='${mode}']` },
+          },
+        ],
+      },
+    },
+  });
+  await dictionary.buildAllPlatforms();
+}
+```
+
+Style Dictionary builds each name from the full token path, so `structural.app-bg` becomes
+`--structural-app-bg` where `tokens.css` has `--app-bg`. Its `css` transforms write colours as sRGB
+hex. Some colours of the high-contrast theme, `accent.strong` among them, are outside sRGB, and
+those are clipped to the nearest value each channel allows.
 
 ### Vendor metadata
 
