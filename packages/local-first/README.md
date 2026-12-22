@@ -28,9 +28,11 @@ Compatibility and deprecation expectations for this entry-point table are define
 The kernel's external runtime dependencies match `package.json`:
 
 - **PGlite** (`@electric-sql/pglite`) — the local SQL engine (`engine.ts`, behind `@statebloom/local-first/internal`).
-  An **optional peer dependency** (`^0.5.12`): only `@statebloom/local-first/internal`'s `openEngine` loads it, so
+  An **optional peer dependency** (`^0.5.12 || ^0.6.0`): only `@statebloom/local-first/internal`'s `openEngine` loads it, so
   install it yourself (`npm i @electric-sql/pglite`) if you import `/internal`; the root entry (`createLocalStore`,
   the intent machine) never does and `npm i @statebloom/local-first` does not install it.
+  PGlite 0.6 runs Postgres 19 and 0.5 runs Postgres 18, and neither opens a data directory the other wrote: see
+  "Moving a stored database to PGlite 0.6".
 - **Kysely** (`kysely`) — typed query building (`client-db.ts`, behind `@statebloom/local-first/internal`).
 - **Zod** (`zod`) — contract parsing at the boundary (`intent/store.ts`; the worker and multi-tab
   messages in `protocol.ts` and `multitab/protocol.ts`).
@@ -382,6 +384,19 @@ checks that no IndexedDB value or private file of the origin holds it after `wip
 - **What it does not promise.** The removal takes the files out of reach of script. Whether and when
   the browser and the disk overwrite the freed bytes is up to them. Empty parent directories of a
   nested `opfs-ahp://` or `memfs2opfs://` path stay.
+
+### Moving a stored database to PGlite 0.6
+
+PGlite 0.6 cannot open a persistent `dataDir` that 0.5 wrote, because the Postgres major version
+differs. `openEngine` rejects ("PGlite failed to initialize properly"), so the store does not boot.
+The failed open leaves the directory as it was, and PGlite 0.5 still opens it. Nothing here converts
+it. `memory://` stores are not affected.
+
+An application with stores on users' devices ships the upgrade with a new `dataDir`, for example
+`idb://notes-pg19` instead of `idb://notes`, and syncs the new store from the server. Unsent writes
+stay behind in the old directory, so let `flush` send them while the application still runs 0.5.
+Then call `removeDataDir` with the old `dataDir`: it needs no engine, and it deletes any write still
+unsent there.
 
 ## Bring your own entity
 
