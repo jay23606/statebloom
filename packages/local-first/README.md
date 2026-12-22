@@ -240,10 +240,25 @@ holds one user's copy of one workspace: name it after both.
   acknowledging `closed`; it does not remove the directory itself. A failed deletion is an `error`
   with `context.failure` `'wipe'`, on which `wipe()` rejects, and so it does when the directory could
   not be removed.
-- **Credentials.** `setAuth` must name the store's user. The tab that runs the store core refuses
-  another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen through
-  `onWorkerError`), and the core keeps the credentials it had. `flush` does not wait for
-  `setAuth`: the core's submit port decides what a submit without credentials does.
+- **Credentials.** `setAuth` must name the store's user. Who checks that depends on how the worker
+  reaches its core. With `createMultiTabRuntime` (see "Several tabs on one data directory"), the
+  leader refuses another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen
+  through `onWorkerError`) and does not pass it to the core. A worker that hands requests straight
+  to its core gets no such check: every `setAuth` reaches the core, whatever its `userId`, and the
+  submit port is not told the user. That core must compare `setAuth`'s `userId` with the one its
+  `boot` named and, when they differ, keep the credentials it had and report the same error:
+
+  ```ts
+  if (req.kind === 'setAuth' && req.userId !== bootUserId) {
+    const { failure, message } = new StoreOwnerError();
+    emit({ kind: 'error', message, context: { failure } });
+    return;
+  }
+  ```
+
+  `flush` does not wait for `setAuth`: the core's submit port decides what a submit without
+  credentials does.
+
 - **Windows.** A source's `setWindow` is posted at the next animation frame, or the next microtask
   where `requestAnimationFrame` does not exist (or through `schedule` when given), once, with the
   latest window asked for since the last post; a window whose subscription closed before then is

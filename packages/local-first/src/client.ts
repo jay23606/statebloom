@@ -291,11 +291,13 @@ export interface StoreAdmin {
   ): Unsubscribe;
   /**
    * Supply/refresh the credentials the worker's submit port uses to reach the application's
-   * server. `userId` must be the user the store was booted for ({@link StoreOptions.userId}). In
-   * the tab that runs the store core, a `setAuth` for another user is not passed to the core: it is
-   * reported through {@link onWorkerError} with `context.failure` `'store-owner'`, and the core
-   * keeps the credentials it had. A follower tab's `setAuth` is not forwarded at all: every tab's
-   * writes are sent with the leader tab's credentials.
+   * server. `userId` must be the user the store was booted for ({@link StoreOptions.userId}).
+   * With `createMultiTabRuntime`, the leader does not pass a `setAuth` for another user to the
+   * core: it is reported through {@link onWorkerError} with `context.failure` `'store-owner'`, and
+   * the core keeps the credentials it had; a follower tab's `setAuth` is not forwarded at all, so
+   * every tab's writes are sent with the leader tab's credentials. A worker that hands requests
+   * straight to its core has no such check: the core must compare `userId` with its boot's and
+   * report a {@link StoreOwnerError} itself.
    */
   setAuth(auth: {
     apiBaseUrl: string;
