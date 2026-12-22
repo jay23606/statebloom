@@ -931,6 +931,44 @@ describe('evictProject and the intent quarantine', () => {
       await engine.close();
     });
 
+    it("keeps what depends on another project's unsynced task whose id a quarantined comment has", async () => {
+      const engine = await seedIntegerIds();
+      await engine.exec(`
+        INSERT INTO comments VALUES (21, 5);
+        INSERT INTO intents (entity_id, change, expected_revision) VALUES
+          (5, '{"label": "task 5", "project_id": 8}', 0),
+          (12, '{"label": "comment on task 5", "task_id": 5}', 0),
+          (21, '{"label": "edit of comment 21"}', 1);
+        DELETE FROM tasks WHERE id = 5;
+      `);
+      await quarantine(engine, [
+        { label: 'comment 5', entity_id: 5, expected_revision: 0, change: { task_id: 70 } },
+        { label: 'on task 5', entity_id: 13, expected_revision: 0, change: { task_id: 5 } },
+      ]);
+      await evictProject(engine, asProjectId('7'), tables);
+      expect((await idsLeft(engine, 'SELECT id::text AS id FROM comments')).sort()).toEqual([
+        '21',
+        '6',
+      ]);
+      // The writes with id 5 can be either entity's, so they go.
+      expect(await logged(engine)).toEqual(['comment on task 5', 'edit of comment 21']);
+      expect((await readQuarantinedIntents(engine)).map((it) => it.intent['label'])).toEqual([
+        'on task 5',
+      ]);
+      await engine.close();
+    });
+
+    it('evicts the synced rows on a quarantined task that has no logged write', async () => {
+      const engine = await seedIntegerIds();
+      await engine.exec('INSERT INTO comments VALUES (21, 9);');
+      await quarantine(engine, [
+        { label: 'task 9', entity_id: 9, expected_revision: 0, change: { project_id: 7 } },
+      ]);
+      expect(await evictProject(engine, asProjectId('7'), tables)).toContain('21');
+      expect(await idsLeft(engine, 'SELECT id::text AS id FROM comments')).toEqual(['6']);
+      await engine.close();
+    });
+
     it('tells ids that differ only in case apart', async () => {
       const engine = await openEngine({ dataDir: 'memory://' });
       await engine.exec(`
