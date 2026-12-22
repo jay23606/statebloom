@@ -430,8 +430,8 @@ export class InputOtpElement extends FormAssociatedElement<
     }
   };
 
-  /** Record the real input's selection; returns whether it changed. Offsets count digits, not
-   * characters: text still being composed can hold more than the boxes show. */
+  /** Record the real input's selection; returns whether it changed. Offsets count the digits before
+   * them, because text still being composed can hold characters the boxes do not show. */
   #readSelection(): boolean {
     const input = this.querySelector('input');
     if (input === null) {
