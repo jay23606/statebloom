@@ -33,13 +33,7 @@
       "path:scripts/gen-component-reference.mjs",
       "path:scripts/perpetual-motion-allowlist.tsv"
     ],
-    "guides/design_system_tokens.md": [
-      "name:check-html-sinks.mjs",
-      "name:gallery.html",
-      "name:index.css",
-      "name:themes.css",
-      "path:scripts/gen-theme-css.ts"
-    ],
+    "guides/design_system_tokens.md": ["name:check-html-sinks.mjs"],
     "guides/statebloom_runtime_authoring_contract.md": ["name:mountWorkspaceDashboard.ts"],
     "packages/router/README.md": ["name:unsavedWritesGuard.ts"],
     "packages/view/DESIGN.md": ["name:CommandPaletteElement.a11y.test.ts"],

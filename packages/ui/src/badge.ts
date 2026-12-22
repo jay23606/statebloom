@@ -27,11 +27,10 @@ export interface BadgeOptions {
 
 // `text-2xs` is the bridged 11px micro step.
 //
-// Size floor: `text-2xs` (11px), not `text-xs` (12px). `text-2xs` exists for this case
-// (design_system_tokens.md's typography scale describes it as "micro labels, dense table meta"), and
-// the badge compensates for the reduced x-height with `uppercase` + `tracking-wide`, which read larger
-// than mixed-case text at the same size. This is a deliberate legibility judgment; change it only on
-// a concrete legibility failure.
+// Size floor: `text-2xs` (11px), not `text-xs` (12px). `text-2xs` exists for this case (micro
+// labels and dense table meta), and the badge compensates for the reduced x-height with
+// `uppercase` + `tracking-wide`, which read larger than mixed-case text at the same size. This is a
+// deliberate legibility judgment; change it only on a concrete legibility failure.
 const badgeBase =
   'inline-flex items-center rounded-full border px-2.5 py-0.5 text-2xs font-semibold uppercase tracking-wide';
 
