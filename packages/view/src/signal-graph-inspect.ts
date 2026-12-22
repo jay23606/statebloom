@@ -108,6 +108,9 @@ export function createNodeRegistry(): NodeRegistry {
   const byHandle = new WeakMap<object, Entry>();
   const byNode = new WeakMap<GraphNode, Entry>();
   const namedEntries = new Set<WeakRef<Entry>>();
+  // Drops a collected node's ref, so the set stays the size of the live named nodes even when
+  // nothing ever calls `named()`.
+  const collected = new FinalizationRegistry<WeakRef<Entry>>((ref) => namedEntries.delete(ref));
   const listeners = new Set<() => void>();
   let nextId = 1;
 
@@ -169,7 +172,11 @@ export function createNodeRegistry(): NodeRegistry {
     };
     byNode.set(node, entry);
     if (handle !== undefined) byHandle.set(handle, entry);
-    if (node.name !== undefined) namedEntries.add(new WeakRef(entry));
+    if (node.name !== undefined) {
+      const ref = new WeakRef(entry);
+      namedEntries.add(ref);
+      collected.register(entry, ref);
+    }
     return entry;
   };
 
@@ -241,8 +248,7 @@ export function createNodeRegistry(): NodeRegistry {
       const live: Entry[] = [];
       for (const weak of namedEntries) {
         const entry = weak.deref();
-        if (entry === undefined) namedEntries.delete(weak);
-        else if (entry.node.disposed !== true) live.push(entry);
+        if (entry !== undefined && entry.node.disposed !== true) live.push(entry);
       }
       return live.sort((a, b) => a.id - b.id).map(refOf);
     },
