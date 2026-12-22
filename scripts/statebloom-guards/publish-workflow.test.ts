@@ -4,9 +4,10 @@
 // environment (so a dry run never waits for an approval), a real publish runs only from `main`
 // (the pack job fails first on any other ref, the publish job's condition names `main`), the
 // publish job installs and builds nothing (the pack job does, without the OIDC permission), every
-// action is pinned to a commit, no secret reaches it, and an input reaches a shell only through
-// `env:`. Each rule must report a planted violation and pass without it; the last case holds the
-// committed workflow to every rule.
+// action is pinned to a commit, the disclosure scans gate the dry-run and pack jobs, the one secret
+// (FORBIDDEN_PATTERNS) reaches the disclosure job's scan alone, and an input reaches a shell only
+// through `env:`. Each rule must report a planted violation and pass without it; the last case
+// holds the committed workflow to every rule.
 //
 // No YAML parser is a dependency of the workspace root (js-yaml belongs to site/, which installs
 // separately), so the rules read the text with anchored, indentation-aware patterns. The workflow
@@ -57,6 +58,13 @@ const PUBLISH_IF = `if: "!inputs.dry-run && github.ref == 'refs/heads/main'"`;
 
 /** The pack job's first step condition: the run is on any ref but `main`. */
 const NOT_MAIN_IF = "if: github.ref != 'refs/heads/main'";
+
+/** The one secret the workflow reads, as the `env:` entry of the disclosure job's scan step. */
+const FORBIDDEN_PATTERNS_ENV = 'FORBIDDEN_PATTERNS: ${{ secrets.FORBIDDEN_PATTERNS }}';
+
+/** The disclosure job's two checks: the scan with the private patterns, then the import check. */
+const SCAN_RUN = 'run: node scripts/disclosure/scan-forbidden.mjs .';
+const IMPORTS_RUN = /^(?:- )?run: node scripts\/disclosure\/check-imports\.mjs \.$/;
 
 /** A step that installs, builds or runs workspace scripts. */
 const INSTALL_OR_BUILD = /\bpnpm\b|\bnpx\b|\bnpm (?:install|i|ci|run|exec|rebuild|pack)\b/;
@@ -113,6 +121,7 @@ function publishWorkflowFindings(text: string): string[] {
   }
 
   const jobs = lineAt(lines, /^jobs:$/, 0);
+  const disclosureJob = jobs === -1 ? -1 : lineAt(lines, /^disclosure:$/, 2, jobs);
   const publishJob = jobs === -1 ? -1 : lineAt(lines, /^publish:$/, 2, jobs);
   const packJob = jobs === -1 ? -1 : lineAt(lines, /^pack:$/, 2, jobs);
   const dryRunJob = jobs === -1 ? -1 : lineAt(lines, /^dry-run:$/, 2, jobs);
@@ -167,6 +176,22 @@ function publishWorkflowFindings(text: string): string[] {
     );
   }
 
+  const disclosureSteps =
+    disclosureJob === -1 ? [] : body(lines, disclosureJob).map((line) => line.trim());
+  if (
+    !disclosureSteps.includes(SCAN_RUN) ||
+    !disclosureSteps.some((line) => IMPORTS_RUN.test(line)) ||
+    disclosureSteps.some((line) => line.includes('--public-only')) ||
+    !packEntries.includes('needs: disclosure') ||
+    !dryRunJobEntries.includes('needs: disclosure')
+  ) {
+    findings.push(
+      'A `disclosure` job must run `node scripts/disclosure/scan-forbidden.mjs .` with the private ' +
+        'patterns (no `--public-only`) and `node scripts/disclosure/check-imports.mjs .`, and the ' +
+        '`dry-run` and `pack` jobs must wait for it (`needs: disclosure`).'
+    );
+  }
+
   const uses = lines.flatMap((line) => /^\s*(?:- )?uses:\s*(.*)$/.exec(line)?.[1] ?? []);
   if (uses.length === 0) findings.push('The workflow uses no action; expected the setup steps.');
   for (const action of uses) {
@@ -176,10 +201,31 @@ function publishWorkflowFindings(text: string): string[] {
     );
   }
 
-  if (/\$\{\{\s*secrets\./.test(text)) {
+  // The disclosure job's lines: up to the next content line at the job's indentation or less.
+  const nextJob =
+    disclosureJob === -1
+      ? -1
+      : lines.findIndex(
+          (line, index) =>
+            index > disclosureJob &&
+            line.trim() !== '' &&
+            !line.trim().startsWith('#') &&
+            indentOf(line) <= 2
+        );
+  const straySecrets = lines.filter(
+    (line, index) =>
+      /\$\{\{\s*secrets\./.test(line) &&
+      !(
+        line.trim() === FORBIDDEN_PATTERNS_ENV &&
+        disclosureJob !== -1 &&
+        index > disclosureJob &&
+        (nextJob === -1 || index < nextJob)
+      )
+  );
+  if (straySecrets.length > 0) {
     findings.push(
-      'The workflow reads a secret; trusted publishing needs no registry token, so none may ' +
-        'reach the publish job.'
+      'The workflow reads a secret other than FORBIDDEN_PATTERNS in the disclosure job; trusted ' +
+        `publishing needs no registry token, so none may reach the publish job. Found ${JSON.stringify(straySecrets.map((line) => line.trim()))}.`
     );
   }
 
@@ -215,7 +261,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  disclosure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@${SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan for forbidden text
+        env:
+          ${FORBIDDEN_PATTERNS_ENV}
+        ${SCAN_RUN}
+      - run: node scripts/disclosure/check-imports.mjs .
   dry-run:
+    needs: disclosure
     if: inputs.dry-run
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -225,6 +284,7 @@ jobs:
           persist-credentials: false
       - run: pnpm release --dry-run
   pack:
+    needs: disclosure
     if: '!inputs.dry-run'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -338,14 +398,14 @@ describe('publish workflow', () => {
     },
     {
       name: 'an install in the publish job',
-      from: '      - run: node scripts/',
-      to: '      - run: pnpm install --frozen-lockfile\n      - run: node scripts/',
+      from: '      - run: node scripts/statebloom-release',
+      to: '      - run: pnpm install --frozen-lockfile\n      - run: node scripts/statebloom-release',
       expected: 'installs and builds nothing',
     },
     {
       name: 'a build in the publish job',
-      from: '      - run: node scripts/',
-      to: '      - run: npm ci && npm run build\n      - run: node scripts/',
+      from: '      - run: node scripts/statebloom-release',
+      to: '      - run: npm ci && npm run build\n      - run: node scripts/statebloom-release',
       expected: 'installs and builds nothing',
     },
     {
@@ -431,6 +491,42 @@ describe('publish workflow', () => {
       from: '      - run: pnpm install',
       to: '      - env:\n          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n        run: pnpm install',
       expected: 'reads a secret',
+    },
+    {
+      name: 'the patterns secret outside the disclosure job',
+      from: '      - run: pnpm release --dry-run',
+      to: `      - env:\n          ${FORBIDDEN_PATTERNS_ENV}\n        run: pnpm release --dry-run`,
+      expected: 'reads a secret',
+    },
+    {
+      name: 'another secret in the disclosure job',
+      from: `          ${FORBIDDEN_PATTERNS_ENV}\n`,
+      to: `          ${FORBIDDEN_PATTERNS_ENV}\n          TOKEN: \${{ secrets.NPM_TOKEN }}\n`,
+      expected: 'reads a secret',
+    },
+    {
+      name: 'a scan with the built-in rules alone',
+      from: SCAN_RUN,
+      to: `${SCAN_RUN.slice(0, -2)} --public-only .`,
+      expected: 'A `disclosure` job must run',
+    },
+    {
+      name: 'a disclosure job without the import check',
+      from: '      - run: node scripts/disclosure/check-imports.mjs .\n',
+      to: '',
+      expected: 'A `disclosure` job must run',
+    },
+    {
+      name: 'a pack job that does not wait for the scans',
+      from: "    needs: disclosure\n    if: '!inputs.dry-run'\n",
+      to: "    if: '!inputs.dry-run'\n",
+      expected: 'A `disclosure` job must run',
+    },
+    {
+      name: 'a dry-run job that does not wait for the scans',
+      from: '    needs: disclosure\n    if: inputs.dry-run\n',
+      to: '    if: inputs.dry-run\n',
+      expected: 'A `disclosure` job must run',
     },
     {
       name: 'an input expanded in a script',

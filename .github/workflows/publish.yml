@@ -1,5 +1,8 @@
 # Publishes the packages in PUBLIC_PACKAGES to npm with `pnpm release`
-# (scripts/statebloom-release.mjs), on a manual dispatch only. With the `dry-run` input ticked (the
+# (scripts/statebloom-release.mjs), on a manual dispatch only. Every dispatch first runs the
+# `disclosure` job: the forbidden-text scan with the private patterns, and the import check
+# (disclosure.yml has the rules). The `dry-run` and `pack` jobs wait for it, so nothing is packed or
+# published from a tree that fails either. With the `dry-run` input ticked (the
 # default) the `dry-run` job runs `pnpm release --dry-run`: the pack check, the publish-closure
 # check, and `pnpm publish --dry-run` for each package, sending nothing to the registry. Unticked,
 # two jobs run, one after the other:
@@ -27,14 +30,15 @@
 # provenance setting: they make no trusted-publishing token exchange. npm refuses an exchange from a
 # job outside the environment a trusted publisher names, so a dry run could not prove one anyway.
 #
-# No registry token and no secret: trusted publishing exchanges the `publish` job's GitHub OIDC
+# No registry token: trusted publishing exchanges the `publish` job's GitHub OIDC
 # token (`id-token: write`) for a short-lived npm token per package
 # (https://docs.npmjs.com/trusted-publishers). npm accepts trusted publishing and provenance only
 # from a GitHub-hosted runner, and attaches provenance only when the source repository is public
 # and matches each manifest's `repository.url`
 # (https://docs.npmjs.com/generating-provenance-statements). The attestation names this workflow
 # file, the commit and the run; the `pack` job of the same run packed the tarball it covers. No
-# dependency cache either: a release build restores nothing another workflow wrote.
+# dependency cache either: a release build restores nothing another workflow wrote. The one secret,
+# FORBIDDEN_PATTERNS, reaches the `disclosure` job's scan step only.
 #
 # Set up on GitHub and npm first (CONTRIBUTING.md "Releasing"): the `npm-publish` environment with
 # a required reviewer and a deployment branch rule allowing `main` only, and on npm each package
@@ -74,11 +78,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  disclosure:
+    # Every dispatch, before anything is packed. The tracked text files against the built-in rules
+    # and the private ones in the FORBIDDEN_PATTERNS repository secret (a missing secret fails the
+    # job), then every import against the declared dependencies. A finding prints the file, line
+    # and rule id, never a pattern. The job installs nothing, and the secret reaches its scan step
+    # only. Remedy: fix the finding on main and dispatch again; scripts/disclosure/allow.tsv and
+    # imports-allow.tsv take a row for text or an import that is right as it is.
+    name: Disclosure scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+      - name: Scan for forbidden text
+        env:
+          FORBIDDEN_PATTERNS: ${{ secrets.FORBIDDEN_PATTERNS }}
+        run: node scripts/disclosure/scan-forbidden.mjs .
+      - run: node scripts/disclosure/check-imports.mjs .
+
   dry-run:
     # Selected by the `dry-run` input. No `environment`, so no approval is awaited, and no
     # `id-token: write`, so the job cannot attempt a trusted-publishing exchange; `contents: read`
     # comes from the top-level permissions.
     name: Dry run
+    needs: disclosure
     if: inputs.dry-run
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -99,6 +127,7 @@ jobs:
     # nothing it runs can request an OIDC token. The first step stops a run from any ref other
     # than `main` before anything is checked out.
     name: Pack for npm
+    needs: disclosure
     if: '!inputs.dry-run'
     runs-on: ubuntu-latest
     timeout-minutes: 45
