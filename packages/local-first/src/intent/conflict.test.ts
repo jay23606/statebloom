@@ -46,6 +46,20 @@ function conflictFrom(
   return recorded;
 }
 
+describe('listConflicts', () => {
+  it('lists every conflict when one persisted snapshot holds no value', () => {
+    const good = conflictFrom({ status: 'blocked' }, { status: 'active', title: 'A' }, 2);
+    for (const serverValue of [null, undefined]) {
+      const bad = { ...good, intentId: asIntentId('i2'), serverValue: serverValue as never };
+      const log = { base: new Map(), intents: [], rejects: [], conflicts: [good, bad] };
+      expect(listConflicts<Task>(log).map((c) => c.fields)).toEqual([
+        [{ field: 'status', attempted: 'blocked', current: 'active' }],
+        [{ field: 'status', attempted: 'blocked', current: undefined }],
+      ]);
+    }
+  });
+});
+
 describe('resolveConflict', () => {
   it('reports only fields whose attempted value diverges from the server', () => {
     // status diverges (blocked vs active); title is unchanged from the server's 'A'.

@@ -1,5 +1,5 @@
 // The dev inspector: a plain `HTMLElement` + lit-html that owns the ⌥⇧I hotkey, open/closed state,
-// and a dialog with tabs for the intent log (with replay), the trace stream (slowest/errors
+// and a dialog with tabs for the intent log, the trace stream (slowest/errors
 // filters), the per-resource USE view of the buffered traces, the subscription registry, and the
 // mounted components. Dev-only; a consumer mounts it lazily behind their own dev gate (e.g.
 // `import.meta.env.DEV`) via `installStatebloomDevtools`, so the whole subtree is tree-shaken from
@@ -41,8 +41,6 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'components', label: 'Components' },
 ];
 type TraceFilter = 'all' | 'errors' | 'slowest';
-const REPLAYABLE = new Set(['abandoned', 'rejected', 'superseded']);
-
 /**
  * Owned dev inspector element (registered under `tag('inspector')`, `sb-inspector` by default).
  * Owns the global ⌥⇧I toggle, a
@@ -285,22 +283,8 @@ export class InspectorElement extends HTMLElementBase {
 
   private intentsTab() {
     const intents = this.snapshot?.intents ?? [];
-    const droppedCount = (this.snapshot?.traces ?? []).filter(
-      (t) => t.boundary === 'store' && t.op === 'replay' && !t.ok
-    ).length;
     if (intents.length === 0) return html`<p>No intents.</p>`;
     return html`
-      ${
-        droppedCount > 0
-          ? html`<p class="sb-inspector__notice" role="status">
-              ${
-                droppedCount === 1
-                  ? 'A recent replay was not applied — the intent may have been cleaned up. See Traces for details.'
-                  : `${droppedCount} recent replays were not applied. See Traces for details.`
-              }
-            </p>`
-          : nothing
-      }
       <ul aria-label="Intent log">
         ${intents.map(
           (intent: InspectedIntent) => html`
@@ -308,13 +292,6 @@ export class InspectorElement extends HTMLElementBase {
               <span class="sb-inspector__status">${intent.status}</span>
               <span>${intent.auditLabel}</span>
               <span>${intent.entityId}</span>
-              ${
-                REPLAYABLE.has(intent.status)
-                  ? html`<button type="button" @click=${() => this.store?.replay(intent.id)}>
-                      Re-emit
-                    </button>`
-                  : nothing
-              }
             </li>
           `
         )}

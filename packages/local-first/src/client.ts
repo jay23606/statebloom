@@ -40,6 +40,7 @@ import {
   type TraceSettings,
 } from './trace.js';
 import type { BootTiming } from './boot.js';
+import { removeDataDir } from './data-dir.js';
 import { SCHEMA_DOWNGRADE_FAILURE, SchemaDowngradeError } from './schema-downgrade.js';
 import { STORE_OWNER_FAILURE, StoreOwnerError, WIPE_FAILURE } from './store-owner.js';
 
@@ -290,11 +291,13 @@ export interface StoreAdmin {
   ): Unsubscribe;
   /**
    * Supply/refresh the credentials the worker's submit port uses to reach the application's
-   * server. `userId` must be the user the store was booted for ({@link StoreOptions.userId}). In
-   * the tab that runs the store core, a `setAuth` for another user is not passed to the core: it is
-   * reported through {@link onWorkerError} with `context.failure` `'store-owner'`, and the core
-   * keeps the credentials it had. A follower tab's `setAuth` is not forwarded at all: every tab's
-   * writes are sent with the leader tab's credentials.
+   * server. `userId` must be the user the store was booted for ({@link StoreOptions.userId}).
+   * With `createMultiTabRuntime`, the leader does not pass a `setAuth` for another user to the
+   * core: it is reported through {@link onWorkerError} with `context.failure` `'store-owner'`, and
+   * the core keeps the credentials it had; a follower tab's `setAuth` is not forwarded at all, so
+   * every tab's writes are sent with the leader tab's credentials. A worker that hands requests
+   * straight to its core has no such check: the core must compare `userId` with its boot's and
+   * report a {@link StoreOwnerError} itself.
    */
   setAuth(auth: {
     apiBaseUrl: string;
@@ -304,21 +307,22 @@ export interface StoreAdmin {
   }): void;
   /**
    * Sign-out: delete this store's data (its tables, its intents, unsent writes included, and its
-   * owner stamp), then close it as {@link destroy} does. The next boot of the `dataDir`, by any
-   * user, starts empty. It is never skipped for another attached tab: every other tab on the
-   * `dataDir` receives an `onWorkerError` with `context.failure` `'store-wiped'` and its store
-   * closes; such a handle should be destroyed. Rejects when the worker reports the deletion failed
-   * or does not confirm it in time; the worker is terminated either way.
+   * owner stamp), close it as {@link destroy} does, then remove the `dataDir` from browser storage
+   * (`removeDataDir`), so no deleted row stays readable in its files. The next boot of the
+   * `dataDir`, by any user, starts empty. It is never skipped for another attached tab: every other
+   * tab on the `dataDir` receives an `onWorkerError` with `context.failure` `'store-wiped'` and its
+   * store closes; such a handle should be destroyed. Rejects when the worker reports the deletion
+   * failed or does not confirm it in time, and when the `dataDir` could not be removed, for example
+   * because something else still has it open; the worker is terminated either way. After a rejection
+   * the data may still be there: call `removeDataDir` to try again.
    */
   wipe(): Promise<void>;
 }
 
-/** Dev/diagnostics role: the redacted inspection snapshot + intent replay. */
+/** Dev/diagnostics role: the redacted inspection snapshot and the trace settings. */
 export interface StoreDiagnostics {
   /** Dev-only: pull a redacted inspection snapshot from the worker. */
   inspect(): Promise<InspectionSnapshot>;
-  /** Dev-only: re-emit an intent worker-side through the audited coordinator. */
-  replay(intentId: string): void; // parse-once-exempt: postMessage wire boundary
   /**
    * The settings this handle's spans use (the `trace` option's buffer as the sink), so code beside
    * the store, such as a sync adapter, records into the same buffer. Present only while the store
@@ -352,13 +356,16 @@ interface Channel {
 
 // Upper bound on waiting for the worker's `closed` ack during teardown before terminating anyway
 //. A `dispose` request is queued FIFO behind whatever request is already in flight, and a
-// large workspace's reprojection pass (triggered by a prior evict/sync/emit/flush/replay) can run
+// large workspace's reprojection pass (triggered by a prior evict/sync/emit/flush) can run
 // long; terminating before the worker runs `engine.close()` leaks its PGlite engine handle. The
 // worker side (the host app's `store.worker.ts` `reprojectAll`) stops an in-flight pass as soon as a
 // `dispose` is requested, so the ack normally arrives almost immediately regardless of pass size.
 // The deadline is generous so a slow-but-genuine ack (a single slow query the bail cannot
 // interrupt, or a slow `engine.close()`) is still waited for.
 const DESTROY_ACK_TIMEOUT_MS = 8000;
+// A wipe also deletes the store and waits up to 5 s for its directory (`removeDataDir`) before
+// `closed`. Terminating a leader's worker earlier would leave the other tabs untold.
+const WIPE_ACK_TIMEOUT_MS = 30_000;
 
 // Default upper bound on waiting for `ready`. Far above any plausible boot time, so it trips only
 // on a worker or a leader tab that will not answer.
@@ -441,6 +448,8 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
   // follower (and on promotion). Held outside makeHandle so the latest role survives the boot.
   const roleListeners = new Set<(isLeader: boolean) => void>();
   let isLeader = false;
+  // Whether the worker runs `createMultiTabRuntime`: no other worker reports a role.
+  let multiTab = false;
   let nextId = 0;
 
   // Liveness watchdog. Generic app-agnostic seams: `onWatchdogMiss`/`onWorkerError` listeners; the
@@ -733,6 +742,7 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         rejectPendingEmits('closed');
         stopSyncState();
       } else if (event.kind === 'role') {
+        multiTab = true;
         isLeader = event.isLeader;
         for (const fn of roleListeners) fn(event.isLeader);
       } else if (event.kind === 'error') {
@@ -954,9 +964,6 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
         workerErrorListeners.add(listener);
         return () => workerErrorListeners.delete(listener);
       },
-      replay(intentId) {
-        send('store', { kind: 'replay', intentId });
-      },
       resolveConflict(intentId) {
         send('store', { kind: 'resolveConflict', intentId });
       },
@@ -1016,6 +1023,9 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       },
       async wipe() {
         const { closed, failure } = await shutDown({ kind: 'wipe' });
+        // The multi-tab leader removed the directory before `closed`, while it held the election
+        // lock. Doing it here as well could remove the store a new tab has booted since.
+        if (closed && !multiTab) await removeDataDir(options.dataDir);
         if (failure !== undefined) throw new Error(failure);
         if (!closed) throw new Error('[store] the worker did not confirm the wipe');
       },
@@ -1043,7 +1053,10 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
     // a wedged worker.
     let failure: string | undefined;
     const { promise: acked, resolve } = Promise.withResolvers<boolean>();
-    const timer = setTimeout(() => resolve(false), DESTROY_ACK_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => resolve(false),
+      req.kind === 'wipe' ? WIPE_ACK_TIMEOUT_MS : DESTROY_ACK_TIMEOUT_MS
+    );
     worker.onmessage = (e) => {
       const event = e.data;
       // A sync or an emit queued ahead of the request is still handled, and answered, before

@@ -14,8 +14,8 @@
 //     after the change finds nothing: the new leader sends the write again.
 //   - `wipe` is held the same way, and replaces everything else that is held.
 //   - a `sync` not acked yet is failed, since the old leader may already have applied it.
-//   - a teardown `evict` and a `replay` are not held: lost with their leader, the first keeps the
-//     data, which a teardown may do anyway, and the second is a development tool.
+//   - a teardown `evict` is not held: lost with its leader, it keeps the data, which a teardown may
+//     do anyway.
 //   - `setAuth` is never forwarded: the leader uses its own tab's.
 // Every request names the leader it is sent to, so another leader drops it and none runs twice
 // (`protocol.ts`). Nothing is sent before the first leader is known.
@@ -32,10 +32,13 @@
 // dropping what it held for replay: nothing of the wiped store is sent to a later leader. The one
 // exception is a tab whose `takeOver` boot caused the wipe: it waits for the next leader.
 import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
-import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT } from '../store-owner.js';
+import { STORE_OWNER_FAILURE, WIPED_ERROR_EVENT, wipeFailedEvent } from '../store-owner.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 
 const LEADER_REPLACED = 'the store leader changed before this sync was acknowledged';
+
+const NOT_REMOVED =
+  '[store] the data directory was not removed: a tab on an older version of the application led the store';
 
 export interface FollowerDeps {
   channel: ChannelLike;
@@ -43,8 +46,11 @@ export interface FollowerDeps {
   emitToTab: (event: StoreEvent) => void;
   /** The lock this tab holds while alive, advertised to the leader in `hello`. */
   liveness?: { lockName: string; locks: LockManagerLike } | undefined;
-  /** Called when this tab stops: the leader refused its user, or the store was wiped. */
-  onEnd?: () => void;
+  /**
+   * Called when this tab stops: the leader refused its user, or the store was wiped, with
+   * `wipeFailure` when that wipe failed.
+   */
+  onEnd?: (wipeFailure?: string) => void;
 }
 
 export interface Follower {
@@ -257,12 +263,21 @@ export function createFollower(deps: FollowerDeps): Follower {
         syncStateShadow.clear();
         held.clear();
         failInFlightSyncs();
+        const asked = wipe !== undefined;
         wipe = undefined;
         // A boot with `takeOver` had the leader wipe the store for this tab: the tab goes on
         // waiting, and the next leader, this tab or another, boots the emptied store for it.
         if (msg.clientId === ownId && bootPending) return;
-        if (msg.clientId !== ownId) emitToTab(WIPED_ERROR_EVENT);
-        deps.onEnd?.();
+        const failure = msg.failure ?? (msg.removesDataDir ? undefined : NOT_REMOVED);
+        if (msg.clientId !== ownId) {
+          // Two tabs asked for a wipe: the leader ran the other's, and its failure is this one's.
+          if (asked && failure !== undefined) emitToTab(wipeFailedEvent(failure));
+          emitToTab(WIPED_ERROR_EVENT);
+        } else if (!msg.removesDataDir) {
+          // A leader that removes the directory sends this tab its own failure.
+          emitToTab(wipeFailedEvent(NOT_REMOVED));
+        }
+        deps.onEnd?.(failure);
       } else if (msg.type === 'emitted' && msg.clientId === ownId) {
         held.delete(msg.intentId);
       } else if (msg.type === 'handled' && msg.clientId === ownId) {
@@ -283,6 +298,8 @@ export function createFollower(deps: FollowerDeps): Follower {
         } else if (event.kind === 'error' && bootPending) {
           bootPending = false;
         }
+        // `wiped` says how a wipe went and closes this tab; `closed` alone would confirm it first.
+        if (event.kind === 'closed' && wipe !== undefined) return;
         emitToTab(event);
         if (event.kind === 'error' && event.context?.['failure'] === STORE_OWNER_FAILURE) {
           deps.onEnd?.();

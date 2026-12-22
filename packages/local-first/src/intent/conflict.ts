@@ -43,7 +43,8 @@ export function resolveConflict<V extends object>(
   const fields: Array<FieldConflict<V>> = [];
   for (const field of Object.keys(conflict.change) as Array<keyof V & string>) {
     const attempted = conflict.change[field];
-    const current = conflict.serverValue[field];
+    // A persisted conflict may hold no server value; every field of it then reads as absent.
+    const current = (conflict.serverValue as V | null | undefined)?.[field] as V[typeof field];
     if (!Object.is(attempted, current)) fields.push({ field, attempted, current });
   }
   return {

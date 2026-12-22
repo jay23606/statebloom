@@ -1,5 +1,5 @@
 // The store-coupling inversion seam. The inspector overlay needs the live `StoreHandle` (to poll
-// `inspect()` and to `replay()` intents), but a shippable package must not import an app's store
+// `inspect()`), but a shippable package must not import an app's store
 // registry (in the host app, `src/lib/store/storeRegistry`). So the dependency is inverted: the consumer
 // hands the devtools a small read seam over *their* store.
 //
@@ -19,7 +19,7 @@ import type { StoreHandle } from '@statebloom/local-first';
  * A minimal reactive read seam over the consumer's active store. `getStore` returns the current
  * handle (or `null` before boot / after teardown); `subscribe` fires `onChange` whenever the active
  * handle changes and returns an unsubscribe. Deliberately not the full store — the devtools only
- * ever read the redacted inspection snapshot and request replays.
+ * ever read the redacted inspection snapshot.
  */
 export interface StoreSource {
   getStore(): StoreHandle | null;

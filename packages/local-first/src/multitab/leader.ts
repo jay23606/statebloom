@@ -31,6 +31,11 @@
 // `wipe` always reach the core; a rejected `wipe` is followed by a `dispose`, so the engine is
 // closed either way.
 //
+// A wipe also removes the data directory (`removeDataDir`), once the core has closed its engine and
+// while this tab still holds the election lock, so no other tab can have opened the directory
+// again. The core's `closed` is held back until then, and a removal that fails is reported as a
+// failed wipe.
+//
 // Which requests it takes: a request names the leader it was sent to, and one sent to an earlier
 // leader is dropped, because its follower sends it again on this leader's announcement. A closing
 // leader takes nothing more, so its core gets no request after `dispose`; the followers hold what
@@ -43,6 +48,7 @@
 // the order it arrived; a `subscribe` or `unsubscribe` of the subscription ends the replacement, so
 // a window never moves across them.
 import type { BootTiming } from '../boot.js';
+import { removeDataDir } from '../data-dir.js';
 import { REQUEST_FAILURE, type StoreEvent, type StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
 import { SCHEMA_DOWNGRADE_FAILURE } from '../schema-downgrade.js';
@@ -51,6 +57,7 @@ import {
   STORE_OWNER_FAILURE,
   WIPE_FAILURE,
   WIPED_ERROR_EVENT,
+  wipeFailedEvent,
 } from '../store-owner.js';
 import type { ChannelLike, ChannelMessage, LockManagerLike } from './protocol.js';
 import { prefixSub, splitSub } from './protocol.js';
@@ -71,11 +78,7 @@ const BOOT_THREW_EVENT: StoreEvent = {
 function rejectionEvent(req: StoreRequest): StoreEvent {
   if (req.kind === 'boot') return BOOT_THREW_EVENT;
   if (req.kind === 'wipe') {
-    return {
-      kind: 'error',
-      message: '[store] the store core failed to wipe the store',
-      context: { failure: WIPE_FAILURE, request: req.kind },
-    };
+    return wipeFailedEvent('[store] the store core failed to wipe the store');
   }
   const context: Record<string, unknown> = { failure: REQUEST_FAILURE, request: req.kind };
   if (req.kind === 'emit') context['intentId'] = req.spec.id;
@@ -99,10 +102,10 @@ export interface LeaderDeps {
   /**
    * Called once the leader has stopped serving: its own boot was refused because the store belongs
    * to another user or was written by a newer schema version, or a `wipe` was handled (whether the
-   * core handled or rejected it). Every request after that is dropped; the runtime gives up the
-   * election lock.
+   * core handled or rejected it), with `wipeFailure` when it failed. Every request after that is
+   * dropped; the runtime gives up the election lock.
    */
-  onEnd?: () => void;
+  onEnd?: (wipeFailure?: string) => void;
 }
 
 export interface Leader {
@@ -125,6 +128,7 @@ export function createLeader(deps: LeaderDeps): Leader {
   // The user of this tab's own boot, and how the core's boot for it went. Followers' boots wait in
   // `waitingBoots` (clientId to boot) until it has gone through.
   let ownUser: string | undefined; // parse-once-exempt: the application's opaque user id
+  let dataDir: string | undefined; // the directory the core opened for that boot
   let ownBoot: 'none' | 'pending' | 'ready' | 'failed' = 'none';
   let bootFailure: StoreEvent | undefined;
   const waitingBoots = new Map<string, BootRequest>();
@@ -133,10 +137,15 @@ export function createLeader(deps: LeaderDeps): Leader {
   // `closing`: a wipe was routed, the own boot was refused or the leader is being disposed of, so
   // no later request is taken.
   // `ended`: the store is closed, so a request still queued is not handed to the core.
+  // `wiping`: the core is handling a wipe; its `closed` waits for the data directory's removal.
   // `wiped`: a wipe closed the core, so it is not disposed of again.
   let closing = false;
   let ended = false;
+  let wiping = false;
   let wiped = false;
+  let wipeFailure: string | undefined;
+  // This tab asked for a wipe while another tab's was running, whose outcome answers it.
+  let ownWipeWaiting = false;
 
   let activeClientId = ownId;
   const sendToClient = (target: string, event: StoreEvent): void => {
@@ -145,6 +154,12 @@ export function createLeader(deps: LeaderDeps): Leader {
   };
 
   const deliver = (event: StoreEvent): void => {
+    if (wiping) {
+      if (event.kind === 'closed') return;
+      if (event.kind === 'error' && event.context?.['failure'] === WIPE_FAILURE) {
+        wipeFailure = event.message;
+      }
+    }
     if (event.kind === 'delta' || event.kind === 'syncState') {
       // By the id: a `syncState` follows a coordinator change, whichever request is in flight.
       const split = splitSub(event.subscriptionId);
@@ -272,7 +287,7 @@ export function createLeader(deps: LeaderDeps): Leader {
     ended = true;
     clearInterval(probeTimer);
     probeTimer = undefined;
-    deps.onEnd?.();
+    deps.onEnd?.(wipeFailure);
   };
 
   const refuse = (from: string): void => {
@@ -317,26 +332,45 @@ export function createLeader(deps: LeaderDeps): Leader {
   }
 
   // A wipe is never skipped, whoever is attached: it runs after every request queued before it,
-  // then every other tab is told the store is gone and the leader stops serving. A wipe the core
-  // rejected may have left the engine open, so the core then disposes of it, which also answers the
-  // tab that asked with `closed`.
+  // then the data directory is removed, every other tab is told the store is gone and the leader
+  // stops serving. A wipe the core rejected may have left the engine open, so the core then disposes
+  // of it; the directory is removed all the same, since the tab asked for the data to go.
   function wipe(from: string, req: StoreRequest): void {
     if (closing) return; // a takeover boot judged while closing: the next leader runs its wipe
     closing = true;
     q = q.then(async () => {
+      wiping = true;
       if (!(await run(from, req))) await run(from, { kind: 'dispose' });
-      wiped = true;
-      channel?.postMessage({ type: 'wiped', clientId: from });
-      if (from !== ownId) {
-        emitToTab(WIPED_ERROR_EVENT);
-        emitToTab({ kind: 'closed' });
+      if (dataDir !== undefined) {
+        try {
+          await removeDataDir(dataDir);
+        } catch (error) {
+          console.error('[multitab] a wipe did not remove the data directory:', error);
+          deliver(wipeFailedEvent((error as Error).message));
+        }
       }
+      wiped = true;
+      if (from !== ownId) sendToClient(from, { kind: 'closed' });
+      channel?.postMessage({
+        type: 'wiped',
+        clientId: from,
+        removesDataDir: true,
+        ...(wipeFailure === undefined ? {} : { failure: wipeFailure }),
+      });
+      if (from !== ownId) {
+        if (ownWipeWaiting && wipeFailure !== undefined) emitToTab(wipeFailedEvent(wipeFailure));
+        emitToTab(WIPED_ERROR_EVENT);
+      }
+      emitToTab({ kind: 'closed' });
       end();
     });
   }
 
   function route(from: string, req: StoreRequest, reqId?: string): void {
-    if (closing) return;
+    if (closing) {
+      if (from === ownId && req.kind === 'wipe') ownWipeWaiting = true;
+      return;
+    }
     if (req.kind === 'boot') {
       judge(from, req); // only a follower's boot is routed; the leader's own is enqueued
       return;
@@ -392,6 +426,7 @@ export function createLeader(deps: LeaderDeps): Leader {
       if (req.kind === 'boot') {
         if (closing) return;
         ownUser = req.userId;
+        dataDir = req.dataDir;
         ownBoot = 'pending';
         enqueue(ownId, req); // the leader's own tab boot drives the real engine boot, then `ready`
         announce();

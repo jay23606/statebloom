@@ -133,6 +133,12 @@ Two tabs must not open one `dataDir` with an engine each. `createMultiTabRuntime
 every request. `createStore` does not start it, so a worker that hands requests straight to its
 store core serves one tab only.
 
+The runtime needs a [secure context](https://developer.mozilla.org/docs/Web/Security/Secure_Contexts):
+HTTPS, or `http://localhost` and `127.0.0.1`. It uses `navigator.locks` and `crypto.randomUUID`,
+which browsers leave out of a plain-HTTP page on any other host, such as a development server
+opened by its LAN address, so creating it there throws. `createLocalStore`'s `update` uses
+`crypto.randomUUID` too, unless the call passes `meta.id`.
+
 ```ts
 // store.worker.ts
 import { createMultiTabRuntime, type StoreRequest } from '@statebloom/local-first/internal';
@@ -231,17 +237,34 @@ holds one user's copy of one workspace: name it after both.
   (`schema-loader.test.ts`, "a stale-schema discard keeps the owner stamp: a bumped version does
   not let another user in").
 - **Sign-out.** `wipe()` on the store handle deletes every table of the schema, the intent log with
-  its unsent writes, the intent quarantine and the owner stamp, then closes the store as
-  `destroy()` does; the next boot, by any user, starts empty. A flush waiting on a submit abandons
-  its batch, so no write is sent or written after the wipe starts; a write already on the wire may
-  still reach the server (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the
+  its unsent writes, the intent quarantine and the owner stamp, closes the store as `destroy()`
+  does, then removes the data directory from browser storage (see "What stays on disk"); the next
+  boot, by any user, starts empty. A flush waiting on a submit abandons its batch, so no write is
+  sent or written after the wipe starts; a write already on the wire may still reach the server
+  (`schema-loader.test.ts`, suite "wipeStore"). The store core handles the
   `wipe` request by running `wipeStore` with its coordinator, then closing its engine and
-  acknowledging `closed`; a failed deletion is an `error` with `context.failure` `'wipe'`, on which
-  `wipe()` rejects.
-- **Credentials.** `setAuth` must name the store's user. The tab that runs the store core refuses
-  another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen through
-  `onWorkerError`), and the core keeps the credentials it had. `flush` does not wait for
-  `setAuth`: the core's submit port decides what a submit without credentials does.
+  acknowledging `closed`; it does not remove the directory itself. A failed deletion is an `error`
+  with `context.failure` `'wipe'`, on which `wipe()` rejects, and so it does when the directory could
+  not be removed.
+- **Credentials.** `setAuth` must name the store's user. Who checks that depends on how the worker
+  reaches its core. With `createMultiTabRuntime` (see "Several tabs on one data directory"), the
+  leader refuses another user's `setAuth` with an `error` (`context.failure` `'store-owner'`, seen
+  through `onWorkerError`) and does not pass it to the core. A worker that hands requests straight
+  to its core gets no such check: every `setAuth` reaches the core, whatever its `userId`, and the
+  submit port is not told the user. That core must compare `setAuth`'s `userId` with the one its
+  `boot` named and, when they differ, keep the credentials it had and report the same error:
+
+  ```ts
+  if (req.kind === 'setAuth' && req.userId !== bootUserId) {
+    const { failure, message } = new StoreOwnerError();
+    emit({ kind: 'error', message, context: { failure } });
+    return;
+  }
+  ```
+
+  `flush` does not wait for `setAuth`: the core's submit port decides what a submit without
+  credentials does.
+
 - **Windows.** A source's `setWindow` is posted at the next animation frame, or the next microtask
   where `requestAnimationFrame` does not exist (or through `schedule` when given), once, with the
   latest window asked for since the last post; a window whose subscription closed before then is
@@ -290,7 +313,7 @@ one data directory"):
   - Subscriptions, with their latest window, are opened again on the next leader.
   - `applyChanges` rejects, since the old leader may have applied the batch. Read it again from the
     source.
-  - `evict` with `'teardown'` is dropped, which keeps the data. So is `replay`, a development tool.
+  - `evict` with `'teardown'` is dropped, which keeps the data.
   - An unanswered write is known to the old leader only. The next leader sends it again, so a
     `retryUnanswered` or `discardUnanswered` that reaches it finds nothing to do; a write that
     fails again is listed again, and the user can discard it then.
@@ -308,16 +331,55 @@ one data directory"):
   follower on an older bundle is served by the leader's.
 - A follower's `setAuth` is not forwarded: every tab's writes are sent with the leader tab's
   credentials, which are for the store's user.
-- `wipe()` is never skipped for another attached tab. Every other tab receives an `error` with
-  `context.failure` `'store-wiped'` and its store closes, holding nothing to replay to a later
-  leader; such a handle should be destroyed ("a wipe from a follower is not skipped, closes the other
-  tab and lets the next user in"). On a closed handle, `inspect()`, `query()` and `applyChanges`
-  reject and `wipe()` resolves ("every promise a handle returns settles in a tab
-  whose store another tab wiped"). A wipe whose leader goes away before running it is sent to the
-  next leader, or run by the tab itself once it leads ("a wipe held by a follower whose leader died
-  is run by that follower once promoted").
+- `wipe()` is never skipped for another attached tab. The leader removes the data directory before
+  it gives up the lead, so no other tab opens the directory in between. Every other tab receives an
+  `error` with `context.failure` `'store-wiped'` and its store closes, holding nothing to replay to
+  a later leader; such a handle should be destroyed ("a wipe from a follower is not skipped, closes
+  the other tab and lets the next user in"). On a closed handle, `inspect()`, `query()` and
+  `applyChanges` reject and `wipe()` resolves ("every promise a handle returns settles in a tab
+  whose store another tab wiped"), or rejects when the wipe that closed it failed ("a wipe whose
+  directory cannot be removed rejects in every tab that asks for one"). A wipe whose leader goes
+  away before running it is sent to the next leader, or run by the tab itself once it leads ("a wipe
+  held by a follower whose leader died is run by that follower once promoted").
 
 `createLocalStore` keeps its log in memory only, so it has no owner and takes no `userId`.
+
+### What stays on disk
+
+PGlite keeps the store in files in browser storage, and deleting a row there is a logical delete: no
+query returns it, but its bytes stay in the table files and the write-ahead log until Postgres
+happens to overwrite them. Script on the origin, and anyone with access to the browser profile, can
+read them.
+
+| After                                                                | What stays in browser storage                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `evict` with `'teardown'`                                            | The intent log and the quarantine, and the synced rows if the store core keeps them. |
+| `evict` with `'revoked'`, `evictProject`                             | The data directory, with bytes of the deleted rows, intents and quarantined writes.  |
+| A takeover (`takeOver`) with no tab of the previous user attached    | The data directory, now the new user's, with bytes of the previous user's rows.      |
+| `wipe()`, or a takeover while tabs of the previous user are attached | Nothing of the previous store: its data directory is removed.                        |
+| `wipe()` that rejected                                               | Possibly the whole data directory.                                                   |
+
+An application that must erase revoked data has to remove the whole directory: call `wipe()`, then
+boot and sync the store again. That also deletes the unsent writes. To erase the previous user's
+bytes when no tab of theirs is attached, close every store on the `dataDir`, call
+`removeDataDir(dataDir)`, then boot without `takeOver`.
+
+`wipe()` needs no code of the application's for this. It covers PGlite's browser backends:
+`idb://` (an IndexedDB database), `opfs-ahp://` and `memfs2opfs://` (a directory in the origin private
+file system). `memory://` stores nothing. For any other `dataDir`, a file system path under Node for
+example, `wipe()` deletes the tables and then rejects, because the application has to remove the
+directory. `data-dir.browser.test.ts` writes a text to the store in Chromium, Firefox and WebKit, and
+checks that no IndexedDB value or private file of the origin holds it after `wipe()`.
+
+- **A failed removal.** `wipe()` waits 5 s for whatever still has the directory open, such as a tab
+  that opened it without `createMultiTabRuntime`, then rejects. Call `removeDataDir(dataDir)` to try
+  again. A browser cannot take back a requested IndexedDB deletion: it finishes it once the last
+  connection closes, and a boot of the same `dataDir` waits for that.
+- **A host without `createStore`.** One that calls `wipeStore` on its own engine closes the engine
+  and then calls `removeDataDir(dataDir)`, with no other tab on the directory.
+- **What it does not promise.** The removal takes the files out of reach of script. Whether and when
+  the browser and the disk overwrite the freed bytes is up to them. Empty parent directories of a
+  nested `opfs-ahp://` or `memfs2opfs://` path stay.
 
 ## Bring your own entity
 
@@ -494,6 +556,13 @@ The package ships no server, no wire format and no transport. The application su
   and an edit of an existing row with `expectedRevision` 0 throws. A server that numbers from 0 must
   add one before its rows reach the client. Submits are replayed after a crash, so the server must treat
   a repeated `intent_id` as the same write (`intent/bindings.ts`, `bootCoordinator`).
+- Retention of `intent_id`. An unacknowledged write is replayed with no age limit: it stays in the
+  store until a `flush` gets an answer, however long the client was offline or closed. The server
+  must remember an applied `intent_id` for at least the longest offline period the application
+  supports. A client that returns later than that, holding a write the server applied but never
+  acknowledged, gets it judged as new: a create is refused as a duplicate key and listed as a
+  reject, and an edit conflicts with the revision it produced itself. State that period to users,
+  or keep the ids as long as the rows they wrote.
 
 ### Schema changes discard the local database
 
@@ -591,6 +660,12 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   the retry cap only in a flush in which the server answered another write, so a write is not
   listed as unanswered for having been made offline ("does not count a throw while every submit of
   the flush throws: an offline write is never surfaced").
+- A write's `change` must read back from JSON as it was, because `intents` stores it that way.
+  `emit` drops keys holding `undefined` (the base value then shows) and stores `-0` as `0`, at any
+  depth. It rejects, changing nothing, a change holding `NaN` or an infinity, `undefined` or a hole
+  in an array, a function, symbol or bigint, an enumerable symbol key, a `toJSON` method, a cycle, or any object that is not a plain object or
+  array: a `Date`, `Map`, `Set` or class instance, for example. Write a date as its ISO string
+  (`intent/coordinator.test.ts`, "emit and a change JSON cannot store").
 - Queued writes survive a reload and are sent in the order they were made, a create before its edits
   (`intent/bindings.test.ts`, "sends the create before the edit after a reload, and both confirm"
   and "replays same-millisecond edits in emit order after a reload"). A write that was in flight
@@ -612,6 +687,7 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `coordinator.evictWorkspace`; `evict.test.ts`, "workspace revocation and the intent quarantine").
   The coordinator's `evictWorkspace` deletes the intents and the quarantine in one transaction, and
   `evictWorkspace` (`@statebloom/local-first/internal`) the synced rows of every table in another.
+  Both, like `evictProject` below, delete logically: see "What stays on disk".
 - An eviction that fails or is interrupted (a closed tab, for example) rolls back the transaction it
   was in, so that transaction's rows are all still readable. No boot resumes it: the host must issue
   the eviction again until it succeeds. Repeating one that succeeded deletes nothing more.
@@ -631,8 +707,8 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   `kind: 'via-pivot'` entry sets `idColumn`: the column naming its rows' entities, or `null` for a table
   whose rows are not entities the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
-  intent quarantine and its owner, so the next user starts empty (`schema-loader.test.ts`, suite
-  "wipeStore").
+  intent quarantine and its owner, and removes the data directory, so the next user starts empty
+  (`schema-loader.test.ts`, suite "wipeStore"; `data-dir.browser.test.ts`).
 
 ### Showing it to the user
 

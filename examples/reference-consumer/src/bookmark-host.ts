@@ -154,7 +154,8 @@ export interface ReferenceConsumer {
   ): Promise<ProjectionResult<BookmarkRow>>;
   /**
    * Sign-out: delete the store's bookmarks and intents, unsent ones included, and its owner, then
-   * close the engine. The next user to boot the store starts empty.
+   * close the engine. The next user to boot the store starts empty. The engine is in memory, so
+   * nothing stays on disk; a host with a durable `dataDir` calls `removeDataDir` next.
    */
   wipe(): Promise<void>;
 }

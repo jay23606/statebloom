@@ -406,7 +406,12 @@ describe('createLeader with a core that rejects a request', () => {
         type: 'event',
       },
       { clientId: 'tab-b', event: { kind: 'closed' }, type: 'event' },
-      { clientId: 'tab-b', type: 'wiped' },
+      {
+        clientId: 'tab-b',
+        failure: '[store] the store core failed to wipe the store',
+        removesDataDir: true,
+        type: 'wiped',
+      },
     ]);
     expect(ownTab).toEqual([
       expect.objectContaining({ context: { failure: 'store-wiped' } }),

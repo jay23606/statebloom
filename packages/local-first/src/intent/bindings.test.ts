@@ -136,6 +136,17 @@ describe('toServerResult', () => {
 
   // The server evaluated the write and refused it. 403 here is a generic 403; the
   // `session_user_mismatch` 403 is thrown by the host's transport before it reaches this table.
+  it('409 + a conflict snapshot that is not an object -> reject', () => {
+    for (const currentValue of [null, undefined, 'active', 7, []]) {
+      const result = toServerResult<Task>(
+        { status: 409, body: { conflict: { currentRevision: 3, currentValue } } },
+        fakeAdapter(),
+        { allowConflict: true }
+      );
+      expect(result).toEqual({ type: 'reject' });
+    }
+  });
+
   it('400/403/404/410/413/418/422/500 -> reject', () => {
     for (const status of [400, 403, 404, 410, 413, 418, 422, 500]) {
       const response: MutationResponse = { status, body: {} };

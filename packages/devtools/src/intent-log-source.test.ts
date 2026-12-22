@@ -100,9 +100,8 @@ describe('syncedStoreIntentLogSource (redaction boundary)', () => {
   };
 
   function fakeHandle() {
-    const replay = vi.fn();
-    const handle = { inspect: vi.fn(async () => SNAP), replay } as unknown as StoreHandle;
-    return { handle, replay };
+    const handle = { inspect: vi.fn(async () => SNAP) } as unknown as StoreHandle;
+    return { handle };
   }
 
   it('reports redacted fidelity and serves the redacted intent list', async () => {
@@ -117,12 +116,5 @@ describe('syncedStoreIntentLogSource (redaction boundary)', () => {
     await Promise.resolve();
     expect(source.getIntents()).toHaveLength(1);
     expect(source.getIntents()[0]?.auditLabel).toBe('task.status.update');
-  });
-
-  it('re-emits through the underlying store', () => {
-    const { handle, replay } = fakeHandle();
-    const source = syncedStoreIntentLogSourceFromHandle(handle);
-    source.replay('intent-1');
-    expect(replay).toHaveBeenCalledWith('intent-1');
   });
 });

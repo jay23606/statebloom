@@ -54,9 +54,17 @@ export const channelMessageSchema = z.discriminatedUnion('type', [
   // leader to follower: the leader's core has handled or rejected that tab's request `reqId` (a
   // rejection also reaches the tab as an `error` event), so the follower stops holding it.
   z.object({ clientId: z.string(), reqId: z.string(), type: z.literal('handled') }),
-  // leader to every tab: the core has handled the `wipe` that tab `clientId` sent, so every tab
-  // attached to the store closes it and drops what it held for replay.
-  z.object({ clientId: z.string(), type: z.literal('wiped') }),
+  // leader to every tab: the core has handled the `wipe` that tab `clientId` sent and the data
+  // directory is gone, so every tab attached to the store closes it and drops what it held for
+  // replay. `failure` is why the wipe failed, if it did, for another tab that asked for one too.
+  z.object({
+    clientId: z.string(),
+    failure: z.string().exactOptional(),
+    // Set by a leader that removes the data directory on a wipe; a leader on an older bundle does
+    // not, and its follower must not report the directory gone.
+    removesDataDir: z.literal(true).exactOptional(),
+    type: z.literal('wiped'),
+  }),
 ]);
 
 export type ChannelMessage = z.infer<typeof channelMessageSchema>;

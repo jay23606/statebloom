@@ -170,12 +170,12 @@ async function tabs() {
         channel: bus.open(),
         clientId,
         createCore: h.storeCore(shared),
-        dataDir: 'idb://notes',
+        dataDir: 'memory://notes',
         emitToTab: (e) => worker.onmessage?.({ data: e }),
         locks,
       });
       const store = await createStore({
-        dataDir: 'idb://notes',
+        dataDir: 'memory://notes',
         schedule,
         userId: 'user-a',
         watchdog,

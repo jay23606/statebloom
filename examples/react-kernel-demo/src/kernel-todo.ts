@@ -11,7 +11,6 @@
 // `defineKernelTodo()` is called once at module scope by TodoKernelField.tsx. That is a narrow
 // demo-entry exception (registering and embedding one element for a demo entry point, not
 // authoring a reusable library component; see define-view.ts's authoring rule).
-import type { IntentId } from '@statebloom/core';
 import { rejectNotice } from '@statebloom/ui/reject-notice';
 import { syncStatus, syncStatusState } from '@statebloom/ui/sync-status';
 import { createRef, defineView, html, ref, signal } from '@statebloom/view';
@@ -31,20 +30,22 @@ export function defineKernelTodo(
     tag,
     state: () => {
       const kt = createKernelTodoStore();
-      const pending = signal<IntentId | undefined>(undefined);
       // `undefined` = live (follow the latest projection); a number = viewing that historical step.
       const viewStep = signal<number | undefined>(undefined);
       // Where focus returns once the last reject notice is resolved.
       const checkbox = createRef<HTMLInputElement>();
-      return { checkbox, kt, pending, viewStep };
+      // The write the server answers next: the oldest one it has not answered.
+      const oldestUnsettled = () =>
+        kt.store.log.intents.find((it) => it.status === 'queued' || it.status === 'pending');
+      return { checkbox, kt, oldestUnsettled, viewStep };
     },
-    template: ({ checkbox, kt, pending, viewStep }) => {
+    template: ({ checkbox, kt, oldestUnsettled, viewStep }) => {
       const step = viewStep();
       const total = kt.store.stepCount();
       const viewed = step === undefined ? undefined : kt.store.projectionAt(kt.todo, step);
       const viewedTitle = step === undefined ? kt.title() : (viewed?.value.title ?? '(none)');
       const viewedDone = step === undefined ? kt.done() : (viewed?.value.done ?? false);
-      const hasPending = pending() !== undefined;
+      const hasPending = oldestUnsettled() !== undefined;
       return html`
         <section data-testid="kernel-todo">
           <h2>Kernel-backed todo (createLocalStore)</h2>
@@ -60,7 +61,7 @@ export function defineKernelTodo(
               data-testid="todo-done"
               .checked=${kt.done()}
               @change=${(event: Event) => {
-                pending.set(kt.edit({ done: (event.target as HTMLInputElement).checked }));
+                kt.edit({ done: (event.target as HTMLInputElement).checked });
               }}
             />
             Mark done (optimistic write), currently
@@ -72,11 +73,9 @@ export function defineKernelTodo(
               data-testid="confirm"
               ?disabled=${!hasPending}
               @click=${() => {
-                const id = pending();
-                if (id !== undefined) {
-                  confirm(kt.store, id);
-                  pending.set(undefined);
-                }
+                const next = oldestUnsettled();
+                // The accepted write produces the revision after the one it was made against.
+                if (next !== undefined) confirm(kt.store, next.id, next.expectedRevision + 1);
               }}
             >
               Confirm (server accepts)
@@ -86,11 +85,8 @@ export function defineKernelTodo(
               data-testid="reject"
               ?disabled=${!hasPending}
               @click=${() => {
-                const id = pending();
-                if (id !== undefined) {
-                  reject(kt.store, id);
-                  pending.set(undefined);
-                }
+                const next = oldestUnsettled();
+                if (next !== undefined) reject(kt.store, next.id);
               }}
             >
               Force reject (server refuses)
@@ -103,7 +99,7 @@ export function defineKernelTodo(
           })}
           ${rejectNotice({
             describe: (r) => describeRejectedChange(r.change, kt.title()),
-            reapply: (r) => pending.set(kt.edit(r.change)),
+            reapply: (r) => kt.edit(r.change),
             rejects: kt.rejects(),
             returnFocus: () => checkbox.value,
             store: kt.store,

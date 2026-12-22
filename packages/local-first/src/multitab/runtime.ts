@@ -13,7 +13,8 @@
 // refused) or when the store is wiped: it gives up the election lock, so it never leads this
 // dataDir again, closes its channel, and from then on answers only what a handle waits on: `ping`
 // with `pong`, `dispose`, `wipe`, `inspect`, `subscribe`, `subscribeSyncState` and `emit` with
-// `closed` (the store is gone for this tab), and a `sync` with a failed ack.
+// `closed` (the store is gone for this tab), and a `sync` with a failed ack. A `wipe` gets the
+// failure of the wipe that ended the tab first, if it failed: the data may still be there.
 import type { StoreEvent, StoreRequest } from '../protocol.js';
 import type { StoreCore } from '../protocol.js';
 import type { ChannelLike, LockManagerLike } from './protocol.js';
@@ -21,7 +22,7 @@ import { channelMessageSchema, channelName, clientLockName } from './protocol.js
 import { electLeader, type Election } from './election.js';
 import { createLeader, type Leader } from './leader.js';
 import { createFollower, type Follower } from './follower.js';
-import { WIPE_FAILURE } from '../store-owner.js';
+import { wipeFailedEvent } from '../store-owner.js';
 
 const STORE_CLOSED = 'the local store is closed in this tab';
 
@@ -90,9 +91,11 @@ export function createMultiTabRuntime(deps: MultiTabRuntimeOptions): MultiTabRun
   let started = false;
   let disposing: Promise<void> | undefined;
   let ended = false;
+  let wipeFailure: string | undefined;
 
-  const end = (): void => {
+  const end = (failure?: string): void => {
     ended = true;
+    wipeFailure = failure;
     const prior = follower;
     leader = null;
     follower = null;
@@ -166,6 +169,7 @@ export function createMultiTabRuntime(deps: MultiTabRuntimeOptions): MultiTabRun
   // reads (`inspect`, a `query`'s subscribe, a `syncState()`'s subscribe) and the emits still
   // waiting; a sync gets a failed ack.
   const answerClosed = (req: StoreRequest): void => {
+    if (req.kind === 'wipe' && wipeFailure !== undefined) emitToTab(wipeFailedEvent(wipeFailure));
     if (
       req.kind === 'dispose' ||
       req.kind === 'wipe' ||
@@ -214,11 +218,7 @@ export function createMultiTabRuntime(deps: MultiTabRuntimeOptions): MultiTabRun
       if (disposing) {
         // Reported at once: the core's own `closed` must not read as a wipe that was done.
         if (req.kind === 'wipe') {
-          emitToTab({
-            kind: 'error',
-            message: '[store] the store closed before it could be wiped',
-            context: { failure: WIPE_FAILURE, request: req.kind },
-          });
+          emitToTab(wipeFailedEvent('[store] the store closed before it could be wiped'));
         }
         void disposing.then(() => answerClosed(req));
         return;

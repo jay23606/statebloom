@@ -701,6 +701,25 @@ describe('surfaced conflicts (clearConflict / adoptConflict)', () => {
     expect(store.logAt(store.stepCount()).intents.some((it) => it.id === id)).toBe(false);
   });
 
+  it('adoptConflict keeps the base when the conflict holds no server row', () => {
+    for (const currentValue of [null, undefined, 'theirs', []]) {
+      const store = seeded();
+      const id = store.update(DOC, { title: 'mine' });
+      store.resolve(id, {
+        type: 'conflict',
+        currentRevision: 5,
+        currentValue: currentValue as never,
+      });
+      store.adoptConflict(id);
+      expect(store.log.conflicts).toHaveLength(0);
+      expect(store.project(DOC)?.value).toEqual({ title: 'base', status: 'open' });
+      expect(store.projectionAt(DOC, store.stepCount())?.value).toEqual({
+        title: 'base',
+        status: 'open',
+      });
+    }
+  });
+
   it('adoptConflict makes the server row the base and clears the conflict', () => {
     const store = seeded();
     const id = conflict(store);

@@ -76,6 +76,20 @@ describe('TodoKernelField (React host embedding the kernel-backed element)', () 
     expect(checkbox.checked).toBe(false);
   });
 
+  it('a double edit is confirmed oldest first and ends with no pending writes', () => {
+    const { container } = render(<TodoKernelField />);
+    const el = container.querySelector(KERNEL_TODO_TAG) as HTMLElement;
+    const checkbox = within(el).getByTestId('todo-done') as HTMLInputElement;
+    checkbox.click(); // done: true
+    checkbox.click(); // done: false, a second write while the first is pending
+    const confirm = within(el).getByTestId('confirm') as HTMLButtonElement;
+    confirm.click();
+    confirm.click();
+    expect(within(el).getByTestId('sync-status').textContent?.trim()).toBe('');
+    expect(confirm.disabled).toBe(true);
+    expect(checkbox.checked).toBe(false);
+  });
+
   it('stepping time-travel shows the historical projection', () => {
     const { container } = render(<TodoKernelField />);
     const el = container.querySelector(KERNEL_TODO_TAG) as HTMLElement;

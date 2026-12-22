@@ -24,7 +24,7 @@ const WS = asWorkspaceId('7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b');
 const READY: StoreEvent = { kind: 'ready', timing: { phases: {}, totalMs: 0 }, warm: false };
 const bootAs = (userId: string): Extract<StoreRequest, { kind: 'boot' }> => ({
   kind: 'boot',
-  dataDir: 'idb://notes',
+  dataDir: 'memory://notes',
   userId,
   workspaceId: WS,
 });
@@ -206,6 +206,52 @@ describe('createFollower with a wipe pending', () => {
   });
 });
 
+describe('createFollower under a leader that does not remove the data directory', () => {
+  const follow = () => {
+    const tab: StoreEvent[] = [];
+    const follower = createFollower({
+      channel: { close() {}, onmessage: null, postMessage: () => {} },
+      clientId: 'tab-b',
+      emitToTab: (e) => tab.push(e),
+      onEnd: () => follower.dispose(),
+    });
+    follower.onChannelMessage({ epoch: 1, type: 'leader-announce' });
+    follower.handleTabRequest({ kind: 'wipe' });
+    return { follower, tab };
+  };
+
+  it('fails its wipe, though that leader reports closed first', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-b', event: { kind: 'closed' }, type: 'event' });
+    expect(tab).toEqual([]); // `closed` would resolve `wipe()` before the outcome is known
+    follower.onChannelMessage({ clientId: 'tab-b', type: 'wiped' });
+
+    expect(tab).toEqual([
+      expect.objectContaining({ context: { failure: 'wipe', request: 'wipe' } }),
+      { kind: 'closed' },
+    ]);
+  });
+
+  it('fails it when that leader ran the wipe of another tab', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-a', type: 'wiped' });
+
+    expect(tab).toContainEqual(
+      expect.objectContaining({ context: { failure: 'wipe', request: 'wipe' } })
+    );
+  });
+
+  it('confirms a wipe whose leader removed the directory', () => {
+    const { follower, tab } = follow();
+
+    follower.onChannelMessage({ clientId: 'tab-b', type: 'wiped', removesDataDir: true });
+
+    expect(tab).toEqual([{ kind: 'closed' }]);
+  });
+});
+
 describe('createFollower after a wipe', () => {
   it('drops what it held for replay, tells its tab and ends', () => {
     const posted: ChannelMessage[] = [];
@@ -327,7 +373,7 @@ describe('createMultiTabRuntime with tabs of different users', () => {
   });
 
   /** Opens tabs on one bus, one lock manager and one engine. */
-  async function tabs() {
+  async function tabs(dataDir = 'memory://notes') {
     engine = await openEngine({ dataDir: 'memory://' });
     const shared = engine;
     const bus = createChannelBus();
@@ -350,7 +396,7 @@ describe('createMultiTabRuntime with tabs of different users', () => {
           channel,
           clientId,
           createCore: storeCore(shared, handled, sent, schema),
-          dataDir: 'idb://notes',
+          dataDir,
           emitToTab: (e) => {
             events.push(e);
             worker.onmessage?.({ data: e });
@@ -449,7 +495,13 @@ describe('createMultiTabRuntime with tabs of different users', () => {
     const old = t.open('tab-old');
     const schedule = (fn: () => void): void => fn();
     const watchdog = { startTimer: () => () => {} };
-    const base = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+    const base = {
+      dataDir: 'memory://notes',
+      userId: 'user-a',
+      workspaceId: WS,
+      schedule,
+      watchdog,
+    };
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const oldBoot = createStore({ ...base, worker: old.worker }).catch((e: unknown) => e);
     const newer2 = t.open('tab-new2', undefined, NEWER_SCHEMA);
@@ -484,7 +536,13 @@ describe('createMultiTabRuntime with tabs of different users', () => {
 
     const schedule = (fn: () => void): void => fn();
     const watchdog = { startTimer: () => () => {} };
-    const base = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+    const base = {
+      dataDir: 'memory://notes',
+      userId: 'user-a',
+      workspaceId: WS,
+      schedule,
+      watchdog,
+    };
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const olds = [t.open('tab-old1'), t.open('tab-old2')];
     const boots = olds.map((tab) =>
@@ -613,7 +671,13 @@ describe('createMultiTabRuntime with tabs of different users', () => {
     const a = t.open('tab-a');
     const schedule = (fn: () => void): void => fn();
     const watchdog = { startTimer: () => () => {} };
-    const base = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+    const base = {
+      dataDir: 'memory://notes',
+      userId: 'user-a',
+      workspaceId: WS,
+      schedule,
+      watchdog,
+    };
     const store = await createStore({ ...base, worker: a.worker });
     const a2 = t.open('tab-a2');
     const other = await createStore({ ...base, worker: a2.worker });
@@ -637,6 +701,51 @@ describe('createMultiTabRuntime with tabs of different users', () => {
     await expect(store.emit(unsaved)).rejects.toMatchObject({ failure: 'closed' });
     await expect(store.wipe()).resolves.toBeUndefined();
   });
+
+  // Node has no IndexedDB, so the removal of an `idb://` directory fails here.
+  it('a wipe whose directory cannot be removed rejects in every tab that asks for one', async () => {
+    const dataDir = 'idb://notes';
+    const t = await tabs(dataDir);
+    const open = (clientId: string) =>
+      createStore({
+        dataDir,
+        schedule: (fn) => fn(),
+        userId: 'user-a',
+        watchdog: { startTimer: () => () => {} },
+        worker: t.open(clientId).worker,
+        workspaceId: WS,
+      });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const leader = await open('tab-a');
+    const asking = await open('tab-b');
+    const askingToo = await open('tab-c');
+    const askingLater = await open('tab-d');
+
+    const wipes = [asking.wipe(), askingToo.wipe(), leader.wipe()];
+    for (const { status } of await Promise.allSettled(wipes)) expect(status).toBe('rejected');
+    await expect(askingLater.wipe()).rejects.toThrow('failed to remove the data directory');
+    error.mockRestore();
+  });
+
+  it('a takeover whose wipe could not remove the directory is refused', async () => {
+    const dataDir = 'idb://notes';
+    const t = await tabs(dataDir);
+    const a = t.open('tab-a');
+    a.runtime.handleTabRequest({ ...bootAs('user-a'), dataDir });
+    await waitFor(() => a.events.some((e) => e.kind === 'ready'));
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const b = t.open('tab-b');
+    b.runtime.handleTabRequest({ ...bootAs('user-b'), dataDir, takeOver: true });
+    await waitFor(() => b.events.some((e) => e.kind === 'error'));
+    await waitFor(() => a.events.some((e) => e.kind === 'closed'));
+    error.mockRestore();
+
+    expect(b.events.filter((e) => e.kind === 'error')).toEqual([
+      expect.objectContaining({ context: { failure: 'wipe', request: 'wipe' } }),
+    ]);
+    expect(b.handled).toEqual([]);
+  });
 });
 
 // `emit()` resolves once the leader's store core has stored the write, whichever tab made it, and
@@ -651,7 +760,13 @@ describe('StoreHandle.emit across tabs', () => {
 
   const schedule = (fn: () => void): void => fn();
   const watchdog = { startTimer: () => () => {} };
-  const options = { dataDir: 'idb://notes', userId: 'user-a', workspaceId: WS, schedule, watchdog };
+  const options = {
+    dataDir: 'memory://notes',
+    userId: 'user-a',
+    workspaceId: WS,
+    schedule,
+    watchdog,
+  };
   const note = (id: string, entityId = '5e8a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c') => ({
     id,
     entityId,
@@ -680,7 +795,7 @@ describe('StoreHandle.emit across tabs', () => {
           channel,
           clientId,
           createCore: storeCore(shared, [], []),
-          dataDir: 'idb://notes',
+          dataDir: 'memory://notes',
           emitToTab: (e) => worker.onmessage?.({ data: e }),
           locks,
         });

@@ -50,7 +50,7 @@ export interface InstallStatebloomDevtoolsOptions {
   /** Where the host elements are appended. Defaults to `document.body`. */
   target?: HTMLElement;
   /** The intent-log source for the time-travel scrubber. A full-fidelity `createLocalStore` source
-   *  gives projection-at-step; a synced source gives step-nav + re-emit (see intent-log-source.ts). */
+   *  gives projection-at-step; a synced source gives step-nav (see intent-log-source.ts). */
   timeTravel?: IntentLogSource;
   /** Per-tool enablement. Inspector, render HUD and signal graph default on; the time-travel panel
    *  defaults on iff a `timeTravel` source was supplied. Each is independently toggleable. */

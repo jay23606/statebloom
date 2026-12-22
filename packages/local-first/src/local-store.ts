@@ -110,7 +110,7 @@ export interface LocalStore<V extends object> {
   /** Adopt a surfaced conflict's server row, then clear the conflict: the row (`serverValue` at
    *  `serverRevision`) becomes the entity's base, as the synced tier's sync-back does, and the
    *  conflict and its rejected intent leave the log. A row older than the base already held is not
-   *  adopted (the conflict is still cleared). Writes still unsettled for the entity keep overlaying
+   *  adopted, nor is a `serverValue` that is not an object (the conflict is still cleared). Writes still unsettled for the entity keep overlaying
    *  the new base. No-op if the id is not a surfaced conflict. */
   adoptConflict(intentId: IntentId): void;
   /** Clear a surfaced conflict without adopting its server row (discard): drops the `IntentConflict`
@@ -321,6 +321,9 @@ export function createLocalStore<V extends object>(options: LocalStoreOptions<V>
   function dropConflict(intentId: IntentId, adopt: boolean): void {
     const conflict = latest.conflicts.find((c) => c.intentId === intentId);
     if (conflict === undefined) return;
+    // A custom submit port can report a conflict without a server row: there is none to adopt.
+    const row: unknown = conflict.serverValue;
+    adopt &&= typeof row === 'object' && row !== null && !Array.isArray(row);
     const adopted = adopt
       ? syncBase(latest, conflict.entityId, conflict.serverValue, conflict.serverRevision)
       : latest;

@@ -3256,3 +3256,96 @@ describe('coordinator.subscribeSyncState', () => {
     expect(c.syncState()).toEqual({ pending: 1, rejects: [], retrying: [] });
   });
 });
+
+describe('emit and a change JSON cannot store', () => {
+  function setup() {
+    const stored: string[] = [];
+    const { ops, persistence } = fakePersistence();
+    const coordinator = createWritePathCoordinator<Task>({
+      workspaceId: TEST_WS,
+      initial: base(),
+      persistence: {
+        ...persistence,
+        async insert(intent) {
+          stored.push(JSON.stringify(intent.change));
+          await persistence.insert(intent);
+        },
+      },
+      submit: portReturning({ type: 'reject' }),
+    });
+    const emit = (change: unknown) =>
+      coordinator.emit({
+        id: asIntentId('i1'),
+        entityId: A,
+        change: change as Partial<Task>,
+        expectedRevision: 1,
+        auditLabel: 'task.status.update',
+        ts: 1,
+      });
+    return { coordinator, emit, ops, stored };
+  }
+
+  const cycle: Record<string, unknown> = {};
+  cycle['self'] = cycle;
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['a Map', new Map([[1, 2]])],
+    ['a Set', new Set([1])],
+    ['a Date', new Date(0)],
+    ['a class instance', new (class Point {})()],
+    ['a function', () => 0],
+    ['a symbol', Symbol('s')],
+    ['a bigint', 1n],
+    ['undefined in an array', [undefined]],
+    // oxlint-disable-next-line unicorn/no-new-array -- a sparse array is the case
+    ['a hole in an array', new Array(1)],
+    ['a nested NaN', { deep: [{ n: Number.NaN }] }],
+    ['a cycle', cycle],
+  ])('rejects %s and leaves the log untouched', async (_name, value) => {
+    const { coordinator, emit, ops } = setup();
+    const before = coordinator.project(A);
+
+    await expect(emit({ status: 'done', note: value })).rejects.toThrow(
+      'a change JSON cannot store, at field "note"'
+    );
+
+    expect(coordinator.project(A)).toEqual(before);
+    expect(coordinator.syncState().pending).toBe(0);
+    expect(ops).toEqual([]);
+  });
+
+  it.each([
+    ['a Map', new Map([['status', 'done']])],
+    ['a Date', new Date(0)],
+    ['a class instance', new (class Change {})()],
+    ['an array', ['done']],
+  ])('rejects %s passed as the change itself', async (_name, value) => {
+    const { emit, ops } = setup();
+    await expect(emit(value)).rejects.toThrow('a change JSON cannot store');
+    expect(ops).toEqual([]);
+  });
+
+  it('accepts a non-enumerable symbol key, as a store proxy has, and a `toJSON` data key', async () => {
+    const { emit, stored } = setup();
+    const nested = Object.defineProperty({ toJSON: 'x' }, Symbol('store-node'), { value: {} });
+    const change = Object.defineProperty({ extra: nested }, Symbol('store-node'), { value: {} });
+
+    await emit(change);
+
+    expect(stored).toEqual([JSON.stringify({ extra: { toJSON: 'x' } })]);
+  });
+
+  it('shows the same value it stores: undefined keys dropped, -0 as 0', async () => {
+    const { coordinator, emit, stored } = setup();
+    const change = { status: 'done', note: undefined, extra: { gone: undefined, zero: -0 } };
+
+    await emit(change);
+    change.status = 'mutated after emit';
+
+    expect(stored.map((row) => JSON.parse(row) as unknown)).toStrictEqual([
+      { status: 'done', extra: { zero: 0 } },
+    ]);
+    expect(coordinator.project(A)?.value).toStrictEqual({ status: 'done', extra: { zero: 0 } });
+  });
+});

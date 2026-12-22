@@ -1,5 +1,5 @@
 // Time-travel over an append-only intent log, using `@statebloom/devtools`'s time-travel panel (a
-// slider, the projection at each step, a diff, and re-emit). This example wires that panel over
+// slider, the projection at each step, and a diff). This example wires that panel over
 // the fixed demo log through the package's `staticIntentLogSource` adapter and mounts it, so it
 // consumes the shipped panel rather than duplicating it.
 //

@@ -40,6 +40,7 @@ import {
   type ServerResult,
   type SyncBaseEntry,
 } from './machine.js';
+import { jsonChange } from './json-change.js';
 import type { IntentPersistence } from './store.js';
 
 /** The API boundary: persist a submitted intent and report the server's verdict. */
@@ -140,6 +141,10 @@ export interface WritePathCoordinator<V extends object> {
    * the intent leaves the log (never sent) and the writes it superseded are queued again. `flush`
    * does not send an intent until its emit has persisted it. An intent whose id is already in the
    * log is ignored.
+   *
+   * The log and `intents` hold the same copy of `change`, the one JSON reads back: keys holding
+   * `undefined` are dropped and `-0` is `0`, at any depth. A change holding a value JSON cannot
+   * round-trip rejects before anything changes (see `jsonChange`).
    */
   emit(spec: NewIntent<V>): Promise<void>;
   /**
@@ -942,14 +947,16 @@ export function createWritePathCoordinator<V extends object>(
       // whose ack the replaced leader never sent), not a new write: appending it would duplicate the
       // durable row, and a failed insert would roll back the original.
       if (log.intents.some((it) => it.id === spec.id)) return;
+      // Before the log changes, so a refused change leaves nothing behind.
+      const change = jsonChange(spec.entityId, spec.change);
       // Persist any intents this one supersedes (prior not-yet-submitted writes to the entity)
       // before appending, so the durable log matches the in-memory transition. `supersededBy` is
       // the same predicate `createIntent` applies below, so the two cannot drift.
       const supersededIds = new Set(
-        supersededBy(log, spec.entityId, spec.expectedRevision, spec.change)
+        supersededBy(log, spec.entityId, spec.expectedRevision, change)
       );
       const superseded = log.intents.filter((it) => supersededIds.has(it.id));
-      log = createIntent(log, spec);
+      log = createIntent(log, { ...spec, change });
       transitioned();
       // Captured here, in the same synchronous turn as `createIntent`: an `emit` that appends while
       // this one's persistence is parked must not change which intent this call inserts.

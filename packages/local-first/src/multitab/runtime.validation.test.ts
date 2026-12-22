@@ -147,7 +147,6 @@ const REQUESTS = {
   subscribeSyncState: { kind: 'subscribeSyncState', subscriptionId: 's-2' },
   unsubscribeSyncState: { kind: 'unsubscribeSyncState', subscriptionId: 's-2' },
   inspect: { kind: 'inspect' },
-  replay: { intentId: 'i-1', kind: 'replay' },
   dispose: { kind: 'dispose' },
   wipe: { kind: 'wipe' },
   ping: { kind: 'ping' },
