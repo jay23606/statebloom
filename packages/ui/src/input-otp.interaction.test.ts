@@ -1,6 +1,6 @@
 // Documented interactions of the input OTP, driven with real input in each engine.
 import './test-setup.js';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cdp, server, userEvent } from 'vitest/browser';
 import type {} from '@vitest/browser-playwright';
 import { defineInputOtp, type InputOtpElement } from './input-otp.js';
@@ -178,4 +178,46 @@ describe('input OTP with Unicode digits and an IME', () => {
       expect(onInput).toHaveBeenCalledWith('123');
     }
   );
+});
+
+describe('input OTP markup that is not configured yet', () => {
+  const reactionErrors: unknown[] = [];
+  const record = (event: ErrorEvent): void => {
+    event.preventDefault();
+    reactionErrors.push(event.error);
+  };
+  beforeEach(() => {
+    reactionErrors.length = 0;
+    window.addEventListener('error', record);
+  });
+  afterEach(() => window.removeEventListener('error', record));
+
+  it.each([
+    ['cloned', (source: Element) => source.cloneNode(true) as InputOtpElement],
+    [
+      're-parsed',
+      (source: Element) => {
+        const template = document.createElement('div');
+        template.innerHTML = source.outerHTML;
+        return template.firstElementChild as InputOtpElement;
+      },
+    ],
+  ])('%s markup stays inert until `configuration` is set', async (_name, copy) => {
+    const { input } = mount();
+    const element = copy(input.closest('sb-input-otp')!);
+    document.body.replaceChildren(element);
+    element.setAttribute('name', 'code');
+    element.formResetCallback();
+    const stale = element.querySelector('input')!;
+    stale.value = '12';
+    stale.focus();
+    stale.setSelectionRange(0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reactionErrors).toEqual([]);
+
+    element.configuration = { label: 'Code', length: 4, value: '123' };
+    const active = [...element.querySelectorAll<HTMLElement>('[data-otp-active]')].at(-1);
+    expect(active?.dataset['otpIndex']).toBe('3');
+    expect(reactionErrors).toEqual([]);
+  });
 });

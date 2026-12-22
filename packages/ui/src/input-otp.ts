@@ -25,9 +25,11 @@
 // submitted, but never handed to the browser as restorable form state (`restorableState`), and a
 // restored state is ignored (`restoreDraft`).
 import {
+  createRef,
   html,
   ifDefined,
   nothing,
+  ref,
   tag as resolveTag,
   type TemplateResult,
 } from '@statebloom/view/view';
@@ -184,6 +186,10 @@ export class InputOtpElement extends FormAssociatedElement<
    */
   readonly #otpId = `sb-input-otp-${(inputOtpSeq += 1)}`;
 
+  /** The input this instance rendered. Cloned or re-parsed markup can already hold another one before
+   * the first configuration, so the DOM is never queried for it. */
+  readonly #input = createRef<HTMLInputElement>();
+
   /** The digits of the text an IME is composing, shown in the boxes until the composition ends;
    * `undefined` when none is in progress. The draft and `onInput` see only the finished text, and the
    * input's own `.value` is left alone meanwhile: assigning it would cancel the composition. */
@@ -229,8 +235,8 @@ export class InputOtpElement extends FormAssociatedElement<
    * a bare `focus()` on it silently no-ops without delegation.
    */
   public override focus(options?: FocusOptions): void {
-    const input = this.querySelector('input');
-    if (input === null) {
+    const input = this.#input.value;
+    if (input === undefined) {
       // Not rendered yet (no configuration assigned, or called pre-connect): fall back to the
       // inherited behavior rather than throwing, so an early call is a harmless no-op.
       super.focus(options);
@@ -248,8 +254,8 @@ export class InputOtpElement extends FormAssociatedElement<
    */
   public override formResetCallback(): void {
     super.formResetCallback();
-    const input = this.querySelector('input');
-    if (input !== null && input.value !== this.draft.value) {
+    const input = this.#input.value;
+    if (input !== undefined && input.value !== this.draft.value) {
       input.value = this.draft.value;
     }
     this.requestRender();
@@ -371,6 +377,7 @@ export class InputOtpElement extends FormAssociatedElement<
           .value=${value}
           @compositionend=${this.#handleCompositionEnd}
           @input=${this.#handleInput}
+          ${ref(this.#input)}
         />
         <div
           aria-hidden="true"
@@ -433,8 +440,8 @@ export class InputOtpElement extends FormAssociatedElement<
   /** Record the real input's selection; returns whether it changed. Offsets count the digits before
    * them, because text still being composed can hold characters the boxes do not show. */
   #readSelection(): boolean {
-    const input = this.querySelector('input');
-    if (input === null) {
+    const input = this.#input.value;
+    if (input === undefined) {
       return false;
     }
     const digitsBefore = (offset: number | null): number =>
