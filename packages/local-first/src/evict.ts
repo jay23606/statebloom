@@ -353,7 +353,10 @@ async function projectEntities(
  * in the quarantine (a confirmed create collected before its row synced, or a quarantined one the
  * user dismissed), and a synced row that depends on such an entity. Nothing here ties them to the
  * project: the edit's `change` names only the fields it edits, and the row only its missing pivot.
- * They stay, and the server refuses the edit.
+ * They stay, and the server refuses the edit. Nor is a create whose `emit` has not persisted it yet:
+ * this reads the `intents` table, and the coordinator, which holds the create in memory, cannot tell
+ * which project it is for. The next flush sends it and the server refuses it. Issuing the eviction
+ * again once that `emit` has resolved drops the create if it is still in the log.
  *
  * Idempotent, like `evictWorkspace`, and like it a failure or an interruption rolls back the whole
  * eviction and the host must issue it again.

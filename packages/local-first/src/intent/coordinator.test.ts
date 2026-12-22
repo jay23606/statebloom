@@ -1302,6 +1302,48 @@ describe('eviction while a flush is parked mid-submit', () => {
     ]);
   });
 
+  it.each([
+    ['rejects', () => Promise.reject(new Error('offline'))],
+    ['answers retry', () => Promise.resolve({ type: 'retry' as const, retryAfterMs: 5 })],
+  ])(
+    'a project eviction while a write is on the wire does not queue it again when the submit %s',
+    async (_, settle) => {
+      const { ops, persistence } = fakePersistence();
+      const held = deferred<void>();
+      const scheduled: Array<() => void> = [];
+      const onSubmitError = vi.fn();
+      const c = createWritePathCoordinator<Task>({
+        workspaceId: TEST_WS,
+        persistence,
+        submit: {
+          submit: async () => {
+            await held.promise;
+            return settle();
+          },
+        },
+        initial: base(),
+        onSubmitError,
+        scheduleRetry: (fn) => scheduled.push(fn),
+      });
+      await c.emit(spec);
+      const inFlight = c.flush();
+      await vi.waitFor(() => expect(statusOf(c, I1)).toBe('pending'), {
+        timeout: scaledTimeout(1000),
+      });
+
+      await c.evictEntities([A]);
+      held.resolve();
+      await inFlight;
+
+      // The eviction's delete is the last durable write: no `queued` row follows it.
+      expect(ops).toEqual(['insert:i1:queued', 'update:i1:pending:-', 'remove:i1']);
+      expect(c.snapshot().intents).toEqual([]);
+      expect(c.syncState()).toEqual({ pending: 0, rejects: [], retrying: [] });
+      expect(scheduled).toEqual([]);
+      expect(onSubmitError).not.toHaveBeenCalled();
+    }
+  );
+
   it('a teardown while a write is on the wire writes nothing after it and does not send it again', async () => {
     const { ops, persistence } = fakePersistence();
     const held = deferred<ServerResult<Task>>();

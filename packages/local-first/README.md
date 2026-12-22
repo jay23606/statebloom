@@ -713,9 +713,10 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   synced row"). A UUID matches in upper case, without hyphens or in braces too; any other id matches
   exactly. An edit in the log of an entity with no row, and no create left in the log or the
   quarantine, names no project and is not evicted, and neither is a synced row whose pivot is such
-  an entity. Each `kind: 'direct'` and `kind: 'via-pivot'` entry sets `idColumn`: the column naming
-  its rows' entities, or `null` for a table whose rows are not entities the intent log writes to (a
-  link table with no single id column).
+  an entity. A create whose `emit` has not persisted it yet is not evicted either: the next flush
+  sends it and the server refuses it. Each `kind: 'direct'` and `kind: 'via-pivot'` entry sets
+  `idColumn`: the column naming its rows' entities, or `null` for a table whose rows are not entities
+  the intent log writes to (a link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, and removes the data directory, so the next user starts empty
   (`schema-loader.test.ts`, suite "wipeStore"; `data-dir.browser.test.ts`).
