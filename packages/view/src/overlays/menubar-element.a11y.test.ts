@@ -5,11 +5,13 @@
 // `data-menu-content` / `data-menu-item`) and design rationale.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MenubarElement } from './menubar-element.js';
+import { defineMenu } from './menu-element.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-menubar')) {
     customElements.define('sb-menubar', MenubarElement);
   }
+  defineMenu();
 });
 
 afterEach(() => {
@@ -419,5 +421,80 @@ describe('MenubarElement — a click on non-item content inside an open dropdown
     expect(top.getAttribute('aria-expanded')).toBe('true');
     expect(openItem!.hasAttribute('data-highlighted')).toBe(true);
     expect(newItem!.hasAttribute('data-highlighted')).toBe(false);
+  });
+});
+
+describe('MenubarElement a11y — grouped items', () => {
+  const markup = `<div data-menubar-item>File<div data-menu-content>
+    <div role="group"><button data-menu-item>New</button><button data-menu-item>Open</button></div>
+    <hr>
+    <div role="group">
+      <div data-menu-item>Recent<div data-menu-content>
+        <div role="group"><button data-menu-item>a.txt</button></div>
+        <div role="group"><button data-menu-item>b.txt</button></div>
+      </div></div>
+    </div>
+    <sb-menu><button data-menu-trigger>More</button><div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
+  </div></div>`;
+
+  function mountGrouped(): (text: string) => HTMLElement {
+    const el = document.createElement('sb-menubar');
+    el.innerHTML = markup;
+    document.body.append(el);
+    const items = [...el.querySelectorAll<HTMLElement>('[data-menubar-item], [data-menu-item]')];
+    return (text) => items.find((item) => item.firstChild!.textContent!.trim() === text)!;
+  }
+
+  it('gives grouped items roles at every level', () => {
+    const $ = mountGrouped();
+    for (const text of ['New', 'Open', 'Recent', 'a.txt', 'b.txt']) {
+      expect($(text).getAttribute('role'), text).toBe('menuitem');
+      expect($(text).getAttribute('tabindex'), text).toBe('-1');
+    }
+  });
+
+  it('arrows across groups without leaking between levels', () => {
+    const $ = mountGrouped();
+    key($('File'), 'ArrowDown');
+    // The last press stays: the items of the `sb-menu` in the popup are not this level's.
+    for (const text of ['Open', 'Recent', 'Recent']) {
+      key(document.activeElement as HTMLElement, 'ArrowDown');
+      expect(document.activeElement).toBe($(text));
+    }
+    key($('Recent'), 'ArrowRight');
+    expect(document.activeElement).toBe($('a.txt'));
+    for (const text of ['b.txt', 'b.txt']) {
+      key(document.activeElement as HTMLElement, 'ArrowDown');
+      expect(document.activeElement).toBe($(text));
+    }
+  });
+});
+
+describe('MenubarElement a11y — an open owner keeps its name', () => {
+  it('carries aria-label only while open, so a later text change is picked up', () => {
+    const { el, fileItem, newItem, openRecent } = mount();
+    key(fileItem, 'ArrowDown');
+    key(newItem, 'ArrowDown');
+    key(openRecent, 'ArrowRight');
+    expect(fileItem.getAttribute('aria-label')).toBe('File');
+    expect(openRecent.getAttribute('aria-label')).toBe('Open Recent');
+    key(document.activeElement as HTMLElement, 'Tab');
+    expect(fileItem.hasAttribute('aria-label')).toBe(false);
+    expect(openRecent.hasAttribute('aria-label')).toBe(false);
+
+    fileItem.firstChild!.textContent = 'Datei';
+    key(fileItem, 'ArrowDown');
+    expect(fileItem.getAttribute('aria-label')).toBe('Datei');
+    el.remove();
+    expect(fileItem.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('keeps an authored aria-label', () => {
+    const { fileItem, newItem } = mount();
+    fileItem.setAttribute('aria-label', 'File actions');
+    key(fileItem, 'ArrowDown');
+    expect(fileItem.getAttribute('aria-label')).toBe('File actions');
+    key(newItem, 'Escape');
+    expect(fileItem.getAttribute('aria-label')).toBe('File actions');
   });
 });

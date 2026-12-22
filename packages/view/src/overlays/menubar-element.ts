@@ -5,8 +5,10 @@
 // for each section below is in packages/view/DESIGN.md.
 //
 // The DOM contract: one recursive shape at every depth. An owner is any item whose direct child is a
-// `[data-menu-content]`; items are found per level with `:scope >`, so deeper items never leak into
-// a shallower level. An item that owns a submenu is not a `<button>`.
+// `[data-menu-content]`; a level's items are those whose nearest `[data-menu-content]` is its own, so
+// they may be grouped (`role="group"`) and deeper items never leak into a shallower level. An item
+// that owns a submenu is not a `<button>`. An open owner with no `aria-label` or `aria-labelledby`
+// carries its label as `aria-label`, so the popup inside it is not read into its name.
 //
 // ```html
 // <sb-menubar aria-label="Application menu">
@@ -63,6 +65,8 @@ import {
  * depth 0, or a submenu-owning item at depth > 0). */
 interface OpenLevel {
   readonly content: HTMLElement;
+  /** The `aria-label` set on `owner` for as long as the level is open. */
+  readonly label: string | null;
   readonly owner: HTMLElement;
 }
 
@@ -117,6 +121,7 @@ export class MenubarElement extends HTMLElementBase {
     this.#disposeOutside = null;
     for (const anchor of this.#anchors.values()) anchor.stop();
     this.#anchors.clear();
+    for (const level of this.#openLevels) this.#unlabel(level);
     this.#openLevels = [];
   }
 
@@ -127,7 +132,9 @@ export class MenubarElement extends HTMLElementBase {
   }
 
   #levelItems(content: HTMLElement): HTMLElement[] {
-    return Array.from(content.querySelectorAll<HTMLElement>(':scope > [data-menu-item]'));
+    return Array.from(content.querySelectorAll<HTMLElement>('[data-menu-item]')).filter(
+      (item) => item.closest('[data-menu-content]') === content
+    );
   }
 
   #ownedContent(item: HTMLElement): HTMLElement | null {
@@ -179,6 +186,24 @@ export class MenubarElement extends HTMLElementBase {
     nameFromOwner(content, owner, menuItemLabel(owner));
   }
 
+  /** The owner contains its open level, so name-from-content would read the level's name into the
+   * owner's. Returns the label set, or null when the author named the owner or it has no text. */
+  #labelOwner(owner: HTMLElement): string | null {
+    if (owner.hasAttribute('aria-label') || owner.hasAttribute('aria-labelledby')) return null;
+    const label = menuItemLabel(owner);
+    if (!label) return null;
+    owner.setAttribute('aria-label', label);
+    return label;
+  }
+
+  /** Removed on close, or `menuItemLabel` would keep reading it after the text changed. A value the
+   * caller has since replaced is theirs. */
+  #unlabel({ owner, label }: OpenLevel): void {
+    if (label !== null && owner.getAttribute('aria-label') === label) {
+      owner.removeAttribute('aria-label');
+    }
+  }
+
   // ── Open/close ────────────────────────────────────────────────────────────────────────────────────
 
   /** Closes every open level from `depth` to the deepest currently open, deepest-first. Does not move
@@ -191,6 +216,7 @@ export class MenubarElement extends HTMLElementBase {
       level.owner.setAttribute('aria-expanded', 'false');
       setPopoverVisible(level.content, false);
       this.#anchors.get(level.content)?.stop();
+      this.#unlabel(level);
     }
     this.#openLevels.length = Math.min(this.#openLevels.length, depth);
     if (this.#openLevels.length === 0) {
@@ -208,6 +234,7 @@ export class MenubarElement extends HTMLElementBase {
     this.#closeFrom(depth);
     this.#typeAhead.reset();
     this.#nameLevel(owner, content);
+    const label = this.#labelOwner(owner);
     owner.setAttribute('aria-expanded', 'true');
     setPopoverVisible(content, true);
     this.#anchors.get(content)?.start();
@@ -215,7 +242,7 @@ export class MenubarElement extends HTMLElementBase {
       (target) => this.contains(target),
       () => this.#closeAll(false)
     );
-    this.#openLevels[depth] = { content, owner };
+    this.#openLevels[depth] = { content, owner, label };
     this.#highlight(content, focusIndex);
   }
 
