@@ -8,14 +8,6 @@
       {
         "class": "bg-accent",
         "reason": "Named as a class that does not exist: there is no bare --color-accent."
-      },
-      {
-        "class": "bg-info",
-        "reason": "Named as a class that does not exist in @statebloom/ui, in the application-only section that says the application has a bare --color-info."
-      },
-      {
-        "class": "bg-neutral",
-        "reason": "Named as a class that does not exist in @statebloom/ui, in the application-only section that says the application has a bare --color-neutral."
       }
     ],
     "packages/ui/DESIGN.md": [

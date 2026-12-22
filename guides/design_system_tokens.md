@@ -8,36 +8,13 @@ Where the authoring guide describes the `@theme` bridge and the OKLCH palette, t
 tokens, the files they live in, and their values.
 
 **Scope.** This record covers the tokens `@statebloom/ui` ships (`packages/ui/tokens.json` and the
-`tokens.css` generated from it) and, in sections marked "Originating application only" or
-"Contributors only", the token system of the application the package was extracted from and the way this
-repository checks its own tokens. The marked sections name files that are not in this repository. The
-public Tokens page on the docs site is this file without them.
+`tokens.css` generated from it) and, in sections marked "Contributors only", the way this repository
+checks its own tokens. The public Tokens page on the docs site is this file without them.
 
 ## Where tokens live
 
 `@statebloom/ui` ships one source of tokens, `packages/ui/tokens.json`, and one generated stylesheet,
-`packages/ui/tokens.css`. The package's own theme is described below. The two homes the originating
-application used, which is where the package's naming came from, are described in a marked subsection.
-
-<!-- site:omit -->
-
-### The originating application's two homes (by whether they vary per theme)
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-| Kind                     | Varies per theme? | Home                                            | Applied by                                                                                                                                             |
-| ------------------------ | ----------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Color + radius**       | Yes               | the host app's `themes/*.ts` (`ThemeVariables`) | Generated into `themes/themes.css` (`scripts/gen-theme-css.ts`) as `:root[data-theme='<id>']` rules; `applyTheme()` only sets `data-theme` on `<html>` |
-| **Typography + spacing** | No                | `@theme` block in the host app's `index.css`    | Declared once, statically; Tailwind emits them into its `theme` cascade layer                                                                          |
-
-**Why two homes.** Color tokens vary per theme and are switched at runtime (a generated `themes.css` keyed on
-`<html data-theme>`), which is structurally unlike Tailwind v4's static `@theme`. Typography and spacing do
-**not** vary per theme; routing them through the per-theme swap would force every theme object to carry
-identical values, invite accidental per-theme forks, and add redundant per-theme declarations. So static tokens
-are declared **once** in `@theme`, and only theme-varying tokens live in `ThemeVariables`.
-<!-- /site:omit -->
+`packages/ui/tokens.css`. The package's own theme is described below.
 
 ### The packaged theme (`@statebloom/ui`)
 
@@ -210,120 +187,6 @@ All color tokens are authored in **OKLCH** (north star §2.2), in every theme. T
 so the converted color is visually identical to the hex. Spot-check anchors: `#ffffff → oklch(1 0 0)`,
 `#000000 → oklch(0 0 0)`, `#ff0000 → oklch(0.628 0.2577 29.23)`.
 
-<!-- site:omit -->
-
-### Migrating to a 12-step tonal ramp (ADR-0009) — read this before adding a new color token
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-Each tone has a **12-step OKLCH ramp**: `--{tone}-1` … `--{tone}-12` plus a paired `--{tone}-contrast`
-foreground, on a lightness ladder shared by every tone. The ramp steps are declared per theme in the generated
-`themes/themes.css` on `:root[data-theme]`. The ramp replaces the 3-slot-per-tone model
-(`-soft`/`-strong`/`-contrast` etc.), which an external design review traced several symptoms back to
-(dark-mode over-saturation, missing `success`/`warning` solid fills, no formalized ≥3:1 interactive border).
-`@statebloom/ui` does not ship the ramp: its tones have the six slots `-soft`, `-soft-border`,
-`-soft-text`, `-strong`, `-strong-hover` and `-contrast`.
-
-- **Why 12 steps:** each interactive state gets its own rung with its own contrast guarantee (three
-  background weights for resting, hover and pressed; a decorative and a ≥3:1 interactive border; a
-  solid fill and its hover; body and emphasis text; two static backgrounds). Twelve also matches
-  Radix Colors' scale. Every tone carries the same 12 roles in the same order.
-- **The living reference** (per-tone OKLCH values for the application's palettes, the Catppuccin
-  re-derivation strategy, the old-name → ramp-step migration map and the per-step contrast checklist) is a
-  document of the originating application and is not part of this repository.
-
-**The 3-slot names are an alias layer over the ramp.** `index.css` declares each old name as a `var()` onto a
-ramp step (`--accent-soft: var(--accent-3)`, `--accent-strong: var(--accent-9)`, `--hyperlink:
-var(--accent-11)`, …), so a theme switch re-points the ramp steps and every old name follows with no component
-rewrites. The alias rule is a plain, unlayered `:root` rule, outside the `@layer` scheme below, so no layered
-rule can shadow an alias. `{tone}-contrast` is not aliased where it already exists as a `ThemeVariables` key
-(`accent`, `danger`, `info`, `neutral`): `themes.css` declares the theme's own literal for it. The 3-slot
-names remain usable, and the `@theme inline` bridge below exposes them as utilities.
-<!-- /site:omit -->
-
-<!-- site:omit -->
-
-## Typography scale (static `@theme`, `index.css`)
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-Sizes match Tailwind's default scale, so existing `text-*` consumers do not reflow. What the scale owns is the
-extended range (a `2xs` micro step; `4xl`/`5xl` display steps Tailwind lacks) and app-tuned, calmer
-line-heights (tighter as size grows so a heading reads as one unit; roomier for body).
-
-| Token         | Size      | Line-height          | Computed px @16 | Use                            |
-| ------------- | --------- | -------------------- | --------------- | ------------------------------ |
-| `--text-2xs`  | 0.6875rem | `calc(1 / 0.6875)`   | 16              | micro labels, dense table meta |
-| `--text-xs`   | 0.75rem   | `calc(1 / 0.75)`     | 16              | captions, secondary            |
-| `--text-sm`   | 0.875rem  | `calc(1.25 / 0.875)` | 20              | dense UI default, table cells  |
-| `--text-base` | 1rem      | `calc(1.5 / 1)`      | 24              | body                           |
-| `--text-lg`   | 1.125rem  | `calc(1.6 / 1.125)`  | 25.6            | section titles                 |
-| `--text-xl`   | 1.25rem   | `calc(1.7 / 1.25)`   | 27.2            |                                |
-| `--text-2xl`  | 1.5rem    | `calc(1.95 / 1.5)`   | 31.2            |                                |
-| `--text-3xl`  | 1.875rem  | `calc(2.15 / 1.875)` | 34.4            |                                |
-| `--text-4xl`  | 2.25rem   | `calc(2.4 / 2.25)`   | 38.4            | display                        |
-| `--text-5xl`  | 3rem      | `1.05`               | 50.4            | display                        |
-
-**Weights** (`font-normal/medium/semibold/bold` → 400/500/600/700): standard static instances so Source Sans 3
-renders crisply; calm hierarchy comes from restrained **use** — prefer `medium`/`semibold` over `bold`.
-**Leading tokens** (`leading-tight/snug/normal/relaxed` → 1.2/1.35/1.5/1.65) for explicit vertical rhythm.
-
-### Converging the app and island typography ramps
-
-`packages/ui/styles.css` (the `@statebloom/ui` no-build island stylesheet, generated from
-`styles.entry.css`) publishes `--text-*`/`--text-*--line-height` under the **same names** as this
-app's `@theme` block, and both surfaces publish one typography scale:
-
-- This app's `--text-*--line-height` values are unitless `calc(a / b)` ratios (table above).
-- `styles.entry.css` overrides only `lg` and `xl` with this app's authored values. `xs`, `sm`, and
-  `base` already equal Tailwind's stock values, and the remaining steps have no Tailwind-stock
-  counterpart to reconcile.
-
-**Unitless values.** A `rem` line-height inherits into a descendant as a fixed length, while a
-unitless value re-resolves per element against that element's own font-size, the behavior Tailwind
-itself relies on (its `tailwindcss/theme.css` scale is unitless). `calc()` (not a rounded decimal)
-preserves full float precision on ratios that don't terminate, e.g. `1 / 0.6875` = 1.4545…, matching
-Tailwind's own authoring convention.
-
-Tailwind v4 emits `text-<size>` utilities with font-size and line-height set together
-(`font-size: var(--text-X); line-height: var(--tw-leading, var(--text-X--line-height));` —
-`packages/ui/styles.css`), so the ratio always resolves against its own paired size. **A hand-written
-rule that sets `font-size: var(--text-X)` must also set `line-height: var(--text-X--line-height)`.**
-Without it, the element inherits its ancestor's unitless ratio and re-resolves it against its own
-smaller or larger font-size. `index.css`'s `[data-vlist] [role='columnheader']` rule is an example of
-the paired declaration.
-
-**Which tokens converge, and why only two.** Tailwind v4's stock `xs` (`calc(1/0.75)`), `sm`
-(`calc(1.25/0.875)`), and `base` (`calc(1.5/1)`) equal this app's authored values. `lg` (stock
-`calc(1.75/1.125)` = 1.556 vs. this app's `calc(1.6/1.125)` = 1.422) and `xl` (stock
-`calc(1.75/1.25)` = 1.40 vs. this app's `calc(1.7/1.25)` = 1.36) differ, both authored tighter here,
-consistent with the "larger text, tighter leading" rule the rest of this ramp follows.
-`styles.entry.css` carries a minimal `@theme` override for exactly those two tokens and omits the rest of the
-app ramp: `2xl`/`3xl`/`4xl`/`5xl` have no Tailwind-stock counterpart to reconcile with, and
-declaring them would publish surface (a factory would then need `text-2xl` etc. to exist as an island
-utility) that nothing uses. Tailwind v4 tree-shakes `@theme` to what the compiled utilities
-reference, so an unused override costs nothing at build time, but it is still review and
-documentation surface, which is the cost the two-token override avoids.
-
-**`--text-2xs` is published to the island.** `tokens.css` defines `--text-2xs` (0.6875rem) and
-`--text-2xs--line-height` in its `@theme` block, so `text-2xs` is a utility in `styles.css`
-(`packages/ui/styles.test.ts` asserts it). Its ratio (`1 / 0.6875` ≈ 1.4545) is looser than `--text-xs`'s
-(1.333), which reads like a "larger is tighter" violation but is intended: `--text-2xs` and `--text-xs`
-share the identical `1rem`/16px line box by design (dense table row rhythm needs one fixed row height
-regardless of which of the two sizes a cell uses), so its ratio is whatever `1 / 0.6875` computes to and
-is not an independently chosen number. Do not tighten it to look monotonic: that would break the shared line box
-it exists for. The other steps this application's scale adds (`2xl` to `5xl`) are not published.
-
-**Adopter overrides win.** The island declares its theme block as
-`@layer theme { :where(:root), :where(:host) { … } }`, so an adopter's own `@theme` value wins over
-the island's in every load order. That is what makes publishing authored (not stock-Tailwind) `lg`/`xl`
-values safe: an adopter's own `lg`/`xl` override still takes effect.
-<!-- /site:omit -->
-
 ## Typography
 
 `@statebloom/ui` defines one type token of its own, `--text-2xs` (0.6875rem, line-height 1.4545), which
@@ -361,79 +224,6 @@ Card is a generic container (no owned content typography); the `title`/`body` ro
 convention** for what consumers put inside it (see `card.ts`'s own doc-comment example and the gallery's
 Card section). Card enforces none of it in its own rendering logic.
 
-<!-- site:omit -->
-
-## Spacing scale
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-`--spacing: 0.25rem` — a 4px base rhythm; `p-2 = 0.5rem`, `gap-4 = 1rem`, etc. all derive from it (Tailwind v4's
-`calc(var(--spacing) * n)` model). Declared explicitly so the base rhythm is an owned decision. The `.layout-stack-md`
-helper (`index.css`, `components` layer) is the section-level vertical-rhythm container.
-
-## Density axis (compact / comfortable)
-
-A single root attribute, `data-density`, is the whole density mechanism. Because Tailwind v4 emits **every** spacing
-_and_ size utility as `calc(var(--spacing) * n)` (padding, gap, width, and control **heights** like the input's
-`h-10`), re-pointing the one `--spacing` token rescales the entire UI's density from one place, with **no
-per-primitive props**, so no primitive freezes a spacing guess into its API:
-
-```css
-/* index.css — comfortable (the default) inherits the @theme base; only compact overrides. */
-:root[data-density='compact'] {
-  --spacing: 0.2rem; /* 0.8× the 0.25rem comfortable base */
-}
-```
-
-Scoped to **spacing only**: type sizes (`--text-*`), radii (`--radius-*`), and border widths are separate
-tokens and stay put, so compact only makes the layout denser. Primitives (button, input, table, tabs)
-respond automatically because they consume Tailwind spacing/size utilities.
-
-**One primitive opts out — `switch`.** Its `h-6` is exactly WCAG 2.2 SC 2.5.8's 24px floor, so it has zero
-headroom to shrink, and flooring one axis alone distorts it rather than densifying it. It re-pins `--spacing` on its
-own track (`[--spacing:0.25rem]`, one declaration; inheritance carries it to the thumb and the travel) and therefore
-renders identically at both densities. The general criterion for exemption, the rejected alternatives (notably a
-stack of `min-*` floors, which lands on the same rendering without ever saying so), and the test that enforces it
-are in [`design_system_authoring.md` §5l](./design_system_authoring.md). The list is meant to stay very short:
-adding to it is a design decision.
-
-**Plumbing** (mirrors the theme axis one-for-one):
-
-- **State**: `src/lib/density.ts` (`DensityId`, `getSavedDensity`/`saveDensity`, the density localStorage key,
-  default `comfortable`, `applyDensity`) + `src/lib/app-state/densityStore.ts` (the `densityState` signal + `setDensity`).
-- **Pre-paint**: `public/theme-boot.js` sets `data-density` before the bundle parses, so a compact user never sees a
-  one-frame comfortable→compact reflow (the same anti-FOUC posture as its `data-theme` attribute write).
-- **Settings**: a Density dropdown in the preferences card (`SettingsViewElement`, wired by `mountSettingsView`).
-- **Gallery**: `gallery.html?density=compact` pins the axis, mirroring `?theme=`. No check in this
-  repository renders the compact density: `examples/gallery` reads `?theme=` only, and
-  `pnpm check:gallery` has no screenshot or density pass.
-
-**One non-CSS case — virtual-list row heights.** The headless virtual list (`packages/view/src/virtual-list.ts`)
-sets each row's height + `translateY` from a fixed **JS pixel number**, which can't ride a CSS var. Those constants
-flow through `scaleRowHeight()` (same 0.8× ratio, `COMPACT_SPACING_RATIO` — keep it in sync with the CSS above). It is
-read at **mount** time, so an already-mounted grid picks up a density change on its next navigation/mount; the CSS
-spacing/padding it contains updates instantly. In practice this is seamless because density is changed from the
-Settings view, a separate route from every grid.
-<!-- /site:omit -->
-
-<!-- site:omit -->
-
-## Cascade layers
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-`index.css` declares `@layer tokens, base, primitives, app, overrides;` (north star §2.3). These are the design
-system's **own** semantic layers, orthogonal to Tailwind's internal `theme/base/components/utilities` (declared by
-`@import 'tailwindcss'`): `tokens` = the `@theme` custom properties (lowest); `primitives` = reusable StateBloom
-component styles; `app` = app-specific styling; `overrides` = the escape hatch that wins without
-`!important`. `primitives`, `app` and `overrides` carry no rules in `index.css`. The grid-state styles live in
-Tailwind's `components` layer so utility classes keep overriding them.
-<!-- /site:omit -->
-
 ## Cascade layers in the island stylesheet
 
 `styles.css` declares `@layer theme, statebloom.base, statebloom.components;`. Tailwind's theme (and
@@ -457,108 +247,8 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
 - **`success`/`warning`** are bridged as-is.
 - **`info` and `neutral`** are first-class OKLCH families (`--info-*`/`--neutral-*`) in every theme; neither
   is an alias. Their values are on the docs site's Token swatches page.
-- **`attention` / `change`** exist only in the originating application's styled layer (theme-level,
-  non-verdict emphasis). They are **not** renames of `danger-*`/`warning-*`, and `@statebloom/ui` defines
-  neither.
-
-<!-- site:omit -->
-
-## The `info` + `neutral` tone families
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-`info` and `neutral` complete the five industry-norm generic tones (design_system_authoring.md §1) alongside
-`success`/`warning`/`destructive`. No other token maps to them: `accent` is a brand affordance and
-the surface/border/text families are structural grays, so none of them is a status tone. Both are
-perceptual OKLCH families with **their own values** (neither is an alias), in `ThemeVariables` and every theme object,
-bridged verbatim through the `@theme inline` block. In the originating application a bare
-`--color-info`/`--color-neutral` also aliases each tone's `-strong` variant. `@statebloom/ui` bridges only the
-suffixed names, so `bg-info` and `bg-neutral` are not utilities there; use `bg-info-strong` and
-`bg-neutral-strong`.
-
-**Family shape — full 6 keys, mirroring `danger-*`** (`-contrast`, `-soft`, `-soft-border`, `-soft-text`, `-strong`,
-`-strong-hover`), _not_ `success`/`warning`'s minimal 3-key shape. StateBloom primitives ship the full industry tone
-set (§2.3), so each tone needs a solid `-strong` fill, its hover, and the light-on-strong `-contrast` pairing.
-
-**Hue choices.**
-
-- **`info` = hue 245 (azure/sky blue) in every theme.** Blue is the industry norm for "info", but it must be
-  optically distinguishable from each theme's `accent` (also blue-ish) so an informational badge doesn't read as the
-  brand affordance. 245 sits off every theme's accent hue: `default`'s accent is a low-chroma
-  teal-leaning blue at ≈222 (info is bluer _and_ far more saturated); the Catppuccin accents are blue/indigo at
-  ≈260–266 (info is a cooler sky/azure). One shared hue keeps `info` coherent across the theme matrix while reading
-  unambiguously as blue.
-- **`neutral` = hue 264 at near-zero chroma (0.002–0.012).** A genuinely achromatic gray — **below** each theme's
-  surface-family chroma, so it reads as a semantic _status_ tone distinct in intent from the structural
-  `surface`/`border` grays (which each carry that theme's subtle signature tint). At this chroma the hue is nearly
-  irrelevant; 264 is a conventional neutral blue-gray anchor.
-
-**The `neutral` naming collision, resolved.** Tailwind v4's built-in default palette defines
-`--color-neutral-50` … `--color-neutral-950` (numeric suffixes). The host app's tone family uses **word** suffixes
-(`--color-neutral-strong`, `--color-neutral-soft-text`, …) plus a bare `--color-neutral`. There is therefore **no
-literal CSS custom-property collision** — `--color-neutral-soft` ≠ `--color-neutral-500` — so Tailwind's own
-`bg-neutral-500` etc. keep working alongside `bg-neutral-strong` etc. Concretely:
-
-- **No bare unsuffixed `--color-neutral` numeric _root_ exists.** The one bare token, `--color-neutral`,
-  is a word alias to `--neutral-strong`; Tailwind does not define a bare `--color-neutral` (only the numbered steps),
-  so nothing is shadowed.
-- **`neutral` as a semantic _tone_ (word-suffixed) is a distinct concept from Tailwind's built-in gray _palette_
-  (numeric-suffixed).** Both coexist safely.
-- **Authors expressing the host app's semantic "neutral status" should reach for the tone family** (`bg-neutral-soft`,
-  `text-neutral-soft-text`, `bg-neutral-strong`, …), _not_ the raw Tailwind numeric scale (`bg-neutral-500`). The
-  numeric scale stays available but is not the on-taxonomy way to say "neutral status".
-
-**Values (OKLCH).** `-strong` = `-soft-text` in the host app's dark themes below (a light chip color doubling as
-the solid fill, exactly as `danger-*` does); `-contrast` is the light-on-strong (light themes) / dark-on-strong
-(dark themes) foreground. `@statebloom/ui`'s own `dark` theme follows the ladder described under "A third home"
-above.
-
-| Theme           | Tone      | contrast                  | soft                      | soft-border              | soft-text                 | strong                    | strong-hover              |
-| --------------- | --------- | ------------------------- | ------------------------- | ------------------------ | ------------------------- | ------------------------- | ------------------------- |
-| `default`       | `info`    | `oklch(0.985 0.005 245)`  | `oklch(0.945 0.026 245)`  | `oklch(0.885 0.045 245)` | `oklch(0.44 0.1 245)`     | `oklch(0.518 0.125 245)`  | `oklch(0.462 0.112 245)`  |
-| `default`       | `neutral` | `oklch(0.985 0.002 264)`  | `oklch(0.945 0.004 264)`  | `oklch(0.88 0.006 264)`  | `oklch(0.4429 0.006 264)` | `oklch(0.4489 0.008 264)` | `oklch(0.399 0.008 264)`  |
-| `latte`         | `info`    | `oklch(0.9578 0.006 245)` | `oklch(0.906 0.045 245)`  | `oklch(0.857 0.05 245)`  | `oklch(0.48 0.115 245)`   | `oklch(0.523 0.125 245)`  | `oklch(0.47 0.113 245)`   |
-| `latte`         | `neutral` | `oklch(0.9578 0.004 264)` | `oklch(0.906 0.005 264)`  | `oklch(0.857 0.006 264)` | `oklch(0.47 0.008 264)`   | `oklch(0.47 0.01 264)`    | `oklch(0.42 0.01 264)`    |
-| `frappe`        | `info`    | `oklch(0.3291 0.032 245)` | `oklch(0.353 0.068 245)`  | `oklch(0.4601 0.06 245)` | `oklch(0.742 0.1 245)`    | `oklch(0.742 0.1 245)`    | `oklch(0.702 0.11 245)`   |
-| `frappe`        | `neutral` | `oklch(0.3291 0.006 264)` | `oklch(0.353 0.008 264)`  | `oklch(0.4601 0.01 264)` | `oklch(0.742 0.008 264)`  | `oklch(0.742 0.01 264)`   | `oklch(0.702 0.012 264)`  |
-| `macchiato`     | `info`    | `oklch(0.2788 0.035 245)` | `oklch(0.3538 0.07 245)`  | `oklch(0.4259 0.06 245)` | `oklch(0.7497 0.1 245)`   | `oklch(0.7497 0.1 245)`   | `oklch(0.7233 0.11 245)`  |
-| `macchiato`     | `neutral` | `oklch(0.2788 0.006 264)` | `oklch(0.3538 0.008 264)` | `oklch(0.4259 0.01 264)` | `oklch(0.7497 0.008 264)` | `oklch(0.7497 0.01 264)`  | `oklch(0.7233 0.012 264)` |
-| `mocha`         | `info`    | `oklch(0.2429 0.03 245)`  | `oklch(0.324 0.07 245)`   | `oklch(0.4037 0.06 245)` | `oklch(0.7664 0.1 245)`   | `oklch(0.7664 0.1 245)`   | `oklch(0.7131 0.11 245)`  |
-| `mocha`         | `neutral` | `oklch(0.2429 0.006 264)` | `oklch(0.324 0.008 264)`  | `oklch(0.4037 0.01 264)` | `oklch(0.7664 0.008 264)` | `oklch(0.7664 0.01 264)`  | `oklch(0.7131 0.012 264)` |
-| `high-contrast` | `info`    | `oklch(0.99 0.002 264)`   | `oklch(0.955 0.022 245)`  | `oklch(0.72 0.055 245)`  | `oklch(0.26 0.07 245)`    | `oklch(0.4 0.08 245)`     | `oklch(0.34 0.075 245)`   |
-| `high-contrast` | `neutral` | `oklch(0.99 0.002 264)`   | `oklch(0.955 0.003 264)`  | `oklch(0.72 0.005 264)`  | `oklch(0.26 0.004 264)`   | `oklch(0.4 0.006 264)`    | `oklch(0.34 0.005 264)`   |
-
-`high-contrast` is a light theme on a widened lightness
-ladder (step 11 text on steps 1/2 at ≥7:1, step 8 edges at ≥4.5:1). Its row reads the `index.css` aliases off
-its ramp (`-soft` = step 3, `-soft-border` = 7, `-soft-text` = 11, `-strong` = 9, `-strong-hover` = 10);
-`-contrast` is the near-white its `variables` declare.
-
-**Contrast (WCAG AA, ≥4.5:1).** Computed as OKLCH → linear-sRGB → WCAG relative luminance (axe-core's
-`color-contrast` model). Every `soft-text`-on-`soft` and `contrast`-on-`strong` pairing, all 6 themes in the
-table:
-
-| Theme           | Tone      | soft-text on soft | contrast on strong |
-| --------------- | --------- | ----------------- | ------------------ |
-| `default`       | `info`    | 6.58:1            | 5.28:1             |
-| `default`       | `neutral` | 6.53:1            | 7.16:1             |
-| `latte`         | `info`    | 4.93:1            | 4.77:1             |
-| `latte`         | `neutral` | 5.16:1            | 6.04:1             |
-| `frappe`        | `info`    | 4.90:1            | 5.39:1             |
-| `frappe`        | `neutral` | 4.88:1            | 5.35:1             |
-| `macchiato`     | `info`    | 5.02:1            | 6.62:1             |
-| `macchiato`     | `neutral` | 5.00:1            | 6.58:1             |
-| `mocha`         | `info`    | 5.98:1            | 7.83:1             |
-| `mocha`         | `neutral` | 5.95:1            | 7.77:1             |
-| `high-contrast` | `info`    | 13.59:1           | 8.89:1             |
-| `high-contrast` | `neutral` | 13.63:1           | 8.95:1             |
-
-**D4 conformance.** Both tones are named by **function, never verdict**: `info` is informational, `neutral` is the
-absence of a verdict. Per design_system_authoring.md §6, **`neutral` is the host app's _preferred_ status tone**: the
-product UI reaches for it (plus app-level `attention`/`change`) rather than grading a signal with `success`/
-`destructive`.
-<!-- /site:omit -->
+- **`attention` / `change`** are not tones of `@statebloom/ui`. An application that wants
+  theme-level, non-verdict emphasis defines its own; they are not renames of `danger-*`/`warning-*`.
 
 <!-- site:omit -->
 
@@ -606,28 +296,12 @@ app's source is checked too, only its changed and untracked files are scanned. I
   `packages/view/src` is excluded: it is headless behaviour and holds no styled primitives.
 
 Every check matches against comment-blanked source (the comment/string-aware scanner in
-`scripts/lib/blank-js-comments.mjs`, shared with `check-html-sinks.mjs`), so a comment that merely
+`scripts/lib/blank-js-comments.mjs`), so a comment that merely
 _describes_ a banned pattern is not a violation. Every check has a negative control, a planted violation the
 guard must fail on (`pnpm run test:guards`).
 
 The guard does **not** flag an arbitrary `bg-[color:var(--…)]` where a bridged utility exists, and does not
 enforce the `@layer` order.
-<!-- /site:omit -->
-
-<!-- site:omit -->
-
-## Verifying the bridge
-
-> **Originating application only.** This section describes the application `@statebloom/ui` was
-> extracted from. The files and mechanisms it names are not in this repository, and `@statebloom/ui`
-> ships none of them. The public Tokens page leaves it out.
-
-```sh
-# build the host app (its web bundle)
-# then, in a file, use e.g. `class="bg-success-soft text-lg p-2 bg-destructive"` and rebuild —
-# the utilities appear in dist/assets/index-*.css referencing the right custom properties.
-```
-
 <!-- /site:omit -->
 
 ## Layer (z-index) + elevation (shadow) scale
@@ -727,63 +401,8 @@ does the same for the utility classes the docs show.
 > **Contributors only.** This section describes how this repository checks and demonstrates its
 > tokens. The public Tokens page leaves it out.
 
-Visual QA infrastructure: a standalone route for rendering isolated owned primitives outside the full app, plus a
-Playwright suite that screenshots them across the theme matrix, axe-scans them, and checks overlay focus
-containment + `prefers-reduced-motion`. This section is the "how do I add to it" reference.
-
-### Vehicle (D9): a second Vite HTML entry
-
-The gallery is not Storybook: Storybook would need to replicate this repo's exact Vite + Tailwind v4 + token
-pipeline, a drift risk the host project's dependency policy avoids. The gallery is a **second Vite multi-page
-entry** inside the existing web app build:
-
-- `gallery.html` in the host app — a static page, sibling of `index.html`. Loads the real `index.css` via its
-  own `<link rel="stylesheet" href="/src/index.css">`, so tokens/Tailwind load byte-identical to the app (otherwise
-  the screenshots would not reflect the app). See the build-output note below for why this is a `<link>` and not a
-  JS import.
-- `gallery/main.ts` in the host app — its bootstrap. Applies a theme and manually instantiates a small
-  set of standalone owned elements into sectioned containers.
-- The host app's `vite.config.ts` lists both entries in `build.rollupOptions.input` so `vite build` emits
-  `gallery.html`'s bundle alongside the SPA's.
-
-**Multi-page build output naming.** Two side effects of the `input: { gallery, index }` map are not obvious from
-Vite's docs:
-
-1. The object _key_ becomes the entry's chunk name. Renaming the app's entry key from `index` to, say, `main`
-   renames its output from `dist/assets/index-*.js` to `dist/assets/main-*.js`. Keep it as `index` so
-   `.size-limit.json`'s `dist/assets/index-*.js` glob keeps resolving.
-2. Both entries reference the same real `index.css` (`gallery.html` loads it via its own
-   `<link rel="stylesheet">` rather than a JS-side `import` in `gallery/main.ts`, so each entry's CSS build stays
-   independent). Vite/Rollup **content-dedupes** the two into one physical asset, but the auto-generated name for
-   that shared asset is borrowed from whatever unrelated chunk Rollup associates it with (e.g.
-   `openOverlay-*.css`), which `.size-limit.json`'s `dist/assets/index-*.css` glob would not match.
-   - **Do not** set `build.cssCodeSplit: false` to fix the name: it merges all CSS into one file, including
-     `dev/inspector.css` (the dev-only debug overlay's stylesheet, lazy-loaded behind `import.meta.env.DEV` and
-     never part of the production graph), which would ship `.sb-inspector` rules to every user.
-   - **What the config does**: a targeted `build.rollupOptions.output.assetFileNames` function. It identifies the
-     dev-inspector CSS asset by its `originalFileNames` (self-reports `src/dev/index.ts`) and leaves it
-     untouched; every _other_ CSS asset (the shared `index.css` one) is pinned to `index-[hash].css`. This
-     changes naming only and leaves chunking alone, so `dev/inspector.css` stays out of the production bundle
-     (`grep -c sb-inspector dist/assets/index-*.css` → `0`).
-
-**The gallery never calls `createApp()` and mounts zero `mount*` controllers.** Those need routing, the store,
-and auth to boot. The gallery only renders elements that can construct and render standalone.
-
-### Theme matrix (D10)
-
-`gallery.html?theme=<id>` selects one of the six gallery themes (`default`, `latte`, `frappe`, `macchiato`,
-`mocha`, `high-contrast`; D10's "catppuccin-mocha" is this registry's `mocha`), applied via the real `applyTheme()` (setting
-`data-theme`, resolved by the linked `themes.css`) before the gallery mounts its entries.
-
-The **composed-surfaces tier** (D10: `default` + `mocha` only) is scaffolded but empty: `gallery.html`'s
-`composed-surfaces` section renders an explanatory empty state. This repository has no screenshot test
-for it.
-
-### Determinism
-
-`src/gallery/main.ts` sets `[data-e2e-mode='true']` on `<html>` unconditionally, the same mechanism
-`index.css` uses to zero out animation/transition durations for the app's own E2E suite. The gallery route
-has no live experience to preserve motion for, so this is always on and never env-gated.
+`examples/gallery` renders the owned primitives in isolation, in every gallery theme, and
+`pnpm check:gallery` checks it in real browsers. This section is the "how do I add to it" reference.
 
 ### Testing (`pnpm check:gallery`)
 
