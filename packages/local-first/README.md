@@ -702,10 +702,15 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   only when it is attributable to another project: by its entity, by a project column or by a pivot
   key (`evict.test.ts`, "evictProject and the intent quarantine"). A quarantined create of the
   project also ties logged writes to it: the edits of its entity, and the creates that depend on it
-  (a comment on a quarantined task), are evicted and returned too. An edit in the log of an entity
-  with no row, and no create left in the log or the quarantine, names no project and is not evicted. Each `kind: 'direct'` and
-  `kind: 'via-pivot'` entry sets `idColumn`: the column naming its rows' entities, or `null` for a table
-  whose rows are not entities the intent log writes to (a link table with no single id column).
+  (a comment on a quarantined task), are evicted and returned too. A synced row whose pivot has no
+  row here (a comment that arrived before its task) goes when a create of the pivot, logged or
+  quarantined, puts it in the project (`evict.test.ts`, "evictProject and rows on a task with no
+  synced row"). A UUID matches in upper case, without hyphens or in braces too; any other id matches
+  exactly. An edit in the log of an entity with no row, and no create left in the log or the
+  quarantine, names no project and is not evicted, and neither is a synced row whose pivot is such
+  an entity. Each `kind: 'direct'` and `kind: 'via-pivot'` entry sets `idColumn`: the column naming
+  its rows' entities, or `null` for a table whose rows are not entities the intent log writes to (a
+  link table with no single id column).
 - Signing out (`wipe()`) deletes the store's tables and intents, including unsent writes, the
   intent quarantine and its owner, and removes the data directory, so the next user starts empty
   (`schema-loader.test.ts`, suite "wipeStore"; `data-dir.browser.test.ts`).
