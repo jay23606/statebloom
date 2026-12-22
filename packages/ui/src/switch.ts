@@ -25,6 +25,7 @@
 //     `<button>`); `for` stays for click-to-activate. The thumb is `aria-hidden`.
 import {
   html,
+  ifDefined,
   nothing,
   tag as resolveTag,
   type TemplateResult,
@@ -297,9 +298,9 @@ export class SwitchElement extends FormAssociatedElement<
       <button
         aria-checked=${checked ? 'true' : 'false'}
         aria-describedby=${showError ? errorId : nothing}
-        aria-invalid=${invalid ? 'true' : nothing}
+        aria-invalid=${ifDefined(invalid ? 'true' : undefined)}
         aria-labelledby=${labelId}
-        aria-required=${config.required === true ? 'true' : nothing}
+        aria-required=${ifDefined(config.required === true ? 'true' : undefined)}
         class=${cn(trackBase, config.class)}
         data-state=${state}
         data-testid=${config.testId ?? nothing}

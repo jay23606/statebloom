@@ -12,7 +12,7 @@ const FIELDS: ReadonlyArray<[string, InputConfiguration]> = [
       label: 'Full name',
       name: 'full-name',
       autocomplete: 'name',
-      placeholder: 'Ada Lovelace',
+      placeholder: 'Maya Okafor',
       hint: 'As it appears on your account.',
     },
   ],
@@ -23,7 +23,7 @@ const FIELDS: ReadonlyArray<[string, InputConfiguration]> = [
       name: 'email',
       type: 'email',
       autocomplete: 'email',
-      value: 'ada@example',
+      value: 'maya@example',
       invalid: true,
       errorMessage: 'Enter an email address with a domain, such as name@example.com.',
     },
@@ -74,7 +74,7 @@ const TYPES: ReadonlyArray<[string, InputConfiguration]> = [
       name: 'display-name',
       maxLength: 12,
       hint: 'Up to 12 characters.',
-      value: 'Ada',
+      value: 'Maya',
     },
   ],
   [
@@ -117,7 +117,7 @@ function passwordField(): HTMLElement {
 
 /** A controlled field: the Reset button pushes a new value into the control. */
 function controlledField(): HTMLElement {
-  const value = signal('Ada Lovelace');
+  const value = signal('Maya Okafor');
   const wrapper = document.createElement('div');
   wrapper.className = 'gallery-stack gallery-narrow';
   const field = live(
@@ -136,7 +136,7 @@ function controlledField(): HTMLElement {
   const actions = live(
     () =>
       html`<div class="gallery-row">
-        ${button({ on: { click: () => value.set('Ada Lovelace') }, variant: 'outline' }, 'Reset')}
+        ${button({ on: { click: () => value.set('Maya Okafor') }, variant: 'outline' }, 'Reset')}
         ${button({ on: { click: () => value.set('') }, variant: 'outline' }, 'Clear')}
       </div>`
   );

@@ -67,8 +67,8 @@ describe('override contract — a consumer utility deterministically beats a pri
     expect(has(errorStateClass({ message: 'x', layout: 'page', class: 'p-2' }), 'p-8')).toBe(false);
   });
 
-  it('custom theme tokens merge: text-xs beats text-2xs, duration-200 beats duration-fast', () => {
-    expect(has(badgeClass({ class: 'text-xs' }), 'text-2xs')).toBe(false);
+  it('custom theme tokens merge: text-2xs beats text-xs, duration-200 beats duration-fast', () => {
+    expect(has(badgeClass({ class: 'text-2xs' }), 'text-xs')).toBe(false);
     const btn = buttonClass({ class: 'duration-200 ease-in' });
     expect(has(btn, 'duration-fast')).toBe(false);
     expect(has(btn, 'ease-standard')).toBe(false);
@@ -120,7 +120,7 @@ describe('override contract — a consumer utility deterministically beats a pri
   it('badge: consumer radius wins the base default', () => {
     const cls = badgeClass({ class: 'rounded-none' });
     expect(cls).toContain('rounded-none');
-    expect(cls).not.toContain('rounded-full');
+    expect(cls).not.toContain('rounded-[var(--sb-radius-sm)]');
   });
 
   it('no primitive reaches for `!important` — the merge and the island layer do the work', () => {

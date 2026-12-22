@@ -283,7 +283,8 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         --docs-bg: #ffffff;
         --docs-muted: #57606a;
         --docs-border: #d0d7de;
-        --docs-accent: #0969da;
+        /* @statebloom/ui light `--accent-strong`. */
+        --docs-accent: oklch(0.4414 0.0678 222.66);
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -291,11 +292,17 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
           --docs-bg: #0d1117;
           --docs-muted: #8b949e;
           --docs-border: #30363d;
-          --docs-accent: #4493f8;
+          /* @statebloom/ui dark `--accent-strong`. */
+          --docs-accent: oklch(0.73 0.1 222);
         }
       }
       * {
         box-sizing: border-box;
+      }
+      /* Global so it reaches the slotted page content. `:where` keeps it at zero specificity: any
+         component's or page's own link rule wins over it. */
+      :global(:where(a)) {
+        color: var(--docs-accent);
       }
       body {
         margin: 0;
@@ -338,9 +345,6 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         font-weight: 600;
         text-decoration: none;
         color: var(--docs-fg);
-      }
-      a {
-        color: var(--docs-accent);
       }
       /* One column on a narrow screen: the collapsed menu, the collapsed contents, the page. The
          fixed sidebar and contents column are hidden there, and the <details> copies are hidden

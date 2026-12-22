@@ -47,12 +47,12 @@ describe('badge — semantics', () => {
 });
 
 describe('badgeClass — tone mapping (bridged @theme utilities only)', () => {
-  it('defaults to the neutral pill', () => {
+  it('defaults to the neutral tone', () => {
     const cls = badgeClass({});
     expect(cls).toContain('bg-neutral-soft');
     expect(cls).toContain('text-neutral-soft-text');
-    expect(cls).toContain('rounded-full');
-    expect(cls).toContain('text-2xs');
+    expect(cls).toContain('rounded-[var(--sb-radius-sm)]');
+    expect(cls).toContain('text-xs');
   });
 
   // Neutral's border uses the certified >=3:1 border-control token, not the faint
@@ -79,7 +79,7 @@ describe('badgeClass — tone mapping (bridged @theme utilities only)', () => {
   it('lets a conflicting consumer utility deterministically win the primitive default', () => {
     const cls = badgeClass({ class: 'rounded-none' });
     expect(cls).toContain('rounded-none');
-    expect(cls).not.toContain('rounded-full');
+    expect(cls).not.toContain('rounded-[var(--sb-radius-sm)]');
   });
 });
 

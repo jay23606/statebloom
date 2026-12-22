@@ -13,7 +13,7 @@ const SERIES: ReadonlyArray<Series> = [
   {
     color: 'var(--accent-strong)',
     data: [12, 15, 14, 19, 24, 22, 31, 36, 41, 48],
-    description: 'Weekly signups rose from 12 to 48 over ten weeks.',
+    description: 'Queued changes sent per minute rose from 12 to 48 over ten minutes.',
     title: 'Rising',
   },
   {

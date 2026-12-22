@@ -50,15 +50,10 @@ export const section: GallerySection = {
         <div class="gallery-row">${SIZES.map(([size, label]) => button({ size }, label))}</div>
       </div>
       <div class="gallery-stack">
-        <h3 class="gallery-label">Tones, in each variant</h3>
-        ${TONES.map(
-          ([tone, toneLabel]) =>
-            html`<div class="gallery-row">
-              ${VARIANTS.map(([variant, label]) =>
-                button({ tone, variant }, `${toneLabel} ${label.toLowerCase()}`)
-              )}
-            </div>`
-        )}
+        <h3 class="gallery-label">Tones</h3>
+        <div class="gallery-row">
+          ${TONES.map(([tone, label]) => button({ tone, variant: 'primary' }, label))}
+        </div>
       </div>
       <div class="gallery-stack">
         <h3 class="gallery-label">With an icon</h3>

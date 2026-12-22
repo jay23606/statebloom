@@ -206,7 +206,7 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
   <pre id="agent-prompt-text" data-plain-text tabindex="0" aria-label="Starter prompt for a coding agent">{AGENT_PROMPT}</pre>
 
   <p hidden>
-    <button type="button" id="agent-prompt-copy" aria-describedby="agent-prompt-text">
+    <button type="button" id="agent-prompt-copy" class="code-copy" aria-describedby="agent-prompt-text">
       Copy starter prompt
     </button>
     <span id="agent-prompt-status" role="status"></span>
@@ -272,6 +272,11 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
       border: 1px solid var(--docs-border);
       border-radius: 6px;
       background: color-mix(in srgb, var(--docs-fg) 4%, transparent);
+    }
+    /* Wrapping is visual only: the copy button reads the element's text content. */
+    #agent-prompt-text {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
   </style>
 </DocsLayout>

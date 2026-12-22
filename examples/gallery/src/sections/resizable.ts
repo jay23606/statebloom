@@ -111,8 +111,7 @@ export const section: GallerySection = {
           <div>Archive</div>`,
         secondary: html`<strong>Weekly report</strong>
           <div>
-            Ada Lovelace shared the weekly report. Twelve tasks are open and three are due this
-            week.
+            Priya Nair shared the weekly report. Twelve tasks are open and three are due this week.
           </div>`,
       })}
       <h3 class="gallery-label">Stacked (horizontal separator)</h3>
