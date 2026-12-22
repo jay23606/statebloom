@@ -11,8 +11,8 @@
 //     / auditLabel / status / ts and a redacted `change` (field structure only, never values), and
 //     there is no `base`. PII never crosses that boundary. So projection-at-step is impossible over
 //     the synced store by construction: you cannot reconstruct a value you were never sent. What the
-//     redaction boundary does allow is step-navigation over the intent metadata list plus `replay()`
-//     (re-emit), and that is what this arm serves, with no fabricated projection over redacted data.
+//     redaction boundary does allow is step-navigation over the intent metadata list, and that is
+//     what this arm serves, with no fabricated projection over redacted data.
 //
 // Both are expressed as one discriminated `IntentLogSource`; the panel renders per `fidelity`. Each
 // store type has exactly one adapter below, and both are covered by tests.
@@ -23,30 +23,25 @@ import type { StoreSource } from './store-source.js';
 
 /**
  * Full-fidelity source over a real, main-thread `IntentLog<V>` (a `createLocalStore`, or a fixed
- * seed log). Supports true projection-at-step. `replay` is optional — a pure local log has no
- * worker to re-emit through, so it is omitted there; a source that can re-emit provides it.
+ * seed log). Supports true projection-at-step.
  */
 export interface FullIntentLogSource<V extends object> {
   readonly fidelity: 'full';
   /** The current log. Truncate with `logAtStep` + reconcile with `project` for value-at-step. */
   getLog(): IntentLog<V>;
-  /** Re-emit an intent by id, when the underlying store supports it. */
-  replay?(intentId: string): void; // parse-once-exempt: forwards to StoreHandle.replay wire boundary
   /** Fires whenever the log changes (a new intent was appended); returns an unsubscribe. */
   subscribe(onChange: () => void): () => void;
 }
 
 /**
  * Redaction-boundary source over the synced worker store. Only the redacted `InspectedIntent`
- * metadata list is available (no `base`, no values), so it serves step-navigation + re-emit.
+ * metadata list is available (no `base`, no values), so it serves step-navigation.
  * Projection-at-step is unavailable. The panel renders an explicit notice for this arm.
  */
 export interface RedactedIntentLogSource {
   readonly fidelity: 'redacted';
   /** The redacted inspected intents in log order (metadata only — no base, no values). */
   getIntents(): ReadonlyArray<InspectedIntent>;
-  /** Re-emit an intent through the worker store (the differentiated undo/redo move). */
-  replay(intentId: string): void; // parse-once-exempt: forwards to StoreHandle.replay wire boundary
   /** Fires whenever the redacted intent list changes; returns an unsubscribe. */
   subscribe(onChange: () => void): () => void;
 }
@@ -81,8 +76,6 @@ export function entityIdsInLog<V extends object>(log: IntentLog<V>): readonly En
  * Full-fidelity source over a {@link LocalStore}. `getLog` reads its step history (the live
  * `log` lets go of settled intents, so the history is what the scrubber steps through) and
  * `subscribe` fires on every `update`/`dispatch`, so the scrubber tracks new intents as they land.
- * No `replay`: a local store's intents are all applied on the main thread. Time-travel steps through
- * history without re-emitting intents.
  */
 export function localStoreIntentLogSource<V extends object>(
   store: LocalStore<V>
@@ -110,8 +103,7 @@ export function staticIntentLogSource<V extends object>(log: IntentLog<V>): Full
  * Redaction-boundary source over the synced worker store, read through the consumer's reactive
  * {@link StoreSource}. While it has subscribers it polls `store.inspect()` (via
  * {@link createInspectionStore}) and republishes the redacted intent list; it re-binds when the
- * active store changes and re-emits through whichever store is current. Serves step-nav + re-emit,
- * never projection — the worker sends metadata only.
+ * active store changes. Serves step-nav, never projection — the worker sends metadata only.
  */
 export function syncedStoreIntentLogSource(source: StoreSource): RedactedIntentLogSource {
   let intents: ReadonlyArray<InspectedIntent> = [];
@@ -157,9 +149,6 @@ export function syncedStoreIntentLogSource(source: StoreSource): RedactedIntentL
           storeUnsub = null;
         }
       };
-    },
-    replay(intentId) {
-      source.getStore()?.replay(intentId);
     },
   };
 }

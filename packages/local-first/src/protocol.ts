@@ -169,9 +169,8 @@ export const storeRequestSchema = z.discriminatedUnion('kind', [
   // subscriptions to each new leader, which answers them from its own coordinator.
   traced({ kind: z.literal('subscribeSyncState'), subscriptionId: z.string() }),
   traced({ kind: z.literal('unsubscribeSyncState'), subscriptionId: z.string() }),
-  // Dev inspection: pull a redacted snapshot; replay re-emits an intent worker-side.
+  // Dev inspection: pull a redacted snapshot.
   traced({ kind: z.literal('inspect') }),
-  traced({ intentId: z.string(), kind: z.literal('replay') }),
   // Graceful teardown: close the PGlite engine and ack `closed` so the main thread can
   // `terminate()` without leaking the handle.
   traced({ kind: z.literal('dispose') }),

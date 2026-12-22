@@ -22,7 +22,6 @@ const TIME_TRAVEL_TAG = tag('time-travel-panel');
 function fakeHandle(): StoreHandle {
   return {
     inspect: vi.fn(async () => ({ intents: [], conflicts: [], subscriptions: [], traces: [] })),
-    replay: vi.fn(),
   } as unknown as StoreHandle;
 }
 

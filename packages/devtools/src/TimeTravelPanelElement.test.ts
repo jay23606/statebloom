@@ -169,9 +169,8 @@ describe('TimeTravelPanelElement — redaction boundary (synced store)', () => {
   };
 
   function fakeHandle() {
-    const replay = vi.fn();
-    const handle = { inspect: vi.fn(async () => SNAP), replay } as unknown as StoreHandle;
-    return { handle, replay };
+    const handle = { inspect: vi.fn(async () => SNAP) } as unknown as StoreHandle;
+    return { handle };
   }
 
   it('serves step-nav over the redacted intent list, with the boundary notice and no projection', async () => {
@@ -186,20 +185,6 @@ describe('TimeTravelPanelElement — redaction boundary (synced store)', () => {
 
     const intents = el.querySelector('[data-testid="dev.timeTravel.intents"]')?.textContent ?? '';
     expect(intents).toContain('task.status.update');
-  });
-
-  it('re-emits a replayable intent through the synced store', async () => {
-    const { handle, replay } = fakeHandle();
-    const el = mount(syncedStoreIntentLogSourceFromHandle(handle));
-    await flush();
-    el.setStep(1);
-
-    const button = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      /re-emit/i.test(b.textContent ?? '')
-    );
-    expect(button).toBeDefined();
-    button!.click();
-    expect(replay).toHaveBeenCalledWith('intent-1');
   });
 });
 

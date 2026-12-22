@@ -14,8 +14,8 @@
 //     after the change finds nothing: the new leader sends the write again.
 //   - `wipe` is held the same way, and replaces everything else that is held.
 //   - a `sync` not acked yet is failed, since the old leader may already have applied it.
-//   - a teardown `evict` and a `replay` are not held: lost with their leader, the first keeps the
-//     data, which a teardown may do anyway, and the second is a development tool.
+//   - a teardown `evict` is not held: lost with its leader, it keeps the data, which a teardown may
+//     do anyway.
 //   - `setAuth` is never forwarded: the leader uses its own tab's.
 // Every request names the leader it is sent to, so another leader drops it and none runs twice
 // (`protocol.ts`). Nothing is sent before the first leader is known.

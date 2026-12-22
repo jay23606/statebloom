@@ -319,12 +319,10 @@ export interface StoreAdmin {
   wipe(): Promise<void>;
 }
 
-/** Dev/diagnostics role: the redacted inspection snapshot + intent replay. */
+/** Dev/diagnostics role: the redacted inspection snapshot and the trace settings. */
 export interface StoreDiagnostics {
   /** Dev-only: pull a redacted inspection snapshot from the worker. */
   inspect(): Promise<InspectionSnapshot>;
-  /** Dev-only: re-emit an intent worker-side through the audited coordinator. */
-  replay(intentId: string): void; // parse-once-exempt: postMessage wire boundary
   /**
    * The settings this handle's spans use (the `trace` option's buffer as the sink), so code beside
    * the store, such as a sync adapter, records into the same buffer. Present only while the store
@@ -358,7 +356,7 @@ interface Channel {
 
 // Upper bound on waiting for the worker's `closed` ack during teardown before terminating anyway
 //. A `dispose` request is queued FIFO behind whatever request is already in flight, and a
-// large workspace's reprojection pass (triggered by a prior evict/sync/emit/flush/replay) can run
+// large workspace's reprojection pass (triggered by a prior evict/sync/emit/flush) can run
 // long; terminating before the worker runs `engine.close()` leaks its PGlite engine handle. The
 // worker side (the host app's `store.worker.ts` `reprojectAll`) stops an in-flight pass as soon as a
 // `dispose` is requested, so the ack normally arrives almost immediately regardless of pass size.
@@ -962,9 +960,6 @@ export function createStore(options: StoreOptions): Promise<StoreHandle> {
       onWorkerError(listener) {
         workerErrorListeners.add(listener);
         return () => workerErrorListeners.delete(listener);
-      },
-      replay(intentId) {
-        send('store', { kind: 'replay', intentId });
       },
       resolveConflict(intentId) {
         send('store', { kind: 'resolveConflict', intentId });

@@ -313,7 +313,7 @@ one data directory"):
   - Subscriptions, with their latest window, are opened again on the next leader.
   - `applyChanges` rejects, since the old leader may have applied the batch. Read it again from the
     source.
-  - `evict` with `'teardown'` is dropped, which keeps the data. So is `replay`, a development tool.
+  - `evict` with `'teardown'` is dropped, which keeps the data.
   - An unanswered write is known to the old leader only. The next leader sends it again, so a
     `retryUnanswered` or `discardUnanswered` that reaches it finds nothing to do; a write that
     fails again is listed again, and the user can discard it then.

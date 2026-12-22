@@ -49,9 +49,8 @@ const SNAP: InspectionSnapshot = {
 };
 
 function fakeStore() {
-  const replay = vi.fn();
-  const handle = { inspect: vi.fn(async () => SNAP), replay } as unknown as StoreHandle;
-  return { handle, replay };
+  const handle = { inspect: vi.fn(async () => SNAP) } as unknown as StoreHandle;
+  return { handle };
 }
 
 /**
@@ -191,17 +190,6 @@ describe('InspectorElement a11y', () => {
     expect(tabsAfter[0]).toHaveAttribute('tabindex', '-1');
   });
 
-  it('re-emits a failed intent via the store (keyboard-activatable button)', async () => {
-    const { handle, replay } = fakeStore();
-    const el = await mountOpen(handle);
-    const button = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      /re-emit/i.test(b.textContent ?? '')
-    );
-    expect(button).toBeDefined();
-    button!.click();
-    expect(replay).toHaveBeenCalledWith('intent-1');
-  });
-
   it('shows utilization, wait, queue depth, queued and errors per resource in a labelled table', async () => {
     const base = { params: {} as never, traceId: 't', spanId: 's' };
     const inspect = vi.fn(async () => ({
@@ -220,7 +208,7 @@ describe('InspectorElement a11y', () => {
         },
       ],
     }));
-    const el = await mountOpen({ inspect, replay: vi.fn() } as unknown as StoreHandle);
+    const el = await mountOpen({ inspect } as unknown as StoreHandle);
     el.selectTab('resources');
     const table = el.querySelector('table[aria-label="Resource usage"]');
     expect(table).not.toBeNull();
@@ -244,7 +232,7 @@ describe('InspectorElement a11y', () => {
         { ...base, boundary: 'worker', op: 'queued', t: 8, durationMs: 0, ok: true, gauge: 2 },
       ],
     }));
-    const el = await mountOpen({ inspect, replay: vi.fn() } as unknown as StoreHandle);
+    const el = await mountOpen({ inspect } as unknown as StoreHandle);
     el.selectTab('traces');
     const items = [...el.querySelectorAll('ul[aria-label="Trace stream"] li')];
     expect(items).toHaveLength(1);

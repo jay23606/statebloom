@@ -93,13 +93,6 @@ const INSPECTOR_CSS = `
   gap: 6px;
   margin-bottom: 6px;
 }
-.sb-inspector__notice {
-  margin: 0 0 6px;
-  padding: 4px 6px;
-  background: var(--surface-warning, #3a2a00);
-  border-left: 3px solid var(--text-warning, #f90);
-  font-size: 11px;
-}
 .sb-inspector__table {
   border-collapse: collapse;
   width: 100%;

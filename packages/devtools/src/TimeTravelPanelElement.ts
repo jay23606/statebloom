@@ -19,7 +19,7 @@
 //                  step. True projection-at-step.
 //   • 'redacted' — the synced worker store: only the redacted `InspectedIntent` metadata list crosses
 //                  the boundary (no base, no values), so the slider ranges over the intent list and
-//                  the panel serves step-navigation + per-intent re-emit, with an explicit notice
+//                  the panel serves step-navigation, with an explicit notice
 //                  that projection-at-step is unavailable across the redaction boundary. It never
 //                  fabricates a projected value it was not sent.
 import { HTMLElementBase } from './html-element-base.js';
@@ -40,9 +40,6 @@ import {
 } from './intent-log-source.js';
 import { pushOpenPanel, removeOpenPanel } from './open-panels.js';
 import { ensureTimeTravelStyles } from './styles.js';
-
-/** Intent statuses a synced store can re-emit (mirrors the inspector's Re-emit affordance). */
-const REPLAYABLE = new Set(['abandoned', 'rejected', 'superseded']);
 
 /** `JSON.stringify` that never throws (circular refs) and never renders blank for a defined value. */
 function safeJson(value: unknown): string {
@@ -304,7 +301,7 @@ export class TimeTravelPanelElement extends HTMLElementBase {
             `
           : nothing
       }
-      ${this.intentList(log, step, source.replay)}
+      ${this.intentList(log, step)}
     `;
   }
 
@@ -333,7 +330,7 @@ export class TimeTravelPanelElement extends HTMLElementBase {
     `;
   }
 
-  private intentList(log: IntentLog<object>, step: number, replay?: (id: string) => void) {
+  private intentList(log: IntentLog<object>, step: number) {
     const intents = log.intents.slice(0, step);
     if (intents.length === 0) return html`<p>No intents up to this step.</p>`;
     return html`
@@ -345,11 +342,6 @@ export class TimeTravelPanelElement extends HTMLElementBase {
               <span class="sb-time-travel__status">${intent.status}</span>
               <span>${intent.auditLabel}</span>
               <span>${intent.entityId}</span>
-              ${
-                replay && REPLAYABLE.has(intent.status)
-                  ? html`<button type="button" @click=${() => replay(intent.id)}>Re-emit</button>`
-                  : nothing
-              }
             </li>
           `
         )}
@@ -357,14 +349,14 @@ export class TimeTravelPanelElement extends HTMLElementBase {
     `;
   }
 
-  // --- Redaction boundary: step-nav over the redacted intent list + re-emit, no projection. ---
+  // --- Redaction boundary: step-nav over the redacted intent list, no projection. ---
   private redactedBody(source: RedactedIntentLogSource, step: number) {
     const intents = source.getIntents().slice(0, step);
     return html`
       <p class="sb-time-travel__notice" data-testid="dev.timeTravel.redactedNotice" role="note">
         Projection state is unavailable for the synced store: intents cross the worker redaction
-        boundary as metadata only (no base, no values). Step-navigation and re-emit work here;
-        value-at-step reconstruction requires a full local IntentLog (createLocalStore).
+        boundary as metadata only (no base, no values). Step-navigation works here; value-at-step
+        reconstruction requires a full local IntentLog (createLocalStore).
       </p>
       ${
         intents.length === 0
@@ -380,13 +372,6 @@ export class TimeTravelPanelElement extends HTMLElementBase {
                       <span class="sb-time-travel__status">${intent.status}</span>
                       <span>${intent.auditLabel}</span>
                       <span>${intent.entityId}</span>
-                      ${
-                        REPLAYABLE.has(intent.status)
-                          ? html`<button type="button" @click=${() => source.replay(intent.id)}>
-                              Re-emit
-                            </button>`
-                          : nothing
-                      }
                     </li>
                   `
                 )}

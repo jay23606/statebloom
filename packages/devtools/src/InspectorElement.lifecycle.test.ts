@@ -12,7 +12,7 @@ const POLL_MS = 500;
 
 function spyStore() {
   const inspect = vi.fn(async () => EMPTY);
-  const handle = { inspect, replay: vi.fn() } as unknown as StoreHandle;
+  const handle = { inspect } as unknown as StoreHandle;
   return { handle, inspect };
 }
 
