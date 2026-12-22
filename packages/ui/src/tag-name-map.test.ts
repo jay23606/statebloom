@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The default-prefix tags of this package resolve on `HTMLElementTagNameMap`. The type
 // assertions are enforced by `tsc` (this package's tsconfig covers its test files); the runtime half
 // proves `createElement` returns an upgraded instance of the class the map names.

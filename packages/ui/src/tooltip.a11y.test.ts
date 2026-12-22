@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `TooltipElement` from `@statebloom/view/overlays` with
 // `tooltipContentClass()` applied through `class`, and checks that the composition leaves the
 // element's role, `aria-describedby` wiring and focus/Escape behaviour untouched. The module is

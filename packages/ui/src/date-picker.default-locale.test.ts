@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // With no `locale` configured, the month and day names, the week start and the order typed dates are
 // read in all come from the one runtime default locale, resolved once. The runtime's default is
 // stubbed to de-DE before the first render (the picker resolves it on first use), so this lives in

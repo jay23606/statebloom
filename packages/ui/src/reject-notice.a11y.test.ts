@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // rejectNotice: every write that did not go through is listed in the application's words, Retry and
 // Discard call the right store methods in the right order, a new reject is announced once, and focus
 // lands on the next notice when one is resolved.

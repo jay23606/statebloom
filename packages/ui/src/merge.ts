@@ -11,7 +11,7 @@ import { setClassMerger } from './cn.js';
 // registered or a consumer `shadow-none`/`text-xs`/`duration-200`/`rounded-none` or z-index class
 // would sit beside the default instead of replacing it. Unregistered, `ring-focus` and
 // `outline-focus` would also read as colours and be dropped beside `ring-focus-ring`. Keep this
-// list in step with tokens.json; override-contract.test.ts fails when a `shadow-*` or `z-*` tier is
+// list in step with tokens.json; override-contract.node.test.ts fails when a `shadow-*` or `z-*` tier is
 // missing here.
 const twMerge = extendTailwindMerge({
   extend: {

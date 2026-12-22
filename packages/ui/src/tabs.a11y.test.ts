@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TabsElement, type TabsConfiguration, type TabSpec } from './tabs.js';

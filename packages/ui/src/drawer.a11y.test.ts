@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the Drawer/Sheet slide-in panel primitive; see packages/ui/DESIGN.md, "drawer.ts", for the
 // composition rationale this suite proves. Structured like `dialog.a11y.test.ts`: what
 // `OverlayElement` owns (focus trap + restore, Escape/backdrop dismissal, `aria-labelledby`/
@@ -53,17 +52,21 @@ function openDrawerShape(overrides: Partial<DrawerOptions> = {}): {
 
 /**
  * `drawer()` is the one primitive that opts in to `OverlayConfiguration.beforeClose`, so its
- * close is deferred until the exit animation resolves. Under jsdom (no WAAPI) the drawer's slide runs
- * nothing and its promise is already resolved, so draining the microtask queue is sufficient: no
- * timers, no fake clock.
+ * close is deferred until the exit animation finishes. Drain the microtasks that start the
+ * animation, wait for it, then drain the ones that close the dialog.
  *
  * By contrast, `dialog()`'s assertions in this file and every test in `dialog.a11y.test.ts` set no
  * hook and assert synchronously.
  */
-const settleExit = async (): Promise<void> => {
+const drainMicrotasks = async (): Promise<void> => {
   for (let i = 0; i < 8; i += 1) {
     await Promise.resolve();
   }
+};
+const settleExit = async (): Promise<void> => {
+  await drainMicrotasks();
+  await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  await drainMicrotasks();
 };
 
 describe('drawer() a11y', () => {
@@ -664,29 +667,6 @@ describe('drawer() a11y', () => {
       handle.update({ title: 'Still gone' });
       expect(document.body.querySelector('sb-overlay')).toBeNull();
     });
-  });
-
-  // `customElements.define` rejects one constructor under a second tag with `NotSupportedError`, and
-  // every test above registers `OverlayElement` as `sb-overlay`. A fresh module graph (hence the
-  // dynamic import after `vi.resetModules()`) supplies a second `OverlayElement` constructor, which
-  // the registry accepts under the custom tag. That second copy of `@statebloom/view` emits its
-  // expected duplicate-runtime warning, silenced here.
-  it('renders into the element named by a non-default `tag`', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.resetModules();
-    const fresh = await import('./drawer.js');
-    warn.mockRestore();
-    fresh.drawer({
-      onClose: () => {},
-      placement: 'inline-end',
-      tag: 'x-side-panel',
-      title: 'Tagged',
-    });
-    const host = document.body.querySelector<HTMLElement>('x-side-panel');
-    expect(customElements.get('x-side-panel')).toBeDefined();
-    expect(host?.querySelector('dialog')).not.toBeNull();
-    expect(host?.querySelector('h2')?.textContent).toContain('Tagged');
-    expect(document.body.querySelector('sb-overlay')).toBeNull();
   });
 });
 

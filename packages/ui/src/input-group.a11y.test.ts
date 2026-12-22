@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Input Group coverage: prefix/suffix addon composition onto `input.ts`. The plain-input contract
 // lives in `input.a11y.test.ts`.
 import './test-setup.js';

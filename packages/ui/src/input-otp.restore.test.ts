@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A one-time code must never become restorable form state (see `input.restore.test.ts`). jsdom's
 // `attachInternals()` has no `setFormValue`, so the internals are recorded.
 import './test-setup.js';

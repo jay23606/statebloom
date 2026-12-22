@@ -1,11 +1,10 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `PopoverElement` from `@statebloom/view/overlays` with
 // the `popover.ts` class functions applied through `class`, and checks that the composition leaves
 // the element's ARIA wiring, dismissal and focus behaviour untouched, and that `aria-expanded`, the
 // hook the trigger class selects, is written by the element. The module is styling only (see
 // `popover.ts`'s file header); `packages/view/src/overlays/popover-element.a11y.test.ts` covers the
 // element itself.
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { definePopover } from '@statebloom/view/overlays';
 import { popoverContentClass, popoverTriggerClass } from './popover.js';
 
@@ -45,6 +44,13 @@ function mount(styled: boolean): Mounted {
   };
 }
 
+/** Click the trigger and wait for the state to show: the native `toggle` event is a later task. */
+async function toggle(trigger: HTMLButtonElement): Promise<void> {
+  const next = trigger.getAttribute('aria-expanded') === 'true' ? 'false' : 'true';
+  trigger.click();
+  await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe(next));
+}
+
 const ATTRS = [
   'role',
   'aria-controls',
@@ -80,27 +86,27 @@ function sameAttributes(a: Mounted, b: Mounted): void {
 }
 
 describe('popover styling: ARIA matches the plain element', () => {
-  it('a styled and a plain popover expose the same attributes, closed and open; only class differs', () => {
+  it('a styled and a plain popover expose the same attributes, closed and open; only class differs', async () => {
     const styled = mount(true);
     const plain = mount(false);
     sameAttributes(styled, plain);
     // Opening a popover moves focus into its panel, and focus leaving an open popover closes it, so
     // the two cannot be open at once: each is compared open on its own.
-    styled.trigger.click();
+    await toggle(styled.trigger);
     const styledOpen = attributesOf(styled);
-    plain.trigger.click();
+    await toggle(plain.trigger);
     expect(attributesOf(plain)).toEqual(styledOpen);
   });
 
-  it('aria-expanded, which the trigger class selects, is written by the element and follows the open state', () => {
+  it('aria-expanded, which the trigger class selects, is written by the element and follows the open state', async () => {
     const { content, trigger } = mount(true);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(content.hidden).toBe(true);
-    trigger.click();
+    await toggle(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(content.hidden).toBe(false);
     expect(trigger.className).toContain('aria-expanded:bg-surface-muted');
-    trigger.click();
+    await toggle(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(content.hidden).toBe(true);
   });
@@ -113,17 +119,17 @@ describe('popover styling: ARIA matches the plain element', () => {
 });
 
 describe('popover styling: behaviour is the element’s', () => {
-  it('opening moves focus to the first control in the panel', () => {
+  it('opening moves focus to the first control in the panel', async () => {
     const { done, trigger } = mount(true);
     trigger.focus();
-    trigger.click();
+    await toggle(trigger);
     expect(document.activeElement).toBe(done);
   });
 
-  it('Escape from inside the panel closes it and returns focus to the trigger', () => {
+  it('Escape from inside the panel closes it and returns focus to the trigger', async () => {
     const { content, done, trigger } = mount(true);
     trigger.focus();
-    trigger.click();
+    await toggle(trigger);
     done.dispatchEvent(
       new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' })
     );
@@ -131,9 +137,9 @@ describe('popover styling: behaviour is the element’s', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('a press outside closes it', () => {
+  it('a press outside closes it', async () => {
     const { content, trigger } = mount(true);
-    trigger.click();
+    await toggle(trigger);
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(content.hidden).toBe(true);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');

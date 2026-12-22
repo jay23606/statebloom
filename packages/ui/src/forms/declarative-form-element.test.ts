@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The submit button shows the optional `submittingLabel` while a commit is in flight and falls back
 // to `submitLabel` when it is not set. The tests follow `form-associated-element.a11y.test.ts`'s
 // `data-loading` in-flight-submit test (same mount/flush/manual-resolve idiom) and drive

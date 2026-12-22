@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Dialog primitive. The behavior contract under test is split in two:
 //
 //   • What `OverlayElement` owns (focus trap + restore, Escape via the native `cancel` event, the

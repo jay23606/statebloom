@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // What `<sb-textarea>` hands `ElementInternals.setFormValue`: the raw string as the submission value
 // and the serialised draft as the restorable state. jsdom's `attachInternals()` has no
 // `setFormValue`, so the internals are recorded (as in `input.restore.test.ts`).

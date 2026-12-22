@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Item primitive. Item is a non-interactive layout row: the a11y
 // contract is that it stays out of the accessibility tree (no bogus role/tabindex) while its
 // title/description content, supplied by the caller including heading level, remains plainly

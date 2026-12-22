@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // `required`, `invalid` and `errorMessage` on `sb-checkbox` and `sb-switch`: the visible marker,
 // `aria-required`, the consumer-owned error display and the `valueMissing` validity the host reports
 // through `ElementInternals`. The real `form.checkValidity()` and submit behaviour is in

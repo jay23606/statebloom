@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic EmptyState primitive. Contract: the title renders as a real heading
 // (h3 by default), optional description/action compose in, and the two `size`s produce two shapes
 // (icon+heading+body vs one compact line).

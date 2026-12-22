@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Direct text entry for the date picker in single-date mode. Range-mode typed entry has its own
 // suite (`date-picker.range-text-entry.test.ts`).
 //

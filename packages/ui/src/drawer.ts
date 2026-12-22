@@ -36,7 +36,7 @@
 //   - No tone axis, no `h-*` on a text-bearing node, no `aria-live`.
 //
 // Imports `/view`, not the root barrel, so the drawer's module graph does not reach `motion`
-// (`module-graph.test.ts`).
+// (`module-graph.node.test.ts`).
 import {
   MOTION_DURATION_BASE,
   MOTION_EASE_STANDARD,

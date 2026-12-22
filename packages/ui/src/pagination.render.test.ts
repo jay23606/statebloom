@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Pagination rendering: localisable visible Previous/Next text and the zero-page state.
 import { render } from '@statebloom/view';
 import { afterEach, describe, expect, it } from 'vitest';

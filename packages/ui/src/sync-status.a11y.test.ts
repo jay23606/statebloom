@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 // syncStatus: the line reflects offline, pending, retrying and not-sent writes, stays empty (but
 // keeps its height) when everything is saved, and announces a change of state once, politely.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

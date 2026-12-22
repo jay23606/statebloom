@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // A committed range is spoken by the picker itself through the shared announcer. The dialog's own
 // live region leaves the document when the dialog closes on commit, so without this a screen-reader
 // user hears nothing from the picker (#49). The announcer is mocked so each commit route is

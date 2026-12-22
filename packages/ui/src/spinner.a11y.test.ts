@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Spinner primitive. A spinner's whole a11y contract is a
 // `role="status"` live region whose content is its label: a live region announces content, not an
 // `aria-label` on an empty node, so the label is hidden text inside the node (#49).

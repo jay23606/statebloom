@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Breadcrumb primitive. It asserts the same class of contract as
 // `pagination.a11y.test.ts` (the other `<nav>`-based primitive with `aria-current="page"` on the
 // active item): the `<nav>` landmark and accessible name, the ordered `<ol>`/`<li>` structure,
@@ -104,6 +103,8 @@ describe('breadcrumb — current crumb is plain text, never a link', () => {
       { href: '/x', label: 'X' },
     ];
     const el = mount(breadcrumb({ items }));
+    // A real engine would follow the href and navigate the test frame away.
+    el.addEventListener('click', (event) => event.preventDefault());
     el.querySelector('a')?.click();
     expect(onClick).toHaveBeenCalledTimes(1);
   });

@@ -61,7 +61,7 @@ accent wants the ring re-pointed with it, and a ring left on the shipped accent 
 buttons and checkboxes reads as a different control. The ring stays legible because the accent's
 `-strong` fill already has to reach 3:1 against the surfaces (it is the primary button's boundary);
 the second generated table below checks the ring against `app-bg`, `surface` and `surface-muted` in
-every theme, and `packages/ui/tokens.test.ts` fails under 3:1. The bridge is a different case:
+every theme, and `packages/ui/tokens.node.test.ts` fails under 3:1. The bridge is a different case:
 `--color-destructive: var(--danger-strong)` points at `--danger-strong` because `destructive` is
 `rootVar: false` and has no custom property of its own.
 
@@ -91,7 +91,7 @@ Catppuccin flavors share none of these values. The `dark-high-contrast` theme us
 ladder on near-black surfaces (`app-bg` 0.19, `surface` 0.16, `surface-muted` 0.13): `-soft` 0.25,
 `-soft-border` 0.62, `-soft-text` 0.93, `-strong` 0.87, `-strong-hover` 0.92 and `-contrast` 0.15,
 with each chroma capped to stay inside sRGB, and borders at 0.6, 0.7 and 0.78. Its text pairs
-measure 12:1 or more. `packages/ui/tokens.test.ts` fails when a tone's `-soft` fill stops being a
+measure 12:1 or more. `packages/ui/tokens.node.test.ts` fails when a tone's `-soft` fill stops being a
 tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops below 3:1 against `surface`,
 in any of the four themes.
 
@@ -171,7 +171,7 @@ Every color key is bridged **verbatim**, with no key renamed, so the arbitrary-v
 `bg-[color:var(--accent-strong)]` and the bridged utility `bg-accent-strong` both resolve to the same property.
 `@statebloom/ui`'s radius steps are `--sb-radius-sm/-md/-lg/-xl` (6, 10, 16 and 24px). They are **not** named
 `--radius-md`/`--radius-lg`: those are Tailwind's own keys, and redeclaring them would resize every `rounded-md`
-and `rounded-lg` in the adopter's app (`packages/ui/styles.test.ts` fails if the shipped stylesheet does). The
+and `rounded-lg` in the adopter's app (`packages/ui/styles.node.test.ts` fails if the shipped stylesheet does). The
 bridge adds two new Tailwind radius keys instead, `--radius-control: var(--sb-radius-md)` and
 `--radius-surface: var(--sb-radius-lg)`, which give `rounded-control` (buttons, fields, menus, popups) and
 `rounded-surface` (cards, dialogs, drawers, panels). The components use only those two spellings, plus
@@ -289,7 +289,7 @@ app's source is checked too, only its changed and untracked files are scanned. I
 - **Theme key** — a named `z-<name>` or `shadow-<name>` class (with or without a variant) that
   compiles to nothing. The guard compiles every such class in shipped source with Tailwind, against
   Tailwind's default theme plus `packages/ui/tokens.css`, and fails when there is no rule, which
-  happens when no `--z-index-<name>` or `--shadow-<name>` key exists. `packages/ui/styles.test.ts`
+  happens when no `--z-index-<name>` or `--shadow-<name>` key exists. `packages/ui/styles.node.test.ts`
   checks the same classes against the compiled `styles.css`.
 - **Logical properties** — physical `ml-*`/`mr-*`/`pl-*`/`pr-*` utilities in the primitive layer
   (the host app's `ui` layer and `packages/ui/src`); use `ms-*`/`me-*`/`ps-*`/`pe-*`.

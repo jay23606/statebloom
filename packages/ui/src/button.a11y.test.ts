@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Button primitive. Like the other `.a11y.test.ts` files, it renders
 // the template into a container and asserts the ARIA/semantic state a screen reader consumes and
 // real focus, not just class strings.

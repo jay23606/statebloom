@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `ResizableElement` from `@statebloom/view` with the
 // `resizable.ts` class functions applied through `class`, and checks that the composition leaves the
 // separator's role, `aria-value*`, keyboard and step buttons untouched while the attributes the

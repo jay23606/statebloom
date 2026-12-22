@@ -353,7 +353,7 @@ token (`MOTION_DURATION_BASE`, `MOTION_EASE_STANDARD` from `@statebloom/view/vie
 through `AnimationController` as `design_system_authoring.md` §5c asks: that controller is reachable
 only from `@statebloom/view`'s root barrel and loads `motion`, and a page without a bundler would
 fetch the whole `motion` graph for one transform tween as soon as it imported `@statebloom/ui`
-(`src/module-graph.test.ts` holds every ui module off it). `slide()` honours reduced motion the way
+(`src/module-graph.node.test.ts` holds every ui module off it). `slide()` honours reduced motion the way
 the controller does: under `prefers-reduced-motion: reduce`, or where `Element.animate` is missing
 (jsdom), it runs nothing and returns an already-resolved promise. On enter, `openDrawer()` animates
 the `<dialog>` right after `element.configuration = …` calls `showModal()`; under reduced motion the
@@ -812,7 +812,7 @@ exposes no sub-part selectors.
 The OFF track uses `border-control` for its fill and border. The earlier `surface-muted` fill
 was 1.04:1 to 1.15:1 against the page, so the control's boundary failed SC 1.4.11; `border-control` is
 3.2:1 to 9.7:1 against `app-bg` and `surface` in the light, dark, high-contrast and dark-high-contrast
-themes (`tokens.test.ts` holds the 3:1 floor), and the surface-coloured thumb reaches the same ratio
+themes (`tokens.node.test.ts` holds the 3:1 floor), and the surface-coloured thumb reaches the same ratio
 against it. The ON track stays the accent. Under forced colors the UA replaces backgrounds and
 borders, so the states name system colors: ON is `Highlight` with a `HighlightText` thumb, OFF is
 `Canvas` with a `CanvasText` border and thumb (`switch.forced-colors.browser.test.ts`). `progress()`

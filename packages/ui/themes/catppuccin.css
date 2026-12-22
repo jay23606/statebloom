@@ -62,7 +62,7 @@
  * published too light for text on its own light surfaces, so its soft text, its blue, green and
  * sapphire fills, overlay0, subtext0, subtext1 (neutral text), overlay2 and the text on yellow
  * are darkened. Frappe lightens overlay0 and red (danger soft text). In the StateBloom
- * repository, packages/ui/src/catppuccin-contrast.test.ts checks every pair.
+ * repository, packages/ui/src/catppuccin-contrast.node.test.ts checks every pair.
  */
 
 @media not print {

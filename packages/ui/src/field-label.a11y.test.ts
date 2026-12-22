@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // The visible required marker rendered by the shared `fieldLabel()` template into `sb-input`,
 // `sb-textarea` and `sb-input-otp`, and the same markup `field()` renders in `@statebloom/view/forms`.
 import './test-setup.js';

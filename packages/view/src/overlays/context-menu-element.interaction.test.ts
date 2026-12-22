@@ -1,0 +1,89 @@
+// Documented interactions of the context menu, driven with real input in each engine.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { defineContextMenu } from './context-menu-element.js';
+
+beforeAll(() => defineContextMenu());
+afterEach(async () => {
+  document.body.replaceChildren();
+  // Park the pointer: an item opening under a resting pointer takes the highlight.
+  const corner = document.createElement('div');
+  document.body.append(corner);
+  corner.style.cssText = 'position:fixed;right:0;bottom:0;width:4px;height:4px';
+  await userEvent.hover(corner);
+  corner.remove();
+});
+
+function mount() {
+  const chosen = vi.fn();
+  document.body.innerHTML = `<sb-context-menu><div data-context-menu-trigger>report.pdf</div><div data-context-menu-content>
+    <button type="button" data-context-menu-item>Open</button>
+    <button type="button" data-context-menu-item>Rename</button>
+    <button type="button" data-context-menu-item aria-disabled="true">Delete</button>
+  </div></sb-context-menu>`;
+  const target = document.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
+  const content = document.querySelector<HTMLElement>('[data-context-menu-content]')!;
+  const [first, second, last] = [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-context-menu-item]'),
+  ];
+  for (const item of [first!, second!, last!]) {
+    item.addEventListener('click', () => chosen(item.textContent));
+  }
+  const open = (value: boolean): Promise<void> =>
+    vi.waitFor(() => expect(content.checkVisibility({ visibilityProperty: true })).toBe(value));
+  const focused = (element: Element): Promise<void> =>
+    vi.waitFor(() => expect(document.activeElement).toBe(element));
+  return { target, first: first!, second: second!, last: last!, chosen, open, focused };
+}
+
+describe('context menu with real input', () => {
+  it('a right click opens it and a click on an item runs it and closes', async () => {
+    const { target, second, chosen, open } = mount();
+    await open(false);
+    await userEvent.click(target, { button: 'right' });
+    await open(true);
+    await userEvent.click(second);
+    await open(false);
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('Rename');
+  });
+
+  it.each(['{Enter}', ' ', '{Shift>}{F10}{/Shift}', '{ContextMenu}'])(
+    '%j opens it from the focused target',
+    async (key) => {
+      const { target, first, open, focused } = mount();
+      target.focus();
+      await userEvent.keyboard(key);
+      await open(true);
+      await focused(first);
+    }
+  );
+
+  it('arrows, Home, End and typing move; Escape returns focus to the target', async () => {
+    const { target, first, second, last, open, focused } = mount();
+    target.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(first);
+    await userEvent.keyboard('{ArrowUp}');
+    await focused(first);
+    await userEvent.keyboard('{ArrowDown}');
+    await focused(second);
+    await userEvent.keyboard('{End}');
+    await focused(last);
+    await userEvent.keyboard('{Home}');
+    await focused(first);
+    await userEvent.keyboard('r');
+    await focused(second);
+    await userEvent.keyboard('{Escape}');
+    await open(false);
+    await focused(target);
+  });
+
+  it('Tab closes it', async () => {
+    const { target, open } = mount();
+    target.focus();
+    await userEvent.keyboard('{Enter}');
+    await open(true);
+    await userEvent.tab();
+    await open(false);
+  });
+});

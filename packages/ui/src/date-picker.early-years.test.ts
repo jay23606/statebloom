@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Civil-date arithmetic is correct for years 0000-0099 (`Date.UTC` would map them to 1900-1999) as
 // well as for years 2000+.
 import './test-setup.js';

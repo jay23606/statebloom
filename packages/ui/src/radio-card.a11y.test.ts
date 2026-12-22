@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Integration coverage: mounts the unmodified `RadioGroupElement`/`RadioElement` from
 // `@statebloom/view` with `radioCardClass()`/`radioGroupCardClass()` applied through the `class`
 // attribute passthrough, and proves the composition changes nothing about the primitive's own

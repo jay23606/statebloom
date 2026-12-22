@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // Typed entry for the date picker's `mode: 'range'`, built on the single-date typed-entry contract.
 // The four decisions this suite holds in place (summarized in `date-picker.ts`'s header, stated in
 // full in `packages/ui/README.md`):

@@ -171,7 +171,8 @@ code runs on `pull_request`.
 Unit tests are `*.test.ts` files beside the source. Do not change which environment a package's
 Vitest config gives a file.
 
-In `@statebloom/view` the file name decides where a test runs:
+In `@statebloom/view` and `@statebloom/ui` the file name decides where a test runs
+(`vitest.browser-mode.ts`):
 
 - `*.test.ts` runs in Vitest Browser Mode, in Chromium, Firefox and WebKit. CI runs Chromium and
   Firefox in the `unit-tests` job and WebKit on macOS. `STATEBLOOM_ENGINES` picks engines locally,
@@ -234,7 +235,7 @@ custom-element callbacks. A test that observes any of them can pass or fail for 
 which is the cue to revise this section.
 
 Rules for choosing, where a package simulates the DOM (`@statebloom/view`'s `*.test.ts` files run in
-real engines, so only its `*.node.test.ts` files choose one):
+real engines, as do `@statebloom/ui`'s, so only their `*.node.test.ts` files choose one):
 
 - A test whose assertions depend on connect order, upgrade order, or the number of
   `connectedCallback` calls goes in a jsdom file (`/** @vitest-environment jsdom */`), which follows

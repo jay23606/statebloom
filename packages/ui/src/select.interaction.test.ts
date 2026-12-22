@@ -1,0 +1,89 @@
+// Documented interactions of the select, driven with real input in each engine.
+import './test-setup.js';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { defineSelect } from '@statebloom/view/overlays';
+
+beforeAll(() => defineSelect());
+afterEach(() => document.body.replaceChildren());
+
+function mount(multiple = false) {
+  const item = (value: string, label: string, attrs = ''): string =>
+    `<sb-select-item value="${value}" ${attrs}>${label}</sb-select-item>`;
+  document.body.innerHTML = `<sb-select ${multiple ? 'multiple' : ''}>
+    <sb-select-trigger aria-label="Country">Choose</sb-select-trigger>
+    <sb-select-content aria-label="Country">${item('de', 'Germany')}${item('fr', 'France')}${item('es', 'Spain', 'disabled')}${item('pt', 'Portugal')}</sb-select-content>
+  </sb-select><button type="button">outside</button>`;
+  const root = document.querySelector('sb-select')! as HTMLElement & {
+    value: string | null;
+    values: readonly string[];
+  };
+  const trigger = document.querySelector<HTMLElement>('sb-select-trigger')!;
+  const option = (value: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`sb-select-item[value="${value}"]`)!;
+  return { root, trigger, option };
+}
+
+const isOpen = (trigger: HTMLElement): boolean => trigger.getAttribute('aria-expanded') === 'true';
+const waitOpen = (trigger: HTMLElement, open: boolean): Promise<void> =>
+  vi.waitFor(() => expect(isOpen(trigger)).toBe(open));
+
+async function openWithKeyboard(trigger: HTMLElement): Promise<void> {
+  trigger.focus();
+  await userEvent.keyboard('{Enter}');
+  await waitOpen(trigger, true);
+}
+
+describe('select with real input', () => {
+  it('a click opens the list and a click on an option chooses it', async () => {
+    const { root, trigger, option } = mount();
+    await userEvent.click(trigger);
+    await waitOpen(trigger, true);
+    await userEvent.click(option('fr'));
+    await waitOpen(trigger, false);
+    expect(root.value).toBe('fr');
+  });
+
+  it('arrows move and Enter chooses, skipping the disabled option', async () => {
+    const { root, trigger } = mount();
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard('{End}{ArrowUp}{Enter}');
+    await waitOpen(trigger, false);
+    expect(root.value).toBe('fr');
+  });
+
+  it('Escape closes without choosing', async () => {
+    const { root, trigger } = mount();
+    await openWithKeyboard(trigger);
+    await userEvent.keyboard('{ArrowDown}{Escape}');
+    await waitOpen(trigger, false);
+    expect(root.value).toBe('');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('typing on the closed select chooses the option', async () => {
+    const { root, trigger } = mount();
+    trigger.focus();
+    await userEvent.keyboard('p');
+    await vi.waitFor(() => expect(root.value).toBe('pt'));
+    expect(isOpen(trigger)).toBe(false);
+  });
+
+  it('a multiple select toggles options and stays open', async () => {
+    const { root, trigger, option } = mount(true);
+    await userEvent.click(trigger);
+    await waitOpen(trigger, true);
+    await userEvent.click(option('de'));
+    await userEvent.click(option('pt'));
+    expect(root.values).toEqual(['de', 'pt']);
+    expect(isOpen(trigger)).toBe(true);
+  });
+
+  it('a press outside closes the list', async () => {
+    const { trigger } = mount();
+    await userEvent.click(trigger);
+    await waitOpen(trigger, true);
+    await userEvent.click(document.querySelector('button')!, { force: true });
+    await waitOpen(trigger, false);
+  });
+});

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // History/session restore hands a form-associated element back the string its `setFormValue`
 // stored: the configured value when checked, `null` when not.
 import './test-setup.js';

@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // `sb-date-picker` is form-associated. A named picker contributes its committed value to the form
 // (a single date as `name`, a range as `name-start` / `name-end`), never the text it rejected; it
 // restores its initial value on form reset and honours form-level disabling.
@@ -57,6 +56,8 @@ function mountDate(
   config: SingleDatePickerConfiguration | RangeDatePickerConfiguration
 ): DatePickerElement {
   const form = document.createElement('form');
+  // Enter commits call `requestSubmit()`, which a real engine answers by navigating the test frame.
+  form.addEventListener('submit', (event) => event.preventDefault());
   document.body.append(form);
   const el = document.createElement('sb-date-picker-form') as DatePickerElement;
   form.append(el);

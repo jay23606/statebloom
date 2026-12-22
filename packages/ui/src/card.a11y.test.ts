@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // a11y coverage for the generic Card primitive. A Card is a non-interactive surface container: the
 // a11y contract is that it stays out of the accessibility tree (no bogus role/tabindex that would
 // trap focus or announce a phantom widget) and simply renders its children.

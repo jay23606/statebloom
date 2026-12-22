@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 // An open DatePicker reuses its Intl formatters (cached per locale) instead of constructing dozens
 // of `Intl.DateTimeFormat`/`Intl.Locale` objects on every grid keystroke or month change.
 import './test-setup.js';

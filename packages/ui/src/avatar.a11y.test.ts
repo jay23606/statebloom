@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AvatarElement, type AvatarConfiguration } from './avatar.js';

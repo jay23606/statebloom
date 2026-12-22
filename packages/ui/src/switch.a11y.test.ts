@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom */
 import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SwitchElement, type SwitchConfiguration } from './switch.js';
