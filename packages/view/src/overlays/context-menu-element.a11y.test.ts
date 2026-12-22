@@ -467,3 +467,84 @@ describe('ContextMenuElement show() and close()', () => {
     expect(partial.querySelector('[data-state]')).toBeNull();
   });
 });
+
+// Submenus: the shared behavior is covered in `menu-element.a11y.test.ts`; this covers the
+// `data-context-menu-*` selector family and the ways a context menu opens and closes.
+describe('ContextMenuElement submenus', () => {
+  afterEach(() => document.documentElement.removeAttribute('dir'));
+
+  function mountTree() {
+    const el = document.createElement('sb-context-menu');
+    el.innerHTML = `<div data-context-menu-trigger>report.pdf</div>
+      <div data-context-menu-content>
+        <button data-context-menu-item>Open</button>
+        <div data-context-menu-item>Share
+          <div data-context-menu-content><button data-context-menu-item>Email</button></div>
+        </div>
+      </div>`;
+    document.body.append(el);
+    const [open, share, email] = [
+      ...el.querySelectorAll<HTMLElement>('[data-context-menu-item]'),
+    ] as [HTMLElement, HTMLElement, HTMLElement];
+    const submenu = share.querySelector<HTMLElement>('[data-context-menu-content]')!;
+    const trigger = el.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
+    return { el, email, open, share, submenu, trigger };
+  }
+
+  it('opens a submenu from the keyboard, steps out, and closes to the trigger', () => {
+    const { el, email, open, share, submenu, trigger } = mountTree();
+    el.show();
+    keydown(open, 'ArrowDown');
+    keydown(share, 'ArrowRight');
+    expect(document.activeElement).toBe(email);
+    expect(submenu.getAttribute('role')).toBe('menu');
+    expect(submenu.getAttribute('aria-label')).toBe('Share');
+    expect(share.getAttribute('aria-label')).toBe('Share');
+    keydown(email, 'ArrowLeft');
+    expect(document.activeElement).toBe(share);
+    expect(submenu.hidden).toBe(true);
+    keydown(share, 'Escape');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('show(point), close() and a right click start again with submenus closed', () => {
+    const { el, open, share, submenu, trigger } = mountTree();
+    el.show({ x: 20, y: 20 });
+    share.click();
+    expect(submenu.hidden).toBe(false);
+    el.show({ x: 60, y: 60 });
+    expect(submenu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+    share.click();
+    el.close();
+    expect(submenu.hidden).toBe(true);
+    expect(share.getAttribute('aria-expanded')).toBe('false');
+    trigger.dispatchEvent(contextMenuEvent(30, 30));
+    expect(submenu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('activating a submenu item runs it and closes every level', () => {
+    const { el, email, share, submenu, trigger } = mountTree();
+    let ran = 0;
+    email.addEventListener('click', () => (ran += 1));
+    el.show();
+    share.click();
+    email.click();
+    expect(ran).toBe(1);
+    expect(submenu.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('swaps the submenu arrows under rtl', () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    const { el, email, open, share } = mountTree();
+    el.show();
+    keydown(open, 'ArrowDown');
+    keydown(share, 'ArrowLeft');
+    expect(document.activeElement).toBe(email);
+    keydown(email, 'ArrowRight');
+    expect(document.activeElement).toBe(share);
+  });
+});

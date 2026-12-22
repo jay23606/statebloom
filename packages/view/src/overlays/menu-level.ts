@@ -77,7 +77,9 @@ export function menuItemLabel(item: HTMLElement): string {
       if (node.nodeType === Node.COMMENT_NODE) continue;
       if (
         node.nodeType === Node.ELEMENT_NODE &&
-        (node as Element).matches('[data-menu-content], [aria-hidden="true"]')
+        (node as Element).matches(
+          '[data-menu-content], [data-context-menu-content], [aria-hidden="true"]'
+        )
       ) {
         continue;
       }

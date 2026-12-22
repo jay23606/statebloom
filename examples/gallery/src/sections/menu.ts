@@ -16,7 +16,7 @@ export const section: GallerySection = {
   group: 'Overlays',
   module: '@statebloom/ui/menu',
   summary:
-    'Class strings for the headless sb-menu: a button that opens a list of actions, with groups, separators, disabled items and checkable items.',
+    'Class strings for the headless sb-menu: a button that opens a list of actions, with groups, separators, submenus, disabled items and checkable items.',
   keys: [
     {
       keys: 'Enter, Space or Arrow Down (on the button)',
@@ -40,8 +40,13 @@ export const section: GallerySection = {
       keys: 'Type',
       action: 'Move to the next item whose label starts with the letter; type it again to cycle.',
     },
-    { keys: 'Escape', action: 'Close the menu and return focus to the button.' },
-    { keys: 'Tab', action: 'Close the menu and move on from the button.' },
+    {
+      keys: 'Arrow Right, Enter or Space (on a submenu item)',
+      action: 'Open its submenu. The arrows are swapped in right-to-left.',
+    },
+    { keys: 'Arrow Left (in a submenu)', action: 'Close it and return to its item.' },
+    { keys: 'Escape', action: 'Close the submenu, or the menu and return focus to the button.' },
+    { keys: 'Tab', action: 'Close the menus and move on from the button.' },
   ],
   render: () => {
     defineMenu(); // registers <sb-menu>
@@ -80,8 +85,7 @@ export const section: GallerySection = {
         <span class="gallery-menu-check" aria-hidden="true"></span>${label}
       </button>`;
 
-    // <sb-menu> has one level: it supports groups, separators and disabled items, not submenus
-    // (the menubar section shows a submenu).
+    // An item that opens a submenu is a `<div>` holding its label and its popup.
     return html`<div class="gallery-stack">
       <h3 class="gallery-label">Dropdown with groups and a disabled item</h3>
       <div class="gallery-row">
@@ -97,7 +101,13 @@ export const section: GallerySection = {
             <div role="separator" class=${menuSeparatorClass()}></div>
             <div role="group" aria-labelledby="menu-group-share">
               <div id="menu-group-share" class=${menuLabelClass()}>Share</div>
-              ${item('Copy link')} ${item('Export as PDF')}
+              ${item('Copy link')}
+              <div data-menu-item class=${menuItemClass()}>
+                Export
+                <div data-menu-content class=${menuContentClass()}>
+                  ${item('PDF')} ${item('Plain text')}
+                </div>
+              </div>
             </div>
             <div role="separator" class=${menuSeparatorClass()}></div>
             <button type="button" data-menu-item aria-disabled="true" class=${menuItemClass()}>

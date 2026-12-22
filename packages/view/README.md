@@ -448,6 +448,25 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 
 <!-- /generated:view-element-hooks -->
 
+### Submenus
+
+`sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item whose
+direct child is a popup owns it. Use `data-context-menu-item` and `data-context-menu-content` in a
+context menu, and `data-menu-item` and `data-menu-content` in the other two. An owner is not a
+`<button>`, which cannot contain the popup.
+
+```html
+<div data-menu-item>
+  Share
+  <div data-menu-content><button type="button" data-menu-item>Email</button></div>
+</div>
+```
+
+ArrowRight, Enter, Space or a click open a submenu; ArrowLeft and Escape step out one level, Escape at
+the top closes and returns focus, and Tab closes every level. Under right-to-left the two arrows and
+the side the submenu opens on swap. Hovering moves the highlight and never opens a submenu. A
+disabled owner can be highlighted and never opens.
+
 ## Icons: directional entries under right-to-left
 
 `registerIcons` takes a host's catalog once at boot. Each value is a bare `svg` fragment or

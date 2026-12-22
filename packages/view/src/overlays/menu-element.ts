@@ -14,6 +14,9 @@
 //   - Menu: ArrowUp/Down (clamped), Home/End move the highlight; Enter/Space activate; Escape closes
 //     and restores focus to the trigger; Tab closes; a click outside closes.
 //   - Printable characters move to the next item whose label starts with them (type-ahead).
+//   - Submenus: an item whose direct child is a `[data-menu-content]` owns one (see the class
+//     comment). ArrowRight (ArrowLeft under rtl), Enter, Space or a click open it; the opposite arrow
+//     and Escape step out one level; Tab closes every level. Shared with `sb-menubar`: `menu-tree.ts`.
 //   - Activating an item runs its own click, then closes and restores focus to the trigger. An item
 //     marked `role="menuitemcheckbox"` or `role="menuitemradio"` keeps that role and keeps the menu
 //     open; the caller keeps its `aria-checked` current (see `menu-level.ts`).
@@ -49,6 +52,15 @@ import {
  *     <button data-menu-item aria-disabled="true">Archive (unavailable)</button>
  *   </div>
  * </sb-menu>
+ * ```
+ *
+ * An item whose direct child is a `[data-menu-content]` owns a submenu, to any depth. An owner is not
+ * a `<button>`, which cannot contain the popup:
+ *
+ * ```html
+ * <div data-menu-item>Share
+ *   <div data-menu-content><button data-menu-item>Email</button></div>
+ * </div>
  * ```
  */
 export class MenuElement extends HTMLElementBase {

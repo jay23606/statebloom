@@ -19,6 +19,15 @@
 // </sb-context-menu>
 // ```
 //
+// Submenus. An item whose direct child is a `[data-context-menu-content]` owns one, to any depth; an
+// owner is not a `<button>`. Keys, pointer and RTL are those of `sb-menubar` (`menu-tree.ts`).
+//
+// ```html
+// <div data-context-menu-item>Share
+//   <div data-context-menu-content><button data-context-menu-item>Email</button></div>
+// </div>
+// ```
+//
 // Pointer and touch access. The trigger is announced as a button, so a click on it opens the menu too
 // (a second click closes it). Touch has no right-click, and iOS Safari sends no `contextmenu` on a
 // long press, so a touch or pen contact held for `LONG_PRESS_MS` without moving more than
@@ -76,7 +85,8 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
 
 /**
  * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
- * packages/view/DESIGN.md; light-DOM contract example: the module header.
+ * packages/view/DESIGN.md; light-DOM contract example: the module header. An item whose direct child
+ * is a `[data-context-menu-content]` owns a submenu, to any depth, and is not a `<button>`.
  *
  * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
  * `[data-context-menu-trigger]`, never to whatever control called them.
