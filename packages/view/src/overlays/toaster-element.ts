@@ -124,13 +124,13 @@ const TYPE_CLASS: Record<ToastMessage['type'], string> = {
  *
  * At most one toast is rendered: `this.toasts[0]` is the visible one, everything behind it is
  * a FIFO queue waiting its turn, except that a persistent front, which never expires, lets the first
- * queued transient toast show alongside it (see `visibleToasts`). This cap bounds the stack's
- * occludable footprint to the single-toast case (`--toast-stack-footprint-height`, `index.css`); a
- * three-toast stack measures 230px against a 112px reserve, and no larger reserve fixes that without
- * pushing scroll targets off the viewport's bottom edge (`design_system_authoring.md` §5e). A toast's
- * timer/announcement starts only once it becomes visible (`activate`, via `syncVisible` from `add`,
- * `dismiss` and reconnect), never while merely queued, so a duration doesn't run out before a toast
- * is ever shown.
+ * queued transient toast show alongside it (see `visibleToasts`). This cap bounds how much of the
+ * page the stack covers. The package reserves no scroll padding for it: an application that does
+ * sizes the reserve for one toast (112px in the example in `design_system_authoring.md` §5e). A
+ * three-toast stack measures 230px, and no reserve that large fits without pushing scroll targets off
+ * the viewport's bottom edge. A toast's timer/announcement starts only once it becomes visible
+ * (`activate`, via `syncVisible` from `add`, `dismiss` and reconnect), never while merely queued, so
+ * a duration doesn't run out before a toast is ever shown.
  */
 export class ToasterElement extends HTMLElementBase {
   private toasts: ToastMessage[] = [];
