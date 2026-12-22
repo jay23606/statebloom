@@ -9,6 +9,12 @@
 //     <sb-toggle value="center">Center</sb-toggle>
 //     <sb-toggle value="right">Right</sb-toggle>
 //   </sb-toggle-group>
+//   <!-- grouped, multiple: a comma-separated value presses each listed toggle -->
+//   <sb-toggle-group type="multiple" value="bold,italic" @change=${onChange}>
+//     <sb-toggle value="bold">Bold</sb-toggle>
+//     <sb-toggle value="italic">Italic</sb-toggle>
+//     <sb-toggle value="underline">Underline</sb-toggle>
+//   </sb-toggle-group>
 //
 // Dual nature. A `sb-toggle` is a complete control on its own, so it is never inert when unparented
 // (unlike an orphan `sb-radio`). Its one-shot `ContextConsumer` over `TOGGLE_GROUP_CONTEXT` is
@@ -174,7 +180,10 @@ export class ToggleGroupElement extends CompoundHostElement {
   }
 
   /** Controlled pressed value for `type="single"` (empty string ⇒ nothing pressed). For `type="multiple"`
-   * use {@link values}. */
+   * use {@link values}. As the initial state, a `type="multiple"` group also reads a comma-separated
+   * `value` attribute: `<sb-toggle-group type="multiple" value="bold,italic">` presses `bold` and
+   * `italic`. Entries are trimmed and empty ones are dropped, so `" bold , ,italic"` presses the same
+   * two values. A `type="single"` group takes the whole attribute as one value. */
   public get value(): string {
     return this.#pressedSig.peek()[0] ?? '';
   }

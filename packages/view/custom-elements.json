@@ -1161,7 +1161,7 @@
               "type": {
                 "text": "string"
               },
-              "description": "Controlled pressed value for `type=\"single\"` (empty string ⇒ nothing pressed). For `type=\"multiple\"` use `values`."
+              "description": "Controlled pressed value for `type=\"single\"` (empty string ⇒ nothing pressed). For `type=\"multiple\"` use `values`. As the initial state, a `type=\"multiple\"` group also reads a comma-separated `value` attribute: `<sb-toggle-group type=\"multiple\" value=\"bold,italic\">` presses `bold` and `italic`. Entries are trimmed and empty ones are dropped, so `\" bold , ,italic\"` presses the same two values. A `type=\"single\"` group takes the whole attribute as one value."
             },
             {
               "kind": "field",
