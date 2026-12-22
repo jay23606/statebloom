@@ -245,8 +245,8 @@ The **generic-layer tone vocabulary is the industry norm** (north star §1): `ne
 - **`success`/`warning`** are bridged as-is.
 - **`info` and `neutral`** are first-class OKLCH families (`--info-*`/`--neutral-*`) in every theme; neither
   is an alias. Their values are on the docs site's Token swatches page.
-- **`attention` / `change`** are not tones of `@statebloom/ui`. A host app that wants theme-level,
-  non-verdict emphasis defines its own; they are not renames of `danger-*`/`warning-*`.
+- **`attention` / `change`** are not tones of `@statebloom/ui`. An application that wants
+  theme-level, non-verdict emphasis defines its own; they are not renames of `danger-*`/`warning-*`.
 
 <!-- site:omit -->
 
