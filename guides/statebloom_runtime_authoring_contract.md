@@ -150,8 +150,7 @@ wrapper would add a read/subscribe step nothing uses.
 
 Because the held timer is a real `setTimeout`, it survives past a component's teardown unless
 cancelled. A `mount*` controller using this must call the returned `cancel()` from its own
-`Dispose` (see `mountWorkspaceDashboard.ts`'s `debouncedSetSearch.cancel()` in its teardown
-callback), the same cancel-on-dispose discipline `createAbortHandle` applies to in-flight requests.
+`Dispose` (for example, a debounced search setter's `cancel()` in the teardown callback), the same cancel-on-dispose discipline `createAbortHandle` applies to in-flight requests.
 Without it, a stale timer can still fire `fn`, and with it a signal write, re-render or
 `navigator.navigate`, after the `mount*` graph and the DOM/navigator it closes over are gone.
 

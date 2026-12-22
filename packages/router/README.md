@@ -243,8 +243,7 @@ it has been matched against; build a new array to change routes.
 
 `RouterNavigator` is `navigate`/`go`/`subscribe`/`getLocation`/`createHref`/`dispose` only. There is no hook to
 veto a navigation (an "unsaved changes" guard), and the History navigator's `go()` cannot be cancelled:
-the URL has already changed when `popstate` fires. A host that needs a guard owns it above the router;
-the host app's is `unsavedWritesGuard.ts` in the web app.
+the URL has already changed when `popstate` fires. A host that needs a guard owns it above the router.
 
 ## Maturity
 

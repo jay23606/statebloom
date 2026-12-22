@@ -40,8 +40,7 @@ open-ended in two ways that get worse with every adoption that satisfies it:
 
 Pre-release is the cheap moment to fix the first of these. StateBloom has no published consumers — the
 OSS release follows the conformance work — so declaring a floor breaks nobody's
-expectations, and the recorded pre-release stance (`web_standards_conformance.md`, "Pre-release
-stance") already deletes mechanisms rather than deprecating them.
+expectations, and the pre-release stance already deletes mechanisms rather than deprecating them.
 
 **Note precisely what being pre-release does and does not buy.** It removes _our_ migration burden.
 It does not change _end users'_ browsers. So the `@supports` obligation is unaffected — a `newly`
@@ -117,8 +116,7 @@ every new claim — including when re-checking a feature this ADR has already cl
 The ledger is **`scripts/statebloom-guards/baseline-fallback-expiries.tsv`**, tab-separated, with its
 format and rules documented in a comment header in the file itself: a deferral paired with evidence
 and a date, so that a finding always has an action and an expiry forces the deferral to be revisited
-instead of forgotten. The host app's own `newly` fallbacks are recorded in its separate ledger,
-`scripts/baseline-fallback-expiries.tsv`, under the same rules.
+instead of forgotten.
 
 `node scripts/statebloom-guards/baseline-expiries.mjs` (`pnpm run check:baseline-expiries` in the
 StateBloom repository, where CI runs it) enforces it, offline and dependency-free:
@@ -139,7 +137,7 @@ An empty ledger is the goal state, not evidence the gate is unused.
 ### 6. `limited` is not adopted
 
 Baseline `limited` features are not used in shipping code under any fallback arrangement. They stay
-on the watch-list in `web_standards_conformance.md`, each with an explicit re-check trigger.
+on a watch-list, each with an explicit re-check trigger.
 
 ## The worked example — `:state()`
 
@@ -191,15 +189,14 @@ rather than an unclassified vibe.
   row at all.
 - **`contrast-color()` — deferred.** Same arithmetic, expiring **2028-10-10**. It has an additional
   reason independent of Baseline: StateBloom's contrast guarantee is already _proved_, not assumed —
-  the generated tonal ramp (ADR-0009) plus `scripts/check-contrast-guarantees.ts`, gated in
-  `check-fast`, verify every token pair statically. `contrast-color()` would move a decision the
+  the per-theme contrast tables that `scripts/gen-ui-tokens.mjs` computes from the tokens, kept
+  current by `pnpm check:generated`, verify every token pair statically. `contrast-color()` would move a decision the
   gate can currently check at build time into the browser at paint time, where the gate cannot see
   it. So the ledger cost buys a _weaker_ verification story. **Re-evaluate on 2028-10-10**, and even
   then only alongside the question of what proves contrast if the computation moves into CSS.
 
 Neither is re-litigated here from scratch — the watch-list evidence stands. Both have a recorded verdict and a dated re-evaluation trigger, rather than sitting
-unclassified. The corresponding rows in `web_standards_conformance.md`'s "Revisit triggers" section
-remain the durable audit record; this ADR is the authority for the _rule_ they are measured against.
+unclassified. This ADR is the authority for the _rule_ they are measured against.
 
 ## Consequences
 

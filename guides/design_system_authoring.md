@@ -1,7 +1,7 @@
 # Design System: Authoring Experience (North Star)
 
-> **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md),
-> `reactive_controller_authoring_poc.md`, and the `data-*` state contract
+> **Builds on:** [ADR-0006](../adrs/0006-reactive-controller-protocol-scoped-registry.md) and the
+> `data-*` state contract
 > ([ADR-0008](../adrs/0008-headless-state-exposure-styling-contract.md))
 
 This document is the **authoring guide** for the design system: the one target that tokens, primitives,
@@ -49,14 +49,14 @@ coupling boundary, applied to visuals):
 - **Generic layer (StateBloom-bound).** The primitives, their call-form, their state contract, and their
   **semantic vocabulary** must be _market-normal_; an external consumer adopting the headless runtime should
   find exactly the conventions they already know from Radix / shadcn / Ark. This layer carries **industry-norm
-  tones** (`success` / `warning` / `destructive` / `info` / `neutral`) and carries none of the host app's philosophy.
-- **The host app styled layer (policy on top).** The host app's `ui_system.md` philosophy (_signals over verdicts_;
-  color as attention over judgment) is a **usage policy and a theme**, layered onto the generic primitives. It
-  is **not** a renamed API and it does **not** live in the reusable core.
+  tones** (`success` / `warning` / `destructive` / `info` / `neutral`) and carries no application's philosophy.
+- **The application's styled layer (policy on top).** An application's own design philosophy (for example
+  _signals over verdicts_, where color draws attention without judging) is a **usage policy and a theme**, layered onto
+  the generic primitives. It is **not** a renamed API and it does **not** live in the reusable core.
 
-Concretely: the primitive _offers_ `tone: 'destructive'`; the host app's product UI simply _chooses not to_ paint
-status signals with verdict tones, preferring `neutral` plus its own app-level `attention`/`change` accents (see
-§6). Bake the host app's ethics into StateBloom and every consumer inherits an opinion they didn't ask for.
+Concretely: the primitive _offers_ `tone: 'destructive'`; an application's product UI can _choose not to_ paint
+status signals with verdict tones, preferring `neutral` plus its own `attention`/`change` accents (see §6).
+Bake one application's ethics into StateBloom and every consumer inherits an opinion they didn't ask for.
 
 ---
 
@@ -109,8 +109,9 @@ the generic layer is portable and the styled layer is overridable without specif
 2. **OKLCH color tokens.** Tokens are authored in OKLCH (Tailwind v4's default color space) for perceptual
    uniformity and clean dark-mode / theme derivation.
 3. **Explicit cascade layers.** One ordered `@layer` declaration governs precedence so consumer overrides always
-   win without `!important`. The host app declares `@layer tokens, base, primitives, app, overrides;` in its
-   own `index.css`; `@statebloom/ui` does not ship that list. What it ships is the no-build island
+   win without `!important`. An application can declare its own list, such as
+   `@layer tokens, base, primitives, app, overrides;`, in its stylesheet; `@statebloom/ui` does not ship
+   one. What it ships is the no-build island
    stylesheet's `@layer theme, statebloom.base, statebloom.components;`, with every utility in
    `statebloom.components`, so an adopter's unlayered CSS beats it in any load order. An adopter running
    their own Tailwind build gets Tailwind's `theme, base, components, utilities` and no StateBloom layer.
@@ -288,8 +289,7 @@ follows the list: after Remove, focus moves to the Remove button of the row that
 row's place (the previous row's when the last row went, Add when none is left); after Add it moves
 to the first control of the new last row, provided `onAdd` appended one.
 
-Both primitives are exported from the `@statebloom/view/forms` barrel and demoed together in the gallery
-(`data-gallery-section="form-ergonomics"`, `gallery/main.ts`'s `mountFormErgonomics()`).
+Both primitives are exported from the `@statebloom/view/forms` barrel.
 
 ### Input hint & browser-assistance metadata
 
@@ -463,10 +463,10 @@ anchoring: `flip` (move to the opposite side on viewport overflow), `shift` (sli
 to stay visible), and `autoUpdate` (reposition on scroll/resize).
 
 The shipped primitives (all headless-first, styled by the consumer off the §4 `data-*` seams). The
-Tag column is each primitive's StateBloom **default** (`*_DEFAULT_TAG`, ADR-0006 §2). The host app's own app
+Tag column is each primitive's StateBloom **default** (`*_DEFAULT_TAG`, ADR-0006 §2). An application
 registers each under that same `sb-*` tag (ADR-0012: `sb-*` for library elements, `app-*` only for
-the host app's own), e.g. `defineTooltip('sb-tooltip')` in `registerTooltip.ts`; the public component
-gallery presents the same defaults:
+the application's own), e.g. `defineTooltip('sb-tooltip')`; the public component gallery presents the
+same defaults:
 
 | Primitive | Tag           | Pattern (WAI-ARIA APG)        | State seams                                                 |
 | --------- | ------------- | ----------------------------- | ----------------------------------------------------------- |
@@ -506,12 +506,11 @@ engine (WAAPI directly, a different library) inside that one file and no consume
 
 `AnimationController` is a `ReactiveController` (ADR-0006): attach it to a host and `hostDisconnected`
 cancels every in-flight animation and removes every gesture binding automatically; or use it
-standalone (`host: null`) and drive `stop()` yourself. Its companion, `AnimatePresenceController`
-(`animate-presence-controller.ts`), is the **`AnimatePresence`-equivalent**: `exit(el)` plays an exit
-animation and removes the element from the DOM **only after** that animation completes (the ordering
-Framer's `<AnimatePresence>` gives you), and `enter(el)` animates a freshly-mounted node in. It owns no
-Motion One import of its own; it delegates to `AnimationController`, so the single-import-site
-invariant holds and it inherits the reduced-motion behavior below for free.
+standalone (`host: null`) and drive `stop()` yourself. The **`AnimatePresence`-equivalent** is built on
+it rather than beside it: play the exit animation through the controller and remove the element from
+the DOM **only after** its `finished` promise resolves (the ordering Framer's `<AnimatePresence>` gives
+you). Because the exit goes through `AnimationController`, the single-import-site invariant holds and
+the exit inherits the reduced-motion behavior below for free.
 
 **Reduced motion** is honored once, at the engine seam: every animation funnels
 through one guard that short-circuits to an already-resolved "finished" handle when the OS-level
@@ -703,9 +702,9 @@ claimed name cannot be tree-shaken away. Which prefix it hardcodes is irrelevant
 is the coupling.
 
 The app-side binding for each primitive lives in exactly one place, and that module is the app's
-single import point for it, so a bare `import '../ui/tabs'` registers the element:
-a `ui/<name>.ts` module in the host app for the `@statebloom/ui` primitives, and
-a `register<Name>.ts` module for the `@statebloom/view` overlays.
+single import point for it, so a bare `import '../ui/tabs'` registers the element: for example, a
+`ui/<name>.ts` module for each `@statebloom/ui` primitive and a `register<Name>.ts` module for each
+`@statebloom/view` overlay.
 Note the consequence for the tag-map: because the app owns the tag choice, a `@customElement <tag>`
 annotation for `lit-analyzer` belongs on an app-side interface in that shim, never on the
 deliberately tag-agnostic element class in the package.
@@ -751,8 +750,9 @@ its own call site; it is not a default.
 **WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum), Level AA**: "When a user interface component
 receives keyboard focus, the component is not entirely hidden due to author-created content." The
 Understanding document names sticky headers/footers and toast notifications as the canonical
-failure shapes; StateBloom has both: the toast stack (`packages/view/src/overlays/toaster-
-element.ts`) and an application's mobile app-shell header (`sticky top-0 z-sticky … md:hidden`). The Minimum level only requires that a focused control not be
+failure shapes; an application built on StateBloom typically has both: the toast stack
+(`packages/view/src/overlays/toaster-element.ts`) and a mobile app-shell header
+(`sticky top-0 z-sticky … md:hidden`). The Minimum level only requires that a focused control not be
 **entirely** hidden: partial overlap is conforming.
 
 Both occluders are compensated the same way: `scroll-padding-top` on the document scroller, so a
@@ -764,15 +764,15 @@ transient, so its reserve exists only while a toast is mounted.
 **Sticky chrome: one token drives both sides, so they cannot drift apart.** A `position: sticky`
 element (like the mobile header) stays within normal document flow; a control brought into view by
 `Tab` or `scrollIntoView()` can land flush with the top of the viewport and end up tucked underneath
-it. The fix is `scroll-padding-top` on the document's scroll container (there is no dedicated
-`overflow-y` wrapper in the shell, so the scroller is the root `<html>` element), sized to the sticky
+it. The fix is `scroll-padding-top` on the document's scroll container (in a shell with no dedicated
+`overflow-y` wrapper, the scroller is the root `<html>` element), sized to the sticky
 header's height and scoped to the same breakpoint the header itself uses:
 
 ```css
-/* index.css, @theme :root */
+/* the application's stylesheet, @theme :root */
 --app-shell-mobile-header-height: 3.5rem;
 
-/* index.css, @layer base */
+/* the application's stylesheet, @layer base */
 @media (max-width: 767px) {
   :root {
     scroll-padding-top: var(--app-shell-mobile-header-height);
@@ -812,7 +812,7 @@ mechanism keeps this true as primitives are added.
 be copied as an unconditional `scroll-padding-top` sized to the toast. The header is always there below
 `md`, so reserving its height costs nothing that is not already spent; the toast exists for the few
 seconds a notice is up, while its **container** is mounted globally and renders unconditionally
-(`mountToaster.ts` appends `<sb-toaster>` to `<body>` once at boot, only the bubbles inside it are
+(an application appends `<sb-toaster>` to `<body>` once at boot; only the bubbles inside it are
 conditional). A permanent reserve would trade a transient hazard for a permanent 112px dead band at
 the top of every scroll-into-view, on every view, paid on every keyboard user's Tab-into-view.
 
@@ -820,10 +820,10 @@ the top of every scroll-into-view, on every view, paid on every keyboard user's 
 2023-12-19):
 
 ```css
-/* index.css, @layer base :root */
+/* the application's stylesheet, @layer base :root */
 --toast-stack-footprint-height: 7rem; /* 112px */
 
-/* index.css, @layer base */
+/* the application's stylesheet, @layer base */
 :root:has([role='region'] > [data-toast-type]) {
   scroll-padding-top: max(
     var(--app-shell-mobile-header-height),
@@ -877,7 +877,8 @@ footprint by construction rather than by a larger guessed number. No browser che
 repository fires toasts repeatedly and measures the rendered stack; `pnpm check:gallery` opens each
 gallery toast once, scans it with axe and measures its targets.
 
-**What is tested, and the vacuity trap.** Three tests apply; the third closes a real hole:
+**What to test, and the vacuity trap.** An application that adopts this rule needs three tests; the
+third closes a real hole:
 
 1. the two occlusion sweeps prove the **outcome**; no `FOCUS_TARGETS` entry is entirely covered,
    with the small controls above enrolled;
@@ -895,10 +896,10 @@ gallery toast once, scans it with axe and measures its targets.
 
 **Scope: this rule lives in the app's stylesheet and never in `@statebloom/view` beside the toaster**, even
 though the toaster is what occludes. `scroll-padding-top` targets `:root`, and which element is the
-scroll container is the embedding app's layout decision (here there is no `overflow-y` wrapper, so the
-scroller is `<html>`). A library reaching out to set scroll padding on its consumer's root element would
-be overreach. **A StateBloom consumer adopting `ToasterElement` therefore needs its own equivalent of this
-rule**: the primitive does not carry the fix with it.
+scroll container is the embedding app's layout decision. A library reaching out to set scroll
+padding on its consumer's root element would be overreach. **A StateBloom consumer adopting
+`ToasterElement` therefore needs its own equivalent of this rule**: the primitive does not carry the
+fix with it.
 
 **Detecting occlusion with `elementFromPoint`.** Two rectangles overlapping on
 paper (a rect-intersection test) prove nothing about what is actually painted on top: z-order, clipping, and paint order all
@@ -920,125 +921,14 @@ governs whether _it_ is hit-testable, and a descendant can re-declare `auto` to 
 transparent gap between bubbles resolves to whatever is visible there. This is what makes
 `elementFromPoint` measure what SC 2.4.11 actually means: the component is visually hidden.
 
-**Bottom edge: two page-global surfaces, no permanent reserve.** Everything above concerns the TOP
-edge (a sticky header, a top-anchored toast stack). The host app also has two page-global surfaces anchored
-to the BOTTOM edge: the sync-status indicator (`mountSyncStatus.ts`) and the bulk-action toolbar
-(`BulkActionToolbarElement.ts`). Positioned independently, they overlap (at 800×600, by about
-109×30px).
-
-The header/toast mechanism above does not transfer unmodified, for one structural reason: the
-header is genuinely IN normal document flow (`position: sticky`), so reserving its height is never
-extra cost: the space is already spent. Both bottom surfaces are `position: fixed`, entirely
-OUT of flow, at every viewport width (no `md:hidden`-equivalent scoping the way the header has).
-A reserve for any of them is never "already spent," which means the toast's rejected-alternative
-reasoning (a permanent reserve trades a transient hazard for a permanent dead band on every
-scroll, forever) applies to **both** surfaces here, not just the transient one. So `index.css`'s
-bottom-edge rules carry **no permanent/unconditional term at all**: every contribution to
-`scroll-padding-bottom` is `:has()`-gated on the contributing surface's own structural presence,
-even the sync-status indicator. It stays mounted as a visually hidden live region while the
-connection is healthy, and carries `data-bottom-surface` only while its card is painted: the
-connection is not healthy, changes are waiting, or a recovery is being confirmed.
-
-Coordination has two parts, both following the toast's token-plus-gated-`:has()`-rule shape, extended
-from one dimension (a scroll-padding reserve) to two (the reserve, and the surfaces' own `bottom`
-positions, since (unlike the header/toast pair, which never occupy the same physical space) these
-two do):
-
-- **Positioning.** A strict bottom-to-top stack; sync status (right-anchored, `bottom: 1rem`) →
-  bulk-action toolbar (centered). The toolbar's `bottom` offset is a CSS custom property
-  (`--bulk-toolbar-bottom-offset`): it equals `--sync-status-bottom-offset` while no sync-status
-  card is painted, and adds the card's footprint under
-  `:root:has([data-bottom-surface='sync-status'])`, rather than two independently guessed literals.
-  This keeps the two surfaces' vertical bands from ever intersecting regardless of horizontal
-  width, which matters because the bulk-action toolbar's rendered width is not stable; a stack that
-  depended on one specific width would break when it changes.
-- **The reserve.** `scroll-padding-bottom`, gated the same way `scroll-padding-top` is for the
-  toast: `:root:has([data-bottom-surface='sync-status'])` and
-  `:root:has([data-bottom-surface='bulk-toolbar'])` each set it to that surface's derived offset
-  plus its own measured footprint height. `data-bottom-surface` is a structural (non-testid)
-  attribute each mount site sets on its own root element; the same reasoning `data-toast-type`
-  documents above: a test affordance is not a production layout hook.
-
-`mountSyncStatus.ts` sets an explicit z-index (`z-sticky`); with `auto` it would lose stacking-order
-ties rather than merely ranking below the toolbar. Both use the existing z-index tier semantics
-(`--z-index-*`) rather than a new category: `z-sticky` for the sync indicator (persistent, always-mounted
-chrome; the same tier the mobile header occupies, extended here to a `position: fixed` element playing
-the same "standing chrome" role) and `z-overlay` for the toolbar (a "floating toolbar" per that tier's
-own definition).
-This is a documented fallback: because positioning already keeps the
-two from occupying the same band, z-index only matters if a reserve is ever exceeded, and the
-ordering (`sticky` < `overlay`) matches which surface most needs to stay operable if that ever
-happens.
-
-These surfaces belong to the host app, and this repository has no rendered check of them: the
-layout harness that measured their non-overlap, hit-testing and 320px containment is not part of it.
-
-**Top edge, a third occluder.** The workspace-access notice (`mountWorkspaceAccessNotice.ts`) is a
-third occupant of the top edge. Uncoordinated, it paints directly over the sticky mobile header at
-320px (about 98px of notice content against a 61px header) and can occupy the same band as the toast
-stack.
-
-The notice does not fit cleanly into either existing category, which is why it needs two different
-treatments rather than one:
-
-- **Notice vs header: both full-width, in the SAME band.** The header is genuinely absent above
-  `md` (`md:hidden`) and always present below it, so, like the header's own `scroll-padding-top`
-  term above, the notice's `top` offset is scoped to that SAME `max-width: 767px` boundary
-  unconditionally (no `:has()` gate): `mountWorkspaceAccessNotice.ts`'s host uses
-  `top-[var(--workspace-access-notice-top-offset)]`, and that token is `0px` by default,
-  `var(--app-shell-mobile-header-height)` under the media query. This is a pure CSS positioning fix
-  with no reserve: the notice moves, rather than the header reserving space for it, since (unlike a
-  transient scroll-into-view hazard) the notice's own presence is exactly the condition a sighted
-  user is already looking at.
-- **Notice vs toast: full-width-but-centered vs the toast's narrower, right-anchored `max-w-sm`
-  lane** (see `toaster-element.ts`'s comment on why exactly one inline inset is set). Rather
-  than reason about whether the two horizontally intersect at every possible notice content width,
-  the toast stack is pushed BELOW the notice's own reach whenever the notice is genuinely showing:
-  the same avoid-the-band-entirely approach the bottom-edge chain above uses. A derived
-  `--toast-stack-top-offset` custom property (default `1rem`, matching the toast's `top-4`) is
-  bumped, via a `:has([data-top-surface='workspace-access-notice'])` rule, to sit below the notice's
-  own offset-plus-footprint. Because `toaster-element.ts` is StateBloom-frozen public surface
-  (ADR-0012 §2) and cannot take a `top-[var(...)]` arbitrary value the way the notice's own host
-  could, applying that variable requires an UNLAYERED rule (`sb-toaster > [role='region'] { top:
-  var(--toast-stack-top-offset, 1rem); }`); the same unlayered-beats-layered technique the
-  alias-layer comment in `index.css` documents elsewhere in the file: any rule inside this app's own
-  `@layer base`/`app` loses to a Tailwind utility class (`top-4`, generated into Tailwind's own
-  `utilities` layer) regardless of selector specificity, so overriding one on a foreign, uneditable
-  element requires stepping outside the layer system entirely. `sb-toaster >` is the prefix; the bare
-  `[role='region']` the existing toast `scroll-padding-top` rule uses would be wrong here, because that attribute alone
-  also matches an accordion panel (`packages/view/src/accordion.ts`): `ToasterElement` renders
-  into itself (a plain `HTMLElement` with no shadow root), so its light-DOM child is reachable and
-  precisely scopable this way.
-
-Making the two rectangles never intersect also makes their relative order independent of DOM source
-order at an equal z-index, by construction: the notice and the toast both render at the same
-`z-toast` tier by design, but two disjoint rectangles leave nothing for paint order to decide
-between.
-
-**The reserve.** `scroll-padding-top` gets a `--workspace-access-notice-footprint-height` token
-(8rem; the real `i18n/en/ui.json` copy wraps to 106px at 320px, and the headroom covers the
-`es` locale's longer translation wrapping one line further) on the same `:has()`-gated
-pattern the toast rule uses, in two parts, because the notice can be showing with no toast present
-(and the reverse) and neither combination implies the other:
-
-- The toast-gated rule (`:root:has([role='region'] > [data-toast-type])`) covers both: its `max()` term
-  for the toast is `--toast-stack-footprint-height` plus the toast's possibly elevated
-  `--toast-stack-top-offset` minus its 1rem default; the toast's actual current reach rather than its
-  default-position reach. With no notice showing, this equals the plain 112px footprint.
-- A second rule, `:root:has([data-top-surface='workspace-access-notice'])`, covers the notice-alone
-  case. When both surfaces are present, the two rules do not tie: the toast rule's selector carries
-  higher specificity (two attribute selectors inside its `:has()` vs. this rule's one), so it always
-  wins when both match; the semantically correct outcome, since its offset chain already
-  transitively incorporates the notice's own reach.
-
-`data-top-surface='workspace-access-notice'` is the structural (non-testid) hook, set by
-`mountWorkspaceAccessNotice.ts` from the ACTUAL rendered result (`host.childElementCount > 0` after
-`render()`), the same reasoning `data-bottom-surface` documents above for the bottom-edge
-surfaces, with no re-derivation of `workspaceUnavailableNotice.ts`'s own `unavailable` branching, so
-the two cannot drift apart.
-
-The notice and header belong to the host app, and this repository has no rendered check of the top
-edge either.
+**Other page-global surfaces.** An application may add more chrome on either edge, such as a
+sync-status indicator or a toolbar anchored to the bottom, or a notice band at the top. The same
+pattern covers each one. Give each surface a token for its offset and one for its footprint, derive
+any surface's offset from the surfaces it stacks above, so two never occupy the same band, and gate
+every `scroll-padding-*` contribution with `:has()` on a structural attribute that the surface sets on
+its own root only while it is painted. A surface that is `position: fixed` is out of flow, so it gets
+no permanent reserve. This repository has no rendered check of such surfaces; they belong to the
+application.
 
 ---
 
@@ -1047,10 +937,9 @@ edge either.
 The modal overlay (`packages/view/src/overlays/overlay-element.ts`, `<sb-overlay>` /
 `sb-overlay`) caps the `<dialog>`'s own height and moves scrolling into a dedicated internal
 region, rather than letting the dialog grow past the viewport or scrolling the whole surface
-(header included) as one block. The full rationale lives in the module's own header comment (there
-is no generated reference for `packages/view` (`scripts/gen-component-reference.mjs` only reads
-`packages/ui/src`) so that header comment is this primitive's reference); this section is the
-pointer other §5\* entries already establish for finding it.
+(header included) as one block. The full rationale lives in the module's own header comment, beside
+its entry in the docs site's API reference; this section is the pointer other §5\* entries already
+establish for finding it.
 
 **Height containment is unconditional and viewport-shape-agnostic.** The constraint is HEIGHT, so the
 cap must not be keyed off a width breakpoint such as Tailwind's `sm` (a viewport that is short but
@@ -1086,13 +975,12 @@ UA's own `dialog`/`dialog[open]` pair governs.
 ## 5g. Skip-to-content: bypass blocks (WCAG 2.2 SC 2.4.1)
 
 `packages/view/src/skip-link.ts`'s `skipLink(options): HTMLAnchorElement` is the Bypass Blocks
-primitive. There is no generated reference for `packages/view` (see §5f above; the same
-`scripts/gen-component-reference.mjs` gap applies here), so that module's own header comment is this
-primitive's reference; this section is the pointer.
+primitive. The module's own header comment holds the rationale, beside its entry in the docs site's
+API reference; this section is the pointer.
 
 **Why a skip link even though the app has landmarks.** WCAG 2.2 SC 2.4.1 lists ARIA landmarks as a
-_sufficient_ technique on their own, and the host app's app shell renders `<main id="main-content">`
-(`mountAppShell.ts`), so a screen-reader user can jump straight to it via landmark navigation.
+_sufficient_ technique on their own, and an app shell that renders `<main id="main-content">` lets a
+screen-reader user jump straight to it via landmark navigation.
 What landmarks do **not** help is a **sighted keyboard user**: they have no landmark-navigation UI
 and would otherwise Tab through the entire sidebar/nav chrome on every page before reaching content.
 A visible-on-focus "Skip to content" link is the near-universal bypass mechanism for exactly that
@@ -1101,8 +989,8 @@ population.
 **Shape: a raw-DOM factory.** Every other stateless StateBloom
 primitive in `packages/ui` (`button`, `card`, …) is a template function because its consumers
 render lit-html trees. `skipLink()` instead returns a plain `HTMLAnchorElement`; matching
-`announcer.ts`'s shape, because its primary consumer, `mountAppShell.ts`, is
-hand-built raw DOM with no lit-html `render()` pass anywhere in the module. A bare element composes
+`announcer.ts`'s shape, because its typical consumer, an app shell, is often hand-built raw DOM with
+no lit-html `render()` pass. A bare element composes
 into either world; a `TemplateResult` would force every raw-DOM consumer to stand up a `render()`
 call just to get one node.
 
@@ -1122,13 +1010,12 @@ strip-on-blur approach `@statebloom/router`'s `createRouteTransition` uses for i
 focus target (`transition.ts`'s `focusTransiently`). That helper's transience protects an arbitrary
 per-route heading that does not always need to be focusable; a landmark that is this primitive's
 permanent target has no such "only sometimes" case, so a plain, permanent attribute is the simpler,
-more honest choice. `mountAppShell.ts` sets it directly on `mainEl` at construction; `gallery.html`'s
-own representative instance mirrors the same pairing on `#gallery-main-content`.
+more honest choice: set it on the landmark element when the shell builds it.
 
 **Placement is the host's job.** `skipLink()` builds the link and its
 activation behavior only; the caller is responsible for inserting the returned node as the first
-tabbable element in the document: `mountAppShell.ts` appends it as the literal first child of the
-shell wrapper, before the sidebar, before the mobile header, before anything else the module builds.
+tabbable element in the document: append it as the literal first child of the shell wrapper, before
+the sidebar, before the mobile header, before anything else the shell builds.
 
 **No conflict with the router's route-change focus target.** Activating the link only ever changes
 `location.hash` via a synchronous `Element.focus()` call: it never calls
@@ -1136,9 +1023,8 @@ shell wrapper, before the sidebar, before the mobile header, before anything els
 `hashchange`, so the app's router loop never re-evaluates from this click; and even a navigator
 that did treat a fragment change as an emitted location would still hit
 `createRouteTransition.apply()`'s dedupe (pathname only by default: a hash-only change is
-`skipped: 'hash-only'` and never moves focus). The host app's
-`skipToContent.test.ts` is the end-to-end proof against the real
-`createAppRouter` + `createRouteTransition` composition.
+`skipped: 'hash-only'` and never moves focus). An application proves this end to end with a test
+against its own router + `createRouteTransition` composition.
 
 ---
 
@@ -1250,7 +1136,7 @@ already discouraged by WCAG. Do not reach for it to buy a marker.
 
 **The virtualized grid is the one case where the marker goes on a CONTAINER, and is derived rather
 than authored.** A `[data-vlist]` grid clips for a structural reason no CSS change can remove:
-`index.css` gives its cells `overflow: hidden` over content-independent `--vlist-cols` tracks, and
+the grid's stylesheet gives its cells `overflow: hidden` over content-independent `--vlist-cols` tracks, and
 column alignment requires both, each row is its own grid, so only a content-independent track aligns
 columns across rows, and only `overflow: hidden` keeps a row inside the fixed `rowHeight` box the
 `translateY` positioning assumes. Under the 1.4.12 overrides that clips **horizontally** (wider glyph
@@ -1284,8 +1170,7 @@ Options that do not work, and why. Under the four canonical overrides, a status 
   reveal mechanism at all.
 
 `--vlist-cols`, `grid-template-columns` and the cells' `overflow: hidden` are therefore load-bearing
-for column alignment and stay exactly as they are. This is recorded here rather than beside the
-CSS, in the host app's `index.css`.
+for column alignment and stay exactly as they are.
 
 **Enforcement in this repository is partial.** `pnpm check:gallery`'s text-spacing pass compares each
 gallery text run with and without the SC 1.4.12 overrides, so a clamp that was already in place
@@ -1358,12 +1243,8 @@ packages/ui/DESIGN.md, "errorState.ts", for the full walkthrough. This is also w
 constant across the `pending` transition rather than switching to "Retrying…" text: a genuine text
 change inside `role="alert"` **is** relevant by default and would re-speak the whole region.
 
-**Gallery**: `gallery.html`'s `error-state-recovery` section (`gallery/main.ts`'s
-`mountErrorStateRecovery()`) demonstrates a live retry cycle (pending → resolved, with a visible
-attempt counter), a secondary-only "alternative navigation" instance, and a long localized message
-with both actions; deliberately a SEPARATE, non-screenshotted gallery entry from `error-state` above
-(see that function's own header comment for why: `error-state` sits in the 5-theme screenshot matrix
-and in two `[role="alert"]`-count assertions that a new action button would otherwise move/break).
+**Gallery**: `examples/gallery/src/sections/error-state.ts` renders the error state for
+`pnpm check:gallery`.
 
 ---
 
@@ -1426,9 +1307,8 @@ mature design-system convention generally; treated as **S2** for a published lib
    pseudo-class, against `rtl:`'s zero-specificity `:where()`), so a pairing such as
    `-translate-x-1/2 [&:dir(rtl)]:translate-x-1/2` does not depend on stylesheet order. The one
    thing `:dir()` does not see is a direction set only through the CSS `direction` property; `dir` is
-   how a consumer sets direction under this posture. A class-string check
-   (code_quality.md) fails on any
-   `rtl:`/`ltr:` variant in a class string in `packages/*/src` or the host app's source.
+   how a consumer sets direction under this posture, so `rtl:`/`ltr:` variants do not belong in a
+   class string in `packages/*/src`.
 
 ### Per-component audit of direction-sensitive keyboard handling
 
@@ -1469,9 +1349,9 @@ direction. Every direction-sensitive component in both packages is inverted and 
 `{ fragment, directional: true }` for a glyph that points along the inline axis. `icon()` renders such an
 entry with a `data-icon-directional` attribute on the root `<svg>` (a styling hook a consumer may also
 target) and wraps the fragment in a `<g>` that mirrors horizontally about the viewBox centre wherever
-the `<g>` matches `:dir(rtl)`. Nothing at the call site changes. The host app marks `ArrowLeft`, `ArrowRight`
-and `ChevronRight` (`ui/icon.ts`); `ChevronDown` and `ArrowUpCircle` run along the block axis and are
-not marked (rule 4).
+the `<g>` matches `:dir(rtl)`. Nothing at the call site changes. An application's registry marks glyphs
+such as `ArrowLeft`, `ArrowRight` and `ChevronRight`; `ChevronDown` and `ArrowUpCircle` run along the
+block axis and are not marked (rule 4).
 
 **Why CSS, and not paired glyphs.** An entry naming its RTL counterpart needs the direction at render
 time, and `icon()` is a template function that never sees an element, so it cannot follow rule 5. Every
@@ -1833,43 +1713,42 @@ instead: their `open:flex` (§5f) is a `:is([open], …)` selector with higher s
 `.print\:hidden`, which would lose. No check in this repository renders the gallery under print
 emulation; the classes are pinned by unit tests only.
 
-**Exception: the task detail panel prints, once, in flow.** `TaskDetailPanelElement`'s hand-rolled
-`<dialog data-testid="task.detail">` contains the task record itself: the product's records are
-evidence for auditors, and a user printing with a task open wants that task. So it is not hidden. Under
-print its `<dialog>` class drops the viewport height, the `max-h` cap, the scroll clipping, the width cap, the
+**An application's exception: a record dialog that prints, once, in flow.** An application may have a
+hand-rolled `<dialog>` that holds a record the user would want on paper while it is open. Such a
+dialog is not hidden. Under print its `<dialog>` class drops the viewport height, the `max-h` cap, the scroll clipping, the width cap, the
 border and padding and the backdrop (`print:h-auto print:max-h-none print:overflow-visible print:w-full
 print:max-w-none print:border-0 print:p-0 print:backdrop:bg-transparent`), and is placed at the top of the page
 (`print:absolute print:inset-x-0 print:top-0 print:m-0`; a top-layer box computes `static` to `absolute`, so
-this is as close to in-flow as a modal gets). The app shell carries
-`print:[body:has(task-detail-panel_dialog[open])_&]:hidden`, so the page behind is not printed while the panel
-is open. The panel is mounted on `<body>`, a sibling of the shell, so nothing prints twice. Library overlays
-above stay hidden; this exception is app-level and adds no StateBloom surface (ADR-0012). Screen behaviour is
-untouched (print: variants only). The panel belongs to the host app; this repository has no test of
-it.
+this is as close to in-flow as a modal gets). The app shell carries a
+`print:[body:has(<the-dialog's-selector>[open])_&]:hidden` variant, so the page behind is not printed
+while the dialog is open. Mount the dialog on `<body>`, a sibling of the shell, so nothing prints twice.
+Library overlays above stay hidden; this exception is app-level and adds no StateBloom surface
+(ADR-0012). Screen behaviour is untouched (print: variants only). This repository has no such dialog
+and no test of the pattern.
 
 ---
 
-## 6. Language & tone: the host app policy layer
+## 6. Language & tone: the application policy layer
 
 The generic primitives ship the **full industry tone set** (`neutral`/`info`/`success`/`warning`/`destructive`).
-The host app's `ui_system.md` philosophy is then applied **as a usage policy over that set**, in the host app's layer
-only:
+An application's own tone philosophy is applied **as a usage policy over that set**, in the application's
+layer only. For example, an application that treats color as attention rather than judgment:
 
-- **The host app's product UI prefers `neutral` for status signals** and uses its app-level `attention`/`change`
-  accents (theme additions outside the generic-core tone set) to draw attention to signals without
-  grading them. The primitive still _offers_ `success`/`destructive`; the host app
-  simply doesn't use them to grade a signal.
-- **`destructive` stays reserved for genuinely destructive _actions_** (delete, revoke). It identifies
-  what an action does without grading a status. That is the industry meaning and the host app keeps it.
+- **Prefers `neutral` for status signals** and uses its own `attention`/`change` accents (theme
+  additions outside the generic-core tone set) to draw attention to signals without grading them. The
+  primitive still _offers_ `success`/`destructive`; the application simply doesn't use them to grade a
+  signal.
+- **Keeps `destructive` reserved for genuinely destructive _actions_** (delete, revoke). It identifies
+  what an action does without grading a status. That is the industry meaning.
 - **`emptyState`/`errorState` copy states a fact and an action, never assigns fault**:
   `errorState({ title: 'Couldn't load members', action: retry })` gives the context and next step
   missing from "Failed to load."
-- **The host app enforces its policy**: `scanForCoerciveLanguage` + the `ui_system.md` UI Review
-  Checklist gate copy and tone usage in the app; the generic core carries none of this.
+- **Enforces its policy in its own code**: a copy scan and a review checklist gate copy and tone usage
+  in the application; the generic core carries none of this.
 
 > **Refines D4:** the generic token layer keeps standard status roles
-> (`--color-success/-warning/-destructive/-info/-neutral`); `attention`/`change` are **the host app styled-layer
-> additions**. They leave `danger-*`/`warning-*` names available for their standard roles. The exact token set is in
+> (`--color-success/-warning/-destructive/-info/-neutral`); `attention`/`change` are **an application's
+> styled-layer additions**. They leave `danger-*`/`warning-*` names available for their standard roles. The exact token set is in
 > [`design_system_tokens.md`](./design_system_tokens.md).
 
 ---
@@ -1877,37 +1756,33 @@ only:
 ## 6b. Motivated-UI rules
 
 Every visual or textual device in the app has a reason the person can feel. Six rules keep devices
-that only decorate, perform or leak internals out of the UI. The mechanical part of rules 1, 3, 4
-and 6 is a `check-fast` guard (listed in code_quality.md);
-rules 2 and 5 are judgment and are settled in review.
+that only decorate, perform or leak internals out of the UI. An application can enforce the mechanical
+part of rules 1, 3, 4 and 6 with its own guards; rules 2 and 5 are judgment and are settled in review.
 
 1. **Motion.** An animation serves an in-flight process or a state change the person caused, and it
    ends. Loading spinners and skeletons are the standing exceptions. Perpetual motion competes for
    attention and cannot be paused by the person
    ([Apple HIG, Motion](https://developer.apple.com/design/human-interface-guidelines/motion);
-   [WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). Guard:
-   `perpetual-motion-check`; each allowed use is a row in
-   `scripts/perpetual-motion-allowlist.tsv` naming the in-flight state it serves.
+   [WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). Guard: reject a
+   perpetual animation unless an allowlist entry names the in-flight state it serves.
 2. **Status.** A badge or pill marks an exceptional or changing state; the normal state shows none.
-   A badge on every row makes the real exception invisible (the Linear and Figma sync indicators,
-   ). Judgment: no guard.
+   A badge on every row makes the real exception invisible (compare the Linear and Figma sync
+   indicators). Judgment: no guard.
 3. **Copy.** A string describes the person's work and next step, never our storage, queue, cache,
    build tool or CLI. The person cannot act on our internals
    ([Apple HIG, Writing](https://developer.apple.com/design/human-interface-guidelines/writing);
    [GOV.UK, Error message](https://design-system.service.gov.uk/components/error-message/)).
-   Guard: `catalog-denylist-check` rejects `cache`, `outbox`, `DLQ`, `queued`, `hydrat*` and
-   backtick-quoted commands in `i18n/en` and `i18n/es` values; exceptions live in
-   the host app.
-4. **Type.** Nothing is set below `text-2xs` (11px), there is one section-heading style
-   (`ui/sectionHeading.ts`), and badges come from `badge()`. A size outside the scale is a hand-tuned
-   exception that ends up unreadable. Guard: `font-size-floor-check` rejects an arbitrary
-   font size below 11px outside `gallery/`.
+   Guard: reject storage and transport words (`cache`, `queued`, `hydrat*`) and backtick-quoted
+   commands in the application's message catalogs.
+4. **Type.** Nothing is set below `text-2xs` (11px), there is one section-heading style, and badges
+   come from `badge()`. A size outside the scale is a hand-tuned exception that ends up unreadable.
+   Guard: reject an arbitrary font size below 11px.
 5. **Containers.** A border answers a grouping question that spacing cannot; a box around every
    group adds lines without adding meaning
    ([NN/g, Common Region](https://www.nngroup.com/articles/common-region/)). Judgment: no guard.
-6. **Icons.** No emoji in controls; icons come from `ui/icon.ts`. An emoji ignores `currentColor`
-   and the type scale and renders differently per platform. Guard: `emoji-in-template-check`
-   rejects an `Emoji_Presentation` code point, or any code point followed by U+FE0F, in a non-test
+6. **Icons.** No emoji in controls; icons come from the icon registry (`registerIcons`, `icon()`). An
+   emoji ignores `currentColor` and the type scale and renders differently per platform. Guard: reject
+   an `Emoji_Presentation` code point, or any code point followed by U+FE0F, in a non-test
    source file; text symbols such as `☰ ✓ ⚠ ↗` stay.
 
 ## 7. One worked screen (the coherence proof)
@@ -1989,8 +1864,8 @@ picker component, moved through `defineView` → `defineView` + a controller →
 ### The honest limits: and what addresses each
 
 - **TS safety inside markup** is weaker than TSX. _Mitigation:_ most authoring is **typed factory calls** (safe
-  as written) + **`lit-analyzer`/`ts-lit-plugin`** checking raw templates, documented in
-  `code_quality/frontend.md` §"Type safety inside lit-html templates".
+  as written) + **`lit-analyzer`/`ts-lit-plugin`** checking raw templates (`pnpm check:lit-analyzer`
+  in this repository).
 - **Motion** is not Framer Motion's API. _Mitigation:_ **Motion One** (framework-agnostic springs/gestures) +
   WAAPI behind an `AnimationController`, with an `AnimatePresence`-equivalent for enter/exit; the honest
   map of what maps and what doesn't is
@@ -2009,14 +1884,14 @@ picker component, moved through `defineView` → `defineView` + a controller →
   inspectable children + `$0`) and the owned **`<sb-inspector>`** (⌥⇧I). For the profiler need, the owned
   **`<sb-render-hud>`** (⌥⇧P) shows per-host render count + frame time. And the differentiator React DevTools
   has no equivalent for: intent-log **time-travel**: replay/step over the append-only log. Full
-  story in `statebloom_debugging.md`.
+  story in the `@statebloom/devtools` README.
 - **Data layer** ("where's my Redux/Zustand store, and its DevTools time-travel?"): StateBloom's data layer
   offers **three tiers** you can adopt as needed: (1) local `signal` state (`defineView`),
   (2) an in-memory **intent-log store** (`createLocalStore({ signalFactory: signal })` from `@statebloom/local-first`) that gives you
   `project()` reconciliation + time-travel with **zero infrastructure**, (3) the full **synced projection**
   (kernel + the sync layer). Each step up is **additive**; the same intents ride from tier 2 into tier 3, you add
-  transport rather than rewriting. Start at whichever rung the screen needs. See the gradient and the
-  ~20-line todo proof in `statebloom_debugging.md` §2c.
+  transport rather than rewriting. Start at whichever rung the screen needs. The `@statebloom/local-first`
+  README describes each tier.
 - **Design handoff:** Figma/AI codegen emit React/JSX, which needs conversion to lit-html. Both use
   **Tailwind**, so the _styling transfers 1:1_; paste the classes, rewrap the tags.
 - **Ecosystem breadth** and the **signals / custom-element reorientation** are inherent differences
@@ -2026,9 +1901,7 @@ picker component, moved through `defineView` → `defineView` + a controller →
 
 ## 10. External component libraries: filling a catalog gap
 
-StateBloom's catalog has real, tracked gaps (§7 of
-`statebloom_competitive_positioning_report.md`).
-Sometimes the fastest answer for a consumer isn't a new primitive: it's reaching for an existing
+StateBloom's catalog has real gaps. Sometimes the fastest answer for a consumer isn't a new primitive: it's reaching for an existing
 library. Whether that's easy depends entirely on **which kind of library**, and the two kinds are
 not close to equally solved:
 
@@ -2045,9 +1918,9 @@ not close to equally solved:
 
 ### The fit checklist
 
-A CSS-only library is a good fit for this app's Tailwind v4 build (the host app's `index.css`
-does `@import 'tailwindcss'` then declares `@layer tokens, base, primitives, app, overrides;`) when
-it meets all of:
+A CSS-only library is a good fit for an application's Tailwind v4 build (for example, a stylesheet
+that does `@import 'tailwindcss'` then declares `@layer tokens, base, primitives, app, overrides;`)
+when it meets all of:
 
 1. **No required JS runtime for the styling itself.** The library ships classes that work without
    initializing a component controller. (Preline UI and Flowbite fail this: both are Tailwind-based
@@ -2080,23 +1953,22 @@ matter for using it safely alongside this app's own token/theme system:
   primitive might use. The prefix (`daisyui`'s own option, converting `btn` → `d-btn`) makes
   collision structurally impossible instead of something to audit for by hand.
 - **`themes: false` is recommended.** StateBloom already owns theming; a semantic tone
-  vocabulary bridged through `@theme` (§2 above) and a multi-theme registry (`data-theme` + generated `themes.css`). Loading daisyUI's own 35-theme system
+  vocabulary bridged through `@theme` (§2 above), and an application typically switches themes with
+  `data-theme` on `<html>`. Loading daisyUI's own 35-theme system
   alongside it means two independent mechanisms can both claim to own `<html>`'s appearance.
   Take daisyUI's component _classes_ only, and let them inherit color from the tokens already in
   scope. The classes reference daisyUI's own CSS custom properties, so pairing that with
   StateBloom's own theme requires mapping StateBloom's tokens onto daisyUI's variable names (or
   accepting daisyUI's flat defaults). Verify the resulting look before shipping it; this repo has
   not done that mapping.
-- **Scope this to consumer/app code**, e.g. a spike or a screen in the host app that
+- **Scope this to consumer/app code**, e.g. a spike or a screen in an application that
   needs a component StateBloom's catalog doesn't have yet. Use daisyUI's classes directly on plain
   markup in that view. This is **not** guidance for `packages/ui`'s own primitives; a pre-styled,
   class-based component philosophy is the opposite of StateBloom's headless-with-token-bridged-
-  defaults design (ADR-0010), and adopting one there is declined
-  (`statebloom_competitive_positioning_report.md` §0C).
-- **Verify `@layer` placement in the compiled CSS.** This file's own `@layer components`
-  block (used for a couple of app-level layout rules) is declared _after_ the top-of-file
-  `@layer tokens, base, primitives, app, overrides;` list, which means, by CSS's first-appearance-
-  wins layer-ordering rule, that it cascades _after_ `overrides`. Its name does not determine its
+  defaults design (ADR-0010), and adopting one there is declined.
+- **Verify `@layer` placement in the compiled CSS.** A stylesheet whose own `@layer components`
+  block is declared _after_ a top-of-file `@layer tokens, base, primitives, app, overrides;` list
+  cascades that block _after_ `overrides`, by CSS's first-appearance-wins layer-ordering rule. Its name does not determine its
   position. A Tailwind plugin's generated layer could have the same kind of non-obvious position.
   Don't assume daisyUI's classes will lose to this app's `overrides` layer (or the reverse);
   check the compiled cascade order before relying on override behavior in either direction.
@@ -2120,13 +1992,11 @@ conforms**, or records an explicit, justified deviation:
 - **Tokens**: the `@theme` bridge (token = utility), **OKLCH** tokens, the industry-norm
   `--color-{tone}-*` roles of §1, and the `--text-*`/`--space-*` scales; `attention`/`change` stay
   app-layer additions (refines D4).
-- **Primitives**: the D2 call-form of §3; `tone` is the **industry-norm** set, the host app's non-judgment is
-  applied as app-layer policy (§6), keeping the generic primitives independent of that policy.
+- **Primitives**: the D2 call-form of §3; `tone` is the **industry-norm** set, and an application's tone
+  policy is applied in its own layer (§6), keeping the generic primitives independent of that policy.
 - **Guardrail**: the design-token check should also fail arbitrary `bg-[color:var(--…)]` where a bridged
   utility exists, and enforce the `@layer` order.
 - **Floating**: the `AnchorController` single-import model of §5b.
 - **UI-state**: the `spinner`/`skeleton`/`emptyState`/`errorState` names and the §6 copy rule.
 - **Dark mode, motion, and composed surfaces**: OKLCH derivation of §2, the same vocabulary, container
   queries, no local synonyms.
-
-`frontend_standards.md` cross-references this doc.

@@ -6,8 +6,7 @@
   contract defines how a headless primitive exposes UI state for a consumer to style.
 - Related: the headless "consumers bring their own styling" model, ADR-0006 (Reactive Controller
   protocol — the behavior half of the same headless primitives), and the reactive-controller
-  authoring POC (`reactive_controller_authoring_poc.md`, whose a11y primitive adopts this same
-  contract)
+  authoring proof of concept, whose a11y primitive adopts this same contract
 - Supersedes nothing.
 - Amended: 2026-08-03 — see "Amendment: the validity seam" at the end
   of this document. The amendment does not reverse anything above; it closes the one gap this ADR
@@ -108,8 +107,8 @@ host.toggleAttribute('data-cursor', isCursor);
 
 `isSelected` is set membership, falling back to the roving cursor when the selection set is empty
 (single-select parity — the same rule `aria-selected` already used); `isCursor` is exactly the roving
-cursor row. The reference styling lives in the single app stylesheet
-(that application's `index.css`) under `@layer components`, using only existing design tokens
+cursor row. The reference styling was a consumer stylesheet rule under
+`@layer components`, using only existing design tokens
 (`--accent-soft` / `--accent-soft-text` for the selected tint, `--focus-ring` for the cursor's inset
 ring), never invented hex. Selected rows read as a background tint; the cursor row reads as a distinct
 inset outline, so the two signals are independently visible (a row can be selected, cursored, or both).
@@ -140,9 +139,8 @@ Tradeoffs / limitations:
 - **A primitive authored after this ADR is expected to be _born under_ this contract** — it should expose its state as `data-*` from the start (bare presence for booleans, a
   valued `data-state` for enumerated state) rather than inventing a bespoke signal or shipping styling
   of its own.
-- The headless a11y primitive in the reactive-controller authoring POC
-  (`reactive_controller_authoring_poc.md`, `roving-tabindex-controller.ts`) should likewise adopt this
-  contract for its selected/active state.
+- The headless a11y primitive from the reactive-controller authoring proof of concept
+  (`RovingTabindexController`) should likewise adopt this contract for its selected/active state.
 
 ## Rejected alternatives
 
