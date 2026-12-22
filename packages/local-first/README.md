@@ -2,14 +2,11 @@
 
 `@statebloom/local-first` is the local-first data layer: a local store with optimistic writes that sync to a server.
 
-The generic, app-agnostic data-layer core of the host app's desktop-native architecture: local store
-handle, projection registry, optimism-as-join intent machine, write-path coordinator, schema
-loader, and sync. It contains no app-specific code, so another app can build the same
-optimistic, local-first write path on it without forking any of it.
-
-The host app is the kernel's **first consumer**, and not the only intended one; see
-[`examples/reference-consumer`](../../examples/reference-consumer) for a second, structurally
-unrelated app ("Marks", a bookmark manager) built on this package alone.
+It holds the local store handle, the projection registry, the optimism-as-join intent machine, the
+write-path coordinator, the schema loader and sync. It contains no app-specific code, so any app
+can build an optimistic, local-first write path on it.
+[`examples/reference-consumer`](../../examples/reference-consumer) is one such app ("Marks", a
+bookmark manager), built on this package alone.
 
 ## Two entry points
 
