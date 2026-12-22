@@ -802,7 +802,8 @@ abstract class SelectPartElement extends CompoundHostElement {
 /**
  * The trigger button. Opens/closes the listbox, shows the current selection's label (falling back to
  * its authored light-DOM text as the placeholder), and carries the APG select-only-combobox aria
- * wiring. DOM focus lives here the whole time.
+ * wiring. DOM focus lives here the whole time. Exposes `:state(open)`, `:state(disabled)` (the root
+ * is disabled) and `:state(placeholder)` (no selected value resolves to a label).
  */
 export class SelectTriggerElement extends SelectPartElement {
   // Captured once: `sync` overwrites the label text node with the selected label, so re-reading it
@@ -813,7 +814,7 @@ export class SelectTriggerElement extends SelectPartElement {
   #labelNode: Text | null = null;
   // The author's own `tabindex` (or `null`), restored when the root is re-enabled.
   #authoredTabindex: string | null = null;
-  #labelText: Computed<string> | undefined = undefined;
+  #labelText: Computed<string | null> | undefined = undefined;
 
   protected override onContext(context: SelectContext): () => void {
     if (this.#placeholder === null) {
@@ -856,7 +857,7 @@ export class SelectTriggerElement extends SelectPartElement {
         const label = context.labelOf(value);
         if (label !== undefined) labels.push(label);
       }
-      return labels.length > 0 ? labels.join(', ') : (this.#placeholder ?? '');
+      return labels.length > 0 ? labels.join(', ') : null;
     });
     this.#labelText = labelText;
     return () => {
@@ -886,7 +887,11 @@ export class SelectTriggerElement extends SelectPartElement {
     } else {
       this.removeAttribute('aria-activedescendant');
     }
-    const text = this.#labelText?.() ?? '';
+    const label = this.#labelText?.() ?? null;
+    // `aria-disabled` is not a styling seam (ADR-0008), so both get a custom state.
+    this.customStates.set('disabled', disabled);
+    this.customStates.set('placeholder', label === null);
+    const text = label ?? this.#placeholder ?? '';
     // Skip the write (and its text-node churn) when the label is unchanged.
     const node = this.#labelNode;
     if (node && node.data !== text) node.data = text;

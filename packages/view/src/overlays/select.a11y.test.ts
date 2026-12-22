@@ -1186,3 +1186,49 @@ describe('Select — form state restore', () => {
     expect(el.formValue).toBe('d');
   });
 });
+
+describe('Select — trigger :state(disabled) and :state(placeholder)', () => {
+  const states = (trigger: CompoundHostElement): boolean[] => [
+    trigger.hasCustomState('disabled'),
+    trigger.hasCustomState('placeholder'),
+  ];
+
+  it('disabled follows the root attribute and an ancestor fieldset', () => {
+    const { el, trigger } = mount({ value: 'b' });
+    expect(states(trigger)).toEqual([false, false]);
+    el.setAttribute('disabled', '');
+    expect(states(trigger)).toEqual([true, false]);
+    el.removeAttribute('disabled');
+    expect(states(trigger)).toEqual([false, false]);
+    const fieldset = document.createElement('fieldset');
+    document.body.append(fieldset);
+    fieldset.append(el);
+    fieldset.disabled = true;
+    expect(states(trigger)).toEqual([true, false]);
+    fieldset.disabled = false;
+    expect(states(trigger)).toEqual([false, false]);
+  });
+
+  it('placeholder is set while no selected value resolves to a label', () => {
+    const { content, el, trigger } = mount();
+    expect(states(trigger)).toEqual([false, true]);
+    el.value = 'd';
+    expect(states(trigger)).toEqual([false, true]);
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    late.textContent = 'Delta';
+    content.append(late);
+    expect(states(trigger)).toEqual([false, false]);
+    expect(trigger.textContent).toBe('Delta');
+    late.remove();
+    expect(states(trigger)).toEqual([false, true]);
+  });
+
+  it('multiple: placeholder clears with the first value and returns with the last', () => {
+    const { el, trigger } = mount({ multiple: true });
+    el.values = ['a', 'unknown'];
+    expect(states(trigger)).toEqual([false, false]);
+    el.values = [];
+    expect(states(trigger)).toEqual([false, true]);
+  });
+});

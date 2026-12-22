@@ -721,15 +721,13 @@ package's other popups (`date-picker.ts`'s panel, the combobox listbox): surface
 `rounded-control` and `shadow-overlay`. It has no `display` utility because the Root hides it with the
 `hidden` attribute, which a display utility would override.
 
-The states come from three channels, chosen by what the element exposes. The trigger and the content
-set `:state(open)`; an item sets `:state(selected)` and `:state(disabled)`; all are declared in
-`variants.css`. The highlighted option is the Root's roving highlight projected onto one item as the
-`data-highlighted` attribute, the same seam the menu, combobox and command rows use, so it is styled
-`data-[highlighted]:`. A disabled select is the exception: the trigger sets only `aria-disabled`,
-which is not a styling seam (ADR-0008), and no custom state. The Root itself reads two inputs, its own
-`disabled` attribute and the `disabled` attribute of an enclosing `<fieldset>`, so the trigger selects
-off either with `in-[[disabled]]:` (`:where([disabled]) &`). A custom state on the trigger would be
-the better hook; until it exists this one covers every route by which the Root becomes disabled.
+The states come from two channels, chosen by what the element exposes. The trigger sets
+`:state(open)`, `:state(placeholder)` and `:state(disabled)`, the content `:state(open)`, and an item
+`:state(selected)` and `:state(disabled)`; all are declared in `variants.css`. The highlighted option
+is the Root's roving highlight projected onto one item as the `data-highlighted` attribute, the same
+seam the menu, combobox and command rows use, so it is styled `data-[highlighted]:`. A placeholder is
+soft text; on a disabled trigger the muted colour wins, because `variants.css` declares
+`state-placeholder` before `state-disabled`.
 
 Open is shown two ways: the trigger keeps the focus ring while the list is open, so a pointer user
 sees which field the list belongs to, and a chevron drawn by the trigger's `::after` turns from down

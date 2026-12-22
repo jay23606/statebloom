@@ -663,6 +663,12 @@
           "cssStates": [
             {
               "name": "open"
+            },
+            {
+              "name": "disabled"
+            },
+            {
+              "name": "placeholder"
             }
           ]
         },
