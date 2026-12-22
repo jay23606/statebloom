@@ -32,11 +32,19 @@
 // convention). Both utilities are Tailwind built-ins, so no `@keyframes` are defined for this. A
 // static two-fifths bar would read as 40%, so under reduced motion the fill covers the whole track
 // in diagonal stripes, which no determinate value paints.
+//
+// Tone: omitted, the fill is the accent; a named tone paints it with that family's strong colour, in
+// all three fills (determinate, indeterminate, stripes). `warning` uses `--warning-soft-text`, because
+// `--warning-strong` is under 3:1 against `--surface-muted` in the light and latte themes (checked in
+// catppuccin-contrast.node.test.ts).
 import { html, nothing, styleProperties, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 
 /** One size scale everywhere (§1): track height only; the fill always fills the track. */
 export type ProgressSize = 'sm' | 'md' | 'lg';
+
+/** Semantic intent: the industry-norm tone set (§1). */
+export type ProgressTone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive';
 
 /** Options for `progress()`. */
 export interface ProgressOptions {
@@ -54,6 +62,12 @@ export interface ProgressOptions {
   readonly size?: ProgressSize;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
   readonly testId?: string;
+  /**
+   * Fill colour. Omitted, the fill is the accent colour, which is not the same as `neutral`. Colour
+   * is not the only signal, and forced-colors mode replaces it: the `label` (or adjacent text) must
+   * carry the meaning, e.g. `'Upload failed, 40 percent'`.
+   */
+  readonly tone?: ProgressTone;
   /** Determinate value; clamped to `[0, max]`. */
   readonly value?: number;
 }
@@ -70,18 +84,58 @@ const trackSizes: Record<ProgressSize, string> = {
   lg: 'h-3',
 };
 
-const determinateFill =
-  'h-full rounded-full bg-[color:var(--accent-strong)] forced-colors:bg-[Highlight]';
+// Each colour is written out in full, solid and striped, so Tailwind sees every class.
+interface FillColor {
+  readonly solid: string;
+  readonly stripes: string;
+}
+
+const accentFill: FillColor = {
+  solid: 'bg-[color:var(--accent-strong)]',
+  stripes:
+    'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--accent-strong)_0_4px,transparent_4px_8px)]',
+};
+
+const toneFills: Record<ProgressTone, FillColor> = {
+  neutral: {
+    solid: 'bg-[color:var(--neutral-strong)]',
+    stripes:
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--neutral-strong)_0_4px,transparent_4px_8px)]',
+  },
+  info: {
+    solid: 'bg-[color:var(--info-strong)]',
+    stripes:
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--info-strong)_0_4px,transparent_4px_8px)]',
+  },
+  success: {
+    solid: 'bg-[color:var(--success-strong)]',
+    stripes:
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--success-strong)_0_4px,transparent_4px_8px)]',
+  },
+  warning: {
+    solid: 'bg-[color:var(--warning-soft-text)]',
+    stripes:
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--warning-soft-text)_0_4px,transparent_4px_8px)]',
+  },
+  destructive: {
+    solid: 'bg-[color:var(--danger-strong)]',
+    stripes:
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--danger-strong)_0_4px,transparent_4px_8px)]',
+  },
+};
+
+const determinateFill = ({ solid }: FillColor): string =>
+  `h-full rounded-full ${solid} forced-colors:bg-[Highlight]`;
 // The `motion-reduce:forced-colors:` pair repeats the stripes in `Highlight`: the plain
 // `forced-colors:` fill would otherwise paint the whole track solid, which reads as 100%.
-const indeterminateFill =
-  'h-full w-2/5 rounded-full bg-[color:var(--accent-strong)] animate-pulse motion-reduce:animate-none motion-reduce:w-full motion-reduce:bg-transparent motion-reduce:bg-[repeating-linear-gradient(135deg,var(--accent-strong)_0_4px,transparent_4px_8px)] forced-colors:bg-[Highlight] motion-reduce:forced-colors:bg-transparent motion-reduce:forced-colors:bg-[repeating-linear-gradient(135deg,Highlight_0_4px,transparent_4px_8px)]';
+const indeterminateFill = ({ solid, stripes }: FillColor): string =>
+  `h-full w-2/5 rounded-full ${solid} animate-pulse motion-reduce:animate-none motion-reduce:w-full motion-reduce:bg-transparent ${stripes} forced-colors:bg-[Highlight] motion-reduce:forced-colors:bg-transparent motion-reduce:forced-colors:bg-[repeating-linear-gradient(135deg,Highlight_0_4px,transparent_4px_8px)]`;
 
 const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
 
 /** Compose the resolved class string for the progress track (exported for callers and tests). Takes
  * only the axes that affect the track's class string (`label`/`value`/`max`/`indeterminate`/
- * `testId` do not), so callers can omit the otherwise-required `label`. */
+ * `testId`/`tone` do not), so callers can omit the otherwise-required `label`. */
 export function progressClass(
   options: Partial<Pick<ProgressOptions, 'class' | 'size'>> = {}
 ): string {
@@ -98,7 +152,8 @@ export function progressClass(
  * ```
  */
 export function progress(options: ProgressOptions): TemplateResult {
-  const { label, testId, indeterminate = false } = options;
+  const { label, testId, indeterminate = false, tone } = options;
+  const fill = tone === undefined ? accentFill : toneFills[tone];
   // Non-finite / non-positive `max` falls back to 100 and a non-finite `value` to 0, so an empty
   // batch's `done / total` (NaN) never renders `aria-valuenow="NaN"` or a full-width fill.
   const max = Number.isFinite(options.max) && options.max! > 0 ? options.max! : 100;
@@ -113,7 +168,7 @@ export function progress(options: ProgressOptions): TemplateResult {
       data-testid=${testId ?? nothing}
       role="progressbar"
     >
-      <div class=${indeterminateFill}></div>
+      <div class=${indeterminateFill(fill)}></div>
     </div>`;
   }
 
@@ -129,6 +184,6 @@ export function progress(options: ProgressOptions): TemplateResult {
     data-testid=${testId ?? nothing}
     role="progressbar"
   >
-    <div class=${determinateFill} ${styleProperties({ width: `${pct}%` })}></div>
+    <div class=${determinateFill(fill)} ${styleProperties({ width: `${pct}%` })}></div>
   </div>`;
 }

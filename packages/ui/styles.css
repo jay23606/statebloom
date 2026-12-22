@@ -865,11 +865,26 @@
   .bg-\[color\:var\(--danger-soft\)\] {
     background-color: var(--danger-soft);
   }
+  .bg-\[color\:var\(--danger-strong\)\] {
+    background-color: var(--danger-strong);
+  }
+  .bg-\[color\:var\(--info-strong\)\] {
+    background-color: var(--info-strong);
+  }
+  .bg-\[color\:var\(--neutral-strong\)\] {
+    background-color: var(--neutral-strong);
+  }
+  .bg-\[color\:var\(--success-strong\)\] {
+    background-color: var(--success-strong);
+  }
   .bg-\[color\:var\(--surface\)\] {
     background-color: var(--surface);
   }
   .bg-\[color\:var\(--surface-muted\)\] {
     background-color: var(--surface-muted);
+  }
+  .bg-\[color\:var\(--warning-soft-text\)\] {
+    background-color: var(--warning-soft-text);
   }
   .bg-app-fg {
     background-color: var(--app-fg);
@@ -2070,6 +2085,41 @@
       background-image: repeating-linear-gradient(
         135deg,
         var(--accent-strong) 0 4px,
+        transparent 4px 8px
+      );
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--danger-strong\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--danger-strong) 0 4px,
+        transparent 4px 8px
+      );
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--info-strong\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--info-strong) 0 4px,
+        transparent 4px 8px
+      );
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--neutral-strong\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--neutral-strong) 0 4px,
+        transparent 4px 8px
+      );
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--success-strong\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--success-strong) 0 4px,
+        transparent 4px 8px
+      );
+    }
+    .motion-reduce\:bg-\[repeating-linear-gradient\(135deg\,var\(--warning-soft-text\)_0_4px\,transparent_4px_8px\)\] {
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--warning-soft-text) 0 4px,
         transparent 4px 8px
       );
     }

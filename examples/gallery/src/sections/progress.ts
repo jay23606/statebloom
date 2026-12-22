@@ -1,4 +1,4 @@
-import { progress, type ProgressSize } from '@statebloom/ui/progress';
+import { progress, type ProgressSize, type ProgressTone } from '@statebloom/ui/progress';
 import { html } from '@statebloom/view/view';
 import type { GallerySection } from '../section.js';
 
@@ -8,6 +8,13 @@ const SIZES: ReadonlyArray<[ProgressSize, string]> = [
   ['md', 'Medium'],
   ['lg', 'Large'],
 ];
+const TONES: ReadonlyArray<[ProgressTone, string]> = [
+  ['neutral', 'Paused'],
+  ['info', 'Processing'],
+  ['success', 'Upload complete'],
+  ['warning', 'Storage nearly full'],
+  ['destructive', 'Upload failed'],
+];
 
 export const section: GallerySection = {
   id: 'progress',
@@ -15,7 +22,7 @@ export const section: GallerySection = {
   group: 'Feedback',
   module: '@statebloom/ui/progress',
   summary:
-    'A progress bar with a determinate value or an indeterminate animation, in three track sizes.',
+    'A progress bar with a determinate value or an indeterminate animation, in three track sizes and five tones.',
   render: () =>
     html`<div class="gallery-stack gallery-narrow">
       <div class="gallery-stack">
@@ -34,6 +41,14 @@ export const section: GallerySection = {
         <h3 class="gallery-label">Sizes</h3>
         ${SIZES.map(([size, name]) =>
           progress({ label: `${name} track, 40 percent`, size, value: 40 })
+        )}
+      </div>
+      <div class="gallery-stack">
+        <h3 class="gallery-label">Tones</h3>
+        ${TONES.map(
+          ([tone, state]) =>
+            html`<p>${state}</p>
+              ${progress({ label: state, tone, value: 60 })}`
         )}
       </div>
     </div>`,

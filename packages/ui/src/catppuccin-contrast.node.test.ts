@@ -142,6 +142,13 @@ const PAIRS: ReadonlyArray<Pair> = [
   ...['border-control', 'focus-ring', 'accent-strong', 'danger-strong'].flatMap((fg) =>
     SURFACES.map((bg) => ({ fg, bg, min: NON_TEXT }))
   ),
+  // Toned progress() fills against their track. accent-strong and danger-strong are covered above,
+  // as is warning-soft-text, the warning fill.
+  ...['neutral', 'info', 'success'].map((tone) => ({
+    fg: `${tone}-strong`,
+    bg: 'surface-muted',
+    min: NON_TEXT,
+  })),
 ];
 
 describe('themes/catppuccin.css', () => {

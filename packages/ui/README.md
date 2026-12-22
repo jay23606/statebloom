@@ -117,7 +117,8 @@ choice of markup arrangement is `layout` and a choice of outline is `shape`. The
 | `badge`, `badgeClass`                     |                                             |                            | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
 | `card`, `cardClass`                       |                                             | `sm`, **`md`**, `lg`       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
 | `input`, `textarea`, `selectTriggerClass` |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
-| `avatar`, `spinner`, `progress`           |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `avatar`, `spinner`                       |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `progress`                                |                                             | `sm`, **`md`**, `lg`       | `neutral`, `info`, `success`, `warning`, `destructive`     |                                        |
 | `dialog`, `drawer`                        |                                             | `sm`, **`md`**, `lg`, `xl` |                                                            |                                        |
 | `emptyState`                              |                                             | `sm`, **`lg`**             |                                                            |                                        |
 | `checkbox`, `checkboxGroup`               |                                             |                            |                                                            | `layout`: **`inline`**, `card`         |
@@ -126,6 +127,9 @@ choice of markup arrangement is `layout` and a choice of outline is `shape`. The
 
 The form controls share their heights: `input` and `selectTriggerClass` are 32px at `sm`, 40px at
 `md` and 48px at `lg`, and `textarea` takes the same padding and type size per step.
+
+`progress` has no default `tone`: omitted, its fill is the accent colour. Colour is not the only
+signal, so the `label` (or text beside the bar) must say what a toned bar means.
 
 Every `button` variant and tone changes its background on hover. A pressed button moves down 1px and
 takes its hover background, which is the only colour change a touch screen shows; the 1px move is
