@@ -340,8 +340,8 @@ async function projectEntities(
  * table, queued and unsent writes included, then the project's rows table by table. An entity with a
  * UUID and a synced row belongs to the project that row names, whatever its create in the log says,
  * so a task that moved to another project keeps its row and its writes. Any other id may name a row of
- * each table, so its logged create decides too: such a task keeps its row, but its logged writes go
- * while a create naming this project is in the log. It also deletes the
+ * each table, so its unsynced create decides too: such a task keeps its row, but its logged writes go
+ * while a create naming this project is in the log or the quarantine. It also deletes the
  * quarantined rows (`readQuarantinedIntents`) that name the project or one of its entities, and
  * those that cannot be attributed to any project, since they may hold the project's content; a row
  * attributable to another project stays (see `purgeProjectQuarantine`). The entities of the

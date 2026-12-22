@@ -6,6 +6,7 @@
 import { asEntityId, type EntityId, type ProjectId } from '@statebloom/core';
 import type { PgliteTransaction } from './engine.js';
 import type { EvictProjectScopedTables, ProjectPivot } from './evict.js';
+import { idKey, UUID_KEY } from './id-key.js';
 import { deleteQuarantinedIntents, readQuarantinedIntents } from './intent/quarantine.js';
 import { isRecord } from './protocol.js';
 
@@ -24,7 +25,10 @@ interface QuarantinedWrite extends LoggedWrite {
   readonly id: number;
 }
 
-/** The projects an id belongs to. More than one when writes disagree about an unsynced entity. */
+/**
+ * The projects an id belongs to. More than one when writes disagree about an unsynced entity, or
+ * when the id is not a UUID and names an entity of more than one table.
+ */
 type Owners = Map<string, Set<string>>;
 
 /** The project-scoped columns a write can name its project by, from the table map. */
@@ -35,7 +39,7 @@ interface AttributionColumns {
   readonly direct: ReadonlySet<string>;
   /** An edge table's two pivot keys. */
   readonly edges: ReadonlyArray<readonly [string, string]>;
-  /** Foreign keys into a pivot: the value is a pivot row's id. */
+  /** Foreign keys into a pivot, an edge table's excluded: the value is a pivot row's id. */
   readonly pivotKeys: ReadonlySet<string>;
 }
 
@@ -61,20 +65,10 @@ const BOOKKEEPING_COLUMNS: ReadonlySet<string> = new Set([
   'workspace_id',
 ]);
 
-/**
- * An id as attribution compares it, or `undefined` for a value that cannot be one. Lower-cased, and
- * a UUID in any spelling Postgres reads (without hyphens, in braces) in its canonical one, because a
- * uuid column prints the canonical form while a payload keeps the one it was written in: another
- * spelling of the evicted project's id must not read as another project's.
- */
+/** The {@link idKey} of a value, or `undefined` for one that cannot be an id. */
 function idOf(value: unknown): string | undefined {
   if (typeof value === 'number') return String(value);
-  if (typeof value !== 'string' || value === '') return undefined;
-  const id = value.toLowerCase();
-  const hex = id.replace(/^\{(.*)\}$/, '$1').replaceAll('-', '');
-  return /^[0-9a-f]{32}$/.test(hex)
-    ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
-    : id;
+  return typeof value === 'string' && value !== '' ? idKey(value) : undefined;
 }
 
 function quarantinedWrite(id: number, row: JsonRecord): QuarantinedWrite {
@@ -111,20 +105,27 @@ function attributionColumns(scopedTables: EvictProjectScopedTables): Attribution
 }
 
 /**
- * One query per entity table and pivot, each returning the {@link OwnerRow}s of the ids in `$1`.
- * They match ids with case, braces and hyphens dropped, which finds every spelling and may find a
- * few other ids too; the caller compares by {@link idOf}. A set, since a pivot is usually an entry
- * of the map too and yields the same query.
+ * One query per entity table and pivot, each returning the {@link OwnerRow}s of the ids in `$1`;
+ * `pivots` are those that read a pivot. They match ids with case, braces and hyphens dropped, which
+ * finds every spelling and may find a few other ids too; the caller compares by {@link idOf}. Sets,
+ * since a pivot is usually an entry of the map too and yields the same query.
  */
-function ownerQueries(scopedTables: EvictProjectScopedTables): ReadonlySet<string> {
+function ownerQueries(scopedTables: EvictProjectScopedTables): {
+  pivots: ReadonlySet<string>;
+  queries: ReadonlySet<string>;
+} {
+  const pivots = new Set<string>();
   const queries = new Set<string>();
   const matches = (id: string): string =>
     `translate(lower(${id}::text), '{}-', '') = ANY($1::text[])`;
   const owned = (table: string, id: string, project: string): string =>
     `SELECT "${id}"::text AS id, "${project}"::text AS project, NULL::text AS pivot ` +
     `FROM "${table}" WHERE ${matches(`"${id}"`)}`;
-  const pivotRows = (pivot: ProjectPivot): string =>
-    owned(pivot.table, pivot.idColumn, pivot.projectColumn);
+  const addPivot = (pivot: ProjectPivot): void => {
+    const query = owned(pivot.table, pivot.idColumn, pivot.projectColumn);
+    pivots.add(query);
+    queries.add(query);
+  };
   for (const [table, resolution] of Object.entries(scopedTables)) {
     switch (resolution.kind) {
       case 'self':
@@ -137,7 +138,7 @@ function ownerQueries(scopedTables: EvictProjectScopedTables): ReadonlySet<strin
         break;
       case 'via-pivot': {
         const { column, idColumn, pivot } = resolution;
-        queries.add(pivotRows(pivot));
+        addPivot(pivot);
         if (idColumn !== null) {
           queries.add(
             `SELECT d."${idColumn}"::text AS id, p."${pivot.projectColumn}"::text AS project, ` +
@@ -149,11 +150,11 @@ function ownerQueries(scopedTables: EvictProjectScopedTables): ReadonlySet<strin
         break;
       }
       case 'pivot-endpoints':
-        queries.add(pivotRows(resolution.pivot));
+        addPivot(resolution.pivot);
         break;
     }
   }
-  return queries;
+  return { pivots, queries };
 }
 
 function addOwner(owners: Owners, id: string, project: string): void {
@@ -164,27 +165,36 @@ function addOwner(owners: Owners, id: string, project: string): void {
 
 /**
  * What the project-scoped tables say about `ids`: the projects of those whose row resolves to one,
- * and the pivot key of each dependent row whose pivot has no row (or no project) here.
+ * in any table (`synced`) and in a pivot table (`pivotRows`), and the pivot key of each dependent
+ * row whose pivot has no row (or no project) here.
  */
 async function syncedOwners(
   tx: PgliteTransaction,
   ids: ReadonlySet<string>,
   scopedTables: EvictProjectScopedTables
-): Promise<{ dangling: ReadonlyArray<readonly [id: string, pivot: string]>; synced: Owners }> {
+): Promise<{
+  dangling: ReadonlyArray<readonly [id: string, pivot: string]>;
+  pivotRows: Owners;
+  synced: Owners;
+}> {
   const synced: Owners = new Map();
+  const pivotRows: Owners = new Map();
   const dangling: Array<readonly [string, string]> = [];
-  const loose = [...ids].map((id) => id.replaceAll(/[{}-]/g, ''));
-  for (const sql of ownerQueries(scopedTables)) {
+  const loose = [...ids].map((id) => id.toLowerCase().replaceAll(/[{}-]/g, ''));
+  const { pivots, queries } = ownerQueries(scopedTables);
+  for (const sql of queries) {
     for (const row of (await tx.query<OwnerRow>(sql, [loose])).rows) {
       const id = idOf(row.id);
       const project = idOf(row.project);
       const pivot = idOf(row.pivot);
       if (id === undefined) continue;
-      if (project !== undefined) addOwner(synced, id, project);
-      else if (pivot !== undefined) dangling.push([id, pivot]);
+      if (project !== undefined) {
+        addOwner(synced, id, project);
+        if (pivots.has(sql)) addOwner(pivotRows, id, project);
+      } else if (pivot !== undefined) dangling.push([id, pivot]);
     }
   }
-  return { dangling, synced };
+  return { dangling, pivotRows, synced };
 }
 
 const NO_PROJECTS: ReadonlySet<string> = new Set();
@@ -204,11 +214,16 @@ const NO_PROJECTS: ReadonlySet<string> = new Set();
  *   `intents`, then the quarantined creates, then the quarantined edits: the first that names a
  *   project decides, so a move that was never sent does not change whose entity it is.
  *
+ * That order holds for a UUID. Any other id may be unique in its table alone, and a write does not
+ * say which table it is for, so a row and a create with one id can be two entities: the id belongs
+ * to the projects of both, and only the edits come after. A pivot key does say its table, so a row
+ * of the pivot decides for it.
+ *
  * Everything else, malformed rows included, cannot be attributed and is deleted.
  *
- * Returns the entities with no synced project that this resolves to the evicted one: those of its
- * quarantined creates, and of the logged creates that depend on them (a comment on a quarantined
- * task). The caller evicts their logged writes, which nothing ties to the project once the
+ * Returns the entities this resolves to the evicted project without a synced row that says so: those
+ * of its quarantined creates, and of the logged creates that depend on them (a comment on a
+ * quarantined task). The caller evicts their logged writes, which nothing ties to the project once the
  * quarantined row is gone. Must run before the eviction deletes any row or intent, which is what
  * attribution reads. A no-op when nothing was ever quarantined.
  */
@@ -250,19 +265,35 @@ export async function purgeProjectQuarantine(
   }
 
   const project = idOf(projectId) ?? projectId;
-  const { dangling, synced } = await syncedOwners(tx, ids, scopedTables);
+  const { dangling, pivotRows, synced } = await syncedOwners(tx, ids, scopedTables);
   const danglingOwners: Owners = new Map();
+  const loggedCreates: Owners = new Map();
+  const quarantinedCreates: Owners = new Map();
+  const quarantinedEdits: Owners = new Map();
+  /** Each project a write names, as its own owner: the id may be written to as an entity too. */
+  const namedProjects: Owners = new Map();
   const evidence: ReadonlyArray<{ owners: Owners; writes: ReadonlyArray<LoggedWrite> }> = [
-    { owners: new Map(), writes: creates },
-    { owners: new Map(), writes: quarantined.filter((write) => write.create) },
-    { owners: new Map(), writes: quarantined.filter((write) => !write.create) },
+    { owners: loggedCreates, writes: creates },
+    { owners: quarantinedCreates, writes: quarantined.filter((write) => write.create) },
+    { owners: quarantinedEdits, writes: quarantined.filter((write) => !write.create) },
   ];
   // Strongest first.
-  const tiers = [synced, danglingOwners, ...evidence.map(({ owners }) => owners)];
+  const rowsAndCreates = [synced, danglingOwners, loggedCreates, quarantinedCreates];
+  const tiers = [...rowsAndCreates, quarantinedEdits, namedProjects];
   const resolve = (value: unknown): ReadonlySet<string> => {
     const id = idOf(value);
     if (id === undefined) return NO_PROJECTS;
+    if (!UUID_KEY.test(id)) {
+      const projects = rowsAndCreates.flatMap((owners) => [...(owners.get(id) ?? [])]);
+      if (projects.length > 0) return new Set(projects);
+    }
     return tiers.find((owners) => owners.has(id))?.get(id) ?? NO_PROJECTS;
+  };
+  const pivotColumns = new Set([...columns.pivotKeys, ...columns.edges.flat()]);
+  /** {@link resolve}, for a value under `column`: a pivot key names a row of its pivot, if any. */
+  const resolveIn = (column: string, value: unknown): ReadonlySet<string> => {
+    const id = pivotColumns.has(column) ? idOf(value) : undefined;
+    return (id === undefined ? undefined : pivotRows.get(id)) ?? resolve(value);
   };
   // Project ids are strings, so any string names a project, one with no row here included. A number
   // does when it is the id of a project known here (an integer project column); else it is malformed.
@@ -279,7 +310,7 @@ export async function purgeProjectQuarantine(
         for (const column of columns.direct) {
           const named = projectNamed(record[column]);
           if (named === undefined) continue;
-          addOwner(owners, named, named);
+          addOwner(namedProjects, named, named);
           if (entity !== undefined) addOwner(owners, entity, named);
         }
       }
@@ -295,7 +326,7 @@ export async function purgeProjectQuarantine(
         ? []
         : records.flatMap((record) =>
             [...columns.pivotKeys].flatMap((column) =>
-              [...resolve(record[column])].map((owner) => ({ entity, owner, owners }))
+              [...resolveIn(column, record[column])].map((owner) => ({ entity, owner, owners }))
             )
           )
     )
@@ -305,16 +336,20 @@ export async function purgeProjectQuarantine(
   const evicted = new Set([project, ...entities.map((id) => idOf(id))]);
   const namesEvicted = ([column, value]: [string, unknown]): boolean => {
     const id = idOf(value);
-    if (id === undefined || (/^\d+$/.test(id) && !columns.declared.has(column))) return false;
-    return evicted.has(id) || resolve(id).has(project);
+    if (id === undefined) return false;
+    // A UUID's key can be all digits too.
+    if (/^\d+$/.test(id) && !UUID_KEY.test(id) && !columns.declared.has(column)) return false;
+    return evicted.has(id) || resolveIn(column, id).has(project);
   };
   const isAttributed = ({ entity, records }: LoggedWrite): boolean =>
     resolve(entity).size > 0 ||
     records.some(
       (record) =>
         [...columns.direct].some((column) => projectNamed(record[column]) !== undefined) ||
-        [...columns.pivotKeys].some((column) => resolve(record[column]).size > 0) ||
-        columns.edges.some((edge) => edge.every((column) => resolve(record[column]).size > 0))
+        [...columns.pivotKeys].some((column) => resolveIn(column, record[column]).size > 0) ||
+        columns.edges.some((edge) =>
+          edge.every((column) => resolveIn(column, record[column]).size > 0)
+        )
     );
   await deleteQuarantinedIntents(
     tx,
@@ -328,12 +363,19 @@ export async function purgeProjectQuarantine(
   );
 
   // As the log spells them, since the caller matches them against it. An entity whose synced row
-  // resolves is the caller's to evict: it read those rows itself.
+  // resolves is the caller's to evict: it read those rows itself. A create with that id is another
+  // entity's, though, when the id is not a UUID, and only the creates tie that one to the project.
+  const isUnsyncedHere = (id: string): boolean => {
+    const key = idKey(id);
+    if (!synced.has(key)) return resolve(id).has(project);
+    return (
+      !UUID_KEY.test(key) &&
+      [loggedCreates, quarantinedCreates].some((owners) => owners.get(key)?.has(project))
+    );
+  };
   const spellings = [
     ...logged,
     ...rows.map(({ intent }) => intent['entity_id']).filter((id) => typeof id === 'string'),
   ];
-  return [...new Set(spellings)]
-    .filter((id) => !synced.has(idOf(id) ?? '') && resolve(id).has(project))
-    .map((id) => asEntityId(id));
+  return [...new Set(spellings)].filter(isUnsyncedHere).map((id) => asEntityId(id));
 }
