@@ -313,6 +313,8 @@ describe('PopoverElement a11y', () => {
       el.show();
       expect(state(content, trigger)).toEqual([false, true, 'open', 'true']);
 
+      // WebKit does not focus a clicked button.
+      outside.focus();
       done = toggled(content);
       el.close();
       await done;
