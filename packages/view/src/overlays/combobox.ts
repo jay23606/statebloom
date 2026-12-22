@@ -21,7 +21,7 @@ import { render } from '../render.js';
 import { AnchorController } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
-import { hasCommandModifier } from '../modifier-keys.js';
+import { hasCommandModifier, isListAltArrow } from '../modifier-keys.js';
 import { clampedStep, scrollActiveIntoView } from './list-active-index.js';
 import type { Dispose } from '../signals.js';
 import { listenOutsidePointer } from './popover-visibility.js';
@@ -350,9 +350,12 @@ export class ComboboxElement extends HTMLElementBase {
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
     // The Enter/Arrow keydown that drives an IME composition is not a command to the list.
-    if (event.isComposing || event.keyCode === 229 || hasCommandModifier(event)) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (hasCommandModifier(event) && !isListAltArrow(event, this.#open)) return;
     const filtered = this.#filtered();
     const count = this.#renderedCount(filtered);
+    // Only a rendered option: a configuration update can leave the index past the cap.
+    const active = this.#activeIndex < count ? filtered[this.#activeIndex] : undefined;
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -366,13 +369,14 @@ export class ComboboxElement extends HTMLElementBase {
         event.preventDefault();
         if (!this.#open) {
           this.#openList(count - 1);
+        } else if (event.altKey) {
+          if (active) this.#selectOption(active);
+          else this.#closeList();
         } else {
           this.#openList(clampedStep(this.#activeIndex, -1, count));
         }
         break;
       case 'Enter': {
-        // Only a rendered option: a configuration update can leave the index past the cap.
-        const active = this.#activeIndex < count ? filtered[this.#activeIndex] : undefined;
         if (this.#open && active) {
           event.preventDefault();
           this.#selectOption(active);

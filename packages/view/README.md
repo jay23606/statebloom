@@ -902,6 +902,8 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 | -------- | ---------------- | ------------------------------------------------------------------------------------------------------------ |
 | Combobox | Arrow Up/Down    | Move the highlight; opens the list when it is closed.                                                        |
 | Combobox | Enter, Escape    | Select the highlighted option; close the list.                                                               |
+| Combobox | Alt + Arrow Up   | Select the highlighted option and close the list. Opens a closed list.                                       |
+| Combobox | Alt + Arrow Down | Open a closed list.                                                                                          |
 | Combobox | Home, End        | Left to the text field: they move the caret, because the list is open whenever the user is typing.           |
 | Select   | Arrow Up/Down    | Open the list, then move the highlight.                                                                      |
 | Select   | Page Up/Down     | Move the highlight ten items, stopping at the first or last enabled item.                                    |

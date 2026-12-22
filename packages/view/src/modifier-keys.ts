@@ -6,3 +6,12 @@
 export function hasCommandModifier(event: KeyboardEvent): boolean {
   return event.altKey || event.ctrlKey || event.metaKey;
 }
+
+/**
+ * True for the Alt+Arrow chords a list popup handles (APG combobox): Alt+ArrowDown and Alt+ArrowUp
+ * open a closed list, and Alt+ArrowUp commits and closes an open one.
+ */
+export function isListAltArrow(event: KeyboardEvent, open: boolean): boolean {
+  if (!event.altKey || event.ctrlKey || event.metaKey) return false;
+  return event.key === 'ArrowUp' || (event.key === 'ArrowDown' && !open);
+}

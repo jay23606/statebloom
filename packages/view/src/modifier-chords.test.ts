@@ -147,9 +147,8 @@ const WIDGETS: readonly Widget[] = [
     name: 'resizable',
   },
   { keys: ['ArrowUp', 'ArrowDown', 'Home', 'End'], mount: mountRoving, name: 'roving controller' },
-  { keys: ['ArrowUp', 'ArrowDown'], mount: mountCombobox, name: 'closed combobox' },
   {
-    keys: ['ArrowUp', 'ArrowDown'],
+    keys: ['ArrowDown'],
     mount: () => {
       const input = mountCombobox();
       press(input, 'ArrowDown');
@@ -242,6 +241,41 @@ describe('closed select', () => {
     const trigger = render(SELECT)('sb-select-trigger');
     expect(press(trigger, key, { altKey: true }).defaultPrevented).toBe(true);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('combobox', () => {
+  const chosen = (input: HTMLElement): string => (input as HTMLInputElement).value;
+
+  it.each(['ArrowDown', 'ArrowUp'])(
+    'opens on Alt+%s and leaves its Ctrl and Meta chords',
+    (key) => {
+      const input = mountCombobox();
+      for (const chord of [{ ctrlKey: true }, { metaKey: true }, { altKey: true, ctrlKey: true }]) {
+        expect(press(input, key, chord).defaultPrevented).toBe(false);
+        expect(input.getAttribute('aria-expanded')).toBe('false');
+      }
+      expect(press(input, key, { altKey: true }).defaultPrevented).toBe(true);
+      expect(input.getAttribute('aria-expanded')).toBe('true');
+    }
+  );
+
+  it('selects the highlighted option and closes on Alt+ArrowUp', () => {
+    const input = mountCombobox();
+    press(input, 'ArrowDown');
+    press(input, 'ArrowDown');
+    expect(press(input, 'ArrowUp', { altKey: true }).defaultPrevented).toBe(true);
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(chosen(input)).toBe('Madrid');
+  });
+
+  it('only closes on Alt+ArrowUp when nothing is highlighted', () => {
+    const input = mountCombobox() as HTMLInputElement;
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    press(input, 'ArrowUp', { altKey: true });
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(chosen(input)).toBe('zzz');
   });
 });
 

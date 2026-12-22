@@ -42,7 +42,7 @@ import { AnchorController } from '../anchor-controller.js';
 import { CompoundHostElement } from '../compound-host-element.js';
 import { ContextConsumer, ContextProvider, createContext, type Context } from '../context.js';
 import { defineElement, getTagPrefix } from '../define-element.js';
-import { hasCommandModifier } from '../modifier-keys.js';
+import { hasCommandModifier, isListAltArrow } from '../modifier-keys.js';
 import {
   batch,
   computed,
@@ -592,12 +592,8 @@ export class SelectElement extends CompoundHostElement {
     // A disabled root is inert to the keyboard: no open, navigate, select or typeahead.
     if (this.#disabledSig.peek()) return;
     const open = this.#openSig.peek();
-    if (hasCommandModifier(event)) {
-      const altOnly = event.altKey && !event.ctrlKey && !event.metaKey;
-      const altArrow = altOnly && (event.key === 'ArrowUp' || (event.key === 'ArrowDown' && !open));
-      // Option+Tab moves focus in Safari, so Tab still commits and closes.
-      if (!altArrow && event.key !== 'Tab') return;
-    }
+    // Option+Tab moves focus in Safari, so Tab still commits and closes.
+    if (event.key !== 'Tab' && hasCommandModifier(event) && !isListAltArrow(event, open)) return;
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
