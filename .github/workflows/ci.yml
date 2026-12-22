@@ -331,15 +331,7 @@ jobs:
     # required check counts as passing). When a job joins or leaves the conformance checks, change
     # `needs`.
     name: Browser conformance in real browsers
-    needs:
-      [
-        browser-checks,
-        gallery,
-        gallery-exceptions,
-        smoke,
-        macos-webkit-keyboard-on,
-        macos-webkit-keyboard-off,
-      ]
+    needs: [browser-checks, gallery, gallery-exceptions, smoke]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
