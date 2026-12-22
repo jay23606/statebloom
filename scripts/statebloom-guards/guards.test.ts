@@ -1301,4 +1301,22 @@ describe('size-budget', async () => {
     expect(result.status).toBe(2);
     expect(result.out).toContain('@statebloom/ui exports no "."');
   });
+
+  it('cannot run without the built entry a budget names', () => {
+    const root = budgetTree('{"entries": {"./input": 1}}');
+    rmSync(join(root, 'packages/view/dist/view.js'));
+    const result = guard('size-budget', ['--root', root]);
+    expect(result.status).toBe(2);
+    expect(result.out).toContain(
+      'packages/view/dist/view.js is missing; build @statebloom/view first'
+    );
+  });
+
+  it('cannot run without a package budget file', () => {
+    const root = budgetTree('{"entries": {"./input": 1}}');
+    rmSync(join(root, 'packages/view/size-budget.json'));
+    const result = guard('size-budget', ['--root', root]);
+    expect(result.status).toBe(2);
+    expect(result.out).toContain('packages/view/size-budget.json is missing');
+  });
 });
