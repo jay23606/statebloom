@@ -66,6 +66,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { normalizeDigits } from './digits.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
@@ -421,31 +422,6 @@ function parseTypedDate(raw: string): CalendarDate | null {
   const date = parseISO(raw.trim());
   if (!date) return null;
   return date.day <= daysInMonth(date.year, date.month) ? date : null;
-}
-
-const DECIMAL_DIGITS = /\p{Nd}/gu;
-const DECIMAL_DIGIT = /^\p{Nd}$/u;
-const asciiDigits = new Map<string, string>();
-
-/** The ASCII digit a Unicode decimal digit stands for. Unicode encodes every decimal digit set as ten
- * contiguous code points from zero, so the digit is the count of `Nd` code points directly before
- * this one, modulo ten (the sets that sit next to each other, such as the mathematical digits, are
- * whole multiples of ten). Cached per character. */
-function asciiDigit(char: string): string {
-  const known = asciiDigits.get(char);
-  if (known !== undefined) return known;
-  const code = char.codePointAt(0) ?? 0;
-  let before = 0;
-  while (DECIMAL_DIGIT.test(String.fromCodePoint(code - before - 1))) before += 1;
-  const digit = String(before % 10);
-  asciiDigits.set(char, digit);
-  return digit;
-}
-
-/** `text` with every Unicode decimal digit (Arabic-Indic, Devanagari, full-width, …) as its ASCII
- * digit. ASCII digits and every other character are left as they are. */
-function normalizeDigits(text: string): string {
-  return text.replaceAll(DECIMAL_DIGITS, (char) => (char <= '9' ? char : asciiDigit(char)));
 }
 
 type DateField = 'day' | 'month' | 'year';

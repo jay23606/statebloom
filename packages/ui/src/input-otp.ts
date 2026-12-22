@@ -30,6 +30,7 @@ import {
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
 import { cn } from './cn.js';
+import { normalizeDigits } from './digits.js';
 import { fieldLabel } from './field-label.js';
 import { defineElement } from '@statebloom/view/view';
 import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
@@ -96,14 +97,15 @@ interface InputOtpDraft {
 export const DEFAULT_INPUT_OTP_LENGTH = 6;
 
 /**
- * Keep only ASCII digits from `raw`, then truncate to `length`. The single sanitization rule for
+ * Turn every Unicode decimal digit of `raw` into its ASCII digit (an IME in full-width mode types
+ * `１２３`), drop everything else, then truncate to `length`. The single sanitization rule for
  * both typed keystrokes and paste. There is no separate paste handler (see the file header): a
  * paste fires the same native `input` event a keystroke does, with `.value` already containing the
  * pasted text, so one function covers "reject a non-digit character", "strip whitespace/punctuation
  * out of a pasted, formatted code (`123 456`, `123-456`)", and "never exceed `length`" uniformly.
  */
 function sanitizeCode(raw: string, length: number): string {
-  return raw.replaceAll(/\D+/gu, '').slice(0, length);
+  return normalizeDigits(raw).replaceAll(/\D+/gu, '').slice(0, length);
 }
 
 /**
@@ -173,6 +175,11 @@ export class InputOtpElement extends FormAssociatedElement<
    */
   readonly #otpId = `sb-input-otp-${(inputOtpSeq += 1)}`;
 
+  /** The digits of the text an IME is composing, shown in the boxes until the composition ends;
+   * `undefined` when none is in progress. The draft and `onInput` see only the finished text, and the
+   * input's own `.value` is left alone meanwhile: assigning it would cancel the composition. */
+  #composing: string | undefined;
+
   /** Observed so a host `name` added or removed after the first render re-renders the inner
    * control: it carries `configuration.name` only while the host has no `name`. */
   public static readonly observedAttributes: readonly string[] = ['name'];
@@ -186,6 +193,12 @@ export class InputOtpElement extends FormAssociatedElement<
     // to its container, as in `input.ts`/`textarea.ts`.
     this.style.display = 'block';
     super.connectedCallback();
+  }
+
+  public override disconnectedCallback(): void {
+    // Removing the focused input ends a composition without a `compositionend`.
+    this.#composing = undefined;
+    super.disconnectedCallback();
   }
 
   /**
@@ -291,6 +304,7 @@ export class InputOtpElement extends FormAssociatedElement<
     const disabled = this.disabled || config.disabled === true;
     const length = config.length ?? DEFAULT_INPUT_OTP_LENGTH;
     const value = this.draft.value;
+    const shown = this.#composing ?? value;
     const hintId = `${this.#otpId}-hint`;
     const errorId = `${this.#otpId}-error`;
     const showHint = Boolean(config.hint);
@@ -300,7 +314,7 @@ export class InputOtpElement extends FormAssociatedElement<
       showHint ? hintId : undefined,
       showError ? errorId : undefined
     );
-    const active = activeBoxIndex(value.length, length);
+    const active = activeBoxIndex(shown.length, length);
     const boxes = Array.from({ length }, (_unused, index) => index);
 
     return html`
@@ -325,6 +339,7 @@ export class InputOtpElement extends FormAssociatedElement<
           ?required=${config.required === true}
           type="text"
           .value=${value}
+          @compositionend=${this.#handleCompositionEnd}
           @input=${this.#handleInput}
         />
         <div
@@ -332,13 +347,13 @@ export class InputOtpElement extends FormAssociatedElement<
           class=${cn('pointer-events-none flex flex-wrap gap-2', config.class)}
         >
           ${boxes.map((index) => {
-            const filled = index < value.length;
+            const filled = index < shown.length;
             const isActive = index === active;
             return html`<span
               class=${otpBoxClass({ active: isActive, disabled, filled, invalid })}
               data-otp-active=${isActive ? '' : nothing}
               data-otp-index=${index}
-              >${filled ? value[index] : ''}</span
+              >${filled ? shown[index] : ''}</span
             >`;
           })}
         </div>
@@ -362,10 +377,28 @@ export class InputOtpElement extends FormAssociatedElement<
     `;
   }
 
-  readonly #handleInput = (event: Event): void => {
+  readonly #handleInput = (event: InputEvent): void => {
     const input = event.currentTarget as HTMLInputElement;
-    const length = this.currentConfiguration.length ?? DEFAULT_INPUT_OTP_LENGTH;
-    const sanitized = sanitizeCode(input.value, length);
+    if (event.isComposing) {
+      this.#composing = this.#sanitize(input.value);
+      this.requestRender();
+      return;
+    }
+    this.#commitInput(input);
+  };
+
+  readonly #handleCompositionEnd = (event: CompositionEvent): void => {
+    this.#composing = undefined;
+    this.#commitInput(event.currentTarget as HTMLInputElement);
+    this.requestRender();
+  };
+
+  #sanitize(raw: string): string {
+    return sanitizeCode(raw, this.currentConfiguration.length ?? DEFAULT_INPUT_OTP_LENGTH);
+  }
+
+  #commitInput(input: HTMLInputElement): void {
+    const sanitized = this.#sanitize(input.value);
     // Only touch `.value` when sanitization changed something (a non-digit character was
     // typed/pasted, or the paste overflowed `length`): a plain, already-clean digit keystroke never
     // gets its value reassigned, which leaves the browser's own native caret placement (the
@@ -373,9 +406,13 @@ export class InputOtpElement extends FormAssociatedElement<
     if (sanitized !== input.value) {
       input.value = sanitized;
     }
+    // Nothing changed: a rejected character, or the `input` Firefox fires after `compositionend`.
+    if (sanitized === this.draft.value) {
+      return;
+    }
     this.updateDraft({ value: sanitized });
     this.currentConfiguration.onInput?.(sanitized);
-  };
+  }
 }
 
 /** StateBloom's default tag for the input OTP (the `sb-*` prefix, ADR-0006 §2). Pass an explicit
