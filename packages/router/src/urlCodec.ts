@@ -249,13 +249,18 @@ export type UrlStateNavigator = Pick<RouterNavigator, 'getLocation' | 'navigate'
  */
 export interface BoundUrlState<State> {
   /**
-   * If the current URL is not canonical, replace it with its canonical form. Returns whether it
-   * navigated, so a caller can skip the render it would otherwise duplicate.
+   * If the current URL is not canonical, replace it with its canonical form, keeping the history
+   * entry's `state`. Returns whether it navigated, so a caller can skip the render it would
+   * otherwise duplicate.
    */
   canonicalize(): boolean;
   /** Decode the current location's query string. */
   read(): State;
-  /** Navigate to the current path with `patch` applied to the current state. */
+  /**
+   * Navigate to the current path with `patch` applied to the current state. With `replace: true`
+   * the history entry keeps its `state`; a push (the default) makes a new entry whose `state` is
+   * `null`.
+   */
   update(patch: Partial<State>, options?: { replace?: boolean }): void;
 }
 
@@ -271,7 +276,8 @@ export function bindUrlCodec<State>(
     const loc = navigator.getLocation();
     navigator.navigate(
       createPath({ pathname: loc.pathname, search: params.toString(), hash: loc.hash }),
-      { replace }
+      // A replace rewrites the current entry, so its state goes with it; a push is a new entry.
+      replace ? { replace, state: loc.state } : { replace }
     );
   };
 

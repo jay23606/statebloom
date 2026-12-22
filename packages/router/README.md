@@ -173,6 +173,18 @@ from the URL, such as `?next=//evil.example`, therefore cannot send the app to a
 the router. The router navigates within the app only: leave the site with `location.assign(url)` or a
 plain `<a href>`. `resolveTo()` throws the same `TypeError` when its result starts with `//` or `/\`.
 
+## History entry state
+
+All three navigators keep a structured clone of `navigate(to, { state })`, as `history.pushState()`
+does, so changing the object afterwards does not change the entry. `createMemoryNavigator` and
+`createHistoryNavigator` throw a `DataCloneError` before any entry changes for a value that cannot
+be cloned, such as a function.
+
+A navigation that passes no `state` leaves the entry's `state` `null`, including a replace.
+`bindUrlCodec` passes the current state through on `canonicalize()` and
+`update(patch, { replace: true })`, since both rewrite the current entry. A push
+(`update(patch)`) makes a new entry whose `state` is `null`.
+
 ## Scroll restoration across the three navigators
 
 The three implementations deliberately differ, and the divergence is documented at the top of
