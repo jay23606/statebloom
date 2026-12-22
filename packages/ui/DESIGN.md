@@ -442,12 +442,14 @@ measures as no indicator on the focused control. So the input's own paint is mad
 by piece, and box-shadow is unaffected by a transparent colour, background or border, so the
 `input.ts` ring still renders around the whole box row. Forced colors replaces the transparent text
 colour in Chromium, so the input also sets `forced-color-adjust: none` and draws its focus outline in
-`Highlight`. The per-box "active" outline points at the box
-the next character lands in.
+`Highlight`. The per-box "active" outline stands in for
+the caret and selection the transparent paint hides: it marks the box the next character lands in, or
+every selected box.
 
 This split is why paste, auto-advance and Backspace need no code: a paste or SMS autofill sets one
 `.value`, and the native caret moves forward on typing and back on Backspace. The active-box highlight
-reads `draft.value.length` (clamped to the last box once full) and is not a second source of truth.
+reads the input's `selectionStart` and `selectionEnd` on `selectionchange` (clamped to the last box
+once full) and is not a second source of truth.
 
 `composeDescribedBy` is the shared helper rather than `input.ts` itself; `textarea.ts`'s header
 explains why. `controlled` and `length` are described in the README's

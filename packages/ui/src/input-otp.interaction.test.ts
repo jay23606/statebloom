@@ -47,6 +47,68 @@ const boxText = (input: HTMLInputElement): string =>
     .map((box) => box.textContent)
     .join('');
 
+/** The highlighted boxes, once the engine has reported the last caret move. */
+const highlighted = (input: HTMLInputElement) =>
+  expect.poll(() =>
+    [...input.parentElement!.querySelectorAll<HTMLElement>('[data-otp-active]')].map((box) =>
+      Number(box.dataset['otpIndex'])
+    )
+  );
+
+describe('input OTP highlight follows the caret and the selection', () => {
+  it('moves with the caret, and typing lands in the highlighted box', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('123');
+    await highlighted(input).toEqual([3]);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([1]);
+    await userEvent.keyboard('9');
+    expect(boxText(input)).toBe('1923');
+    await highlighted(input).toEqual([2]);
+    await userEvent.keyboard('{Backspace}');
+    expect(boxText(input)).toBe('123');
+    await highlighted(input).toEqual([1]);
+  });
+
+  it('highlights every selected box, and typing replaces them', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('1234');
+    await highlighted(input).toEqual([3]);
+    await userEvent.keyboard('{ArrowLeft}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}');
+    await highlighted(input).toEqual([1, 2]);
+    await userEvent.keyboard('9');
+    expect(boxText(input)).toBe('194');
+    await highlighted(input).toEqual([2]);
+  });
+
+  it('keeps the caret in place when the typed text is cleaned up', async () => {
+    const { input } = mount();
+    await userEvent.click(input);
+    await userEvent.keyboard('1234{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([1]);
+    await userEvent.keyboard('a');
+    expect(input.value).toBe('1234');
+    await highlighted(input).toEqual([1]);
+    // A full code: the digit is inserted at the caret and the last one is cut.
+    await userEvent.keyboard('9');
+    expect(input.value).toBe('1923');
+    await highlighted(input).toEqual([2]);
+  });
+
+  it('follows a value pushed from code', async () => {
+    const { input } = mount();
+    const element = input.closest('sb-input-otp') as InputOtpElement;
+    element.configuration = { controlled: true, label: 'Code', length: 4, value: '123' };
+    await userEvent.click(input);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    await highlighted(input).toEqual([0]);
+    element.configuration = { controlled: true, label: 'Code', length: 4, value: '12' };
+    await highlighted(input).toEqual([input.selectionStart]);
+  });
+});
+
 describe('input OTP with Unicode digits and an IME', () => {
   it.each([
     ['full-width', '１２３'],
