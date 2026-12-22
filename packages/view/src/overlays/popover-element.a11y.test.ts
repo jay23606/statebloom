@@ -281,6 +281,78 @@ describe('PopoverElement a11y', () => {
     });
   });
 
+  describe.each(['invoker', 'click fallback'])('show() and close(), %s path', (path) => {
+    const command = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'command')!;
+    beforeEach(() => {
+      if (path !== 'invoker') delete (HTMLButtonElement.prototype as { command?: unknown }).command;
+    });
+    afterEach(() => {
+      Object.defineProperty(HTMLButtonElement.prototype, 'command', command);
+    });
+
+    function state(content: HTMLElement, trigger: HTMLElement): unknown[] {
+      return [
+        content.hidden,
+        content.matches(':popover-open'),
+        content.getAttribute('data-state'),
+        trigger.getAttribute('aria-expanded'),
+      ];
+    }
+
+    it('open and close from code, staying put through the queued toggle events', async () => {
+      const { content, trigger } = mount();
+      const el = trigger.closest('sb-popover')!;
+      const outside = document.createElement('button');
+      outside.textContent = 'Submit';
+      outside.addEventListener('click', () => el.show());
+      document.body.append(outside);
+
+      let done = toggled(content);
+      await userEvent.click(outside);
+      await done;
+      el.show();
+      expect(state(content, trigger)).toEqual([false, true, 'open', 'true']);
+
+      done = toggled(content);
+      el.close();
+      await done;
+      el.close();
+      expect(state(content, trigger)).toEqual([true, false, 'closed', 'false']);
+      expect(document.activeElement).toBe(outside);
+
+      done = toggled(content);
+      el.show();
+      await done;
+      expect(state(content, trigger)).toEqual([false, true, 'open', 'true']);
+    });
+
+    it('returns focus from inside the content to the trigger on close()', () => {
+      const { content, trigger } = mount();
+      const el = trigger.closest('sb-popover')!;
+      const field = document.createElement('input');
+      content.append(field);
+      el.show();
+      expect(document.activeElement).toBe(field);
+      el.close();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('does nothing before connect or without content', () => {
+      const detached = new PopoverElement();
+      detached.innerHTML = '<button data-popover-trigger></button><div data-popover-content></div>';
+      detached.show();
+      detached.close();
+      expect(detached.querySelector('[aria-expanded], [data-state]')).toBeNull();
+
+      const partial = new PopoverElement();
+      partial.innerHTML = '<button data-popover-trigger></button>';
+      document.body.append(partial);
+      partial.show();
+      partial.close();
+      expect(partial.querySelector('[aria-expanded]')).toBeNull();
+    });
+  });
+
   // An engine without invoker commands takes the imperative click-listener path.
   describe('imperative fallback', () => {
     const command = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'command')!;

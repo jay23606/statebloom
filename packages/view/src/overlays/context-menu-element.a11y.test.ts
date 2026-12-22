@@ -401,3 +401,69 @@ describe('ContextMenuElement — Enter/Space open the menu', () => {
     });
   });
 });
+
+describe('ContextMenuElement show() and close()', () => {
+  it('opens at the trigger or at a point, repositions, and returns focus to the trigger', async () => {
+    const { content, items, trigger } = mount();
+    const el = trigger.closest('sb-context-menu')!;
+    // Clear of the viewport edges, so collision padding does not move the menu.
+    trigger.style.margin = '40px';
+    // The anchor leaves a 4px gap below its reference.
+    const at = (x: number, y: number): Promise<void> =>
+      vi.waitFor(() => {
+        const rect = content.getBoundingClientRect();
+        expect([rect.left, rect.top].map(Math.round)).toEqual([x, y + 4].map(Math.round));
+      });
+
+    el.show();
+    expect(content.hidden).toBe(false);
+    expect(content.getAttribute('data-state')).toBe('open');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(items[0]);
+    const box = trigger.getBoundingClientRect();
+    await at(box.left, box.bottom);
+
+    el.show({ x: 40, y: 60 });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(items[0]);
+    await at(40, 60);
+    el.show({ x: 50, y: 120 });
+    await at(50, 120);
+
+    el.close();
+    el.close();
+    expect(content.hidden).toBe(true);
+    expect(content.getAttribute('data-state')).toBe('closed');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('close(false) leaves focus alone, and a closed menu does not take it', () => {
+    const { trigger } = mount();
+    const el = trigger.closest('sb-context-menu')!;
+    const outside = document.createElement('input');
+    document.body.append(outside);
+    el.show();
+    el.close(false);
+    expect(document.activeElement).not.toBe(trigger);
+    outside.focus();
+    el.close();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('does nothing before connect or without a trigger', () => {
+    const detached = new ContextMenuElement();
+    detached.innerHTML =
+      '<div data-context-menu-trigger></div><div data-context-menu-content></div>';
+    detached.show();
+    detached.close();
+    expect(detached.querySelector('[aria-expanded], [data-state]')).toBeNull();
+
+    const partial = new ContextMenuElement();
+    partial.innerHTML = '<div data-context-menu-content></div>';
+    document.body.append(partial);
+    partial.show();
+    partial.close();
+    expect(partial.querySelector('[data-state]')).toBeNull();
+  });
+});

@@ -24,6 +24,8 @@
 // long press, so a touch or pen contact held for `LONG_PRESS_MS` without moving more than
 // `LONG_PRESS_SLOP_PX` opens it at the contact point; the click that follows that press is swallowed.
 //
+// From code. `show(point?)` opens at a viewport point, else at the trigger's box; `close()` dismisses.
+//
 // Keyboard access. Right-click, the ContextMenu key and Shift+F10 all open the menu. `onContextMenu`
 // must tolerate being called while open (close, then reopen at the new reference), because browsers
 // also synthesize `contextmenu` for those keys; `onTriggerKeydown` is still required.
@@ -75,6 +77,9 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
 /**
  * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
  * packages/view/DESIGN.md; light-DOM contract example: the module header.
+ *
+ * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
+ * `[data-context-menu-trigger]`, never to whatever control called them.
  */
 export class ContextMenuElement extends HTMLElementBase {
   private trigger: HTMLElement | null = null;
@@ -189,6 +194,20 @@ export class ContextMenuElement extends HTMLElementBase {
     this.disposeOutside?.();
     this.disposeOutside = null;
     this.anchor.stop();
+  }
+
+  /**
+   * Open the menu and focus its first item, at `point` (viewport coordinates, as `clientX`/`clientY`)
+   * or else against the trigger's box. An open menu is repositioned. A later close returns focus to
+   * this element's trigger, whichever control called `show()`. A no-op when the element is
+   * disconnected or lacks its trigger or content.
+   */
+  public show(point?: { x: number; y: number }): void {
+    const { content, trigger } = this;
+    if (!this.isConnected || !content || !trigger) return;
+    this.close(false);
+    this.pointerRef = point ? pointerReference(point.x, point.y, trigger) : null;
+    this.openMenu(0);
   }
 
   private items(): HTMLElement[] {
@@ -323,9 +342,12 @@ export class ContextMenuElement extends HTMLElementBase {
     applyRovingHighlight(this.items(), focusIndex);
   }
 
-  /** Restore focus to the trigger only for keyboard/explicit closes; an outside click should not yank
-   * focus back to the trigger (the user is interacting elsewhere). */
-  private close(restoreFocus: boolean): void {
+  /**
+   * Dismiss the menu; a no-op when it is closed. `restoreFocus` (default `true`) moves focus to this
+   * element's trigger, whichever control opened the menu. Pass `false` when the user is already
+   * elsewhere, as an outside press does.
+   */
+  public close(restoreFocus = true): void {
     const { content, trigger } = this;
     if (!content || !trigger || !this.open) return;
     this.open = false;

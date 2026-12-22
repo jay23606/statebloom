@@ -47,6 +47,11 @@ latency-budget gate (`measureBudget`, `setBudgetMode`, …) are exported only fr
 `@statebloom/view/overlays`, `@statebloom/view/forms` and `@statebloom/view/latency-budget`.
 The root barrel does not re-export them.
 
+`PopoverElement` and `ContextMenuElement` have `show()` and `close()`, to open and dismiss them from
+code. `ContextMenuElement`'s `show(point)` takes viewport coordinates; without one it opens at its
+trigger. Whichever control called, focus returns to
+the element's trigger.
+
 `/virtual-list`, `/table`, `/context`, `/announcer` and `/anchor` are the opposite: each re-exports
 one concern of the root barrel under the same names, so a page loading it with no bundler (an import
 map, a CDN) fetches that concern's module graph instead of the whole barrel, whose graph includes

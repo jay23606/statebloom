@@ -1,7 +1,7 @@
 // The headless non-modal popover shell. A behavioral custom element wrapping light-DOM children: a
 // `[data-popover-trigger]` and a `[data-popover-content]`. No application coupling, and no module-load
 // registration side-effect (which would defeat tree-shaking): callers invoke {@link definePopover}
-// explicitly.
+// explicitly. `show()` and `close()` open and dismiss it from code.
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
@@ -58,6 +58,9 @@ const PLACEMENT_BY_ALIGN: Record<'center' | 'end' | 'start', Placement> = {
  * trigger, and `aria-expanded`/`aria-controls`. Content without a `role` becomes a `dialog`; a dialog
  * without `aria-label` or `aria-labelledby` is named by the trigger. The trigger's `aria-haspopup`
  * follows the content's role.
+ *
+ * {@link show} and {@link close} do the same from code. Focus returns to this element's
+ * `[data-popover-trigger]`, never to whatever control called them.
  *
  * Consumers render the children declaratively; this element wires the behavior on connect.
  *
@@ -141,6 +144,24 @@ export class PopoverElement extends HTMLElementBase {
     this.anchor.stop();
   }
 
+  /**
+   * Open the popover as its trigger does, anchored to the trigger. A no-op when the popover is open,
+   * or the element is disconnected or lacks its trigger or content.
+   */
+  public show(): void {
+    if (this.isConnected) this.setOpen(true);
+  }
+
+  /**
+   * Dismiss the popover as an outside press does; a no-op when it is closed. Focus inside the content
+   * moves to this element's trigger, whichever control called `close()`.
+   */
+  public close(): void {
+    const focused = this.content?.contains(document.activeElement);
+    this.setOpen(false);
+    if (focused) this.trigger?.focus();
+  }
+
   private nameDialog(content: HTMLElement, trigger: HTMLElement): void {
     if (content.getAttribute('role') === 'dialog') nameFromTrigger(content, trigger);
   }
@@ -183,8 +204,8 @@ export class PopoverElement extends HTMLElementBase {
     this.applyOpenState(event.newState === 'open');
   };
 
-  // Script-driven open/close: the imperative fallback's click handler, and Escape/outside-dismiss in
-  // both branches (a `manual`-state popover never light-dismisses on its own, so this element must
+  // Script-driven open/close: `show()`/`close()`, the imperative fallback's click handler, and
+  // Escape/outside-dismiss in both branches (a `manual`-state popover never light-dismisses on its own, so this element must
   // drive those two paths itself regardless of how it was opened). Calls the platform
   // `showPopover`/`hidePopover` itself, then applies the same bookkeeping {@link onContentToggle}
   // applies for a natively-triggered change. In the declarative branch this also provokes a second,

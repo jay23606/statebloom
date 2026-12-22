@@ -86,6 +86,25 @@ describe('context menu with real input', () => {
     await focused(target);
   });
 
+  it('a button click opens it with show(), Escape returns to the target, and it reopens', async () => {
+    const { target, first, open, focused } = mount();
+    const menu = document.querySelector('sb-context-menu')!;
+    const kebab = document.createElement('button');
+    kebab.textContent = 'Actions';
+    kebab.addEventListener('click', () => menu.show());
+    document.body.append(kebab);
+    for (let time = 0; time < 2; time += 1) {
+      await userEvent.click(kebab);
+      await open(true);
+      await focused(first);
+      expect(target.getAttribute('aria-expanded')).toBe('true');
+      await userEvent.keyboard('{Escape}');
+      await open(false);
+      await focused(target);
+      expect(target.getAttribute('aria-expanded')).toBe('false');
+    }
+  });
+
   it('Tab closes it and moves on from the target', async () => {
     const { target, open, focused } = mount();
     const after = document.createElement('input');
