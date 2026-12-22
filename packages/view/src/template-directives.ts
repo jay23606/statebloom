@@ -126,7 +126,8 @@ class StylePropertiesDirective extends Directive {
     super(partInfo);
     if (partInfo.type !== PartType.ELEMENT) {
       throw new Error(
-        '`styleProperties` must be bound in element position: <div ${styleProperties({ … })}>.'
+        '[SB207] `styleProperties` must be bound in element position: ' +
+          '<div ${styleProperties({ … })}>. See: https://docs.statebloom.dev/diagnostics/#style-properties-position.'
       );
     }
   }

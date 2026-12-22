@@ -100,9 +100,16 @@ Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` 
 - [ ] No SB203 (Signal read at the top level of state()): Read the signal inside computed(), effect(), template() or a returned closure, or wrap a deliberate snapshot in untrack() or .peek().
 - [ ] No SB204 (Polling a signal with setInterval): Read the signal in effect(() => ...) to act when it changes, or derive a value with computed(), instead of polling it with setInterval.
 - [ ] No SB205 (Reactive cycle): Break the loop: write to a signal an effect does not read, move the write out of the effect, or read it with .peek() or untrack().
+- [ ] No SB206 (onCleanup() outside a tracked scope): Call onCleanup() while an effect or computed is running, synchronously in its body or in a helper it calls.
+- [ ] No SB207 (styleProperties outside element position): Bind styleProperties() on the element itself, <div ${styleProperties(...)}>, never as an attribute value or child.
 - [ ] No SB301 (Callback prop taken for an event listener): Assign the callback as a DOM property (a ref in React and Svelte, .onX= in Vue, prop:onX= in Solid) instead of an event binding.
 - [ ] No SB302 (Invalid attribute value): Pass a value the prop declaration accepts (its parse and validate), or remove the attribute to use the declared default.
 - [ ] No SB303 (Emitting an undeclared event): Declare the event in the definition's events option, or emit a name that is declared.
+- [ ] No SB304 (Two props with one attribute name): Give one of the two props a different key or a different attribute name.
+- [ ] No SB305 (Input declared in both props and properties): Declare the name in only one of props (reflected attribute) and properties (property only).
+- [ ] No SB306 (Reserved input name content): Rename the props or properties entry; inputs.content already carries the light-DOM children.
+- [ ] No SB307 (Empty event name): Name every entry of the events option with the event type a consumer listens for.
+- [ ] No SB308 (Invalid CSS state name): Start the state name with a letter, underscore or dash, and use only letters, digits, underscores and dashes.
 - [ ] No SB401 (Virtual list without a row identity): Pass rowId: (row) => row.id to createVirtualList.
 - [ ] No SB402 (Unregistered icon name): Register the icon with registerIcons({ name: entry }) at boot, or correct the name.
 - [ ] No SB403 (Hand-built overlay): Use dialog(), alertDialog() or drawer() from @statebloom/ui, or sb-popover, sb-menu, sb-tooltip, sb-select or sb-combobox from @statebloom/view.
