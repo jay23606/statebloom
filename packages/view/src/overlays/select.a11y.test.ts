@@ -1076,3 +1076,59 @@ describe('Select — only an enabled item’s value is submitted', () => {
     expect(el.formValue).toBe('d');
   });
 });
+
+describe('Select — form state restore', () => {
+  it('stores the raw selection as state, including a disabled item’s value', () => {
+    const { el, items } = mount();
+    const states: unknown[] = [];
+    (
+      el as unknown as {
+        ariaDefaults: { internals: { setFormValue: (value: unknown, state: unknown) => void } };
+      }
+    ).ariaDefaults.internals.setFormValue = (_value, state) => void states.push(state);
+    items[0]!.setAttribute('disabled', '');
+    el.value = 'a';
+    expect(states.at(-1)).toBe('a');
+    el.multiple = true;
+    expect(states.at(-1)).toBe('["a"]');
+  });
+
+  it('single: restores the value without a change event; reset keeps the default', () => {
+    const { changes, el, trigger } = mount({ value: 'a' });
+    el.formStateRestoreCallback('b', 'restore');
+    expect(el.value).toBe('b');
+    expect(el.formValue).toBe('b');
+    expect(trigger.textContent).toBe('Beta');
+    el.formStateRestoreCallback(null, 'restore');
+    expect(el.value).toBe('b');
+    el.formStateRestoreCallback('', 'restore');
+    expect(el.value).toBe('');
+    el.formResetCallback();
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+  });
+
+  it('multiple: restores disabled items’ values too, but does not submit them', () => {
+    const { el, items } = mount({ multiple: true, name: 'tags' });
+    items[0]!.setAttribute('disabled', '');
+    el.formStateRestoreCallback('["a","c"]', 'restore');
+    expect(el.values).toEqual(['a', 'c']);
+    expect((el.formValue as FormData).getAll('tags')).toEqual(['c']);
+  });
+
+  it.each(['b', '"b"', '[1]', '{}'])('multiple: ignores %s', (restored) => {
+    const { el } = mount({ multiple: true });
+    el.values = ['a'];
+    el.formStateRestoreCallback(restored, 'restore');
+    expect(el.values).toEqual(['a']);
+  });
+
+  it('applies a value restored before its item exists once it registers', () => {
+    const { content, el } = mount();
+    el.formStateRestoreCallback('d', 'restore');
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    content.append(late);
+    expect(el.formValue).toBe('d');
+  });
+});

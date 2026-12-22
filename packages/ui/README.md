@@ -1037,6 +1037,13 @@ submit a value only while an enabled item carries it, as native options and radi
   committed value, any typed draft and its error, a pending range anchor and an open calendar. When
   that differs from the current value `onChange` is called with the restored value, so a controlled
   host stays in step.
+- **Restore.** When the browser restores a page's form state (Back/Forward, session restore),
+  `date-picker`, `slider` and `select` take back the value they held, including while disabled or
+  unnamed. `date-picker` and `slider` call `onChange` when it differs from the current value, and
+  `select` emits no `change`. A malformed value, one of the other mode, or a date outside `min`/`max`
+  is ignored; a slider value is clamped to them. A state restored before `configuration` is set is
+  applied once it is. Reset still returns the first configured value. A restored `select` value that
+  no enabled item carries is kept but not submitted.
 - **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
   `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
 

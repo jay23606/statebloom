@@ -249,6 +249,8 @@ export class SliderElement extends HTMLElementBase {
   #submitName = '';
   #initialValue = 0;
   #initialRange: [number, number] | null = null;
+  /** State the browser restored before the first `configuration`; applied once that is set. */
+  #pendingRestoredState: string | null = null;
 
   public set configuration(config: SliderConfiguration) {
     const previous = this.#config;
@@ -265,6 +267,11 @@ export class SliderElement extends HTMLElementBase {
     }
     if (this.#isDisabled()) this.#endDrag();
     this.#renderView();
+    const pending = this.#pendingRestoredState;
+    if (pending !== null) {
+      this.#pendingRestoredState = null;
+      this.#restore(pending);
+    }
   }
 
   #isDisabled(): boolean {
@@ -818,40 +825,93 @@ export class SliderElement extends HTMLElementBase {
     const internals = this.#formInternals();
     if (typeof internals.setFormValue !== 'function') return;
     let value: FormData | string | null = null;
-    if (config && name !== '' && !this.#isDisabled()) {
+    // The restorable state is stored even while nothing is submitted (disabled or unnamed).
+    let state: string | null = null;
+    if (config) {
+      const submits = name !== '' && !this.#isDisabled();
       if (isRangeConfig(config)) {
         const [lower, upper] = this.#rangeValue ?? config.value;
-        value = new FormData();
-        value.set(`${name}-lower`, String(lower));
-        value.set(`${name}-upper`, String(upper));
+        state = JSON.stringify([lower, upper]);
+        if (submits) {
+          value = new FormData();
+          value.set(`${name}-lower`, String(lower));
+          value.set(`${name}-upper`, String(upper));
+        }
       } else {
-        value = String(this.#value);
+        state = String(this.#value);
+        if (submits) value = state;
       }
     }
-    internals.setFormValue(value);
+    internals.setFormValue(value, state);
   }
 
-  /** Form reset restores the value the slider was first configured with, and tells `onChange` when
-   * that differs from the current value so a controlled consumer stays in step. */
-  public formResetCallback(): void {
+  /** Replace the value outside a user gesture (reset, restore), and tell `onChange` when that
+   * differs from the current value so a controlled consumer stays in step. A value of the other mode
+   * is ignored. */
+  #replaceValue(next: number | readonly [number, number]): void {
     const config = this.#config;
     if (!config) return;
     this.#endDrag();
     if (isRangeConfig(config)) {
-      const initial = this.#initialRange;
+      if (typeof next === 'number') return;
       const current = this.#rangeValue;
-      if (!initial) return;
-      this.#rangeValue = [initial[0], initial[1]];
+      this.#rangeValue = [next[0], next[1]];
       this.#renderView();
-      if (!current || current[0] !== initial[0] || current[1] !== initial[1]) {
-        config.onChange?.([initial[0], initial[1]]);
+      if (!current || current[0] !== next[0] || current[1] !== next[1]) {
+        config.onChange?.([next[0], next[1]]);
       }
       return;
     }
-    const changed = this.#value !== this.#initialValue;
-    this.#value = this.#initialValue;
+    if (typeof next !== 'number') return;
+    const changed = this.#value !== next;
+    this.#value = next;
     this.#renderView();
-    if (changed) config.onChange?.(this.#initialValue);
+    if (changed) config.onChange?.(next);
+  }
+
+  /** Apply a restored state: a finite number, or for a range a JSON `[lower, upper]` pair with
+   * `lower <= upper`, clamped to `min`/`max`. Anything else is ignored. */
+  #restore(state: string): void {
+    const config = this.#config;
+    if (!config) return;
+    const { max, min } = this.#bounds();
+    if (!isRangeConfig(config)) {
+      const value = state.trim() === '' ? Number.NaN : Number(state);
+      if (Number.isFinite(value)) this.#replaceValue(clamp(value, min, max));
+      return;
+    }
+    let pair: unknown;
+    try {
+      pair = JSON.parse(state);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(pair) || pair.length !== 2) return;
+    const [lower, upper] = pair as unknown[];
+    if (!Number.isFinite(lower) || !Number.isFinite(upper)) return;
+    if ((lower as number) > (upper as number)) return;
+    this.#replaceValue([clamp(lower as number, min, max), clamp(upper as number, min, max)]);
+  }
+
+  /** Form reset restores the value the slider was first configured with, and tells `onChange` when
+   * that differs from the current value. */
+  public formResetCallback(): void {
+    const config = this.#config;
+    if (!config) return;
+    const initial = isRangeConfig(config) ? this.#initialRange : this.#initialValue;
+    if (initial !== null) this.#replaceValue(initial);
+  }
+
+  /** History/session restore and autofill hand back the value `setFormValue` stored as state. It is
+   * applied like a reset, with `onChange` told; before the first `configuration` it is held until
+   * that is set. */
+  public formStateRestoreCallback(
+    state: File | FormData | string | null,
+    _mode: 'autocomplete' | 'restore'
+  ): void {
+    if (typeof state !== 'string') return;
+    if (this.#config) this.#restore(state);
+    else this.#pendingRestoredState = state;
   }
 
   /** Form-level disabling (`<fieldset disabled>`): the same effect as `configuration.disabled`. */

@@ -16,6 +16,7 @@ import {
 
 interface RecordedInternals {
   message: string;
+  state?: File | FormData | string | null | undefined;
   valid: boolean;
   value: File | FormData | string | null;
 }
@@ -36,8 +37,12 @@ beforeEach(() => {
     recorded.set(this, state);
     return {
       form: this.closest('form'),
-      setFormValue: (value: File | FormData | string | null): void => {
+      setFormValue: (
+        value: File | FormData | string | null,
+        restorable?: File | FormData | string | null
+      ): void => {
         state.value = value;
+        state.state = restorable;
       },
       setValidity: (flags?: ValidityStateFlags, message?: string): void => {
         state.valid = !Object.values(flags ?? {}).some(Boolean);
@@ -282,6 +287,84 @@ describe('DatePicker form association', () => {
     expect(el.querySelector<HTMLButtonElement>('[data-dp-trigger]')?.disabled).toBe(true);
     el.formDisabledCallback(false);
     expect(el.querySelector<HTMLButtonElement>('[data-dp-trigger]')?.disabled).toBe(false);
+  });
+});
+
+describe('DatePicker form state restore', () => {
+  const single = { label: 'Due', locale: 'en-US', name: 'due', value: '2026-06-10' } as const;
+  const range = {
+    label: 'Window',
+    locale: 'en-US',
+    mode: 'range',
+    name: 'window',
+    value: { end: '2026-06-20', start: '2026-06-10' },
+  } as const;
+
+  it('stores the value as state, also while disabled or unnamed', () => {
+    expect(state(mountDate({ ...single, disabled: true })).state).toBe('2026-06-10');
+    const unnamed = mountDate({ label: 'W', locale: 'en-US', mode: 'range', value: range.value });
+    expect(state(unnamed).state).toBe('["2026-06-10","2026-06-20"]');
+  });
+
+  it('restores a single date, rewrites the typed text, tells onChange, and keeps reset', () => {
+    const onChange = vi.fn();
+    const el = mountDate({ ...single, onChange, textEntry: true });
+    const input = el.querySelector<HTMLInputElement>('[data-dp-input]');
+    if (!input) throw new Error('input not rendered');
+    typeInto(input, 'junk');
+    el.formStateRestoreCallback('2026-07-01', 'restore');
+    expect(input.value).toBe('2026-07-01');
+    expect(state(el).value).toBe('2026-07-01');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-07-01');
+    el.formStateRestoreCallback('', 'restore');
+    expect(state(el).value).toBe('');
+    el.formResetCallback();
+    expect(state(el).value).toBe('2026-06-10');
+  });
+
+  it('restores a range into a disabled picker, and a cleared one', () => {
+    const el = mountDate({ ...range, disabled: true });
+    el.formStateRestoreCallback('["2026-07-01","2026-07-05"]', 'restore');
+    expect(state(el).state).toBe('["2026-07-01","2026-07-05"]');
+    el.formStateRestoreCallback('[]', 'restore');
+    expect(state(el).state).toBe('[]');
+  });
+
+  it.each([null, 'nope', '2026-02-30', '2026-09-01', '["2026-06-11","2026-06-12"]'])(
+    'single mode ignores %s',
+    (restored) => {
+      const el = mountDate({ ...single, max: '2026-08-01' });
+      el.formStateRestoreCallback(restored, 'restore');
+      expect(state(el).value).toBe('2026-06-10');
+    }
+  );
+
+  it.each([
+    '',
+    '2026-07-01',
+    '["2026-07-01"]',
+    '[1,2]',
+    '["2026-07-01","2026-09-01"]',
+    '{"start":"2026-07-01"}',
+  ])('range mode ignores %s', (restored) => {
+    const el = mountDate({ ...range, max: '2026-08-01' });
+    el.formStateRestoreCallback(restored, 'restore');
+    expect(entries(el)).toEqual([
+      ['window-start', '2026-06-10'],
+      ['window-end', '2026-06-20'],
+    ]);
+  });
+
+  it('applies a state restored before the configuration once it is set', () => {
+    const el = document.createElement('sb-date-picker-form') as DatePickerElement;
+    document.body.append(el);
+    el.formStateRestoreCallback('2026-07-01', 'restore');
+    const onChange = vi.fn();
+    el.configuration = { ...single, onChange };
+    expect(state(el).value).toBe('2026-07-01');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-07-01');
+    el.formResetCallback();
+    expect(state(el).value).toBe('2026-06-10');
   });
 });
 

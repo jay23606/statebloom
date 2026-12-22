@@ -359,6 +359,27 @@ export class SelectElement extends CompoundHostElement {
     this.#syncFormValue();
   }
 
+  /** Native form lifecycle: history/session restore and autofill hand back the state
+   * `setFormValue` last stored: the selected value (`''` for none), or in multiple mode the selection
+   * as a JSON array. Values no enabled item carries are kept but not submitted. No `change` event. */
+  public formStateRestoreCallback(
+    state: File | FormData | string | null,
+    _mode: 'autocomplete' | 'restore'
+  ): void {
+    if (typeof state !== 'string') return;
+    let next: unknown = state === '' ? [] : [state];
+    if (this.#multiple) {
+      try {
+        next = JSON.parse(state);
+      } catch {
+        return;
+      }
+    }
+    if (!Array.isArray(next) || !next.every((value) => typeof value === 'string')) return;
+    this.#selectedSig.set(next);
+    this.#syncFormValue();
+  }
+
   /** Recompute the effective disabled state (own attribute or inherited form-disabled). Becoming
    * disabled while open makes the root inert at once: the listbox closes and its open-state resources
    * (outside listener, anchor, highlight, typeahead buffer) are released without moving focus; the
@@ -712,7 +733,12 @@ export class SelectElement extends CompoundHostElement {
     // jsdom exposes the handle but not always `setFormValue`; guard both so unit tests don't throw.
     const internals = this.ariaDefaults.internals;
     if (internals !== null && typeof internals.setFormValue === 'function') {
-      internals.setFormValue(this.#computeFormValue());
+      // The restorable state is the raw selection, kept while it is not submitted.
+      const selected = this.#selectedSig.peek();
+      internals.setFormValue(
+        this.#computeFormValue(),
+        this.#multiple ? JSON.stringify(selected) : (selected[0] ?? '')
+      );
     }
   }
 }
