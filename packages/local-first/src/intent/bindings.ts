@@ -138,6 +138,8 @@ export interface EntityMutationAdapter {
  * | 401                                     | never reaches this table: `submit` throws it        |
  * | 400, 404, 410, 413, 422, 500, other 4xx | `reject`                                            |
  *
+ * A conflict snapshot whose `currentValue` is not an object is not readable.
+ *
  * An `ack` read by `readRevision` carries `rebaseSiblings: false`: only `readAck` can prove the
  * revision is the one this write produced.
  *
@@ -179,10 +181,15 @@ export function toServerResult<V>(
       ? mutation.readConflict(response.body)
       : undefined;
   if (conflict !== undefined) {
+    // A snapshot that is not a row cannot be shown or resolved: an unrecognised conflict.
+    const { currentValue } = conflict;
+    if (typeof currentValue !== 'object' || currentValue === null || Array.isArray(currentValue)) {
+      return { type: 'reject' };
+    }
     return {
       type: 'conflict',
       currentRevision: conflict.currentRevision,
-      currentValue: conflict.currentValue as V,
+      currentValue: currentValue as V,
     };
   }
 
