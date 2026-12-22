@@ -151,7 +151,8 @@ and `createTraceBuffer()` in particular have zero dependencies at all.
 - **No production-default tracing.** `instrument()`/`traced()`/`startSpan()` are dev-gated by
   default (`!isProduction()`, read from the bare `process.env.NODE_ENV` expression that bundlers
   replace at build time, so a production browser/worker bundle with no `process` global is still
-  production; an unbundled host with no `process` falls back to non-production) and run in
+  production; a self-hosted, unbundled copy on a host with no `process` falls back to
+  non-production, while esm.sh serves a production build unless the URL has `?dev`) and run in
   production only when a caller explicitly opts in via `sampleRate` — the package never assumes
   unconditional prod tracing is safe.
 - **No CPU sampling of its own.** `cpuSplit` reads a profile the caller recorded; nothing here

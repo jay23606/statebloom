@@ -147,7 +147,8 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   <p>
     StateBloom reports a few common mistakes in development builds, as a thrown error or a
     <code>console.warn</code>. Each message ends with a link to a section on this page that explains
-    what went wrong and how to fix it. Production builds skip these checks.
+    what went wrong and how to fix it. Production builds skip these checks unless a section says it
+    throws in every build. Invalid <code>defineView()</code> options (SB304 to SB308) do.
   </p>
 
   <p>
@@ -456,6 +457,29 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     signal when it has a debug name.
   </p>
 
+  <h3 id="cleanup-outside-scope"><span id="SB206"></span><code>onCleanup()</code> outside a tracked scope <code class="diag-code">{codeOf('cleanup-outside-scope')}</code></h3>
+
+  <p>
+    <code>onCleanup()</code> attaches a cleanup to the effect or computed that is running. With none
+    running, for example at the top level of a module or after an <code>await</code>, nothing would
+    ever run the cleanup, so the call throws in every build.
+  </p>
+  <p>
+    <strong>Fix:</strong> call <code>onCleanup()</code> synchronously inside
+    <code>effect()</code> or <code>computed()</code>, or in a helper they call.
+  </p>
+
+  <h3 id="style-properties-position"><span id="SB207"></span><code>styleProperties</code> outside element position <code class="diag-code">{codeOf('style-properties-position')}</code></h3>
+
+  <p>
+    <code>styleProperties()</code> sets CSS properties on one element, so it works only in element
+    position. In an attribute value or child position it throws in every build.
+  </p>
+  <p>
+    <strong>Fix:</strong> bind it on the element:
+    <code>&lt;div {'${styleProperties({ … })}'}&gt;</code>.
+  </p>
+
   <h2 id="inputs-and-events">Component inputs and events</h2>
 
   <h3 id="callback-prop-intercepted"><span id="SB301"></span>Callback prop taken for an event listener <code class="diag-code">{codeOf('callback-prop-intercepted')}</code></h3>
@@ -500,6 +524,52 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
   <CodeBlock lang="ts" code={undeclaredEvent} />
   <p>
     <strong>Fix:</strong> add the event to <code>events</code>, or emit a name that is declared.
+  </p>
+
+  <h3 id="duplicate-attribute-name"><span id="SB304"></span>Two props with one attribute name <code class="diag-code">{codeOf('duplicate-attribute-name')}</code></h3>
+
+  <p>
+    Each prop reflects to one attribute: the kebab-case of its key, or its declared
+    <code>attribute</code>. Two props that resolve to the same attribute make
+    <code>defineView()</code> throw.
+  </p>
+  <p><strong>Fix:</strong> change one prop's key or its <code>attribute</code> name.</p>
+
+  <h3 id="input-in-two-channels"><span id="SB305"></span>Input declared in both <code>props</code> and <code>properties</code> <code class="diag-code">{codeOf('input-in-two-channels')}</code></h3>
+
+  <p>
+    A name is either a reflected attribute (<code>props</code>) or a property-only rich input
+    (<code>properties</code>). Declaring it in both makes <code>defineView()</code> throw.
+  </p>
+  <p><strong>Fix:</strong> keep the name in one of the two options.</p>
+
+  <h3 id="reserved-content-input"><span id="SB306"></span>Reserved input name <code>content</code> <code class="diag-code">{codeOf('reserved-content-input')}</code></h3>
+
+  <p>
+    <code>inputs.content</code> always carries the element's captured light-DOM children, so a
+    <code>props</code> or <code>properties</code> entry named <code>content</code> makes
+    <code>defineView()</code> throw.
+  </p>
+  <p><strong>Fix:</strong> rename the entry.</p>
+
+  <h3 id="empty-event-name"><span id="SB307"></span>Empty event name <code class="diag-code">{codeOf('empty-event-name')}</code></h3>
+
+  <p>
+    A key of the <code>events</code> option is the event type a consumer passes to
+    <code>addEventListener</code>. An empty or whitespace-only key makes <code>defineView()</code>
+    throw.
+  </p>
+  <p><strong>Fix:</strong> give the event a name.</p>
+
+  <h3 id="invalid-css-state-name"><span id="SB308"></span>Invalid CSS state name <code class="diag-code">{codeOf('invalid-css-state-name')}</code></h3>
+
+  <p>
+    Each <code>cssStates</code> name is matched by a <code>:state(name)</code> selector, so it must be
+    a CSS <code>&lt;custom-ident&gt;</code>. Any other name makes <code>defineView()</code> throw.
+  </p>
+  <p>
+    <strong>Fix:</strong> start the name with a letter, underscore or dash, and use only letters,
+    digits, underscores and dashes.
   </p>
 
   <h2 id="widgets">Widgets</h2>

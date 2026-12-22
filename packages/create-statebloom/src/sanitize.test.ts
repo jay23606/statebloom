@@ -100,6 +100,12 @@ describe('rewritePackageJsonName', () => {
     expect(Object.keys(parsed as Record<string, unknown>)).toEqual(['name', 'version', 'private']);
   });
 
+  it('drops the template description', () => {
+    const original = JSON.stringify({ name: 'x', description: 'Scaffold blurb.', private: true });
+
+    expect(JSON.parse(rewritePackageJsonName(original, 'y'))).toEqual({ name: 'y', private: true });
+  });
+
   it('ends with a trailing newline', () => {
     const original = JSON.stringify({ name: 'x' });
     expect(rewritePackageJsonName(original, 'y').endsWith('\n')).toBe(true);

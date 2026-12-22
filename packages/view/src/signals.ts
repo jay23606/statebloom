@@ -492,7 +492,8 @@ function runCleanups(reaction: Reaction): void {
 export function onCleanup(fn: Dispose): void {
   if (!currentReaction) {
     throw new Error(
-      'onCleanup() called outside a tracked scope (no effect or computed is running)'
+      '[SB206] onCleanup() called outside a tracked scope (no effect or computed is running). ' +
+        'See: https://docs.statebloom.dev/diagnostics/#cleanup-outside-scope.'
     );
   }
   currentReaction.cleanups.push(fn);
