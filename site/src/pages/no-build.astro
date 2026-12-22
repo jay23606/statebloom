@@ -56,7 +56,16 @@ import { publicSourceUrl } from '../../scripts/lib/public-repo.mjs';
     Use the CDN form to try things. The page runs whatever esm.sh serves for those addresses, esm.sh
     resolves the dependencies when the page asks, and the import map carries no
     <code>integrity</code> hash. A production page installs the packages and bundles or hosts them
-    itself, as the scaffold's Vite setup does. The
+    itself, as the scaffold's Vite setup does.
+  </p>
+  <p>
+    esm.sh also serves a production build by default, so StateBloom's development-time
+    <a href="/diagnostics/">diagnostics</a> are off on this page. Add <code>?dev</code> to the esm.sh
+    address for the <a href="https://esm.sh/#development-build">development build</a>. A copy of
+    <code>dist</code> you host yourself and load without a bundler runs in the development posture.
+  </p>
+  <p>
+    The
     <a href={publicSourceUrl('packages/create-statebloom/template/README.md', { suffix: '#no-build-cdn-snippet' })}>template
     README</a> describes the check in full.
   </p>

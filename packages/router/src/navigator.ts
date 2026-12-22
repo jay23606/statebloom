@@ -32,6 +32,10 @@ export interface RouterNavigator {
    * network-path reference such as `//host/x` or `/\host/x`, an absolute URL on another origin, or a
    * scheme such as `javascript:` or `data:`. The router navigates within the app only; leave the
    * site with `location.assign()` or a plain link.
+   *
+   * `state` is stored as a structured clone, as `history.pushState()` stores it, so changing the
+   * passed object afterwards does not change the entry. The memory and History API navigators throw
+   * a `DataCloneError`, before any history entry changes, for a value that cannot be cloned.
    */
   navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void;
   subscribe(listener: () => void): () => void;
@@ -181,7 +185,8 @@ export function createMemoryNavigator(
     getLocation: () => entries[index]!,
     subscribe,
     navigate(to, opts) {
-      const next = toLocation(to, opts?.state ?? null, entries[index]);
+      // The History API stores a structured clone, and throws for a value that has none.
+      const next = toLocation(to, structuredClone(opts?.state ?? null), entries[index]);
       if (opts?.replace) {
         entries[index] = next;
       } else {
@@ -255,7 +260,8 @@ export function createHistoryNavigator(): RouterNavigator {
       const method = opts?.replace ? 'replaceState' : 'pushState';
       const { pathname: fromPathname, search: fromSearch } = window.location;
       window.history[method](opts?.state ?? null, '', to);
-      current = readWindowLocation(opts?.state ?? null);
+      // Read the platform's clone back: the caller's object is not the entry's state.
+      current = readWindowLocation(window.history.state);
       const seq = (navigationSeq += 1);
       const fragment = window.location.hash.slice(1);
       if (fragment === '') {

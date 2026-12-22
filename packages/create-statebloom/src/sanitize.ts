@@ -54,8 +54,8 @@ export function isNonEmptyDirectory(targetPath: string): boolean {
 }
 
 /**
- * Rewrites a `package.json` file's `name` field to `newName`, preserving every other
- * field and its original key order (single JSON.parse/JSON.stringify round trip, per the
+ * Rewrites a `package.json` file's `name` field to `newName` and removes its `description`,
+ * preserving every other field and its original key order (single JSON.parse/JSON.stringify round trip, per the
  * design doc — no templating engine, no new dependency).
  */
 export function rewritePackageJsonName(packageJsonContents: string, newName: string): string {
@@ -71,6 +71,8 @@ export function rewritePackageJsonName(packageJsonContents: string, newName: str
     ...(parsed as Record<string, unknown>),
     name: newName,
   };
+  // The template's description describes the scaffold, never the app made from it.
+  delete updated.description;
 
   return `${JSON.stringify(updated, null, 2)}\n`;
 }

@@ -37,13 +37,12 @@ const NOT_BROWSER_STORAGE =
  */
 export async function removeDataDir(dataDir: string): Promise<void> {
   if (dataDir === '' || dataDir.startsWith('memory://')) return;
-  const [, scheme, path] = /^(idb|opfs-ahp|memfs2opfs):\/\/(.*)$/s.exec(dataDir) ?? [];
-  if (scheme === undefined || path === undefined) throw new Error(NOT_BROWSER_STORAGE);
+  const stored = browserPath(dataDir);
+  if (stored === undefined) throw new Error(NOT_BROWSER_STORAGE);
+  const { path, scheme, segments } = stored;
   if (path === '') return;
-  // Both OPFS file systems ignore empty path segments.
-  const segments = path.split('/').filter(Boolean);
   try {
-    if (scheme === 'idb') await deleteDatabase(mountPoint(segments));
+    if (scheme === 'idb') await deleteDatabase(`/${mountPoint(segments).join('/')}`);
     else await removeDirectory(segments, scheme === 'opfs-ahp');
   } catch (error) {
     if (error instanceof Error && error.message === IN_USE) throw error;
@@ -51,14 +50,40 @@ export async function removeDataDir(dataDir: string): Promise<void> {
   }
 }
 
-/** Where PGlite mounts `idb://<path>`, and so the name of its database. */
-function mountPoint(segments: readonly string[]): string {
+/**
+ * One spelling for every `dataDir` that PGlite opens as the same browser storage, so that tabs
+ * which spell it differently agree on its lock and channel. A path without empty, `.` or `..`
+ * segments is returned as it is. So is a directory in memory or outside browser storage.
+ */
+export function canonicalDataDir(dataDir: string): string {
+  const stored = browserPath(dataDir);
+  if (stored === undefined || stored.path === '') return dataDir;
+  const { scheme, segments } = stored;
+  // An empty path would mean in memory: the root of an OPFS scheme keeps its slash.
+  if (scheme !== 'idb') return `${scheme}://${segments.join('/') || '/'}`;
+  const [root, ...rest] = mountPoint(segments);
+  if (root === 'pglite') return `idb://${rest.join('/') || '.'}`;
+  return `idb://${['..', ...(root === undefined ? [] : [root]), ...rest].join('/')}`;
+}
+
+/** The parts of a `dataDir` in browser storage; `undefined` for any other. */
+function browserPath(
+  dataDir: string
+): { path: string; scheme: string; segments: readonly string[] } | undefined {
+  const [, scheme, path] = /^(idb|opfs-ahp|memfs2opfs):\/\/(.*)$/s.exec(dataDir) ?? [];
+  if (scheme === undefined || path === undefined) return undefined;
+  // Both OPFS file systems ignore empty path segments, and so does `FS.lookupPath`.
+  return { path, scheme, segments: path.split('/').filter(Boolean) };
+}
+
+/** The path where PGlite mounts `idb://<path>`, and so the name of its database. */
+function mountPoint(segments: readonly string[]): readonly string[] {
   const resolved = ['pglite'];
   for (const segment of segments) {
     if (segment === '..') resolved.pop();
     else if (segment !== '.') resolved.push(segment);
   }
-  return `/${resolved.join('/')}`;
+  return resolved;
 }
 
 /** The browser runs the deletion once every connection to the database has closed. */

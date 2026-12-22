@@ -16,7 +16,7 @@
   "exports": {
     "./oxlint/preset.js": {
       "types": "./dist/oxlint/preset.d.ts",
-      "import": "./dist/oxlint/preset.js"
+      "default": "./dist/oxlint/preset.js"
     }
   },
   "scripts": {

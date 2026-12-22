@@ -179,6 +179,30 @@ export const REACTIVE_CYCLE = {
   url: 'https://docs.statebloom.dev/diagnostics/#reactive-cycle',
 } as const satisfies DiagnosticEntry;
 
+/** SB206: `onCleanup()` called with no effect or computed running. */
+export const CLEANUP_OUTSIDE_SCOPE = {
+  anchor: 'cleanup-outside-scope',
+  code: 'SB206',
+  name: 'CLEANUP_OUTSIDE_SCOPE',
+  rewrite:
+    'Call onCleanup() while an effect or computed is running, synchronously in its body or in a helper it calls.',
+  sources: ['packages/view/src/signals.ts'],
+  title: 'onCleanup() outside a tracked scope',
+  url: 'https://docs.statebloom.dev/diagnostics/#cleanup-outside-scope',
+} as const satisfies DiagnosticEntry;
+
+/** SB207: `styleProperties` bound anywhere but element position. */
+export const STYLE_PROPERTIES_POSITION = {
+  anchor: 'style-properties-position',
+  code: 'SB207',
+  name: 'STYLE_PROPERTIES_POSITION',
+  rewrite:
+    'Bind styleProperties() on the element itself, <div ${styleProperties(...)}>, never as an attribute value or child.',
+  sources: ['packages/view/src/template-directives.ts'],
+  title: 'styleProperties outside element position',
+  url: 'https://docs.statebloom.dev/diagnostics/#style-properties-position',
+} as const satisfies DiagnosticEntry;
+
 /** SB301: a host framework turned an `on*` callback prop into an event listener. */
 export const CALLBACK_PROP_INTERCEPTED = {
   anchor: 'callback-prop-intercepted',
@@ -212,6 +236,64 @@ export const UNDECLARED_EVENT = {
   sources: ['packages/view/src/define-view-element.ts'],
   title: 'Emitting an undeclared event',
   url: 'https://docs.statebloom.dev/diagnostics/#undeclared-event',
+} as const satisfies DiagnosticEntry;
+
+/** SB304: two `props` that resolve to one attribute name. */
+export const DUPLICATE_ATTRIBUTE_NAME = {
+  anchor: 'duplicate-attribute-name',
+  code: 'SB304',
+  name: 'DUPLICATE_ATTRIBUTE_NAME',
+  rewrite: 'Give one of the two props a different key or a different attribute name.',
+  sources: ['packages/view/src/define-view-definition.ts'],
+  title: 'Two props with one attribute name',
+  url: 'https://docs.statebloom.dev/diagnostics/#duplicate-attribute-name',
+} as const satisfies DiagnosticEntry;
+
+/** SB305: one name declared in both `props` and `properties`. */
+export const INPUT_IN_TWO_CHANNELS = {
+  anchor: 'input-in-two-channels',
+  code: 'SB305',
+  name: 'INPUT_IN_TWO_CHANNELS',
+  rewrite:
+    'Declare the name in only one of props (reflected attribute) and properties (property only).',
+  sources: ['packages/view/src/define-view-definition.ts'],
+  title: 'Input declared in both props and properties',
+  url: 'https://docs.statebloom.dev/diagnostics/#input-in-two-channels',
+} as const satisfies DiagnosticEntry;
+
+/** SB306: an input named `content`. */
+export const RESERVED_CONTENT_INPUT = {
+  anchor: 'reserved-content-input',
+  code: 'SB306',
+  name: 'RESERVED_CONTENT_INPUT',
+  rewrite:
+    'Rename the props or properties entry; inputs.content already carries the light-DOM children.',
+  sources: ['packages/view/src/define-view-definition.ts'],
+  title: 'Reserved input name content',
+  url: 'https://docs.statebloom.dev/diagnostics/#reserved-content-input',
+} as const satisfies DiagnosticEntry;
+
+/** SB307: an `events` entry with a blank name. */
+export const EMPTY_EVENT_NAME = {
+  anchor: 'empty-event-name',
+  code: 'SB307',
+  name: 'EMPTY_EVENT_NAME',
+  rewrite: 'Name every entry of the events option with the event type a consumer listens for.',
+  sources: ['packages/view/src/define-view-definition.ts'],
+  title: 'Empty event name',
+  url: 'https://docs.statebloom.dev/diagnostics/#empty-event-name',
+} as const satisfies DiagnosticEntry;
+
+/** SB308: a `cssStates` name that is not a CSS `<custom-ident>`. */
+export const INVALID_CSS_STATE_NAME = {
+  anchor: 'invalid-css-state-name',
+  code: 'SB308',
+  name: 'INVALID_CSS_STATE_NAME',
+  rewrite:
+    'Start the state name with a letter, underscore or dash, and use only letters, digits, underscores and dashes.',
+  sources: ['packages/view/src/define-view-definition.ts'],
+  title: 'Invalid CSS state name',
+  url: 'https://docs.statebloom.dev/diagnostics/#invalid-css-state-name',
 } as const satisfies DiagnosticEntry;
 
 /** SB401: `createVirtualList` selection or edits keyed by rank because `rowId` is missing. */
@@ -288,9 +370,16 @@ export const DIAGNOSTICS: readonly DiagnosticEntry[] = [
   UNTRACKED_STATE_READ,
   SIGNAL_POLLING,
   REACTIVE_CYCLE,
+  CLEANUP_OUTSIDE_SCOPE,
+  STYLE_PROPERTIES_POSITION,
   CALLBACK_PROP_INTERCEPTED,
   INVALID_ATTRIBUTE_VALUE,
   UNDECLARED_EVENT,
+  DUPLICATE_ATTRIBUTE_NAME,
+  INPUT_IN_TWO_CHANNELS,
+  RESERVED_CONTENT_INPUT,
+  EMPTY_EVENT_NAME,
+  INVALID_CSS_STATE_NAME,
   VLIST_RANK_IDENTITY,
   UNREGISTERED_ICON,
   HAND_BUILT_OVERLAY,

@@ -18,7 +18,7 @@ html\`<a href=\${safe}>profile</a>\`;`;
 ---
 <DocsLayout
   title="Security model"
-  description="What html and render escape and what they leave to you, how projected content is handled, the escape hatches and how to report a vulnerability."
+  description="What html and render escape and what they leave to you, projected content, the escape hatches, untrusted route params and how to report a vulnerability."
 >
   <h1>Security model of <code>html</code> and <code>render</code></h1>
 
@@ -105,6 +105,23 @@ html\`<a href=\${safe}>profile</a>\`;`;
     string creates an event-handler attribute, which runs that string as script. StateBloom has no
     diagnostic or guard for any of these. Validate such values in your application before you bind
     them.
+  </p>
+
+  <h2 id="route-params">Route params</h2>
+  <p>
+    <code>matchPath</code> and <code>matchRoutes</code> from <code>@statebloom/router</code>
+    percent-decode params, so a param is untrusted text that can contain <code>/</code>. Matching
+    <code>/users/:id</code> against <code>/users/..%2F..%2Fadmin</code> gives the <code>id</code>
+    <code>../../admin</code>, and concatenating that into a request path can reach another endpoint
+    from a crafted link.
+  </p>
+  <p>
+    Before putting a param in a path, encode it as one segment with
+    <code>encodeURIComponent</code> and reject the values <code>.</code> and <code>..</code>, which
+    encoding leaves as they are. For a splat (<code>*</code>) that spans several segments, split on
+    <code>/</code>, then reject and encode each segment the same way. Or constrain the param with
+    the route's <code>paramsSchema</code>, written to reject <code>/</code>, <code>.</code> and
+    <code>..</code>, so that such a URL does not match the route.
   </p>
 
   <h2 id="reporting">Reporting a vulnerability</h2>

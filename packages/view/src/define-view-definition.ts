@@ -175,9 +175,10 @@ function resolvePropMaps<P extends ViewProps>(props: P | undefined): PropMaps<P>
     const existingKey = attrToKey.get(attrName);
     if (existingKey !== undefined && existingKey !== key) {
       throw new Error(
-        `defineView: props "${String(existingKey)}" and "${String(key)}" both resolve to the ` +
+        `[SB304] defineView: props "${String(existingKey)}" and "${String(key)}" both resolve to the ` +
           `attribute name "${attrName}" (one of them customized via a declared \`attribute\` name). ` +
-          `Attribute names must be unique within a single defineView call.`
+          `Attribute names must be unique within a single defineView call. ` +
+          'See: https://docs.statebloom.dev/diagnostics/#duplicate-attribute-name.'
       );
     }
     attrToKey.set(attrName, key);
@@ -214,8 +215,9 @@ function assertInputChannels(
   for (const [key] of propertyEntries) {
     if (propKeySet.has(key)) {
       throw new Error(
-        `defineView: "${key}" is declared in both props and properties. A name may belong to only ` +
-          `one channel — props (reflected attribute) or properties (rich, property-only).`
+        `[SB305] defineView: "${key}" is declared in both props and properties. A name may belong to only ` +
+          `one channel — props (reflected attribute) or properties (rich, property-only). ` +
+          'See: https://docs.statebloom.dev/diagnostics/#input-in-two-channels.'
       );
     }
   }
@@ -229,9 +231,10 @@ function assertInputChannels(
   for (const [key] of [...propEntries, ...propertyEntries]) {
     if (key === 'content') {
       throw new Error(
-        `defineView: "content" is a reserved input name — every state()/template() call receives a ` +
+        `[SB306] defineView: "content" is a reserved input name — every state()/template() call receives a ` +
           `fixed inputs.content field carrying the element's captured light-DOM children. ` +
-          `Rename this props/properties entry.`
+          `Rename this props/properties entry. ` +
+          'See: https://docs.statebloom.dev/diagnostics/#reserved-content-input.'
       );
     }
   }
@@ -241,8 +244,9 @@ function assertEventNames(eventEntries: readonly [string, ViewEventDeclaration<u
   for (const [name] of eventEntries) {
     if (name.trim() === '') {
       throw new Error(
-        `defineView: an \`events\` entry has an empty (or whitespace-only) event name. A dispatched ` +
-          `event's type is what a consumer passes to addEventListener — it must be a real name.`
+        `[SB307] defineView: an \`events\` entry has an empty (or whitespace-only) event name. A dispatched ` +
+          `event's type is what a consumer passes to addEventListener — it must be a real name. ` +
+          'See: https://docs.statebloom.dev/diagnostics/#empty-event-name.'
       );
     }
   }
@@ -252,9 +256,10 @@ function assertCssStateNames(cssStateEntries: readonly [string, boolean][]): voi
   for (const [name] of cssStateEntries) {
     if (!CSS_CUSTOM_IDENT.test(name)) {
       throw new Error(
-        `defineView: \`cssStates\` name ${JSON.stringify(name)} is not a CSS <custom-ident>, so no ` +
+        `[SB308] defineView: \`cssStates\` name ${JSON.stringify(name)} is not a CSS <custom-ident>, so no ` +
           `\`:state(${name})\` selector could ever match it. Use a name starting with a letter, ` +
-          `underscore or dash and containing only letters, digits, underscores and dashes.`
+          `underscore or dash and containing only letters, digits, underscores and dashes. ` +
+          'See: https://docs.statebloom.dev/diagnostics/#invalid-css-state-name.'
       );
     }
   }
