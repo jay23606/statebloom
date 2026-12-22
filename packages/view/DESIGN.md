@@ -452,9 +452,10 @@ because, unlike Select, Menu and Combobox, it has no popover or anchoring.
 
 A radiogroup moves real DOM focus among its radios, per APG, rather than using Select's
 `aria-activedescendant`. Checked state follows arrow focus, so there is no separate highlight step like
-Select's listbox. `RovingTabindexController` hardcodes listbox roles and `aria-selected`, which are
-wrong for a radiogroup; `MenuElement` has the same mismatch for `role="menu"` and hand-rolls its own
-model inline, and this module does the same.
+Select's listbox. `RovingTabindexController` can be given a radiogroup's roles, but it has no
+selection of its own: its arrows clamp at the ends and mark the focused item, and it knows nothing of
+an unchecked group, a disabled radio or a `change` event. `MenuElement` hand-rolls its own model
+inline for similar reasons, and this module does the same.
 
 The Root is form-associated in the same way as Select (`static formAssociated = true` plus
 `attachInternals()`).
@@ -681,7 +682,7 @@ switches to grouped and drops its standalone Enter/Space handler, because the gr
 The group is a toolbar rather than a radiogroup, and that drives every keyboard difference from
 `radio-group.ts`. In a radiogroup arrow movement selects in the same stroke; a toolbar's arrows only
 move focus, and Enter or Space toggles the focused toggle as a separate action. Neither
-`RovingTabindexController` (listbox roles) nor RadioGroup's inline model (arrow movement tied to
+`RovingTabindexController` (no wrapping, no pressed state to start from) nor RadioGroup's inline model (arrow movement tied to
 selection) fits, so the module hand-rolls its own.
 
 `type="single"` is deselectable, unlike a radio selection, which can only move to a different radio.
@@ -821,7 +822,7 @@ Where submenu support lives. `MenuElement` is single-level: no ArrowRight/ArrowL
 
 The DOM contract. An owner is any element that directly contains a `[data-menu-content]` child: a top-level item (`[data-menubar-item]`, a direct child of `<sb-menubar>`) or a submenu-owning item (`[data-menu-item]` nested inside another `[data-menu-content]`). Both shapes are structurally identical, which lets one recursive walk (`#initOwner`) and one keydown model (`#onLevelKeydown`) handle a menubar dropdown and an arbitrarily nested submenu the same way, differing only by a `depth` number. A submenu-owning item is not a `<button>` because it must contain further interactive content, which `<button>` children forbid. Items are found with `:scope > [data-menu-item]` and `:scope > [data-menubar-item]` because `querySelectorAll` without `:scope >` would see through the whole subtree. Owned content is likewise found structurally with `item.querySelector(':scope > [data-menu-content]')` rather than through a separate submenu-trigger attribute, because ownership is exactly "this item's direct child is a menu".
 
-Why not `RovingTabindexController`. `roving-tabindex-controller.ts` implements the WAI-ARIA Listbox pattern (`role="listbox"`, `role="option"`, `aria-selected`, no wrap, no submenu concept). Those are the wrong roles for a menubar, which needs `menubar`, `menuitem` and `aria-expanded`; it does not wrap, while APG menubars do; and it has no hook for opening a menu on arrow-move or for lateral traversal between adjacent open dropdowns, which is the hard part of this primitive. `menu-element.ts` makes the same call for its single-level roving highlight for the same role-mismatch reason.
+Why not `RovingTabindexController`. `roving-tabindex-controller.ts` implements the WAI-ARIA Listbox pattern by default, and its role options cover flat sets such as a toolbar. A menubar also needs `aria-expanded` and submenus, which it has no concept of; it does not wrap, while APG menubars do; and it has no hook for opening a menu on arrow-move or for lateral traversal between adjacent open dropdowns, which is the hard part of this primitive. `menu-element.ts` makes the same call for its single-level roving highlight.
 
 The menubar-distinguishing behavior. With a menu open, ArrowLeft and ArrowRight do not move the roving highlight inside that menu, which is ArrowUp and ArrowDown's job; they close the current top-level dropdown and open the adjacent one, wrapping. APG treats this lateral hop as the point of the composite widget. The rule that resolves the "ArrowRight also opens a submenu" ambiguity at every depth follows the Windows, macOS and GTK convention: the open-direction key opens the highlighted item's submenu when it has one, and only otherwise does depth matter. At depth 0 the key hops laterally; deeper, the open submenu has nowhere further to go. The close-direction key steps out one level and returns focus to the owning item, or hops to the previous top-level menu at depth 0.
 

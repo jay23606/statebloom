@@ -44,14 +44,17 @@ describe('segmented control with real input', () => {
     expect(document.activeElement).toBe(day);
   });
 
-  // Skipped: the component gallery documents Arrow Down / Arrow Up for this strip, but a horizontal
-  // `sb-toggle-group` leaves them to the page (see the header of view's `toggle-group.ts`).
-  it.skip('Arrow Down and Arrow Up move focus, as the gallery documents', async () => {
-    const [day, week] = mount();
-    day!.focus();
-    await userEvent.keyboard('{ArrowDown}');
+  it('Arrow Down and Arrow Up are left to the page', async () => {
+    const [, week] = mount();
+    week!.focus();
+    const left: string[] = [];
+    const record = (event: KeyboardEvent): void => {
+      if (!event.defaultPrevented) left.push(event.key);
+    };
+    document.addEventListener('keydown', record);
+    await userEvent.keyboard('{ArrowDown}{ArrowUp}');
+    document.removeEventListener('keydown', record);
+    expect(left).toEqual(['ArrowDown', 'ArrowUp']);
     expect(document.activeElement).toBe(week);
-    await userEvent.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(day);
   });
 });

@@ -101,10 +101,49 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </ul>
 
   <p>
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox: it writes
+    <code>role="listbox"</code>, <code>role="option"</code> and <code>aria-selected</code>, and moves
+    on Up and Down. Those roles are wrong for anything else, so say what the set is:
+  </p>
+
+  <ul>
+    <li>
+      <strong>A toolbar of buttons:</strong> <code>role: 'toolbar'</code>. It moves on Left and Right
+      (swapped in right-to-left), and the buttons keep their own role and get no
+      <code>aria-selected</code>. Add <code>orientation: 'vertical'</code> for a toolbar that moves on
+      Up and Down.
+    </li>
+    <li>
+      <strong>A list of links or buttons:</strong> <code>role: null</code>, on a native
+      <code>&lt;ul&gt;</code> whose <code>items</code> are the links or buttons inside it. The
+      controller then writes no role and manages only the Tab stop and the arrow keys.
+    </li>
+    <li>
+      <strong>A listbox whose selected option is not simply the focused one:</strong>
+      <code>selectionAttribute: null</code>, and write <code>aria-selected</code> in your template.
+    </li>
+  </ul>
+
+  <CodeBlock lang="ts" code={`new RovingTabindexController(host, {
+  role: 'toolbar',
+  container: () => host.querySelector('[data-toolbar]'),
+  items: () => [...host.querySelectorAll<HTMLElement>('[data-toolbar] button:not([disabled])')],
+});`} />
+
+  <p>
+    <code>itemRole</code> sets the role of each item where the element does not already have it. Give
+    a toolbar an accessible name with <code>aria-label</code>. For tabs, a radio group, a menu bar or
+    a group of toggle buttons, use the shipped components, which also handle selection.
+  </p>
+
+  <p>
     <strong>Proven by:</strong>
     <code>packages/view/src/roving-tabindex-controller.a11y.test.ts</code> — "ArrowDown moves the
     active item forward, updating tabindex, aria-selected, and focus", "Home and End jump to the first
-    and last item and focus them". In the scaffold: "cancels on Escape without saving, and returns
+    and last item and focus them", "role: "toolbar" alone keeps the item roles, marks no selection and
+    moves on Left and Right", "swaps Left and Right in a right-to-left container, read at each key
+    press", "role: null keeps the semantics of native list markup and moves on Up and Down",
+    "itemRole and selectionAttribute override what the role implies". In the scaffold: "cancels on Escape without saving, and returns
     focus to Rename" and "reaches Save and Cancel in order with Tab from the field". In a real
     browser, <code>pnpm check:gallery</code> presses Tab through the whole component gallery and
     fails on a stop with no visible focus indicator, a stop outside the viewport, a second Tab stop
