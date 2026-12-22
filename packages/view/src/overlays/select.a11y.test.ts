@@ -22,7 +22,7 @@ interface Mounted {
   content: CompoundHostElement;
   el: SelectElement;
   items: CompoundHostElement[];
-  trigger: HTMLElement;
+  trigger: CompoundHostElement;
 }
 
 interface MountOptions {
@@ -45,10 +45,10 @@ function mount(options: MountOptions = {}): Mounted {
   if (options.value !== undefined) el.setAttribute('value', options.value);
   if (options.name !== undefined) el.setAttribute('name', options.name);
 
-  const trigger = document.createElement('sb-select-trigger');
+  // `createElement` on a custom tag is typed `HTMLElement`; the tests read `hasCustomState` on the
+  // trigger and the content.
+  const trigger = document.createElement('sb-select-trigger') as CompoundHostElement;
   trigger.textContent = 'Choose…';
-  // `createElement` on a custom tag is typed `HTMLElement`; the tag is registered to a
-  // `SelectContentElement` here, and the test reads its `hasCustomState`.
   const content = document.createElement('sb-select-content') as CompoundHostElement;
   for (const option of opts) {
     const item = document.createElement('sb-select-item');
@@ -731,7 +731,7 @@ describe('Select — native form lifecycle', () => {
     if (options.name !== undefined) el.setAttribute('name', options.name);
     if (options.attrValue !== undefined) el.setAttribute('value', options.attrValue);
     if (options.values !== undefined) el.values = options.values;
-    const trigger = document.createElement('sb-select-trigger');
+    const trigger = document.createElement('sb-select-trigger') as CompoundHostElement;
     trigger.textContent = 'Choose…';
     const content = document.createElement('sb-select-content') as CompoundHostElement;
     for (const option of DEFAULT_OPTIONS) {
