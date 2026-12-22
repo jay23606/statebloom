@@ -58,7 +58,7 @@ export const section: GallerySection = {
         >
           Quarterly report.pdf
         </div>
-        <div data-context-menu-content class=${menuContentClass()}>
+        <div data-context-menu-content aria-label="File actions" class=${menuContentClass()}>
           ${item('Open')} ${item('Rename')} ${item('Download')}
           <div role="separator" class=${menuSeparatorClass()}></div>
           <button

@@ -37,17 +37,38 @@ describe('menu names', () => {
     expect(named('menu', 'Actions')).toBe($('[data-menu-content]'));
   });
 
-  it('names a context menu after its trigger and keeps the trigger id', () => {
+  it.each([
+    ['aria-label="Invoice 7"', 'Invoice 7'],
+    ['aria-labelledby="number"', 'Number 7'],
+  ])('names a context menu after the %s of its trigger', (attribute, name) => {
     const $ = mount(
-      '<sb-context-menu><div id="row" data-context-menu-trigger>Invoice 7</div><div data-context-menu-content><button data-context-menu-item>Rename</button></div></sb-context-menu>'
+      `<sb-context-menu><div id="row" data-context-menu-trigger ${attribute}><b id="number">Number 7</b> due in May</div><div data-context-menu-content><button data-context-menu-item>Rename</button></div></sb-context-menu>`
     );
     $('#row').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
-    expect(named('menu', 'Invoice 7')).toBe($('[data-context-menu-content]'));
+    expect(named('menu', name)).toBe($('[data-context-menu-content]'));
+  });
+
+  it('does not name a context menu after the text of its trigger area', () => {
+    const $ = mount(
+      '<sb-context-menu><div data-context-menu-trigger>A whole card of text</div><div data-context-menu-content><button data-context-menu-item>Rename</button></div></sb-context-menu>'
+    );
+    const content = $('[data-context-menu-content]');
+    expect(content.hasAttribute('aria-label')).toBe(false);
+    expect(content.hasAttribute('aria-labelledby')).toBe(false);
+  });
+
+  it('names a menu after a trigger that is itself named by aria-labelledby', () => {
+    const $ = mount(
+      '<span id="name">Row actions</span><sb-menu><button data-menu-trigger aria-labelledby="name">…</button><div data-menu-content><button data-menu-item>Rename</button></div></sb-menu>'
+    );
+    $('button').click();
+    expect(named('menu', 'Row actions')).toBe($('[data-menu-content]'));
   });
 
   it.each([
     ['aria-label="File actions"', 'File actions'],
     ['aria-labelledby="heading"', 'Heading'],
+    ['title="From title"', 'From title'],
   ])('keeps an authored %s', (attribute, name) => {
     const $ = mount(
       `<p id="heading">Heading</p><sb-menu><button data-menu-trigger>Actions</button><div data-menu-content ${attribute}><button data-menu-item>Rename</button></div></sb-menu>`

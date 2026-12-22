@@ -55,7 +55,7 @@ import {
 import {
   initPopoverContent,
   listenOutsidePointer,
-  setDefaultName,
+  nameFromOwner,
   setPopoverVisible,
 } from './popover-visibility.js';
 
@@ -176,9 +176,7 @@ export class MenubarElement extends HTMLElementBase {
   /** Name a level after its owner. The owner contains the level, so pointing `aria-labelledby` at it
    * would read the level's own items into the name; its label text is copied instead. */
   #nameLevel(owner: HTMLElement, content: HTMLElement): void {
-    const labelledby = owner.getAttribute('aria-labelledby');
-    if (labelledby) setDefaultName(content, 'aria-labelledby', labelledby);
-    else setDefaultName(content, 'aria-label', menuItemLabel(owner));
+    nameFromOwner(content, owner, menuItemLabel(owner));
   }
 
   // ── Open/close ────────────────────────────────────────────────────────────────────────────────────

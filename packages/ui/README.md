@@ -1373,6 +1373,10 @@ three.
   `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
   that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
   menubar writes.
+- `<sb-menu>` names its popup after the trigger, and `<sb-menubar>` after the item that owns it. The
+  trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
+  area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
+  `[data-context-menu-content]`.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
 - Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and

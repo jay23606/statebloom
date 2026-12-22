@@ -64,28 +64,37 @@ const defaultNames = new WeakMap<
 >();
 
 /**
- * Give popup content a default accessible name; an `aria-label` or `aria-labelledby` the author set
- * wins. Callers run it on connect and on every open, so an attribute the author adds later and an
+ * Give popup content a default accessible name; an `aria-label`, `aria-labelledby` or `title` the
+ * author set wins. Callers run it on connect and on every open, so an attribute the author adds later and an
  * owner whose text changed are both picked up.
  */
-export function setDefaultName(
-  content: HTMLElement,
-  attribute: NameAttribute,
-  value: string
-): void {
+function setDefaultName(content: HTMLElement, attribute: NameAttribute, value: string): void {
   const previous = defaultNames.get(content);
   if (previous && content.getAttribute(previous.attribute) === previous.value) {
     content.removeAttribute(previous.attribute);
   }
   if (value === '') return;
-  if (content.hasAttribute('aria-label') || content.hasAttribute('aria-labelledby')) return;
+  if (content.matches('[aria-label], [aria-labelledby], [title]')) return;
   content.setAttribute(attribute, value);
   defaultNames.set(content, { attribute, value });
 }
 
-/** {@link setDefaultName} from the trigger, which gets an id when it has none. `content` must have
- * its own id already (see {@link initPopoverContent}). */
+/** {@link setDefaultName} from the owner's own `aria-labelledby` or `aria-label`, else `text`; no name
+ * when all are missing. */
+export function nameFromOwner(content: HTMLElement, owner: HTMLElement, text = ''): void {
+  const labelledby = owner.getAttribute('aria-labelledby');
+  if (labelledby) setDefaultName(content, 'aria-labelledby', labelledby);
+  else setDefaultName(content, 'aria-label', owner.getAttribute('aria-label') || text);
+}
+
+/** {@link setDefaultName} from the trigger's whole name, its text included. The trigger
+ * gets an id when it has none. `content` must have its own id already (see {@link initPopoverContent}). */
 export function nameFromTrigger(content: HTMLElement, trigger: HTMLElement): void {
+  // `aria-labelledby` is not followed twice, so pointing at such a trigger would lose its name.
+  if (trigger.getAttribute('aria-labelledby')) {
+    nameFromOwner(content, trigger);
+    return;
+  }
   if (!trigger.id) trigger.id = `${content.id}-trigger`;
   setDefaultName(content, 'aria-labelledby', trigger.id);
 }
