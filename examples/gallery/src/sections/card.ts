@@ -42,7 +42,7 @@ export const section: GallerySection = {
             card(
               { size },
               html`<p class="font-semibold">${label} padding</p>
-                <p class="text-sm">Three sentences of body text.</p>`
+                <p class="text-sm">One sentence of body text.</p>`
             )
           )}
         </div>

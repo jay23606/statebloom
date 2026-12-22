@@ -110,7 +110,7 @@ describe('@statebloom/ui/merge', () => {
   it('badge() with a class override lets the consumer class win once the merge entry is loaded', async () => {
     await import('./merge.js');
     const { badgeClass } = await import('./badge.js');
-    expect(badgeClass({ class: 'rounded-none' })).not.toContain('rounded-full');
+    expect(badgeClass({ class: 'rounded-none' })).not.toContain('rounded-[var(--sb-radius-sm)]');
     expect(badgeClass({ class: 'rounded-none' })).toContain('rounded-none');
   });
 });

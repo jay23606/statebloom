@@ -367,7 +367,7 @@ class CommandView {
         <button
           aria-disabled=${item.disabled === true}
           aria-selected=${isActive}
-          class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
+          class="flex w-full items-center justify-between gap-3 border-none px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
           data-index=${index}
           id=${this.#cellId(index)}
           role="gridcell"

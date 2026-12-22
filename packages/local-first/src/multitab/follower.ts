@@ -1,10 +1,24 @@
 // The follower relay: no engine. Forwards its tab's requests to the leader and pipes the leader's
 // events (addressed to this client) back to the tab. Boot is answered synthetically once a leader
-// exists. Active subscriptions, projection and sync-state ones, are shadowed so they can be replayed
-// to a promoted leader, which answers them from its own store core, and so are
-// emits until the leader acks them; syncs still awaiting their ack are failed instead, since one may
-// already be applied. Given a lock manager, it holds its liveness lock for its lifetime and names it
-// in `hello` (the rule is in `protocol.ts`).
+// exists. Given a lock manager, it holds its liveness lock for its lifetime and names it in `hello`
+// (the rule is in `protocol.ts`).
+//
+// Across a leader change, by request kind:
+//   - `subscribe`, its latest `setWindow` and `subscribeSyncState` are shadowed while active and
+//     sent to each new leader, which answers them from its own store core.
+//   - `emit`, a `'revoked'` `evict`, `evict-project`, `flush`, `resolveConflict`,
+//     `acknowledgeReject`, `retryUnanswered`, `discardUnanswered` and `inspect` are held until a
+//     leader's core has handled them, and sent to each new leader until then, in the order the tab
+//     made them. Handling one twice has the effect of handling it once. An unanswered write is known
+//     to the old leader's memory only, so a `retryUnanswered` or `discardUnanswered` that arrives
+//     after the change finds nothing: the new leader sends the write again.
+//   - `wipe` is held the same way, and replaces everything else that is held.
+//   - a `sync` not acked yet is failed, since the old leader may already have applied it.
+//   - a teardown `evict` and a `replay` are not held: lost with their leader, the first keeps the
+//     data, which a teardown may do anyway, and the second is a development tool.
+//   - `setAuth` is never forwarded: the leader uses its own tab's.
+// Every request names the leader it is sent to, so another leader drops it and none runs twice
+// (`protocol.ts`). Nothing is sent before the first leader is known.
 //
 // An emit the leader's core rejected is dropped from what is held for replay, and its rejection
 // event goes on to the tab: as in a single tab, where the coordinator rolls back an emit whose
@@ -44,6 +58,9 @@ export interface Follower {
    */
   failInFlightSyncs(): void;
   handleTabRequest(req: StoreRequest): void;
+  /** The requests no leader is known to have handled, in the order the tab made them: a tab
+   *  promoted to leader hands them to its own core. */
+  heldRequests(): StoreRequest[];
   /** Whether this tab issued a boot (so a tab that promotes must drive a real boot into its core). */
   needsBoot(): boolean;
   onChannelMessage(msg: ChannelMessage): void;
@@ -52,9 +69,25 @@ export interface Follower {
   /** Free this tab's liveness lock: it was promoted, so no leader probes it any more. */
   releaseLiveness(): void;
   replaySubscriptions(): void;
-  /** The emits forwarded to a leader that has not acked them, in the order the tab sent
-   *  them: a tab promoted to leader hands them to its own core. */
-  unackedEmits(): StoreRequest[];
+}
+
+/** Whether `req` is held for a next leader until a leader's core has handled it. */
+function isHeld(req: StoreRequest): boolean {
+  switch (req.kind) {
+    case 'acknowledgeReject':
+    case 'discardUnanswered':
+    case 'emit':
+    case 'evict-project':
+    case 'flush':
+    case 'inspect':
+    case 'resolveConflict':
+    case 'retryUnanswered':
+      return true;
+    case 'evict':
+      return req.reason === 'revoked';
+    default:
+      return false;
+  }
 }
 
 /** A shadowed subscription: the `subscribe` exactly as the tab sent it, and the latest
@@ -105,17 +138,26 @@ export function createFollower(deps: FollowerDeps): Follower {
   // on the new one could overwrite newer rows with it. Failed instead, so the tab's applyChanges
   // rejects and its caller re-reads from its source.
   const inFlightSyncs = new Set<string>();
-  // Emits forwarded to the leader and not yet acked (by intent id, in send order). Unlike a sync,
-  // an emit is replayed to the next leader: one the replaced leader never handled would otherwise be
-  // lost, and one it did handle is already in the next leader's log, whose `emit` ignores it.
-  const unackedEmits = new Map<string, StoreRequest>();
-  let leaderEpoch = -1;
+  // The held requests no leader has acked, in send order: an emit by its intent id (an `emitted`
+  // releases it), any other by the `reqId` it is sent with (a `handled` does). An emit the replaced
+  // leader did handle is already in the next leader's log, whose `emit` ignores it.
+  const held = new Map<string, StoreRequest>();
+  let nextReqId = 0;
+  let leaderEpoch: number | undefined; // the leader requests are sent to; none is known at first
   let boot: StoreRequest | undefined; // this tab's boot, sent again to every new leader
   let bootPending = false; // no leader has answered it yet
   let wipe: StoreRequest | undefined;
 
-  const forward = (req: StoreRequest): void =>
-    channel.postMessage({ type: 'req', clientId: ownId, req });
+  const forward = (req: StoreRequest, reqId?: string): void => {
+    if (leaderEpoch === undefined) return;
+    channel.postMessage({
+      type: 'req',
+      clientId: ownId,
+      req,
+      to: leaderEpoch,
+      ...(reqId === undefined ? {} : { reqId }),
+    });
+  };
   const subscriptionRequests = (): StoreRequest[] => [
     ...[...shadow.values()].flatMap(({ subscribe, window }) =>
       window === undefined ? [subscribe] : [subscribe, window]
@@ -167,22 +209,16 @@ export function createFollower(deps: FollowerDeps): Follower {
       if (req.kind === 'boot') {
         boot = req;
         bootPending = true;
-        if (leaderEpoch >= 0) forward(req);
-        return;
-      }
-      if (req.kind === 'dispose') {
-        channel.postMessage({ type: 'gone', clientId: ownId });
-        releaseLiveness();
-        emitToTab({ kind: 'closed' });
+        forward(req);
         return;
       }
       if (req.kind === 'setAuth') return; // the leader uses its own tab's auth
       if (req.kind === 'wipe') {
-        // The tab is signing out: the subscriptions and emits it holds are not replayed to a next
-        // leader, only the wipe is, until a leader reports it done.
+        // The tab is signing out: the subscriptions and requests it holds are not replayed to a
+        // next leader, only the wipe is, until a leader reports it done.
         shadow = new Map();
         syncStateShadow.clear();
-        unackedEmits.clear();
+        held.clear();
         wipe = req;
         forward(req);
         return;
@@ -191,18 +227,22 @@ export function createFollower(deps: FollowerDeps): Follower {
       if (req.kind === 'subscribeSyncState') syncStateShadow.set(req.subscriptionId, req);
       else if (req.kind === 'unsubscribeSyncState') syncStateShadow.delete(req.subscriptionId);
       if (req.kind === 'sync' && req.syncId !== undefined) inFlightSyncs.add(req.syncId);
-      if (req.kind === 'emit') unackedEmits.set(req.spec.id, req);
-      forward(req);
+      if (isHeld(req)) {
+        const id = req.kind === 'emit' ? req.spec.id : `req-${nextReqId++}`;
+        held.set(id, req);
+        forward(req, id);
+      } else {
+        forward(req);
+      }
     },
     onChannelMessage(msg) {
       if (msg.type === 'leader-announce') {
         if (msg.epoch === leaderEpoch) return;
-        const isPromotion = leaderEpoch >= 0;
         // A leader this tab has not said hello to since holding its lock (a promoted one, or the
         // first, which may have been elected after the hello went out) learns the lock now.
         if (livenessLock !== undefined) hello();
         leaderEpoch = msg.epoch;
-        if (isPromotion) failInFlightSyncs();
+        failInFlightSyncs();
         if (wipe) {
           forward(wipe);
           return;
@@ -210,14 +250,12 @@ export function createFollower(deps: FollowerDeps): Follower {
         // Every leader judges this tab's user before it serves the tab; the requests below queue
         // behind that boot.
         if (boot) forward(boot);
-        if (isPromotion) {
-          replay();
-          for (const req of unackedEmits.values()) forward(req);
-        }
+        replay();
+        for (const [id, req] of held) forward(req, id);
       } else if (msg.type === 'wiped') {
         shadow = new Map();
         syncStateShadow.clear();
-        unackedEmits.clear();
+        held.clear();
         failInFlightSyncs();
         wipe = undefined;
         // A boot with `takeOver` had the leader wipe the store for this tab: the tab goes on
@@ -226,13 +264,15 @@ export function createFollower(deps: FollowerDeps): Follower {
         if (msg.clientId !== ownId) emitToTab(WIPED_ERROR_EVENT);
         deps.onEnd?.();
       } else if (msg.type === 'emitted' && msg.clientId === ownId) {
-        unackedEmits.delete(msg.intentId);
+        held.delete(msg.intentId);
+      } else if (msg.type === 'handled' && msg.clientId === ownId) {
+        held.delete(msg.reqId);
       } else if (msg.type === 'event' && msg.clientId === ownId) {
         const { event } = msg;
         if (event.kind === 'synced') inFlightSyncs.delete(event.syncId);
         if (event.kind === 'error' && event.context?.['failure'] === REQUEST_FAILURE) {
           const intentId = event.context['intentId'];
-          if (typeof intentId === 'string') unackedEmits.delete(intentId);
+          if (typeof intentId === 'string') held.delete(intentId);
         }
         if (event.kind === 'ready') {
           // A later leader answers the boot again; the tab booted once.
@@ -253,7 +293,7 @@ export function createFollower(deps: FollowerDeps): Follower {
     releaseLiveness,
     replaySubscriptions: replay,
     activeSubscriptions: subscriptionRequests,
-    unackedEmits: () => [...unackedEmits.values()],
+    heldRequests: () => [...held.values()],
     needsBoot: () => boot !== undefined,
     pendingWipe: () => wipe,
     dispose() {

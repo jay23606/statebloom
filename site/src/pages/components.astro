@@ -279,9 +279,9 @@ render(html\`\${button({ tone: "success", class: "px-6" })}\`, root);`} />
       cursor: pointer;
     }
     .theme-switcher button[aria-pressed='true'] {
-      background: var(--docs-accent, #0969da);
-      border-color: var(--docs-accent, #0969da);
-      color: #fff;
+      background: var(--docs-accent, oklch(0.4414 0.0678 222.66));
+      border-color: var(--docs-accent, oklch(0.4414 0.0678 222.66));
+      color: var(--docs-bg, #fff);
     }
     /* Nearly a full viewport: the gallery is a long document and scrolls inside the frame, where its
        contents list stays in view. */

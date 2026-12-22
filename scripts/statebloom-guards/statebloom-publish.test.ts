@@ -466,7 +466,7 @@ const WORKSPACE_YAML = [
   "  - 'packages/*'",
   '',
   'overrides:',
-  '  vite: ^8.0.16',
+  '  vite: ^8.3.7',
   '',
   '# Release-age cooldown.',
   'minimumReleaseAge: 10080',

@@ -102,6 +102,74 @@ describe('tabWalk', () => {
     ]);
   });
 
+  // WebKit reveals a focused text field a frame after the key press. Real frame timing races the
+  // inspection, so the page reveals the field on the second animation frame requested after its
+  // focus: deterministic in any engine, and hidden still after zero or one frame of waiting.
+  it('measures a stop after it has settled, two animation frames after the press', async () => {
+    await page.setContent(`${STYLE}
+      <style>input:focus-visible { outline: 2px solid blue; }</style>
+      <button class="ring">First</button>
+      <input id="late" aria-label="Late" style="position: absolute; left: -9999px">
+      <button class="ring">Last</button>
+      <script>
+        const field = document.getElementById('late');
+        const frame = window.requestAnimationFrame.bind(window);
+        let frames = null;
+        field.addEventListener('focus', () => { frames = 0; });
+        window.requestAnimationFrame = (callback) => frame((time) => {
+          if (frames !== null && ++frames === 2) field.style.left = '0';
+          callback(time);
+        });
+      </script>`);
+    const { stops, problems } = await tabWalk(page);
+    expect(stops).toHaveLength(3);
+    expect(problems).toEqual([]);
+  });
+
+  // Firefox starts a Tab from <body> at the caret a text field left behind. This suite launches
+  // Chromium, so the page plays the end of a Firefox page itself: Tab after the last stop drops to
+  // <body>, and from there goes back to the field while a selection is left, else to the top.
+  it('clears a leftover caret at <body>, so the next Tab starts from the top', async () => {
+    const html = `${STYLE}
+      <style>input:focus-visible { outline: 2px solid blue; }</style>
+      <button class="ring" id="first">First</button>
+      <span id="caret"><input id="name" aria-label="Name"></span>
+      <button class="ring" id="last">Last</button>
+      <script>
+        const field = document.getElementById('name');
+        field.addEventListener('blur', () => {
+          getSelection().collapse(document.getElementById('caret'), 0);
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key !== 'Tab') return;
+          if (document.activeElement.id === 'last') {
+            event.preventDefault();
+            document.activeElement.blur();
+          } else if (document.activeElement === document.body) {
+            event.preventDefault();
+            (getSelection().rangeCount > 0 ? field : document.getElementById('first')).focus();
+          }
+        });
+      </script>`;
+    // By hand, clearing nothing: the fourth press reaches <body> and the fifth restarts at the field.
+    await page.setContent(html);
+    for (let press = 0; press < 4; press += 1) await page.keyboard.press('Tab');
+    expect(await focusedStop(page)).toBeNull();
+    await page.keyboard.press('Tab');
+    expect((await focusedStop(page))?.label).toBe('input#name "Name"');
+
+    // A new window for the walk: setContent alone keeps the script globals and the selection.
+    await page.goto('about:blank');
+    await page.setContent(html);
+    const { stops, problems } = await tabWalk(page);
+    expect(stops.map((stop) => stop.label)).toEqual([
+      'button#first "First"',
+      'input#name "Name"',
+      'button#last "Last"',
+    ]);
+    expect(problems).toEqual([]);
+  });
+
   it('reports a trap: Tab sent back to an earlier stop', async () => {
     await page.setContent(`${STYLE}
       <button class="ring">First</button>

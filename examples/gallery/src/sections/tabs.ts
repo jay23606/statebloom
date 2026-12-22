@@ -22,7 +22,7 @@ const PANELS: ReadonlyArray<Panel> = [
   {
     value: 'activity',
     label: 'Activity',
-    body: 'Ada Lovelace commented on "Release notes" an hour ago.',
+    body: 'Daniel Reyes commented on "Release notes" an hour ago.',
   },
   { value: 'members', label: 'Members', body: 'Eight people have access to this project.' },
   {

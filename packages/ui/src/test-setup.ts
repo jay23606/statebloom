@@ -20,7 +20,7 @@ import '@testing-library/jest-dom/vitest';
 // `cn` is a plain join until the merge entry registers tailwind-merge; the suites assert the
 // consumer-override-wins contract, so load it the way a host does at boot.
 import './merge.js';
-import { html, registerIcons } from '@statebloom/view';
+import { registerIcons, svg } from '@statebloom/view';
 import { setBudgetMode } from '@statebloom/view/latency-budget';
 
 setBudgetMode('lenient');
@@ -30,10 +30,10 @@ setBudgetMode('lenient');
 // never a specific glyph's geometry. `ArrowLeft`/`ArrowRight` are registered directional, as the
 // date-picker's consumer contract requires of a host catalog (see `date-picker.ts`'s RTL note).
 registerIcons({
-  ArrowLeft: { directional: true, fragment: html`<path d="M15 18l-6-6 6-6" />` },
-  ArrowRight: { directional: true, fragment: html`<path d="M9 18l6-6-6-6" />` },
-  Calendar: html`<rect x="3" y="4" width="18" height="18" rx="2" />`,
-  User: html`<circle cx="12" cy="8" r="4" />`,
+  ArrowLeft: { directional: true, fragment: svg`<path d="M15 18l-6-6 6-6" />` },
+  ArrowRight: { directional: true, fragment: svg`<path d="M9 18l6-6-6-6" />` },
+  Calendar: svg`<rect x="3" y="4" width="18" height="18" rx="2" />`,
+  User: svg`<circle cx="12" cy="8" r="4" />`,
 });
 
 if (typeof window !== 'undefined') {

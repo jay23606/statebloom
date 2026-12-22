@@ -17,6 +17,13 @@ import type { InspectionSnapshot } from './inspect.js';
 import type { IntentRetrying, SurfacedReject } from './intent/coordinator.js';
 import type { RowChange } from './sync/sync-source.js';
 
+/**
+ * An `onmessage` handler that reads only `data`. It is taken from a method signature because
+ * TypeScript compares those parameters both ways: a platform `Worker` or `BroadcastChannel`, whose
+ * handler is declared with a whole `MessageEvent`, is then assignable where only `data` is used.
+ */
+export type MessageHandler<Data> = { handle(e: { data: Data }): void }['handle'];
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const record = <T>() => z.custom<T>(isRecord);
@@ -45,8 +52,8 @@ const evictReasonSchema = z.enum(['teardown', 'revoked']);
  * - `teardown`: the host is releasing this workspace (workspace switch, app dispose). The data is
  *   still the user's: the intent log is kept, unsent writes included, and the next boot of the
  *   workspace sends them. Whether the synced tables are deleted is the store core's choice. A
- *   sibling tab that still has the workspace open must keep its data, so the multi-tab leader skips
- *   the request while any other tab is attached.
+ *   sibling tab that still has the workspace open must keep its data, so the leader tab of
+ *   `createMultiTabRuntime` skips the request while any other tab is attached.
  * - `revoked`: access to the workspace was confirmed withdrawn. Its intent log is deleted, unsent
  *   writes included, and so are its synced rows: the data must not remain readable from any tab, so
  *   the leader honours it regardless of who else is attached.
@@ -258,6 +265,11 @@ export type StoreEvent = z.infer<typeof storeEventSchema>;
  * without knowing any of that. Entity-agnostic: it speaks only the wire protocol.
  */
 export interface StoreCore {
+  /**
+   * For a worker that drives the core itself. `createMultiTabRuntime` does not call it: it closes
+   * the core with a `dispose` (or `wipe`) request to `handle`, which the core answers with `closed`
+   * once its engine is closed.
+   */
   dispose(): Promise<void>;
   /**
    * Handle one request. The multi-tab leader calls it for one request at a time, in arrival order.

@@ -4,7 +4,7 @@
 // the label carries a visible asterisk. It is the marker `field()` in `@statebloom/view/forms`
 // renders: an `aria-hidden` ` *` inside the label, so a screen reader hears "required" once, from
 // the control, not "star" as well. One template here keeps the primitives from drifting apart.
-import { html, nothing, type TemplateResult } from '@statebloom/view/view';
+import { html, ifDefined, nothing, type TemplateResult } from '@statebloom/view/view';
 
 /** The visible required marker: an `aria-hidden` ` *`, or nothing when the control is not required. */
 export function requiredMarker(required: boolean | undefined): TemplateResult | typeof nothing {
@@ -28,7 +28,7 @@ export interface FieldLabelOptions {
 
 /** A `<label for>` with the visible required marker after the text when `required` is set. */
 export function fieldLabel(options: FieldLabelOptions): TemplateResult {
-  return html`<label class=${options.class} for=${options.for} id=${options.id ?? nothing}
+  return html`<label class=${options.class} for=${options.for} id=${ifDefined(options.id)}
     >${options.label}${requiredMarker(options.required)}</label
   >`;
 }

@@ -1,8 +1,6 @@
 // Eviction routing in the leader. A teardown evict is skipped while another tab is attached (a
 // closing tab must not wipe a live tab's rows); a revoked evict is always forwarded (access was
-// withdrawn, so no sibling tab may keep the data readable). An absent `reason` means teardown. The
-// multi-tab runtime is not reachable from the host app, so the routing rule is tested here against a
-// recording core.
+// withdrawn, so no sibling tab may keep the data readable). An absent `reason` means teardown.
 import { describe, expect, it } from 'vitest';
 import { asWorkspaceId } from '@statebloom/core';
 import type { StoreCore, StoreRequest } from '../protocol.js';

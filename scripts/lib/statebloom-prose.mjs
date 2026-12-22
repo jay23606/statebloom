@@ -121,19 +121,43 @@ function maskCodeBlocks(text) {
   return out;
 }
 
+// What a scan of a TypeScript source has to step over to know where a comment really starts: line
+// and block comments, `'` and `"` strings, regex literals, and the backticks and braces that bound
+// template literals. A string or regex literal ends on its own line, so a misread quote cannot hide
+// a doc comment further down. A `/` that follows a name, `)`, `]` or a quote on the same line is a
+// division, unless the name is a keyword such as `return`.
+const TS_TOKEN =
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|(?:(?<![\w$)\]'"`][ \t]*)|(?<=\b(?:return|case|typeof|yield|await|throw)[ \t]*))\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[`{}]/g;
+
+// The text of a template literal up to its closing backtick or its next `${`.
+const TEMPLATE_CHUNK = /(?:\\[\s\S]|\$(?!\{)|[^`\\$])*(`|\$\{)?/y;
+
 // The doc comments (`/** ... */`) of a TypeScript source, with the comment markers blanked and
 // everything else blanked too: what a reader sees on an API page or in an editor hover. Line
 // structure is kept.
 function docCommentsOf(text) {
   let out = '';
   let end = 0;
-  for (const m of text.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
-    out += blank(text.slice(end, m.index));
-    out += m[0]
-      .replace(/^\/\*\*/, '   ')
-      .replace(/\*\/$/, '  ')
-      .replace(/^([ \t]*)\*(?!\/)/gm, '$1 ');
-    end = m.index + m[0].length;
+  // One entry per `${` the scan is inside: the number of braces still open within it.
+  const open = [];
+  // The loop runs until `exec` fails, which leaves `lastIndex` at 0 for the next file.
+  for (let m = TS_TOKEN.exec(text); m !== null; m = TS_TOKEN.exec(text)) {
+    const [token] = m;
+    if (token === '`' || (token === '}' && open.at(-1) === 0)) {
+      if (token === '}') open.pop();
+      TEMPLATE_CHUNK.lastIndex = TS_TOKEN.lastIndex;
+      if (TEMPLATE_CHUNK.exec(text)[1] === '${') open.push(0);
+      TS_TOKEN.lastIndex = TEMPLATE_CHUNK.lastIndex;
+    } else if (token === '{' || token === '}') {
+      if (open.length > 0) open[open.length - 1] += token === '{' ? 1 : -1;
+    } else if (token.startsWith('/**') && token !== '/**/') {
+      out += blank(text.slice(end, m.index));
+      out += token
+        .replace(/^\/\*\*/, '   ')
+        .replace(/\*\/$/, '  ')
+        .replaceAll(/^([ \t]*)\*(?!\/)/gm, '$1 ');
+      end = m.index + token.length;
+    }
   }
   return out + blank(text.slice(end));
 }

@@ -213,7 +213,9 @@ describe('channelMessageSchema', () => {
     { clientId: 'tab-b', type: 'hello' },
     { clientId: 'tab-b', livenessLock: 'statebloom:idb://notes:client:tab-b', type: 'hello' },
     { clientId: 'tab-b', type: 'gone' },
+    { clientId: 'tab-b', req: { kind: 'flush' }, reqId: 'req-1', to: 0.5, type: 'req' },
     { clientId: 'tab-b', intentId: 'i-1', type: 'emitted' },
+    { clientId: 'tab-b', reqId: 'req-1', type: 'handled' },
     { clientId: 'tab-b', type: 'wiped' },
   ];
 

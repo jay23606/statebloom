@@ -7,7 +7,11 @@
 
 /** The part of a browser page the keyboard helpers use. A Playwright `Page` satisfies it. */
 export interface KeyboardPage {
-  /** Evaluates a JavaScript expression in the page and resolves with its JSON-serialisable value. */
+  /**
+   * Evaluates a JavaScript expression in the page and resolves with its JSON-serialisable value. The
+   * expression can return a promise (the inspection waits on animation frames); the adapter must await
+   * it before resolving.
+   */
   evaluate(expression: string): Promise<unknown>;
   readonly keyboard: { press(key: string): Promise<unknown> };
 }

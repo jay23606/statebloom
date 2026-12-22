@@ -240,7 +240,7 @@ describe('createFollower after a wipe', () => {
 
     expect(tab).toEqual([expect.objectContaining({ context: { failure: 'store-wiped' } })]);
     expect(ended).toBe(1);
-    expect(follower.unackedEmits()).toEqual([]);
+    expect(follower.heldRequests()).toEqual([]);
     expect(follower.activeSubscriptions()).toEqual([]);
   });
 });

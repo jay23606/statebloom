@@ -1,0 +1,18 @@
+# Imports that scripts/disclosure/check-imports.mjs reports and that are right as they are.
+# Checked by `pnpm run check:imports` and the Disclosure workflow.
+#
+# One row per file and specifier, three tab-separated fields:
+#
+#   path <TAB> specifier <TAB> reason
+#
+#   path       the file, relative to the repository root
+#   specifier  the import specifier exactly as the check prints it in quotes, for example `vite`
+#   reason     why the import is right without a declaration
+#
+#   1. A row accepts every reported import of that specifier in that file. Accepted imports print
+#      on every run.
+#   2. A row whose file no longer has a reported import of that specifier is stale and fails the
+#      check: delete it.
+#   3. A malformed or repeated row is a hard error, never a skipped line.
+packages/testing/src/verify/harness.ts	vite	Source that statebloom-verify writes into the consumer's app, which loads the app's own Vite; not an import of @statebloom/testing.
+packages/testing/src/verify/harness.ts	vitest	Source that statebloom-verify writes into the consumer's app, which runs under the app's own Vitest; not an import of @statebloom/testing.

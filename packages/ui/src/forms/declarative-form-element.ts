@@ -567,7 +567,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
 
   protected template() {
     const disabled = this.disabled || (this.currentConfiguration.disabled ?? false);
-    const busy = this.submitting ? 'true' : nothing;
+    const busy = this.submitting ? 'true' : undefined;
     return html`
       <form
         class="space-y-4 @container"
@@ -583,7 +583,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               ? nothing
               : html`
                   <button
-                    aria-disabled=${busy}
+                    aria-disabled=${ifDefined(busy)}
                     class=${`${formClasses.button} ${formClasses.buttonGhost}`}
                     data-testid=${this.currentConfiguration.testIds?.cancel ?? nothing}
                     ?disabled=${disabled}
@@ -595,7 +595,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
                 `
           }
           <button
-            aria-disabled=${busy}
+            aria-disabled=${ifDefined(busy)}
             class=${`${formClasses.button} ${formClasses.buttonPrimary}`}
             data-testid=${this.currentConfiguration.testIds?.submit ?? nothing}
             ?disabled=${disabled}
@@ -766,14 +766,14 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   // used by custom form elements.
   private fieldTemplate(field: DeclarativeField, disabled: boolean) {
     // In flight: marked and guarded, never natively disabled (see `requestRender`).
-    const busy = this.submitting ? 'true' : nothing;
+    const busy = this.submitting ? 'true' : undefined;
     const invalid = this.isFieldInvalid(field.name);
     const value = this.draft[field.name];
     if (field.kind === 'checkbox') {
       return html`
         <label class="flex items-center gap-2 ${formClasses.label}">
           <input
-            aria-disabled=${busy}
+            aria-disabled=${ifDefined(busy)}
             .checked=${value === true}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
@@ -802,7 +802,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               (option) => html`
                 <label class="flex items-center gap-2 text-sm font-mono">
                   <input
-                    aria-disabled=${busy}
+                    aria-disabled=${ifDefined(busy)}
                     .checked=${selected.includes(option.value)}
                     data-testid=${field.testId ?? nothing}
                     name=${field.name}
@@ -875,7 +875,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         <div class="space-y-2">
           ${label}
           <select
-            aria-disabled=${busy}
+            aria-disabled=${ifDefined(busy)}
             aria-invalid=${invalid ? 'true' : 'false'}
             class=${`${formClasses.select} ${formClasses.userInvalid}`}
             data-testid=${field.testId ?? nothing}
@@ -915,7 +915,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
       <div class="space-y-2">
         ${label}
         <input
-          aria-disabled=${busy}
+          aria-disabled=${ifDefined(busy)}
           aria-invalid=${invalid ? 'true' : 'false'}
           class=${`${formClasses.input} ${formClasses.userInvalid}`}
           data-testid=${field.testId ?? nothing}

@@ -2,21 +2,18 @@
 
 `@statebloom/local-first` is the local-first data layer: a local store with optimistic writes that sync to a server.
 
-The generic, app-agnostic data-layer core of the host app's desktop-native architecture: local store
-handle, projection registry, optimism-as-join intent machine, write-path coordinator, schema
-loader, and sync. It contains no app-specific code, so another app can build the same
-optimistic, local-first write path on it without forking any of it.
-
-The host app is the kernel's **first consumer**, and not the only intended one; see
-[`examples/reference-consumer`](../../examples/reference-consumer) for a second, structurally
-unrelated app ("Marks", a bookmark manager) built on this package alone.
+It holds the local store handle, the projection registry, the optimism-as-join intent machine, the
+write-path coordinator, the schema loader and sync. It contains no app-specific code, so any app
+can build an optimistic, local-first write path on it.
+[`examples/reference-consumer`](../../examples/reference-consumer) is one such app ("Marks", a
+bookmark manager), built on this package alone.
 
 ## Two entry points
 
 | Entry point                        | For                                                                                                                                                                                             | Stability                   |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
 | `@statebloom/local-first`          | Ordinary feature/write-path code: projection contracts, the intent machine, the write-path coordinator, `EntityMutationAdapter`, `optimisticEntity`, the schema loader, the store handle, sync. | Stable, curated public API. |
-| `@statebloom/local-first/internal` | A composition root wiring its own store worker: the PGlite engine handle, the Kysely query builder, the windowed-delta differ, workspace eviction.                                              | Deeper, less-stable seam.   |
+| `@statebloom/local-first/internal` | A composition root wiring its own store worker: the PGlite engine handle, the Kysely query builder, the windowed-delta differ, workspace eviction, the multi-tab runtime.                       | Deeper, less-stable seam.   |
 
 `src/index.guard.test.ts` pins what the `@statebloom/local-first` entry exports: it fails when an
 export names an app entity, or when one of the deliberately excluded adapters or sources returns.
@@ -131,11 +128,63 @@ if (timing.totalMs > (warm ? BUDGET_MS.warm : BUDGET_MS.cold)) {
 
 ## Several tabs on one data directory
 
-When several tabs open the same `dataDir`, the worker that holds the Web Lock for it leads and runs
-the store core; the others relay their requests to it, and receive its events, over a
-`BroadcastChannel` named `statebloom:<dataDir>` (`multitab/`). The channel has no authentication.
-Every script on the same origin that knows the data directory name can read the deltas and acks
-sent to the other tabs and post requests, evictions included, as if it were one of them.
+Two tabs must not open one `dataDir` with an engine each. `createMultiTabRuntime`, from
+`@statebloom/local-first/internal`, lets them share one: create it in your store worker and pass it
+every request. `createStore` does not start it, so a worker that hands requests straight to its
+store core serves one tab only.
+
+```ts
+// store.worker.ts
+import { createMultiTabRuntime, type StoreRequest } from '@statebloom/local-first/internal';
+import { createStoreCore } from './store-core.js'; // yours: (emit) => StoreCore
+
+const runtime = createMultiTabRuntime({
+  createCore: createStoreCore,
+  emitToTab: (event) => self.postMessage(event),
+  locks: navigator.locks,
+  openChannel: (name) => new BroadcastChannel(name),
+});
+
+self.onmessage = (e: MessageEvent<StoreRequest>) => runtime.handleTabRequest(e.data);
+```
+
+Every tab starts its own dedicated worker from that file:
+
+```ts
+// page.ts
+import { createStore } from '@statebloom/local-first';
+
+const worker = new Worker(new URL('./store.worker.ts', import.meta.url), { type: 'module' });
+const store = await createStore({
+  dataDir: `idb://notes-${userId}-${workspaceId}`,
+  userId,
+  worker,
+  workspaceId,
+});
+
+// One tab reads the server's feed, for all of them.
+store.onRole((isLeader) => {
+  if (isLeader) startSync(store);
+});
+```
+
+`createStoreCore` is the application's `StoreCore`. The runtime calls it in the tab that leads, and
+gives the core one request at a time through `handle`. The core answers `boot` with `ready` or an
+`error`, `emit` with `emitted`, `dispose` and `wipe` with `closed`, and the other requests as
+`StoreCore` and `StoreRequest` describe. The runtime answers `ping` itself. `onRole` reports `true`
+once the tab leads; a tab that leads does so until it closes. Without the runtime no role is
+reported and `onRole` stays at `false`, so do not wait for it there.
+
+Call `destroy()` when a tab is done with the store. On the leader it closes the store core, resolves
+on its `closed`, and a waiting tab then leads (`multitab/runtime.leader-change.test.ts`, suite
+"destroy() on the leader tab"). A tab that closes without it, or crashes, frees its locks, so a
+waiting tab leads all the same.
+
+The worker that holds the Web Lock for the `dataDir` leads and runs the store core; the others relay
+their requests to it, and receive its events, over a `BroadcastChannel` named
+`statebloom:<dataDir>` (`multitab/`). The channel has no authentication. Every script on the same
+origin that knows the data directory name can read the deltas and acks sent to the other tabs and
+post requests, evictions included, as if it were one of them.
 
 The runtime parses each message it receives against the protocol schemas (`channelMessageSchema`
 in `multitab/protocol.ts`) and drops one that does not match with a `[multitab]` console warning,
@@ -203,7 +252,8 @@ holds one user's copy of one workspace: name it after both.
   reordered, and a window does not move past a `subscribe` or `unsubscribe` of its subscription
   (`multitab/leader.test.ts`, suite "createLeader window requests").
 
-With several tabs on one `dataDir`:
+With several tabs on one `dataDir`, sharing it through `createMultiTabRuntime` (see "Several tabs on
+one data directory"):
 
 - A follower tab sends its boot to the leader, which answers once its own boot has gone through:
   `ready` when the tab's user is the store's, the `'store-owner'` error when it is not. A refused tab
@@ -230,6 +280,20 @@ With several tabs on one `dataDir`:
   rejected is reported to its tab and not replayed to the next leader"). `destroy()` still closes
   the engine after a rejection, and a rejected `wipe` is an `error` with `context.failure` `'wipe'`,
   after which the engine is closed and the other tabs close as for a wipe that succeeded.
+- When the leader closes or dies, a follower's requests go to the next leader, which may be the tab
+  itself. They run there once and in the order the tab made them, and a closing leader takes none
+  (`multitab/runtime.leader-change.test.ts`). What happens to a request no leader had handled
+  depends on its kind:
+  - `emit`, `flush`, `evict` with `'revoked'`, `evictProject`, `resolveConflict`,
+    `acknowledgeReject`, `retryUnanswered`, `discardUnanswered` and `inspect` are held and sent to
+    the next leader, as long as the tab that made them stays open. So is a `wipe`.
+  - Subscriptions, with their latest window, are opened again on the next leader.
+  - `applyChanges` rejects, since the old leader may have applied the batch. Read it again from the
+    source.
+  - `evict` with `'teardown'` is dropped, which keeps the data. So is `replay`, a development tool.
+  - An unanswered write is known to the old leader only. The next leader sends it again, so a
+    `retryUnanswered` or `discardUnanswered` that reaches it finds nothing to do; a write that
+    fails again is listed again, and the user can discard it then.
 - A tab promoted to leader boots the store itself. If the store refuses its user, that tab gets the
   error, stops leading and gives up the lock, so a tab of the store's user takes over and answers
   the waiting tabs ("B promoted before any leader judged it: its boot is refused, it steps down and
@@ -508,8 +572,8 @@ so it never alters an existing table. It stamps the version and a hash of the DD
   coordinator's `emit` resolved. When the write was not stored, `emit` rejects with `EmitError`
   (`failure` `'not-stored'`, fixed text); when the store closes (`destroy`, `wipe`, another tab's
   wipe) or the worker stops answering before the answer, it rejects with `failure` `'closed'` or
-  `'unresponsive'`. A write a follower tab holds while its leader changes is stored by the next
-  leader, and its `emit` waits for that answer (`client.emit.test.ts`;
+  `'unresponsive'`. With `createMultiTabRuntime`, a write a follower tab holds while its leader
+  changes is stored by the next leader, and its `emit` waits for that answer (`client.emit.test.ts`;
   `multitab/runtime.owner.test.ts`, suite "StoreHandle.emit across tabs"). A `query()` or
   `inspect()` whose request the store core rejected rejects too.
 - A flush nobody awaits, the coordinator's own after a `retry` verdict and `bootCoordinator`'s at
@@ -575,11 +639,11 @@ On the worker tier the page holds the store handle and never the coordinator. Th
 each change, including the changes of a flush nobody asked for (the coordinator's own delayed
 retry). A listener added while another is subscribed receives the latest state at once, and the
 listeners of one handle share one subscription. `syncState()` reads it once, after the requests
-posted before it. In a follower tab the state comes from the leader's store core, and a new leader
-sends its own: an unanswered write is held in the old leader's memory only, so the new leader lists
-it as a write not confirmed yet, and sends it again. Delivery stops when the listener is
-unsubscribed and when the store closes (`destroy`, `wipe`, another tab's wipe), and a waiting
-`syncState()` then rejects (`client.sync-state.test.ts`).
+posted before it. With `createMultiTabRuntime`, a follower tab's state comes from the leader's store
+core, and a new leader sends its own: an unanswered write is held in the old leader's memory only,
+so the new leader lists it as a write not confirmed yet, and sends it again. Delivery stops when the
+listener is unsubscribed and when the store closes (`destroy`, `wipe`, another tab's wipe), and a
+waiting `syncState()` then rejects (`client.sync-state.test.ts`).
 
 The store core answers these reads with `createSyncStateFeed` from
 `@statebloom/local-first/internal`:
@@ -691,9 +755,10 @@ stamps, owner and intent log, and all of the above applies to it again.
   in memory and keeps every durable row, unsent writes included"). Use `'teardown'` for a workspace
   switch or an application dispose. Pass `'revoked'` only for a confirmed access withdrawal: it also
   deletes the workspace's rows and its `intents` rows from the engine, which matters when the engine
-  stays open afterwards. With several tabs, the leader skips a `'teardown'` while another tab is
-  attached and always honours `'revoked'` (`multitab/leader.ts`). The `'revoked'` delete is a
-  mistake on a workspace the user can still read, since it removes data other tabs are using.
+  stays open afterwards. Tabs share a `memory://` engine only when they share a store core through
+  `createMultiTabRuntime`, whose leader skips a `'teardown'` while another tab is attached and always
+  honours `'revoked'` (`multitab/leader.ts`). The `'revoked'` delete is a mistake on a workspace the
+  user can still read, since it removes data other tabs are using.
 
 ### What still matters in memory
 
