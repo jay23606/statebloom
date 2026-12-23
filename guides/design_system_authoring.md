@@ -405,7 +405,7 @@ field plus a programmatic-clear path) rather than a duration hack.
 Persistence is also explicitly **not** a full substitute for a durable surface: a critical,
 recovery-relevant failure should have an inline/page/dialog representation of its own (an
 `errorState()` banner, a dialog, a field error) with a persistent toast supplementing it and never
-replacing it; see `site/src/pages/concepts.astro`'s "Notification policy" section for the
+replacing it; see `site/src/pages/announcements.astro`'s "Toasts and errors that stay" section (`#notification-policy`) for the
 consumer-facing version of this guidance, and packages/view/DESIGN.md (`overlays/toast.ts`, `overlays/toaster-element.ts`)
 for the full design rationale, including how the toast's own announcement avoids
 double-speaking a paired durable surface.
