@@ -127,10 +127,22 @@ describe('styles.css: fixed-size button children without preflight in Chromium',
     expect((await insets('#mixed [role=checkbox]')).width).toBeCloseTo(10);
   });
 
-  it('keeps the date picker month arrows at their icon size', async () => {
+  it('keeps the date picker month arrows at their icon size and without the browser border', async () => {
     await load('ltr');
     await page.locator('#date [data-dp-trigger]').click();
     expect((await insets('[data-dp-prev-month]')).width).toBeCloseTo(16);
     expect((await insets('[data-dp-next-month]')).width).toBeCloseTo(16);
+    for (const selector of ['[data-dp-prev-month]', '[data-dp-next-month]']) {
+      const borders = await page.$eval(selector, (button) => {
+        const style = getComputedStyle(button);
+        return [
+          style.borderTopWidth,
+          style.borderRightWidth,
+          style.borderBottomWidth,
+          style.borderLeftWidth,
+        ];
+      });
+      expect(borders).toEqual(['0px', '0px', '0px', '0px']);
+    }
   });
 });
