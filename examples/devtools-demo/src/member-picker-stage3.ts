@@ -33,6 +33,9 @@ import { filterMembers, type Member } from './member-data';
 
 export const MEMBER_PICKER_STAGE3_TAG = 'app-member-picker';
 
+// Numbers the pickers, so each one's list can point at its own visible name.
+let pickerCount = 0;
+
 /**
  * The audited input this ejected element takes: which members to show, and what a selection means.
  * Crossing this handshake (`el.configuration = {...}`) is the one new concept stage 3 introduces:
@@ -46,6 +49,7 @@ export interface MemberPickerConfig {
 // The explicit custom-element class.
 export class MemberPickerElement extends HTMLElement {
   private readonly query = signal(''); // same primitive as stages 1-2
+  private readonly membersId = `${MEMBER_PICKER_STAGE3_TAG}-members-${++pickerCount}`;
   private config: MemberPickerConfig | undefined;
   private dispose: Dispose | undefined;
   private readonly host = new MountHost(() => {});
@@ -103,14 +107,17 @@ export class MemberPickerElement extends HTMLElement {
     render(
       html`
         <div data-testid="member-picker">
-          <input
-            data-testid="member-picker-input"
-            placeholder="Filter members…"
-            type="text"
-            .value=${this.query()}
-            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
-          />
-          <ul data-list data-testid="member-picker-list">
+          <label>
+            Filter members
+            <input
+              data-testid="member-picker-input"
+              type="text"
+              .value=${this.query()}
+              @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+            />
+          </label>
+          <p id=${this.membersId}>Members</p>
+          <ul data-list aria-labelledby=${this.membersId} data-testid="member-picker-list">
             ${filtered.map(
               (member, index) =>
                 html`<li

@@ -55,10 +55,10 @@ class TwoFieldFormElement extends FormAssociatedElement<
   protected parseDraft(draft: TwoFieldDraft): FormSchemaResult<TwoFieldDraft> {
     const issues: FormSchemaIssue[] = [];
     if (!draft.a) {
-      issues.push({ message: 'required', path: ['a'] });
+      issues.push({ message: '', path: ['a'] });
     }
     if (!draft.b) {
-      issues.push({ message: 'required', path: ['b'] });
+      issues.push({ message: '', path: ['b'] });
     }
     return issues.length > 0
       ? { error: { issues }, success: false }

@@ -70,7 +70,15 @@ describe('InputElement restorable state', () => {
     expect(lastCall(el)[0]).toBe('hunter2');
   });
 
-  it.each(['current-password', 'new-password', 'one-time-code'] as const)(
+  it.each([
+    'current-password',
+    'new-password',
+    'one-time-code',
+    'cc-number',
+    'section-login current-password',
+    'current-password webauthn',
+    'section-pay billing cc-csc',
+  ] as const)(
     'a text input with autocomplete="%s" passes null restorable state',
     (autocomplete) => {
       const el = mount({ autocomplete });

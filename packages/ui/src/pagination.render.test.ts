@@ -62,3 +62,20 @@ describe('pagination — zero pages', () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe('pagination — a text without a label (#399)', () => {
+  const namesOf = (c: HTMLElement): Array<string | null> => {
+    const buttons = [...c.querySelectorAll('button')];
+    return [buttons[0]!, buttons.at(-1)!].map((button) => button.getAttribute('aria-label'));
+  };
+
+  it('names Previous and Next by their visible words', () => {
+    const c = mount({ page: 2, pageCount: 5, prevText: 'Newer', nextText: 'Older' });
+    expect(namesOf(c)).toEqual(['Newer', 'Older']);
+  });
+
+  it('keeps the default names for symbols', () => {
+    const c = mount({ page: 2, pageCount: 5, prevText: '‹', nextText: '›' });
+    expect(namesOf(c)).toEqual(['Previous page', 'Next page']);
+  });
+});

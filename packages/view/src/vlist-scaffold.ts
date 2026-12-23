@@ -69,7 +69,8 @@ export function mountVirtualListScaffold<Row>(
   container: HTMLElement,
   columns: ReadonlyArray<Column<Row>>,
   rowHeight: number,
-  selectable: boolean
+  selectable: boolean,
+  label: string | undefined
 ): VListScaffold {
   // Snapshot everything about to be touched on the caller's element so destroy() can restore it:
   // this widget decorates the container in place rather than owning a private inner element, so a
@@ -83,6 +84,8 @@ export function mountVirtualListScaffold<Row>(
     'aria-rowcount': container.getAttribute('aria-rowcount'),
     'aria-activedescendant': container.getAttribute('aria-activedescendant'),
     tabindex: container.getAttribute('tabindex'),
+    // Only when this list writes it: a caller's own name is not ours to restore.
+    ...(label === undefined ? {} : { 'aria-label': container.getAttribute('aria-label') }),
   };
   const priorContainerStyle = {
     position: container.style.position,
@@ -97,6 +100,7 @@ export function mountVirtualListScaffold<Row>(
   // the caller's element.
   container.setAttribute('data-vlist', '');
   container.setAttribute('role', 'grid');
+  if (label !== undefined) container.setAttribute('aria-label', label);
   if (selectable) container.setAttribute('aria-multiselectable', 'true');
   container.setAttribute('aria-colcount', String(columns.length));
   container.tabIndex = 0;

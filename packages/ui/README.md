@@ -845,6 +845,15 @@ Dialog pattern. Keyboard focus stays inside it while it is open:
 
 The page behind the dialog is not made `inert`.
 
+Each day is a focusable `gridcell` (`[data-dp-day]`), as in the APG example. Today has
+`aria-current="date"`, a day outside `min`/`max` has `aria-disabled="true"`, and the selected day is
+`aria-selected`. A range grid is `aria-multiselectable` and every day from start to end is
+`aria-selected`; `data-selected` marks the two ends and `data-in-range` the days between.
+
+An `invalid` picker-only trigger is a button, so it takes no `aria-invalid`. It renders
+`errorMessage` under itself (`[data-dp-error]`) and is described by it, after any `describedBy`.
+With no `errorMessage` it is described by the visually hidden `invalidLabel` (default `'Invalid'`).
+
 ## `date-picker`: sizes
 
 `size: 'sm' | 'md' | 'lg'` (default `'md'`) sets the height, inline padding and type size of the
@@ -927,8 +936,7 @@ both endpoints must be in the window.
 **Opt-in.** `textEntry` is opt-in and every related field is optional; without it only the calendar
 trigger renders. Two things differ _only_ inside `textEntry: true`, because the trigger is not
 the value-bearing control there: `config.id` lands on the `<input>` (the control an error-summary anchor
-should focus) rather than on the trigger button, and `config.errorMessage` is rendered. Picker-only
-mode points at an external error node via `describedBy`.
+should focus) rather than on the trigger button, and `aria-invalid` is set on the field.
 
 ## `date-picker`: typed entry in range mode
 
@@ -1052,6 +1060,26 @@ submit a value only while an enabled item carries it, as native options and radi
 - **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
   `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
 
+## `autocomplete`: the purpose of a field
+
+`input`, `textarea`, the typed field(s) of `date-picker` and the `input`, `number`, `select` and
+`textarea` fields of `DeclarativeFormElement` take `autocomplete`, forwarded to the native
+attribute. Set it on every field that asks for information about the user, so the browser can fill
+it and assistive technology can identify it (WCAG 2.2 SC 1.3.5). The type, `AutocompleteToken`, is
+the whole WHATWG autofill grammar:
+
+```ts
+street.configuration = { autocomplete: 'shipping address-line1', label: 'Street' };
+birthday.configuration = { autocomplete: 'bday', label: 'Date of birth', textEntry: true };
+phone.configuration = {
+  autocomplete: 'section-gift billing work tel',
+  label: 'Phone',
+  type: 'tel',
+};
+```
+
+`date-picker` defaults to `'off'`; the others omit the attribute.
+
 ## `input`: max length, focus, and ids
 
 Three API questions for this primitive, two of them settled by **not** adding API.
@@ -1170,24 +1198,26 @@ nothing.
 The restorable state is a separate value (next section). For `input` and `textarea` it stays the
 serialised draft, so a state stored by an earlier version still restores.
 
-## Passwords and one-time codes are not restored
+## Passwords, one-time codes and card numbers are not restored
 
 A form-associated control hands the browser two things through `ElementInternals.setFormValue`: the
 value a form submits, and a restorable state that the browser keeps with the session-history entry
 and gives back on Back, tab reopen or session restore. A native `<input type="password">` is never
 restored that way, and these controls follow the same rule:
 
-- `input` with `type: 'password'`, or with `autocomplete` set to `current-password`, `new-password`
-  or `one-time-code`;
+- `input` with `type: 'password'`;
+- `input`, `textarea` and `date-picker` with an `autocomplete` value that contains
+  `current-password`, `new-password`, `one-time-code`, `cc-number` or `cc-csc`, alone or in a longer
+  value such as `section-login current-password`;
 - `input-otp`, always;
-- a `DeclarativeFormElement` field of `kind: 'input'` with one of those `autocomplete` tokens. The
-  other fields of the same form are still restored.
+- a `DeclarativeFormElement` field with one of those `autocomplete` tokens. The other fields of
+  the same form are still restored.
 
 The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
 never refills such a field, including one stored before the field became a secret: the check reads
 the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
 once. The secret is latched: once a configuration has made an `input` a secret, it stays one for the
-element's lifetime. A field behind a show/hide-password toggle therefore stays unrestorable while
+element's lifetime, and so does a `textarea`. A field behind a show/hide-password toggle therefore stays unrestorable while
 revealed as `type: 'text'`, with or without a credential `autocomplete`, and a field reused as plain
 text after it was a password never restores.
 
@@ -1244,6 +1274,16 @@ state to assistive tech: from the control, or for `checkboxes` from the group's 
 `requiredLabel` (default `'required'`; pass a translated word). It states the rule and does not enforce
 it, so `parse` still has to reject the empty value.
 
+## `DeclarativeFormElement`: hints
+
+`hint` on a field of any `kind` shows help text with the field, such as a format rule, and adds it to
+the control's `aria-describedby` (to every option's for `checkboxes`). It stays while the field's
+error is showing, and a screen reader hears the error first.
+
+```ts
+{ kind: 'input', label: 'Date', name: 'date', hint: 'Use the format YYYY-MM-DD.' }
+```
+
 ## `DeclarativeFormElement`: errors, submitting and focus
 
 A field is validated on submit. An `input` field with `type: 'email'`, or with
@@ -1251,6 +1291,13 @@ A field is validated on submit. An `input` field with `type: 'email'`, or with
 error clears as soon as the value is fixed. Editing a field clears that field's error and any
 form-level message; the other fields keep their errors until they are edited or the form is
 submitted again.
+
+The person filling in the form reads the `message` of each issue `parse` returns: under its field
+(`path[0]`), or above the fields for an empty `path`. Write each one as a sentence that names the
+field and says what is wrong and how to fix it, since a single field error is also the text above
+the fields. A schema library's own messages are usually written for developers, so set your own. An empty `message`
+shows "{label} is not valid.". `configureDefaultFormMessages` from `@statebloom/view/forms` translates
+or replaces the text through `invalid(label, issue)`.
 
 A `number` field holding text that is not a number yet, such as `1e`, is `''` in the draft. Submitting
 it marks the field invalid, whatever `parse` says about `''`.

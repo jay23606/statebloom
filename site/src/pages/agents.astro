@@ -122,8 +122,10 @@ const VIEW_AGENT_README = publicSourceUrl('packages/view/README.md', {
       <code>@statebloom/testing</code> (<a href={VERIFY}>source</a>): the type check, template
       diagnostics, lint, a boot of <code>index.html</code> in a DOM, an accessibility scan and your
       <code>*.a11y.test.ts</code> files. It stops at the first problem and prints the problem with its
-      fix. Its report lists what it could not check. <code>npm run verify -- --browser</code> also
-      loads the dev server in Chromium through Playwright.
+      fix. Its report lists what it could not check, and on every run the accessibility checks left to
+      do by hand: keyboard operation, focus order, content that opens on interaction, other routes and
+      the wording of alt text. <code>npm run verify -- --browser</code> also loads the dev server in
+      Chromium through Playwright.
     </li>
     <li>
       <strong>The lint preset.</strong> <code>npm run lint</code> runs <code>oxlint .</code>, then

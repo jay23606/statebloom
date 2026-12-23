@@ -237,7 +237,10 @@ happy-dom, then accessibility (an axe scan of the booted page and every `*.a11y.
 fails on an error thrown while the app starts, on `console.error`, on any coded diagnostic such as
 `[SB203]`, and on a custom element in the page that nothing registered. Each problem is printed with
 its fix; a coded one also carries the rewrite `npx --no statebloom-help <code>` prints. The report ends
-with what it could not check, such as colour contrast, which needs a layout engine.
+with what it could not check, such as colour contrast, which needs a layout engine. That list always
+includes accessibility checks to do by hand, each with how: keyboard operation, focus order, content
+that opens on interaction, other routes and views, and the wording of alt text and accessible names.
+An `ok` does not cover them.
 
 `npm run verify -- --browser` adds a last step that loads the dev server in Chromium through
 Playwright, with the same console checks and an axe scan that includes contrast. Install it first:
@@ -322,7 +325,7 @@ const ColorField = defineView({
   props: { value: '' },
   events: { 'value-change': eventType<{ value: string }>() },
   state: () => ({}),
-  template: (_state, { value }) => html`<input .value=${value()} />`,
+  template: (_state, { value }) => html`<label>Color <input .value=${value()} /></label>`,
 });
 
 /**

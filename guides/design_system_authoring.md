@@ -287,7 +287,9 @@ addressable as rows are added and removed. Keyboard access to Add/Remove needs n
 real `<button type="button">` elements, so Tab order and activation come free from the browser. Focus
 follows the list: after Remove, focus moves to the Remove button of the row that took the removed
 row's place (the previous row's when the last row went, Add when none is left); after Add it moves
-to the first control of the new last row, provided `onAdd` appended one.
+to the first control of the new last row, provided `onAdd` appended one. To localize the Remove
+button, pass `removeText` (its visible text, "Remove" by default) together with a `removeLabel` that
+contains it, so speech input can target the button by what it shows.
 
 Both primitives are exported from the `@statebloom/view/forms` barrel.
 
@@ -308,12 +310,13 @@ version of `field()`'s hint+error composition rather than being wrapped by `fiel
   the hint explains the constraint, the error reports the current violation of it. Neither source ever
   silently replaces the other, both render, and both ids are chained. Reuse this helper for any primitive
   with the same hint+error shape (textarea, input-group) rather than re-deriving it per control.
-- **Browser-assistance attributes**: `autocomplete` (`InputAutocomplete`, a curated subset of the
-  WHATWG autofill token list; StateBloom has no address/payment domain concept, so the full 60+-token
-  spec union would be dead weight; extend the union, never add a passthrough, if a token is missing),
-  `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type exhaustively), and
-  `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are forwarded verbatim to
-  the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three are **closed union types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto the native element.
+- **Browser-assistance attributes**: `autocomplete` (`AutocompleteToken`, the whole WHATWG autofill
+  grammar, shared by every control that takes it: WCAG 2.2 SC 1.3.5 applies to any field about the
+  user), `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type
+  exhaustively), and `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are
+  forwarded verbatim to the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three
+  are **closed types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto
+  the native element.
   `pattern`/`maxlength` are not forwarded: they are validation-shaped, and validation is a schema-contract concern that the primitive does not
   re-open natively.
 

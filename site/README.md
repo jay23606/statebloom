@@ -72,6 +72,12 @@ in Chromium, Firefox and WebKit. CI's `macos-webkit-keyboard-off` job runs it ag
 WebKit, like Safari, leaves a clicked link unfocused. `check:docs-site-build-output` fails when the
 index is missing from `dist/`.
 
+No page scrolls sideways at 320px: long words break inside `<main>`, and each table and code block
+scrolls in its own focusable box (the layout wraps tables, so a page writes a plain `<table>`).
+`pnpm run check:docs-reflow` (CI's `docs-site` job, after `build:site`) loads every page of `dist/`
+in Chromium and fails on sideways scroll at 320px and on an axe `target-size` or
+`scrollable-region-focusable` violation at 320px or 1280px.
+
 A page must give `DocsLayout` a `description`, one plain sentence; a page without one fails the
 build with a message naming it. A generated Markdown page gets it from its frontmatter.
 

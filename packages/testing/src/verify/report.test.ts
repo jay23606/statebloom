@@ -332,9 +332,23 @@ describe('the report', () => {
       '',
       'Not exercised:',
       '  - lint: oxlint is not installed',
+      expect.stringContaining('a11y: keyboard operation'),
+      expect.stringContaining('a11y: focus order'),
+      expect.stringContaining('opens on interaction'),
+      expect.stringContaining('a11y: routes'),
+      expect.stringContaining('alt text'),
       '',
       'statebloom-verify: failed at lint',
     ]);
+  });
+
+  it('lists each accessibility area no rung exercises, with a manual check, on a passing run', () => {
+    const lines = formatReport([pass('typecheck'), pass('a11y')]);
+    const listed = lines.slice(lines.indexOf('Not exercised:') + 1, -2);
+    for (const area of ['keyboard', 'focus order', 'opens on interaction', 'routes', 'alt text']) {
+      expect(listed).toContainEqual(expect.stringMatching(new RegExp(`${area}.*\\. By hand: \\S`)));
+    }
+    expect(lines.at(-1)).toBe('statebloom-verify: ok');
   });
 
   it('ends with ok when nothing failed, skipped rungs included', () => {

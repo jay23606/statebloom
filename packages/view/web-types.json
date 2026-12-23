@@ -461,6 +461,20 @@
                 "kind": "plain",
                 "type": "string"
               }
+            },
+            {
+              "name": "aria-label",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "aria-labelledby",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
             }
           ],
           "js": {

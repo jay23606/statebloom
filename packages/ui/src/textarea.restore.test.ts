@@ -90,6 +90,30 @@ describe('TextareaElement form value and restorable state', () => {
     expect(lastCall(el)).toEqual(['', JSON.stringify({ value: '' })]);
   });
 
+  it('forwards autocomplete to the native textarea', () => {
+    const el = mount({ autocomplete: 'shipping street-address' });
+    expect(el.querySelector('textarea')!.getAttribute('autocomplete')).toBe(
+      'shipping street-address'
+    );
+    expect(mount().querySelector('textarea')!.hasAttribute('autocomplete')).toBe(false);
+  });
+
+  it('a secret autocomplete token keeps the text out of restorable state, for good', () => {
+    const el = mount({ autocomplete: 'one-time-code' });
+    typeValue(el, '123456');
+    expect(lastCall(el)).toEqual(['123456', null]);
+    el.configuration = { label: 'Notes' };
+    typeValue(el, '654321');
+    expect(lastCall(el)).toEqual(['654321', null]);
+  });
+
+  it('a secret textarea ignores a restored state', () => {
+    const el = mount({ autocomplete: 'one-time-code' });
+    el.formStateRestoreCallback('{"value":"123456"}', 'restore');
+    expect(el.querySelector('textarea')!.value).toBe('');
+    expect(el.isDirty).toBe(false);
+  });
+
   it('a configuration-disabled textarea submits nothing but keeps its restorable state', () => {
     const el = mount({ disabled: true, value: 'seed' });
     expect(lastCall(el)).toEqual([null, JSON.stringify({ value: 'seed' })]);

@@ -68,6 +68,24 @@ afterEach(() => {
   for (const el of document.querySelectorAll('[aria-live="polite"]')) el.remove();
 });
 
+describe('VirtualList — grid name (#399)', () => {
+  it('names the grid from `label` and gives the container its own name back on destroy', () => {
+    const list = mount({ label: 'Tasks' });
+    expect(container.getAttribute('aria-label')).toBe('Tasks');
+    list.destroy();
+    currentList = undefined;
+    expect(container.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('leaves a name the caller set alone without `label`', () => {
+    const list = mount();
+    container.setAttribute('aria-label', 'Set by the caller');
+    list.destroy();
+    currentList = undefined;
+    expect(container.getAttribute('aria-label')).toBe('Set by the caller');
+  });
+});
+
 describe('VirtualList — ARIA grid multiselect + column identity', () => {
   it('advertises aria-multiselectable so screen readers announce the mode', () => {
     const list = mount();

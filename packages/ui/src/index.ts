@@ -88,6 +88,7 @@ export * from './menu.js';
 export * from './popover.js';
 export * from './tooltip.js';
 export * from './date-picker.js';
+export type { AutocompleteToken } from './autocomplete.js';
 // `dialog()` / `alertDialog()`: the generic imperative modal factories, composing
 // `@statebloom/view`'s headless `OverlayElement` (focus trap, Escape, backdrop hit-test) and adding
 // only the role distinction plus the message/body/actions body shape. See packages/ui/DESIGN.md, "dialog.ts",

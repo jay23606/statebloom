@@ -105,6 +105,17 @@ export interface VirtualListOptions<Row> {
    */
   keymap?: VirtualListKeymap<Row>;
   /**
+   * Accessible name of the grid, written as `aria-label` on the container. A grid needs a name:
+   * pass this, or set `aria-label` or `aria-labelledby` on the container yourself. Read once; on a
+   * locale switch, set `aria-label` on the container again.
+   */
+  label?: string;
+  /**
+   * Fired when a row is activated (Enter while the row itself (excluding its editable cells) has
+   * focus, or a pointer tap); the host opens its detail. A mouse press activates on `pointerdown`.
+   * A touch or pen tap activates on `pointerup`, and only when the contact moved at most 10 CSS px
+   * and the list did not scroll: a pan never activates.
+   /**
    * Fired when a row is activated (Enter while the row itself, or a cell with no control and no
    * editor, has focus; or a pointer tap); the host opens its detail. A mouse press activates on
    * `pointerdown`. A touch or pen tap activates on `pointerup`, and only when the contact moved at

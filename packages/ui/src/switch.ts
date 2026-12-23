@@ -207,7 +207,7 @@ export class SwitchElement extends FormAssociatedElement<
     return {
       anchor: this.querySelector<HTMLElement>('[role="switch"]') ?? undefined,
       flags: { valueMissing: true },
-      message: this.messages().invalid(config.label),
+      message: this.messages().invalid(config.label, { message: '', path: ['checked'] }),
     };
   }
 

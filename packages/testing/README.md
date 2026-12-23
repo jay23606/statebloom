@@ -370,6 +370,11 @@ prints (the `bin` of `@statebloom/view`). Exit status: 0 when every rung that ra
 failed, 2 for a usage error. The boot harness is written to `node_modules/.cache/statebloom-verify/`
 on every run.
 
+"Not exercised" also lists, on every run, passing ones included, the accessibility checks no rung
+makes, each with a check to do by hand: keyboard operation beyond your own tests, focus order and
+visible focus, content that opens on interaction, routes and states other than the booted page, and
+whether alt text and accessible names say the right thing.
+
 `--no` makes `npx` run the command only from the app's own `node_modules`. Where
 `@statebloom/testing` is not installed it stops instead of looking the name up on the registry:
 `statebloom-verify` is a command inside `@statebloom/testing` and has no package of its own.

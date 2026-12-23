@@ -184,6 +184,8 @@ jobs:
     # the keyboard and checks that each lists the page that documents it, then clicks results with
     # the mouse in Chromium, Firefox and WebKit, since Safari does not focus a clicked link. It
     # needs all three engines.
+    # `check:docs-reflow` loads every page of site/dist/ in headless Chromium and fails when one
+    # scrolls sideways at 320px or has an axe target-size or scrollable-region-focusable violation.
     # `test:site` runs the site tests that need site/node_modules, which `build:site` installs (the
     # guards job installs only the root workspace, so `test:guards` leaves them out).
     # `check:audit:site` runs `npm audit` on site/package-lock.json with the same severity and
@@ -215,6 +217,7 @@ jobs:
       - run: pnpm run test:site
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm run check:docs-search
+      - run: pnpm run check:docs-reflow
       - run: pnpm run check:audit:site
 
   browser-checks:

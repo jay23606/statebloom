@@ -7,8 +7,9 @@ import type { GallerySection } from '../section.js';
 // the package's own modules already emit, keyed off `data-selected`.
 const TAB_LIST_CLASS =
   'inline-flex flex-wrap gap-1 rounded-control border border-border bg-surface-muted p-1';
+// `gallery-tab` marks the selected tab under forced colors (gallery.css).
 const TAB_CLASS =
-  'inline-flex items-center gap-1 rounded-control bg-transparent px-3 py-1.5 text-sm text-app-fg hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[selected]:font-medium';
+  'gallery-tab inline-flex items-center gap-1 rounded-control bg-transparent px-3 py-1.5 text-sm text-app-fg hover:bg-accent-soft hover:text-accent-soft-text focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[selected]:font-medium';
 
 interface Panel {
   readonly body: string;

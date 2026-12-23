@@ -19,103 +19,101 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <h2>The mapping</h2>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Vue (Composition API)</th><th>StateBloom concept</th><th>Note</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>const n = ref(0)</code> / <code>n.value</code></td>
-          <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
-          <td>Vue's <code>ref</code> is a boxed <code>.value</code> property; a StateBloom <a href="/glossary/#signal">signal</a> is
-            callable: <code>n()</code> reads, <code>n.set(v)</code> writes.</td>
-        </tr>
-        <tr>
-          <td><code>reactive({'{'} a, b {'}'})</code></td>
-          <td><a href="/signals/#from-object">Signal</a> bag: <code>fromObject({'{'} a, b {'}'})</code></td>
-          <td>Vue's <code>reactive</code> is a deep Proxy: nested mutation is tracked. StateBloom's
-            <a href="/glossary/#from-object"><code>fromObject</code></a> is shallow, one signal per top-level key; a nested object is
-            replaced wholesale, never deep-tracked.</td>
-        </tr>
-        <tr>
-          <td><code>computed(() =&gt; …)</code></td>
-          <td><a href="/signals/#computed">Computed value</a>: <code>computed(() =&gt; …)</code></td>
-          <td>Same idea, same laziness. StateBloom's is memoized against the previous value the same
-            way.</td>
-        </tr>
-        <tr>
-          <td><code>watchEffect(() =&gt; …)</code></td>
-          <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; …)</code></td>
-          <td>Both auto-track reads. <code>watch(source, cb)</code>'s explicit-dependency form maps to
-            <code>effect(on(source, cb))</code>.</td>
-        </tr>
-        <tr>
-          <td><code>&lt;script setup&gt;</code> + <code>&lt;template&gt;</code></td>
-          <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
-          <td>One factory call in place of the two-block SFC split; templates are
-            written with <code>lit-html</code> tagged templates. Vue's template-compiler DSL does not apply.</td>
-        </tr>
-        <tr>
-          <td><code>defineProps</code></td>
-          <td><a href="/defining-components/#inputs">props / properties</a></td>
-          <td>Vue's single <a href="/glossary/#props-and-properties"><code>props</code></a> object splits into two channels: coercible primitives
-            (<code>props</code>) vs. rich values (<code>properties</code>).</td>
-        </tr>
-        <tr>
-          <td><code>defineEmits</code> / <code>emit('update:x', v)</code></td>
-          <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
-          <td>No separate emit channel; an "output" is just a callback you're handed as a property
-            (<code>onUpdate: (v) =&gt; void</code>).</td>
-        </tr>
-        <tr>
-          <td><code>&lt;slot&gt;</code> / named slots</td>
-          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
-          <td>One unnamed zone only, captured once at connect: see "What doesn't map" below.</td>
-        </tr>
-        <tr>
-          <td><code>provide</code> / <code>inject</code></td>
-          <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
-          <td>Same DI-down-the-tree shape; StateBloom uses the Web Components CG Context Protocol,
-            while Vue uses its own internal protocol.</td>
-        </tr>
-        <tr>
-          <td>a composable <code>useThing()</code></td>
-          <td><a href="/controllers/">Reactive controller</a></td>
-          <td>A class attached via <code>host.addController(this)</code> rather than a function called
-            at setup time; <code>hostConnected</code>/<code>hostDisconnected</code> replace
-            <code>onMounted</code>/<code>onUnmounted</code>.</td>
-        </tr>
-        <tr>
-          <td><code>v-for ... :key="id"</code></td>
-          <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
-          <td>A plain <code>.map()</code> covers a static list; <code>key=</code> in an
-            <code>html``</code> template is inert: <code>keyedRepeat</code> is the real
-            identity-keyed reconciler.</td>
-        </tr>
-        <tr>
-          <td><code>v-model</code></td>
-          <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
-          <td>No two-way-binding directive; a control's value is a signal you read/write explicitly.</td>
-        </tr>
-        <tr>
-          <td>Vue Router</td>
-          <td><a href="/routing/"><code>@statebloom/router</code></a></td>
-          <td>A Navigation-API router with zero domain coupling; the host supplies features such as data loading.</td>
-        </tr>
-        <tr>
-          <td>Vue Test Utils</td>
-          <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
-          <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
-        </tr>
-        <tr>
-          <td>Vue Devtools</td>
-          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
-          <td>Plus a differentiator Vue Devtools doesn't have: <a href="/glossary/#intent">intent</a>-log time-travel.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Vue (Composition API)</th><th>StateBloom concept</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>const n = ref(0)</code> / <code>n.value</code></td>
+        <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+        <td>Vue's <code>ref</code> is a boxed <code>.value</code> property; a StateBloom <a href="/glossary/#signal">signal</a> is
+          callable: <code>n()</code> reads, <code>n.set(v)</code> writes.</td>
+      </tr>
+      <tr>
+        <td><code>reactive({'{'} a, b {'}'})</code></td>
+        <td><a href="/signals/#from-object">Signal</a> bag: <code>fromObject({'{'} a, b {'}'})</code></td>
+        <td>Vue's <code>reactive</code> is a deep Proxy: nested mutation is tracked. StateBloom's
+          <a href="/glossary/#from-object"><code>fromObject</code></a> is shallow, one signal per top-level key; a nested object is
+          replaced wholesale, never deep-tracked.</td>
+      </tr>
+      <tr>
+        <td><code>computed(() =&gt; …)</code></td>
+        <td><a href="/signals/#computed">Computed value</a>: <code>computed(() =&gt; …)</code></td>
+        <td>Same idea, same laziness. StateBloom's is memoized against the previous value the same
+          way.</td>
+      </tr>
+      <tr>
+        <td><code>watchEffect(() =&gt; …)</code></td>
+        <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; …)</code></td>
+        <td>Both auto-track reads. <code>watch(source, cb)</code>'s explicit-dependency form maps to
+          <code>effect(on(source, cb))</code>.</td>
+      </tr>
+      <tr>
+        <td><code>&lt;script setup&gt;</code> + <code>&lt;template&gt;</code></td>
+        <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+        <td>One factory call in place of the two-block SFC split; templates are
+          written with <code>lit-html</code> tagged templates. Vue's template-compiler DSL does not apply.</td>
+      </tr>
+      <tr>
+        <td><code>defineProps</code></td>
+        <td><a href="/defining-components/#inputs">props / properties</a></td>
+        <td>Vue's single <a href="/glossary/#props-and-properties"><code>props</code></a> object splits into two channels: coercible primitives
+          (<code>props</code>) vs. rich values (<code>properties</code>).</td>
+      </tr>
+      <tr>
+        <td><code>defineEmits</code> / <code>emit('update:x', v)</code></td>
+        <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
+        <td>No separate emit channel; an "output" is just a callback you're handed as a property
+          (<code>onUpdate: (v) =&gt; void</code>).</td>
+      </tr>
+      <tr>
+        <td><code>&lt;slot&gt;</code> / named slots</td>
+        <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
+        <td>One unnamed zone only, captured once at connect: see "What doesn't map" below.</td>
+      </tr>
+      <tr>
+        <td><code>provide</code> / <code>inject</code></td>
+        <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
+        <td>Same DI-down-the-tree shape; StateBloom uses the Web Components CG Context Protocol,
+          while Vue uses its own internal protocol.</td>
+      </tr>
+      <tr>
+        <td>a composable <code>useThing()</code></td>
+        <td><a href="/controllers/">Reactive controller</a></td>
+        <td>A class attached via <code>host.addController(this)</code> rather than a function called
+          at setup time; <code>hostConnected</code>/<code>hostDisconnected</code> replace
+          <code>onMounted</code>/<code>onUnmounted</code>.</td>
+      </tr>
+      <tr>
+        <td><code>v-for ... :key="id"</code></td>
+        <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
+        <td>A plain <code>.map()</code> covers a static list; <code>key=</code> in an
+          <code>html``</code> template is inert: <code>keyedRepeat</code> is the real
+          identity-keyed reconciler.</td>
+      </tr>
+      <tr>
+        <td><code>v-model</code></td>
+        <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+        <td>No two-way-binding directive; a control's value is a signal you read/write explicitly.</td>
+      </tr>
+      <tr>
+        <td>Vue Router</td>
+        <td><a href="/routing/"><code>@statebloom/router</code></a></td>
+        <td>A Navigation-API router with zero domain coupling; the host supplies features such as data loading.</td>
+      </tr>
+      <tr>
+        <td>Vue Test Utils</td>
+        <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
+        <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
+      </tr>
+      <tr>
+        <td>Vue Devtools</td>
+        <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
+        <td>Plus a differentiator Vue Devtools doesn't have: <a href="/glossary/#intent">intent</a>-log time-travel.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2>What doesn't map</h2>
 
@@ -166,37 +164,35 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Plain DOM (control)</td>
-          <td>n/a</td>
-          <td><code>el.config = value</code></td>
-        </tr>
-        <tr>
-          <td>React</td>
-          <td>19.2.7</td>
-          <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
-            callback prop</td>
-        </tr>
-        <tr>
-          <td>Vue</td>
-          <td>3.5.41</td>
-          <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
-        </tr>
-        <tr>
-          <td>Svelte</td>
-          <td>5.56.9</td>
-          <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
-            an <code>on*</code>-named callback prop</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Plain DOM (control)</td>
+        <td>n/a</td>
+        <td><code>el.config = value</code></td>
+      </tr>
+      <tr>
+        <td>React</td>
+        <td>19.2.7</td>
+        <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
+          callback prop</td>
+      </tr>
+      <tr>
+        <td>Vue</td>
+        <td>3.5.41</td>
+        <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
+      </tr>
+      <tr>
+        <td>Svelte</td>
+        <td>5.56.9</td>
+        <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
+          an <code>on*</code>-named callback prop</td>
+      </tr>
+    </tbody>
+  </table>
 
   <p>
     <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
@@ -234,9 +230,6 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;

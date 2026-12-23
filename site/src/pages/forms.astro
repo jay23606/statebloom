@@ -34,7 +34,8 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
     <code>field(options, control)</code> renders a label, your control, a help text and an error,
     and connects them: the label's <code>for</code> matches the control's <code>id</code>, the help
     and error ids go into <code>aria-describedby</code>, and <code>aria-invalid</code> follows the
-    error. It keeps no state. The second argument is a function that receives the ids and ARIA values
+    error. <code>required: true</code> marks the label with a <code>*</code> and sets
+    <code>ariaRequired</code>, which the control applies as <code>aria-required</code>. It keeps no state. The second argument is a function that receives the ids and ARIA values
     and returns the control, so the control cannot get out of step with the text around it. The
     error is rendered with <code>role="alert"</code> when it is set.
   </p>
@@ -62,7 +63,11 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
     The element edits a draft and commits it. A subclass builds the draft from its
     <code>configuration</code> (<code>createDraft</code>), changes it with <code>updateDraft</code>,
     and on submit validates it in <code>parseDraft</code>, which returns a result in the shape of Zod's
-    <code>safeParse</code>; <code>commitValue</code> runs only for a valid draft. Each field's error is
+    <code>safeParse</code>; <code>commitValue</code> runs only for a valid draft. Each issue's
+    <code>message</code> is shown to the person filling in the form, so write it for them, a schema
+    library's messages included: what is wrong and how to fix it. An empty one shows "{'{'}field{'}'} is not
+    valid.", and <code>configureDefaultFormMessages</code> translates or replaces the text through
+    <code>invalid(label, issue)</code>. Each field's error is
     reported separately through <code>fieldError</code> rather than collected in one error object, and
     <code>isDirty</code>, read-only and submitting states are set as <code>data-*</code> attributes
     for your styles. A form schema needs no Zod dependency: any function that returns that shape works.

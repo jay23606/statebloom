@@ -498,6 +498,10 @@ Set `role="group"` on a toggle group inside another toolbar; it then gets no `ar
 </sb-toggle-group>
 ```
 
+Name the separator with `aria-label` or `aria-labelledby` on `<sb-resizable>`. A handle with no name
+of its own takes the element's and follows later changes, such as a locale switch. Development builds
+warn about an unnamed separator (SB405).
+
 ### Submenus
 
 `sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item owns
@@ -1102,6 +1106,12 @@ the announced count and `aria-rowcount` are the full match count. A capped combo
 reused until the query, the options array or, for the command palette, the `filter` function changes,
 so a custom `filter` must be a pure function of `items` and `query`. Options and rows share one
 delegated click handler each, keyed by a `data-index` attribute.
+
+## Name every virtual list
+
+A `role="grid"` needs an accessible name. Pass `label` to `createVirtualList`, or set `aria-label` or
+`aria-labelledby` on the container; `createTable` takes `caption`. `label` is read once, so on a
+locale switch set `aria-label` on the container again.
 
 ## Grid column layout needs no stylesheet
 

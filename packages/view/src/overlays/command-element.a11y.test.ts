@@ -74,6 +74,7 @@ describe('command primitive — combobox ↔ grid wiring', () => {
     const { el, input } = mount();
     expect(input.getAttribute('role')).toBe('combobox');
     expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-haspopup')).toBe('grid');
     expect(input.getAttribute('autocomplete')).toBe('off');
     expect(input.getAttribute('aria-controls')).toBe(grid(el).id);
     expect(grid(el).id).toBe('test-command-grid');
@@ -107,6 +108,17 @@ describe('command primitive — combobox ↔ grid wiring', () => {
     key(input, 'ArrowDown');
     expect(input.getAttribute('aria-activedescendant')).toBe('test-command-cell-1');
     expect(cells(el)[1]!.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('is collapsed while nothing matches, and expanded again once something does', () => {
+    const { el, input } = mount();
+    type(input, 'zzz-nope');
+    expect(grid(el).hidden).toBe(true);
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    type(input, '');
+    expect(grid(el).hidden).toBe(false);
+    expect(input.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('drops aria-activedescendant entirely when nothing matches', () => {

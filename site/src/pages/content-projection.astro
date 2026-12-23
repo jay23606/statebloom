@@ -109,62 +109,60 @@ banner.message = html\`<strong>Saved with 2 warnings</strong>\`;
     the map:
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr>
-          <th>What you need</th>
-          <th>Mechanism</th>
-          <th>Notes</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>
-            One opaque light-DOM zone a consumer authors declaratively between your tags
-            (<code>&lt;user-card&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/user-card&gt;</code>)
-          </td>
-          <td><code>inputs.content</code></td>
-          <td>
-            Exactly one unnamed zone, fixed on every generated element. Captured once at first
-            connect as a <a href="#not-reactive">non-reactive snapshot</a>. Content may itself be a compound
-            primitive; <code>defineView</code> only relocates it, never coordinates with it.
-          </td>
-        </tr>
-        <tr>
-          <td>Renderable content that must change after connect, handed from JS</td>
-          <td>a <code>properties</code> entry typed <code>Renderable</code></td>
-          <td>
-            Reactive — interpolated into the template like any other <code>properties</code> value.
-            See <a href="/defining-components/#inputs">Attributes and properties</a>.
-          </td>
-        </tr>
-        <tr>
-          <td>
-            Multiple coordinated regions on one primitive (a trigger, a panel, an item list — parts
-            that share state and know about each other)
-          </td>
-          <td>the compound-parts convention</td>
-          <td>
-            Not a single <code>defineView</code> leaf at all: a <strong>family of custom
-            elements</strong> — a Root owning state over the
-            <a href="/context/">context protocol</a> plus coordinated child part-elements
-            (<code>&lt;sb-select&gt;</code>, <code>&lt;sb-select-trigger&gt;</code>, …).
-            See <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">the compound-parts decision record</a>
-            and the <a href="/components/">Component Gallery</a>.
-          </td>
-        </tr>
-        <tr>
-          <td>Named projection zones (header/body/footer) on a single leaf component</td>
-          <td><strong>not yet supported</strong></td>
-          <td>
-            Compose <code>inputs.content</code> with one or more <code>properties</code> entries
-            to cover more than one projected region on a single component.
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>What you need</th>
+        <th>Mechanism</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          One opaque light-DOM zone a consumer authors declaratively between your tags
+          (<code>&lt;user-card&gt;&lt;button&gt;Edit&lt;/button&gt;&lt;/user-card&gt;</code>)
+        </td>
+        <td><code>inputs.content</code></td>
+        <td>
+          Exactly one unnamed zone, fixed on every generated element. Captured once at first
+          connect as a <a href="#not-reactive">non-reactive snapshot</a>. Content may itself be a compound
+          primitive; <code>defineView</code> only relocates it, never coordinates with it.
+        </td>
+      </tr>
+      <tr>
+        <td>Renderable content that must change after connect, handed from JS</td>
+        <td>a <code>properties</code> entry typed <code>Renderable</code></td>
+        <td>
+          Reactive — interpolated into the template like any other <code>properties</code> value.
+          See <a href="/defining-components/#inputs">Attributes and properties</a>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          Multiple coordinated regions on one primitive (a trigger, a panel, an item list — parts
+          that share state and know about each other)
+        </td>
+        <td>the compound-parts convention</td>
+        <td>
+          Not a single <code>defineView</code> leaf at all: a <strong>family of custom
+          elements</strong> — a Root owning state over the
+          <a href="/context/">context protocol</a> plus coordinated child part-elements
+          (<code>&lt;sb-select&gt;</code>, <code>&lt;sb-select-trigger&gt;</code>, …).
+          See <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0010-compound-parts.md">the compound-parts decision record</a>
+          and the <a href="/components/">Component Gallery</a>.
+        </td>
+      </tr>
+      <tr>
+        <td>Named projection zones (header/body/footer) on a single leaf component</td>
+        <td><strong>not yet supported</strong></td>
+        <td>
+          Compose <code>inputs.content</code> with one or more <code>properties</code> entries
+          to cover more than one projected region on a single component.
+        </td>
+      </tr>
+    </tbody>
+  </table>
 
   <p>
     Rule of thumb: reach for <code>inputs.content</code> when the consumer is authoring markup
@@ -282,9 +280,6 @@ customElements.define('sb-encapsulated-widget', EncapsulatedWidget);`} />
       border-left: 3px solid var(--docs-accent);
       border-radius: 4px;
       background: color-mix(in srgb, var(--docs-accent) 6%, transparent);
-    }
-    .tablewrap {
-      overflow-x: auto;
     }
     table {
       width: 100%;

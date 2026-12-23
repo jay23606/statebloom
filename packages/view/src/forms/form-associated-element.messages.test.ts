@@ -9,15 +9,17 @@ import {
   configureDefaultFormMessages,
   FormAssociatedElement,
   refreshMountedForms,
+  type FormSchemaIssue,
   type FormSchemaResult,
 } from './form-associated-element.js';
 
-// A probe with one always-invalid field, so a submit drives `messages().invalid(...)` into the alert,
+// A probe that fails every parse with its configured issues (by default, one field without text), so a submit drives `messages().invalid(...)` into the alert,
 // and a template that reads a module-level label so `refreshMountedForms()` has an observable effect.
 let externalLabel = 'initial';
 
 interface ProbeConfig {
-  onSave?: () => Promise<void> | void;
+  issues?: readonly FormSchemaIssue[];
+  live?: boolean;
 }
 
 class MessagesProbeFormElement extends FormAssociatedElement<
@@ -33,12 +35,21 @@ class MessagesProbeFormElement extends FormAssociatedElement<
     return 'Widget';
   }
   protected parseDraft(): FormSchemaResult<{ x: string }> {
-    return { error: { issues: [{ message: 'bad', path: ['x'] }] }, success: false };
+    const issues = this.currentConfiguration.issues ?? [{ message: '', path: ['x'] }];
+    return { error: { issues }, success: false };
+  }
+  protected override liveValidatedFields(): readonly string[] {
+    return this.currentConfiguration.live === true ? ['x'] : [];
+  }
+  protected override fieldErrorId(): string {
+    return `probe-error-${this.instanceSeq}`;
   }
   protected template() {
     return html`
       <form @submit=${this.handleSubmit}>
         ${this.validationSummary()}
+        <input name="x" />
+        <span class="field-error">${this.fieldError('x')}</span>
         <span class="external">${externalLabel}</span>
         <button type="submit">Save</button>
       </form>
@@ -47,15 +58,25 @@ class MessagesProbeFormElement extends FormAssociatedElement<
 }
 defineElement('sb-messages-probe-form', MessagesProbeFormElement);
 
-function mountProbe(): MessagesProbeFormElement {
+function mountProbe(configuration: ProbeConfig = {}): MessagesProbeFormElement {
   const element = document.createElement('sb-messages-probe-form') as MessagesProbeFormElement;
   document.body.append(element);
-  element.configuration = {};
+  element.configuration = configuration;
   return element;
 }
 
 function alertText(element: HTMLElement): string {
   return element.querySelector('[role="alert"]')?.textContent?.trim() ?? '';
+}
+
+function submit(element: HTMLElement): void {
+  element
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+function inlineText(element: HTMLElement): string {
+  return element.querySelector('.field-error')!.textContent!.trim();
 }
 
 afterEach(() => {
@@ -107,6 +128,75 @@ describe('FormAssociatedElement.messages() — default + provider', () => {
     locale = 'es';
     form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(alertText(element)).toBe('Widget inválido');
+  });
+});
+
+describe('parse issue messages', () => {
+  it("shows a field issue's message", () => {
+    const element = mountProbe({
+      issues: [{ message: 'Enter at least 3 characters.', path: ['x'] }],
+    });
+
+    submit(element);
+
+    expect(alertText(element)).toBe('Enter at least 3 characters.');
+  });
+
+  it("shows a form-level issue's message in the summary, above the field messages", () => {
+    const element = mountProbe({
+      issues: [
+        { message: 'The end date is before the start date.', path: [] },
+        { message: 'Enter a date.', path: ['x'] },
+      ],
+    });
+
+    submit(element);
+
+    expect(alertText(element)).toBe('The end date is before the start date.');
+    expect(inlineText(element)).toBe('Enter a date.');
+  });
+
+  it('falls back to the generic summary for a form-level issue without text', () => {
+    const element = mountProbe({ issues: [{ message: '', path: [] }] });
+
+    submit(element);
+
+    expect(alertText(element)).toBe('Review the highlighted fields.');
+  });
+
+  it('keeps the form-level message while a live field is re-validated on blur', () => {
+    const element = mountProbe({
+      issues: [
+        { message: 'The two addresses differ.', path: [] },
+        { message: 'Enter an address.', path: ['x'] },
+      ],
+      live: true,
+    });
+    submit(element);
+
+    element.querySelector('input')!.dispatchEvent(new Event('focusout', { bubbles: true }));
+
+    expect(alertText(element)).toBe('The two addresses differ.');
+    expect(inlineText(element)).toBe('Enter an address.');
+  });
+
+  it('hands field and form-level issues to a configured provider', () => {
+    configureDefaultFormMessages(() => ({
+      invalid: (field, issue) => `[${field}|${issue.path.join('.')}|${issue.message}]`,
+      saveFailed: 'x',
+      validationSummary: 'y',
+    }));
+    const element = mountProbe({
+      issues: [
+        { message: 'range', path: [] },
+        { message: 'short', path: ['x'] },
+      ],
+    });
+
+    submit(element);
+
+    expect(alertText(element)).toBe('[||range]');
+    expect(inlineText(element)).toBe('[Widget|x|short]');
   });
 });
 
