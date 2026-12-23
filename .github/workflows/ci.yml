@@ -264,7 +264,7 @@ jobs:
 
   gallery:
     # check:gallery builds examples/gallery, serves its dist/ and loads it in one engine, once per
-    # theme (system, light, dark, high-contrast and the four Catppuccin flavors): it checks that the
+    # theme (system, light, dark, high-contrast, dark-high-contrast and the four Catppuccin flavors): it checks that the
     # theme applies, every section renders, the console and network are clean, and axe finds no
     # WCAG 2.0/2.1/2.2 A/AA violation on the page or in any overlay a `data-gallery-open` trigger
     # opens. Violations accepted for now are in scripts/gallery-axe-exceptions.json. The light theme
