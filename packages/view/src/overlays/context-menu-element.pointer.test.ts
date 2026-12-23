@@ -103,6 +103,20 @@ describe('long press', () => {
     expect(content.hidden).toBe(false);
   });
 
+  it('on a link trigger, cancels the click that ends it so the link is not followed', () => {
+    document.body.innerHTML = `<sb-context-menu><a href="#row" data-context-menu-trigger>Row</a>
+      <div data-context-menu-content><button data-context-menu-item>Rename</button></div>
+    </sb-context-menu>`;
+    const trigger = document.querySelector('a')!;
+    pointer(trigger, 'pointerdown');
+    vi.advanceTimersByTime(500);
+    pointer(trigger, 'pointerup');
+    const end = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    trigger.dispatchEvent(end);
+    expect(end.defaultPrevented).toBe(true);
+    expect(document.querySelector<HTMLElement>('[data-context-menu-content]')!.hidden).toBe(false);
+  });
+
   it('works for a pen and not for a mouse button held down', () => {
     const { content, trigger } = mount();
     pointer(trigger, 'pointerdown', { pointerType: 'mouse' });

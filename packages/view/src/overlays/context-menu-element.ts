@@ -34,7 +34,10 @@
 // `aria-expanded` are written only where the role allows them, so nothing announces such a trigger's
 // menu: give it a visible button that calls `show()`. `data-context-menu-open` marks any open trigger.
 //
-// Pointer and touch access. A click on the trigger opens the menu too (a second click closes it).
+// Link trigger. A trigger that is a link keeps Enter, Space and click: they act on the link. Its menu
+// opens by right-click, long press, the ContextMenu key, Shift+F10 and `show()`.
+//
+// Pointer and touch access. A click on any other trigger opens the menu too (a second click closes it).
 // Touch has no right-click, and iOS Safari sends no `contextmenu` on a long press, so a touch or pen
 // contact held for `LONG_PRESS_MS` without moving more than `LONG_PRESS_SLOP_PX` opens it at the
 // contact point; the click that follows that press is swallowed.
@@ -74,10 +77,12 @@ import {
 const LONG_PRESS_MS = 500;
 /** How far (CSS px) the contact may move during that time and still count as a long press. */
 const LONG_PRESS_SLOP_PX = 10;
+/** Triggers that are links: activating them follows the link, so it never opens the menu. */
+const LINK = 'a[href], area[href], [role="link"]';
 /** Controls inside the trigger (a row with a button in it). They keep their own click and press, and
  * a trigger that has one never becomes a button. */
 const NESTED_CONTROL =
-  'a[href], button, input:not([type="hidden"]), select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable="false"]), [role="button"], [tabindex]:not([tabindex^="-"])';
+  'a[href], button, label, input:not([type="hidden"]), select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable="false"]), [role="button"], [tabindex]:not([tabindex^="-"])';
 /** The elements HTML-AAM gives no role, or `generic`. A custom element may set its own role through
  * `ElementInternals`, which cannot be read from outside, so it does not count as plain. */
 const PLAIN_ELEMENT =
@@ -278,16 +283,25 @@ export class ContextMenuElement extends HTMLElementBase {
     this.openMenu(0);
   };
 
-  // A click on the trigger opens the menu. A pointer press on the trigger while the menu is open
-  // already closed it on `pointerdown` (the outside-press dismissal), so that click is swallowed: the
-  // trigger toggles. A click with no pointer press (`detail` 0: assistive technology, `click()`) on an
-  // open menu closes it. Anchored at the pointer for a real click, at the trigger's box for a click with no position (a
-  // synthetic `click()`, or assistive technology). Ctrl+click is the macOS right-click, which also
-  // sends `contextmenu`; a click on a control nested in the trigger belongs to that control.
+  // A click on a link trigger follows the link; the one that ends a long press which opened the menu
+  // is cancelled instead. A click on any other trigger opens the menu. A pointer press on the trigger
+  // while the menu is open already closed it on `pointerdown` (the outside-press dismissal), so that
+  // click is swallowed: the trigger toggles. A click with no pointer press (`detail` 0: assistive
+  // technology, `click()`) on an open menu closes it. Anchored at the pointer for a real click, at the
+  // trigger's box for a click with no position (a synthetic `click()`, or assistive technology).
+  // Ctrl+click is the macOS right-click, which also sends `contextmenu`; a click on a control nested in
+  // the trigger belongs to that control.
   private readonly onTriggerClick = (event: MouseEvent): void => {
-    const swallow = this.swallowClick || (event.detail > 0 && this.pressClosedMenu);
+    const longPressed = this.swallowClick;
+    const swallow = longPressed || (event.detail > 0 && this.pressClosedMenu);
     this.swallowClick = false;
     this.pressClosedMenu = false;
+    if (this.trigger?.matches(LINK)) {
+      if (longPressed) event.preventDefault();
+      // macOS may send a click with the Ctrl+click that just opened the menu.
+      else if (!event.ctrlKey) this.close(false);
+      return;
+    }
     if (swallow) return;
     if (event.ctrlKey || this.isNestedControl(event.target)) return;
     if (this.open) {
@@ -363,9 +377,11 @@ export class ContextMenuElement extends HTMLElementBase {
       !event.shiftKey;
     // Enter/Space only mean "the trigger was activated" when the trigger itself is the target. A
     // keydown bubbling up from an `<input>`/`<button>` nested in the trigger belongs to that control
-    // (typing a space, activating the button) and must not be swallowed or open the menu.
+    // (typing a space, activating the button) and must not be swallowed or open the menu. On a link
+    // trigger they belong to the link (Enter follows it, Space scrolls).
     // The ContextMenu key / Shift+F10 stay valid from any focused descendant.
-    if (isButtonActivation && event.target !== this.trigger) return;
+    if (isButtonActivation && (event.target !== this.trigger || this.trigger?.matches(LINK)))
+      return;
     if (!isContextMenuKey && !isButtonActivation) return;
     // preventDefault matters for Space (page scroll) and Enter (implicit form submission if the
     // trigger ever sits inside a form).

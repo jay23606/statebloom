@@ -460,6 +460,11 @@ Any other trigger, such as a `<tr>`, an `<li>` or a card with links or buttons i
 so its contents stay available to assistive technology. A right-click, a long press, a click, Enter,
 Space, Shift+F10 and the ContextMenu key open the menu on both kinds.
 
+A trigger that is itself a link (`<a href>`, or `role="link"`) stays a link: a click and Enter follow
+it, and Space keeps its native behavior. A right-click, a long press, Shift+F10, the ContextMenu key
+and `show()` open its menu. A click on a control or a `<label>` inside any trigger acts on that control
+only.
+
 Nothing announces the menu of a trigger that keeps its role, and nothing on screen shows it. Give such
 a trigger a visible menu button that calls `show()`:
 
