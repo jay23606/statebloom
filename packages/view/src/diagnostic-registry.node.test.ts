@@ -51,6 +51,7 @@ const FROZEN: Readonly<Record<string, { readonly anchor: string; readonly name: 
   SB401: { anchor: 'virtual-list-row-identity', name: 'VLIST_RANK_IDENTITY' },
   SB402: { anchor: 'unregistered-icon', name: 'UNREGISTERED_ICON' },
   SB403: { anchor: 'hand-built-overlay', name: 'HAND_BUILT_OVERLAY' },
+  SB404: { anchor: 'nested-menu', name: 'NESTED_MENU' },
   SB501: { anchor: 'store-data-any-cast', name: 'STORE_DATA_ANY_CAST' },
   SB601: { anchor: 'latency-budget-exceeded', name: 'LATENCY_BUDGET_EXCEEDED' },
 };

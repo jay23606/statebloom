@@ -620,6 +620,21 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     express, build it and put <code>// ast-grep-ignore</code> above the line.
   </p>
 
+  <h3 id="nested-menu"><span id="SB404"></span>Menu nested in a menu popup <code class="diag-code">{codeOf('nested-menu')}</code></h3>
+
+  <p>
+    An <code>&lt;sb-menu&gt;</code> inside the popup of an <code>&lt;sb-menu&gt;</code>,
+    <code>&lt;sb-context-menu&gt;</code> or <code>&lt;sb-menubar&gt;</code>, or of one of their
+    submenus, is not supported. Its trigger is either left out of the outer menu's arrow-key order
+    or, marked as an item, has its popup claimed by both menus. Development builds warn once per
+    such element.
+  </p>
+  <p>
+    <strong>Fix:</strong> use a submenu. Follow an item of the outer menu with its popup
+    (<code>data-menu-content</code>, or <code>data-context-menu-content</code> in a context menu) as
+    the next sibling.
+  </p>
+
   <h2 id="store-data">Store data</h2>
 
   <h3 id="store-data-any-cast"><span id="SB501"></span><code>any</code> on store data <code class="diag-code">{codeOf('store-data-any-cast')}</code></h3>

@@ -5,13 +5,11 @@
 // `data-menu-content` / `data-menu-item`) and design rationale.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MenubarElement } from './menubar-element.js';
-import { defineMenu } from './menu-element.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-menubar')) {
     customElements.define('sb-menubar', MenubarElement);
   }
-  defineMenu();
 });
 
 afterEach(() => {
@@ -431,7 +429,6 @@ describe('MenubarElement a11y — grouped items', () => {
         <div role="group"><button data-menu-item>b.txt</button></div>
       </div>
     </div>
-    <sb-menu><button data-menu-trigger>More</button><div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
   </div>`;
 
   function mountGrouped(): (text: string) => HTMLElement {
@@ -453,7 +450,7 @@ describe('MenubarElement a11y — grouped items', () => {
   it('arrows across groups without leaking between levels', () => {
     const $ = mountGrouped();
     key($('File'), 'ArrowDown');
-    // The last press stays: the items of the `sb-menu` in the popup are not this level's.
+    // The last press stays on the level's last item.
     for (const text of ['Open', 'Recent', 'Recent']) {
       key(document.activeElement as HTMLElement, 'ArrowDown');
       expect(document.activeElement).toBe($(text));
@@ -464,34 +461,6 @@ describe('MenubarElement a11y — grouped items', () => {
       key(document.activeElement as HTMLElement, 'ArrowDown');
       expect(document.activeElement).toBe($(text));
     }
-  });
-});
-
-// Events of an `sb-menu` placed in a dropdown bubble through the menubar, whose selectors match too.
-describe('MenubarElement — a menu nested inside a dropdown', () => {
-  it('keeps the menubar open and its highlight when an item of the nested menu is used', () => {
-    const el = document.createElement('sb-menubar');
-    el.innerHTML = `<button data-menubar-item>File</button><div data-menu-content>
-      <button data-menu-item>New</button>
-      <sb-menu><button data-menu-trigger>More</button>
-        <div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
-    </div>`;
-    document.body.append(el);
-    const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
-    const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]')!;
-    const [newItem, inner] = Array.from(el.querySelectorAll<HTMLElement>('[data-menu-item]'));
-    const onSelect = vi.fn();
-    inner!.addEventListener('click', onSelect);
-    top.click();
-    trigger.click();
-
-    inner!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
-    inner!.click();
-
-    expect(onSelect).toHaveBeenCalledOnce();
-    expect(top.getAttribute('aria-expanded')).toBe('true');
-    expect(newItem!.hasAttribute('data-highlighted')).toBe(true);
-    expect(document.activeElement).toBe(trigger);
   });
 });
 

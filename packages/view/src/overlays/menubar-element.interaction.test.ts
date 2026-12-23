@@ -1,11 +1,9 @@
 // Documented interactions of the menubar, driven with real input in each engine.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { defineMenu } from './menu-element.js';
 import { defineMenubar } from './menubar-element.js';
 
 beforeAll(() => {
-  defineMenu();
   defineMenubar();
 });
 afterEach(async () => {
@@ -178,13 +176,11 @@ describe('menubar with real input', () => {
     await open(file, true);
   });
 
-  it('a press on a control or a nested menu in a popup still reaches it', async () => {
+  it('a press on a control in a popup still reaches it', async () => {
     const { file, item, focused } = mount();
     item('New').insertAdjacentHTML(
       'afterend',
-      `<input aria-label="Filter"><div class="shadow"></div><p contenteditable>Note</p>
-      <sb-menu><button type="button" data-menu-trigger>More</button><div data-menu-content>
-        <button type="button" data-menu-item>Inner</button><hr style="height:10px"></div></sb-menu>`
+      `<input aria-label="Filter"><div class="shadow"></div><p contenteditable>Note</p>`
     );
     const shadow = document.querySelector('.shadow')!.attachShadow({ mode: 'open' });
     shadow.innerHTML = '<input aria-label="Shadow">';
@@ -197,36 +193,29 @@ describe('menubar with real input', () => {
     }
     await userEvent.click(shadow.querySelector('input')!);
     await vi.waitFor(() => expect(shadow.activeElement).toBe(shadow.querySelector('input')));
-    await userEvent.click(document.querySelector('[data-menu-trigger]')!);
-    await focused(item('Inner'));
-    await userEvent.click(document.querySelector('hr')!);
-    expect(document.activeElement).toBe(item('Inner'));
   });
 
-  // The nested trigger's keydown bubbles on to the menubar, which must not act on it a second time.
-  it.each([
-    ['{ArrowDown}', 'Inner'],
-    ['{ArrowUp}', 'Last'],
-    ['{Enter}', 'Inner'],
-    [' ', 'Inner'],
-  ])('%j on a nested menu trigger is that menu’s key alone', async (key, expected) => {
-    const { file, item, chosen, focused, open } = mount();
-    item('New').insertAdjacentHTML(
-      'afterend',
-      `<sb-menu><button type="button" data-menu-trigger>More</button><div data-menu-content>
-        <button type="button" data-menu-item>Inner</button>
-        <button type="button" data-menu-item>Last</button></div></sb-menu>`
-    );
-    file.focus();
-    await userEvent.keyboard('{Enter}');
-    await focused(item('New'));
-    document.querySelector<HTMLElement>('[data-menu-trigger]')!.focus();
-    await userEvent.keyboard(key);
-    await focused(item(expected));
-    await open(file, true);
-    expect(item('New').hasAttribute('data-highlighted')).toBe(true);
-    expect(chosen).not.toHaveBeenCalled();
-  });
+  // The control's keydown bubbles on to the menubar, which must not act on it a second time.
+  it.each(['{ArrowDown}', '{ArrowUp}', '{Enter}', ' '])(
+    '%j handled by a control in a popup is that control’s key alone',
+    async (key) => {
+      const { file, item, chosen, focused, open } = mount();
+      item('New').insertAdjacentHTML('afterend', '<button type="button" class="own">Own</button>');
+      const control = document.querySelector<HTMLElement>('.own')!;
+      const handled = vi.fn((event: Event) => event.preventDefault());
+      control.addEventListener('keydown', handled);
+      file.focus();
+      await userEvent.keyboard('{Enter}');
+      await focused(item('New'));
+      control.focus();
+      await userEvent.keyboard(key);
+      expect(handled).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(control);
+      await open(file, true);
+      expect(item('New').hasAttribute('data-highlighted')).toBe(true);
+      expect(chosen).not.toHaveBeenCalled();
+    }
+  );
 
   it('is one tab stop, and Tab closes the open menu and moves on', async () => {
     const { file, edit, item, focused, open } = mount();

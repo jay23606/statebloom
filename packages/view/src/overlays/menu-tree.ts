@@ -227,7 +227,7 @@ export class MenuTree {
   // ── Keyboard ──────────────────────────────────────────────────────────────────────────────────────
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    // A control inside a popup that used the key has acted on it, e.g. the trigger of a nested menu.
+    // A control inside a popup that used the key has acted on it.
     if (event.defaultPrevented) return;
     // Option+Tab moves focus in Safari, so Tab still closes the menus.
     if (event.key !== 'Tab' && hasCommandModifier(event)) return;

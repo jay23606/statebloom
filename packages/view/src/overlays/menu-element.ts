@@ -29,6 +29,7 @@ import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
 import { hasCommandModifier } from '../modifier-keys.js';
+import { checkNestedMenu } from '../nested-menu-check.js';
 import type { Dispose } from '../signals.js';
 import { MenuTree } from './menu-tree.js';
 import {
@@ -61,6 +62,9 @@ import {
  * <button data-menu-item>Share</button>
  * <div data-menu-content><button data-menu-item>Email</button></div>
  * ```
+ *
+ * An `<sb-menu>` inside the popup of another menu is not supported: use a submenu. Development
+ * builds warn about it (SB404).
  */
 export class MenuElement extends HTMLElementBase {
   private trigger: HTMLElement | null = null;
@@ -77,6 +81,15 @@ export class MenuElement extends HTMLElementBase {
   });
 
   public connectedCallback(): void {
+    // A bare `process.env.NODE_ENV` read in a `try`: only the bare expression folds in a production
+    // bundle, and a page with no `process` (an import map) gets no warning (see `flush-trace.ts`).
+    try {
+      if (process.env.NODE_ENV !== 'production') checkNestedMenu(this);
+    } catch (error) {
+      if (typeof process !== 'undefined' || (error as Error | null)?.name !== 'ReferenceError') {
+        throw error;
+      }
+    }
     this.trigger = this.querySelector<HTMLElement>('[data-menu-trigger]');
     this.content = this.querySelector<HTMLElement>('[data-menu-content]');
     if (!this.trigger || !this.content) {
