@@ -50,18 +50,18 @@
  * its hue at the lightness of surface1, with chroma capped (0.04 and 0.07) so the tint stays
  * quiet. -soft-text and -strong are the tone itself. -strong-hover moves -strong by 0.05 in
  * lightness: lighter in the dark flavors, darker in latte. Text on a -strong fill is crust in the
- * dark flavors and base in latte, except on latte's yellow warning fill, which carries dark text.
+ * dark flavors and base in latte.
  * Chroma is reduced where a value would leave sRGB.
  *
  * Contrast (WCAG 2): text reaches 4.5:1 where the factories put it: body text and the success,
  * warning, danger and info text on app-bg, surface and surface-muted, app-fg on accent-soft, a
  * tone's soft text on its soft background, and the contrast text on its strong and strong-hover
  * fills. border-control, the focus ring and the accent and danger fills reach 3:1 against the
- * three surfaces. Where a published colour misses its target only its lightness moves, until it
+ * three surfaces, and every strong fill reaches 3:1 against surface-muted. Where a published colour misses its target only its lightness moves, until it
  * passes, and its declaration says "darker" or "lighter". Latte needs this most: its accents are
- * published too light for text on its own light surfaces, so its soft text, its blue, green and
- * sapphire fills, overlay0, subtext0, subtext1 (neutral text), overlay2 and the text on yellow
- * are darkened. Frappe lightens overlay0 and red (danger soft text). In the StateBloom
+ * published too light for text on its own light surfaces, so its soft text, its blue, green,
+ * yellow and sapphire fills, overlay0, subtext0, subtext1 (neutral text) and overlay2 are
+ * darkened. Frappe lightens overlay0 and red (danger soft text). In the StateBloom
  * repository, packages/ui/src/catppuccin-contrast.node.test.ts checks every pair.
  */
 
@@ -94,9 +94,9 @@
     --warning-soft: oklch(0.9077 0.04 67.78); /* yellow hue */
     --warning-soft-border: oklch(0.8083 0.07 67.78); /* yellow hue */
     --warning-soft-text: oklch(0.504 0.1107 67.78); /* yellow, darker */
-    --warning-strong: oklch(0.714 0.1494 67.78); /* yellow */
-    --warning-strong-hover: oklch(0.664 0.1459 67.78); /* strong - 0.05 L */
-    --warning-contrast: oklch(0.2855 0.043 279.33); /* text, darker */
+    --warning-strong: oklch(0.53 0.115 67.78); /* yellow, darker */
+    --warning-strong-hover: oklch(0.48 0.104 67.78); /* strong - 0.05 L */
+    --warning-contrast: oklch(0.9578 0.0058 264.53); /* base */
     --danger-soft: oklch(0.9077 0.04 19.81); /* red hue */
     --danger-soft-border: oklch(0.8083 0.07 19.81); /* red hue */
     --danger-soft-text: oklch(0.523 0.2099 19.81); /* red, darker */
