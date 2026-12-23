@@ -635,6 +635,18 @@ measureBudget('render-list', 50, () => renderList(rows), { mode: 'lenient', onRe
     the next sibling.
   </p>
 
+  <h3 id="unnamed-separator"><span id="SB405"></span>Resizable separator without a name <code class="diag-code">{codeOf('unnamed-separator')}</code></h3>
+
+  <p>
+    The handle of an <code>&lt;sb-resizable&gt;</code> is a focusable separator. With no
+    <code>aria-label</code> or <code>aria-labelledby</code> on the element or the handle, a screen
+    reader announces a value with no name. Development builds warn once per such element.
+  </p>
+  <p>
+    <strong>Fix:</strong> set <code>aria-label</code> or <code>aria-labelledby</code> on
+    <code>&lt;sb-resizable&gt;</code>. The handle follows later changes, such as a locale switch.
+  </p>
+
   <h2 id="store-data">Store data</h2>
 
   <h3 id="store-data-any-cast"><span id="SB501"></span><code>any</code> on store data <code class="diag-code">{codeOf('store-data-any-cast')}</code></h3>

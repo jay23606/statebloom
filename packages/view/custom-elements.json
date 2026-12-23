@@ -1024,6 +1024,18 @@
               "type": {
                 "text": "string"
               }
+            },
+            {
+              "name": "aria-label",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "aria-labelledby",
+              "type": {
+                "text": "string"
+              }
             }
           ],
           "members": [

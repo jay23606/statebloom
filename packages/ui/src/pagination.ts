@@ -123,6 +123,10 @@ function integerRange(start: number, end: number): number[] {
   return Array.from({ length }, (_, i) => start + i);
 }
 
+/** `text` when it can name a control, i.e. it has a letter or digit; a bare symbol cannot. */
+const wordsOf = (text: string | undefined): string | undefined =>
+  text !== undefined && /[\p{L}\p{N}]/u.test(text) ? text : undefined;
+
 /** Options for `pagination()`. */
 export interface PaginationOptions {
   /**
@@ -145,7 +149,11 @@ export interface PaginationOptions {
    * the visible text (WCAG 2.5.3) and a localised label localises the button.
    */
   readonly nextLabel?: string;
-  /** Visible text of the Next control. Defaults to `nextLabel` when passed, else "Next". */
+  /**
+   * Visible text of the Next control. Defaults to `nextLabel` when passed, else "Next". Without a
+   * `nextLabel`, a text with a letter or digit is also the accessible name; a symbol such as `›`
+   * keeps the default name. When you pass both, make `nextLabel` contain this text.
+   */
   readonly nextText?: string;
   /**
    * Called with the page the user chose. The neighbour is computed from the clamped current page, so
@@ -168,7 +176,8 @@ export interface PaginationOptions {
    * it is also the button's visible text unless `prevText` is given (see `nextLabel`).
    */
   readonly prevLabel?: string;
-  /** Visible text of the Previous control. Defaults to `prevLabel` when passed, else "Previous". */
+  /** Visible text of the Previous control. Defaults to `prevLabel` when passed, else "Previous"
+   * (see `nextText`). */
   readonly prevText?: string;
   readonly siblingCount?: number;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
@@ -221,8 +230,8 @@ export function pagination(options: PaginationOptions): TemplateResult {
     testId,
   } = options;
 
-  const prevLabel = prevLabelOption ?? 'Previous page';
-  const nextLabel = nextLabelOption ?? 'Next page';
+  const prevLabel = prevLabelOption ?? wordsOf(prevTextOption) ?? 'Previous page';
+  const nextLabel = nextLabelOption ?? wordsOf(nextTextOption) ?? 'Next page';
   const prevText = prevTextOption ?? prevLabelOption ?? 'Previous';
   const nextText = nextTextOption ?? nextLabelOption ?? 'Next';
   const clampedPage = Math.min(Math.max(page, 1), Math.max(pageCount, 1));

@@ -287,7 +287,9 @@ addressable as rows are added and removed. Keyboard access to Add/Remove needs n
 real `<button type="button">` elements, so Tab order and activation come free from the browser. Focus
 follows the list: after Remove, focus moves to the Remove button of the row that took the removed
 row's place (the previous row's when the last row went, Add when none is left); after Add it moves
-to the first control of the new last row, provided `onAdd` appended one.
+to the first control of the new last row, provided `onAdd` appended one. To localize the Remove
+button, pass `removeText` (its visible text, "Remove" by default) together with a `removeLabel` that
+contains it, so speech input can target the button by what it shows.
 
 Both primitives are exported from the `@statebloom/view/forms` barrel.
 

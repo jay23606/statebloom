@@ -28,7 +28,9 @@
 //   - Never `announce()`; the focused separator's value is the channel. Generated step labels
 //     default to English; hosts override them with `decrease-label`/`increase-label`.
 //   - The handle is a focusable `role="separator"` with `aria-orientation`, `aria-valuemin`/`-max`/
-//     `-now` (percent), `aria-valuetext` and `aria-controls`; its name falls back to the host's.
+//     `-now` (percent), `aria-valuetext` and `aria-controls`; without a name of its own it takes the
+//     host's `aria-labelledby` or `aria-label` and follows later changes. A separator left unnamed
+//     is reported in development (SB405).
 //   - No classes: only structural inline style (pane sizing, flex, a ≥24×24 CSS-px handle target);
 //     colour, including forced-colors, belongs to the caller. Percent sizing, no media queries.
 //
@@ -42,6 +44,7 @@ import { AriaDefaults } from './aria-defaults.js';
 import { defineElement, tag as resolveTag } from './define-element.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { hasCommandModifier } from './modifier-keys.js';
+import { checkResizableName } from './resizable-name-check.js';
 import { resolveTextDirection } from './text-direction.js';
 import { upgradeProperties } from './upgrade-properties.js';
 
@@ -86,6 +89,13 @@ export class ResizableElement extends HTMLElementBase {
   #primary: HTMLElement | null = null;
   #secondary: HTMLElement | null = null;
   #handle: HTMLElement | null = null;
+  /** The name copied from the host onto the handle; `null` while the handle's name is its own, or it
+   * has none. */
+  #copiedName: {
+    readonly attribute: string;
+    readonly handle: HTMLElement;
+    readonly value: string;
+  } | null = null;
   #steps: HTMLElement[] = [];
   /** Step controls whose `aria-disabled` this element wrote. */
   readonly #boundSteps = new WeakSet<HTMLElement>();
@@ -110,7 +120,17 @@ export class ResizableElement extends HTMLElementBase {
   readonly #ariaDefaults = new AriaDefaults(this);
 
   public static get observedAttributes(): readonly string[] {
-    return ['value', 'min', 'max', 'step', 'orientation', 'decrease-label', 'increase-label'];
+    return [
+      'value',
+      'min',
+      'max',
+      'step',
+      'orientation',
+      'decrease-label',
+      'increase-label',
+      'aria-label',
+      'aria-labelledby',
+    ];
   }
 
   /** The separator's orientation (see {@link ResizableOrientation}). Defaults to `'vertical'`. */
@@ -205,6 +225,10 @@ export class ResizableElement extends HTMLElementBase {
       this.#labelGeneratedSteps();
       return;
     }
+    if (name === 'aria-label' || name === 'aria-labelledby') {
+      if (this.#handle) this.#nameHandle(this.#handle);
+      return;
+    }
     // min/max/step/orientation: re-clamp (a tightened bound may strand the current value) and
     // re-render the whole layout, since orientation swaps the flex axis and the handle's cursor.
     this.#value = this.#clamp(this.#value);
@@ -231,11 +255,15 @@ export class ResizableElement extends HTMLElementBase {
       paneIdSeq += 1;
       this.#primary.id = `sb-resizable-pane-${paneIdSeq}`;
     }
-    if (!handle.hasAttribute('aria-label') && !handle.hasAttribute('aria-labelledby')) {
-      const labelledby = this.getAttribute('aria-labelledby');
-      const label = this.getAttribute('aria-label');
-      if (labelledby !== null) handle.setAttribute('aria-labelledby', labelledby);
-      else if (label !== null) handle.setAttribute('aria-label', label);
+    this.#nameHandle(handle);
+    // A bare `process.env.NODE_ENV` read in a `try`: only the bare expression folds in a production
+    // bundle, and a page with no `process` (an import map) gets no warning (see `flush-trace.ts`).
+    try {
+      if (process.env.NODE_ENV !== 'production') checkResizableName(this, handle);
+    } catch (error) {
+      if (typeof process !== 'undefined' || (error as Error | null)?.name !== 'ReferenceError') {
+        throw error;
+      }
     }
 
     this.#ensureStepControls(handle);
@@ -274,6 +302,22 @@ export class ResizableElement extends HTMLElementBase {
     });
     observer.observe(this, { childList: true, subtree: true });
     this.#lateParts = observer;
+  }
+
+  /** Copy the host's name onto the handle, replacing an earlier copy. A name the consumer wrote on
+   * the handle is never touched. */
+  #nameHandle(handle: HTMLElement): void {
+    const copied = this.#copiedName;
+    if (copied?.handle === handle && handle.getAttribute(copied.attribute) === copied.value) {
+      handle.removeAttribute(copied.attribute);
+    }
+    this.#copiedName = null;
+    if (handle.hasAttribute('aria-label') || handle.hasAttribute('aria-labelledby')) return;
+    const attribute = this.hasAttribute('aria-labelledby') ? 'aria-labelledby' : 'aria-label';
+    const value = this.getAttribute(attribute);
+    if (value === null) return;
+    handle.setAttribute(attribute, value);
+    this.#copiedName = { attribute, handle, value };
   }
 
   /** SC 2.5.7's pointer alternative. Consumer-authored controls win; anything missing is generated

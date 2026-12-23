@@ -122,6 +122,35 @@ describe('fieldArray — Remove buttons', () => {
     expect(el.querySelector('button[aria-label="Remove collaborator 1"]')).not.toBeNull();
   });
 
+  it('shows removeText and names each button with a label that contains it', () => {
+    const names = (removeText: string, removeLabel?: (index: number) => string): string[][] => {
+      const el = mount(
+        fieldArray({
+          items: ['a', 'b'],
+          legend: 'Items',
+          onAdd: vi.fn(),
+          onRemove: vi.fn(),
+          removeLabel,
+          removeText,
+          renderItem: (item) => html`<span>${item}</span>`,
+        })
+      );
+      return [...el.querySelectorAll('[data-field-array-remove]')].map((button) => [
+        button.textContent!.trim(),
+        button.getAttribute('aria-label')!,
+      ]);
+    };
+    expect(names('Retirer')).toEqual([
+      ['Retirer', 'Retirer 1'],
+      ['Retirer', 'Retirer 2'],
+    ]);
+    expect(names('Retirer', (i) => `Retirer le membre ${i + 1}`)[0]).toEqual([
+      'Retirer',
+      'Retirer le membre 1',
+    ]);
+    expect(names('✕')[0]).toEqual(['✕', 'Remove item 1']);
+  });
+
   it('calls onRemove with the clicked row index', () => {
     const onRemove = vi.fn();
     const el = mount(

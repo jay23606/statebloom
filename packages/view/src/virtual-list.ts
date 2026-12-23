@@ -154,7 +154,13 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     if (!noProcess && !noEnv) throw error;
   }
   const selectable = !keymap || options.onSelectionChange !== undefined;
-  const scaffold = mountVirtualListScaffold(container, columns, rowHeight, selectable);
+  const scaffold = mountVirtualListScaffold(
+    container,
+    columns,
+    rowHeight,
+    selectable,
+    options.label
+  );
   const s: VListState<Row> = {
     options,
     container,

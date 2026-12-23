@@ -38,7 +38,7 @@
 //     list is empty; after Add it moves to the first control of the new last row. A removed row
 //     would otherwise drop focus to `<body>` (WCAG 2.4.3).
 // - Imports only `lit-html` and `keyedRepeat`. Copy is
-//     caller-supplied; the defaults ('Add' / `Remove item N`) stay calm and neutral.
+//     caller-supplied; the defaults ('Add' / 'Remove' / `Remove item N`) stay calm and neutral.
 import { html, type TemplateResult } from 'lit-html';
 import { cx } from '../cx.js';
 import { keyedRepeat, type KeyedRepeatKeyFn } from '../template-directives.js';
@@ -70,15 +70,25 @@ export interface FieldArrayOptions<T> {
   /** Invoked with a row's index when its Remove button is activated. Typically filters that index out
    * of the caller's draft array. */
   readonly onRemove: (index: number) => void;
-  /** Per-row accessible label for that row's Remove button. Default: `` `Remove item ${index + 1}` ``. */
+  /**
+   * Per-row accessible label for that row's Remove button. It must contain the button's visible
+   * text (WCAG 2.5.3), so pass `removeText` with a localized label. Default:
+   * `` `Remove item ${index + 1}` ``, or `` `${removeText} ${index + 1}` `` with a `removeText` that
+   * has a letter or digit.
+   */
   readonly removeLabel?: ((index: number) => string) | undefined;
+  /** Visible text of every row's Remove button. Default: `'Remove'`. */
+  readonly removeText?: string | undefined;
   /** Renders one row's field(s) given its current value and index. The row's own `field()`/control
    * `id`s must be derived from `index` (see file header) to stay unique across rows. */
   readonly renderItem: (item: T, index: number) => TemplateResult;
 }
 
 const DEFAULT_ADD_LABEL = 'Add';
+const DEFAULT_REMOVE_TEXT = 'Remove';
 const defaultRemoveLabel = (index: number): string => `Remove item ${index + 1}`;
+// A symbol such as `✕` is no name for the button, so it keeps the default label.
+const WORD = /[\p{L}\p{N}]/u;
 
 // Anything a row's `renderItem` may render that takes focus. A custom element that delegates focus
 // (`sb-input`) is reached through the native control inside it.
@@ -138,9 +148,14 @@ export function fieldArray<T>(options: FieldArrayOptions<T>): TemplateResult {
     onAdd,
     onRemove,
     removeLabel,
+    removeText,
     renderItem,
   } = options;
-  const resolveRemoveLabel = removeLabel ?? defaultRemoveLabel;
+  const resolveRemoveLabel =
+    removeLabel ??
+    (removeText !== undefined && WORD.test(removeText)
+      ? (index: number) => `${removeText} ${index + 1}`
+      : defaultRemoveLabel);
   // `items-center` (not `items-start`): the Remove button aligns to the vertical middle of its row's
   // control instead of the row's top. With `items-start`, a `renderItem` that stacks a label above
   // its input (the field() composition this primitive documents) pulls Remove level with the label
@@ -170,7 +185,7 @@ export function fieldArray<T>(options: FieldArrayOptions<T>): TemplateResult {
           }
         }}
       >
-        Remove
+        ${removeText ?? DEFAULT_REMOVE_TEXT}
       </button>
     </div>
   `;

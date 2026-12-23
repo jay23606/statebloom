@@ -61,8 +61,8 @@ export interface SliderMark {
 interface SliderSharedConfiguration {
   /** Passthrough accessible name, for a caller supplying a plain string label. */
   readonly ariaLabel?: string;
-  /** Passthrough accessible name, for a caller wiring its own external `<label>` by id (preferred
-   * when a visible label already exists). */
+  /** Id of the element that names the slider, such as a visible label the caller renders
+   * (preferred when one exists). A `<label for>` cannot name the thumb; see `id`. */
   readonly ariaLabelledby?: string;
   /**
    * Escape-hatch extra classes on the track: the override contract (§2/§9). Merged last through
@@ -74,9 +74,10 @@ interface SliderSharedConfiguration {
   /** Visually hides the self-owned `label` (`sr-only`); see `combobox`'s `hideLabel`. Only
    * meaningful together with `label`. */
   readonly hideLabel?: boolean;
-  /** Element id applied to the focusable thumb (`role="slider"`). Lets an external `<label for>` (or
-   * a test's `getByLabelText`) target the thumb even though this primitive does not own that label. In
-   * range mode, suffixed `-lower`/`-upper` for the two thumbs. */
+  /** Element id applied to the focusable thumb (`role="slider"`), for references such as a test
+   * selector. It does not let a `<label for>` name the thumb: a `div` is not labelable, so name the
+   * slider with `label`, `ariaLabelledby` or `ariaLabel`. In range mode, suffixed `-lower`/`-upper`
+   * for the two thumbs. */
   readonly id?: string;
   /** Optional self-owned label (rendered like `input`/`combobox`'s own `label`). Omit when the caller
    * supplies its own external label and wires `ariaLabelledby` instead. */

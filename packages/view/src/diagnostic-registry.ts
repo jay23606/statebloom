@@ -342,6 +342,17 @@ export const NESTED_MENU = {
   url: 'https://docs.statebloom.dev/diagnostics/#nested-menu',
 } as const satisfies DiagnosticEntry;
 
+/** SB405: an `sb-resizable` separator with no accessible name. */
+export const UNNAMED_SEPARATOR = {
+  anchor: 'unnamed-separator',
+  code: 'SB405',
+  name: 'UNNAMED_SEPARATOR',
+  rewrite: 'Set aria-label or aria-labelledby on sb-resizable.',
+  sources: ['packages/view/src/resizable-name-check.ts'],
+  title: 'Resizable separator without a name',
+  url: 'https://docs.statebloom.dev/diagnostics/#unnamed-separator',
+} as const satisfies DiagnosticEntry;
+
 /** SB501: `as any` or `: any` on data read from a local-first store. Lint only. */
 export const STORE_DATA_ANY_CAST = {
   anchor: 'store-data-any-cast',
@@ -396,6 +407,7 @@ export const DIAGNOSTICS: readonly DiagnosticEntry[] = [
   UNREGISTERED_ICON,
   HAND_BUILT_OVERLAY,
   NESTED_MENU,
+  UNNAMED_SEPARATOR,
   STORE_DATA_ANY_CAST,
   LATENCY_BUDGET_EXCEEDED,
 ];
