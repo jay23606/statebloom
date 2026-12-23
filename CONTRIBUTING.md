@@ -107,6 +107,36 @@ and bump level, write the changelog entry, and commit the file it creates with t
 [.changeset/README.md](.changeset/README.md) says how to choose the bump level and write the entry;
 ADR-0040 records why.
 
+## macOS jobs that never get a runner
+
+The macOS jobs in `ci.yml` run on GitHub-hosted `macos-latest` runners. Their capacity is shared, so
+a job can wait for a runner that never comes. After about 15 minutes in the queue GitHub can end such
+a job as `cancelled`, with no runner name and no steps, and the annotation "The job was not acquired
+by Runner of type hosted even after multiple attempts". The job never started, so the cancellation
+says nothing about the code.
+
+`.github/workflows/rerun-unacquired.yml` reruns the CI run when this happens. It runs once a CI run
+completes, and reruns that run with `--failed` only when all of these hold:
+
+- at least one job ended `cancelled`, has no runner name, and carries that annotation;
+- no job that did run ended other than `success` or `skipped`. The job named "Browser conformance in
+  real browsers" is left out of this test;
+- the run is its first or second attempt, so it reruns at most twice;
+- for a pull request, the branch still points at the commit the run tested. A rerun of an outdated
+  run would cancel the run of the newer commit.
+
+When none of this applies, or the automatic reruns are used up, rerun by hand. First check the run's
+jobs with `gh run view <run-id>`. `--failed` reruns every job that did not succeed, including a job
+that failed for a real reason, so decide what to do with any such job before you rerun it:
+
+```
+gh run rerun <run-id> --failed
+```
+
+The macOS jobs are not among the required checks of `main` (#247). A pull request can therefore merge
+while they have not run, so a red CI run whose only problem is an unacquired macOS job reflects
+capacity, and says nothing about the change.
+
 ## Dependency advisories
 
 CI audits the dependencies and fails on a known advisory at `high` severity or above. Two steps do

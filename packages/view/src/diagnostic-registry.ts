@@ -330,6 +330,18 @@ export const HAND_BUILT_OVERLAY = {
   url: 'https://docs.statebloom.dev/diagnostics/#hand-built-overlay',
 } as const satisfies DiagnosticEntry;
 
+/** SB404: an `sb-menu` inside the popup of another menu. */
+export const NESTED_MENU = {
+  anchor: 'nested-menu',
+  code: 'SB404',
+  name: 'NESTED_MENU',
+  rewrite:
+    'Use a submenu: follow an item of the outer menu with its popup as the next sibling, instead of nesting sb-menu.',
+  sources: ['packages/view/src/nested-menu-check.ts'],
+  title: 'Menu nested in a menu popup',
+  url: 'https://docs.statebloom.dev/diagnostics/#nested-menu',
+} as const satisfies DiagnosticEntry;
+
 /** SB501: `as any` or `: any` on data read from a local-first store. Lint only. */
 export const STORE_DATA_ANY_CAST = {
   anchor: 'store-data-any-cast',
@@ -383,6 +395,7 @@ export const DIAGNOSTICS: readonly DiagnosticEntry[] = [
   VLIST_RANK_IDENTITY,
   UNREGISTERED_ICON,
   HAND_BUILT_OVERLAY,
+  NESTED_MENU,
   STORE_DATA_ANY_CAST,
   LATENCY_BUDGET_EXCEEDED,
 ];

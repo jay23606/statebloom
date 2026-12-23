@@ -61,6 +61,9 @@ import { listenOutsidePointer } from './popover-visibility.js';
  * </sb-menubar>
  * ```
  *
+ * An `<sb-menu>` inside a popup is not supported: use a submenu. Development builds warn about it
+ * (SB404).
+ *
  * Design rationale (submenu support, the DOM contract, RTL, disabled items):
  * packages/view/DESIGN.md.
  */

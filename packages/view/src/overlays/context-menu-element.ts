@@ -86,7 +86,9 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
 /**
  * Headless right-click menu element. Design rationale (anchoring, keyboard access, disabled items):
  * packages/view/DESIGN.md; light-DOM contract example: the module header. An item owns the
- * `[data-context-menu-content]` that is its next element sibling as a submenu, to any depth.
+ * `[data-context-menu-content]` that is its next element sibling as a submenu, to any depth. An
+ * `<sb-menu>` inside a popup is not supported: use a submenu. Development builds warn about it
+ * (SB404).
  *
  * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
  * `[data-context-menu-trigger]`, never to whatever control called them.

@@ -472,6 +472,9 @@ the top closes and returns focus, and Tab closes every level. Under right-to-lef
 the side the submenu opens on swap. Hovering moves the highlight and never opens a submenu. A
 disabled owner can be highlighted and never opens.
 
+Do not put an `<sb-menu>` inside a popup of another menu, including a submenu popup: that is not
+supported. Use a submenu. Development builds warn about it (SB404).
+
 ## Icons: directional entries under right-to-left
 
 `registerIcons` takes a host's catalog once at boot. Each value is a bare `svg` fragment or
