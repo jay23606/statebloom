@@ -70,7 +70,7 @@ describe('DeclarativeFormElement number field', () => {
     await userEvent.keyboard('{Enter}');
     expect(onCommit).not.toHaveBeenCalled();
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(element.querySelector('[role="alert"]')?.textContent).toContain('Count');
+    expect(element.querySelector('[role="alert"]')?.textContent?.trim()).toBe('Enter a number.');
 
     await userEvent.keyboard('3{Enter}');
     expect(onCommit).toHaveBeenCalledWith({ count: input.value });

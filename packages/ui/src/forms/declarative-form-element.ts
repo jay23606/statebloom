@@ -174,6 +174,10 @@ export interface DeclarativeFormConfiguration<CommitValue = unknown> {
    */
   onCommitError?: (error: unknown) => readonly FormSchemaIssue[] | void;
   onDraftChange?: (draft: Readonly<DeclarativeDraft>) => void;
+  /** Validates the draft on submit (and on blur and edit for a live field). The person filling in
+   * the form reads each issue's `message`: under its field (`path[0]`), or above the fields for an
+   * empty path. An empty `message` shows the generic text; `configureDefaultFormMessages` translates
+   * or replaces both. */
   parse: (draft: DeclarativeDraft) => FormSchemaResult<CommitValue>;
   submitLabel: string;
   /** Optional label shown on the submit button while a commit is in flight; falls back to
@@ -495,7 +499,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     if (partial.length === 0) {
       return parsed;
     }
-    const issues = partial.map(({ name }) => ({ message: 'not a number', path: [name] }));
+    const issues = partial.map(({ name }) => ({ message: 'Enter a number.', path: [name] }));
     return {
       error: { issues: parsed.success ? issues : [...parsed.error.issues, ...issues] },
       success: false,

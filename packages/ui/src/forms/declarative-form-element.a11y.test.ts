@@ -1,8 +1,8 @@
 // Per-field validation messages on multi-field declarative forms (WCAG 2.2 SC 3.3.1 Error
 // Identification / SC 3.3.3 Error Suggestion).
 //
-// `FormAssociatedElement` computes a specific "<Label> is not valid." message for every invalid
-// field into `validationIssuesByField`, and `DeclarativeFormElement.fieldTemplate()` renders it in a
+// `FormAssociatedElement` puts a message for every invalid field (the issue's own, or "<Label> is
+// not valid." for one without text) into `validationIssuesByField`, and `DeclarativeFormElement.fieldTemplate()` renders it in a
 // per-field slot. With 2+ invalid fields the form-level summary is the generic "Review the
 // highlighted fields.", so without per-field slots every invalid control's `aria-describedby` would
 // point at that one generic string, and a screen-reader user landing on a highlighted control would
@@ -61,7 +61,7 @@ function mountForm(initialValues: Record<string, string>): DeclarativeFormElemen
     parse: (draft): FormSchemaResult<unknown> => {
       const issues = Object.entries(draft)
         .filter(([, value]) => value === '')
-        .map(([name]) => ({ message: 'required', path: [name] }));
+        .map(([name]) => ({ message: '', path: [name] }));
       return issues.length > 0
         ? { error: { issues }, success: false }
         : { data: draft, success: true };
@@ -282,10 +282,10 @@ describe('DeclarativeFormElement — fieldErrorId stays validity-independent', (
       parse: (draft): FormSchemaResult<unknown> => {
         const issues: { message: string; path: string[] }[] = [];
         if (!String(draft.email).includes('@')) {
-          issues.push({ message: 'invalid', path: ['email'] });
+          issues.push({ message: '', path: ['email'] });
         }
         if (draft.fullName === '') {
-          issues.push({ message: 'required', path: ['fullName'] });
+          issues.push({ message: '', path: ['fullName'] });
         }
         return issues.length > 0
           ? { error: { issues }, success: false }
@@ -507,7 +507,7 @@ describe.each([
       onCancel: vi.fn(),
       onCommit: vi.fn(),
       parse: (draft): FormSchemaResult<unknown> => {
-        const issues = Object.keys(draft).map((name) => ({ message: 'required', path: [name] }));
+        const issues = Object.keys(draft).map((name) => ({ message: '', path: [name] }));
         return { error: { issues }, success: false };
       },
       submitLabel: 'Save',

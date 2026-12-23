@@ -170,7 +170,7 @@ export class CheckboxElement extends FormAssociatedElement<
     return {
       anchor: this.querySelector<HTMLElement>('[role="checkbox"]') ?? undefined,
       flags: { valueMissing: true },
-      message: this.messages().invalid(config.label),
+      message: this.messages().invalid(config.label, { message: '', path: ['checked'] }),
     };
   }
 

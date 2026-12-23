@@ -24,7 +24,9 @@ import { render } from '../render.js';
 import { HTMLElementBase } from '../html-element-base.js';
 
 /** One validation failure, in the shape `FormAssociatedElement.parseDraft` returns issues in (a Zod
- * issue's `message`/`path` fields — this file depends only on that shape, never on Zod itself). */
+ * issue's `message`/`path` fields — this file depends only on that shape, never on Zod itself).
+ * The person filling in the form reads `message` (by default, see {@link FormMessages.invalid}), so
+ * write it for them: what is wrong and how to fix it. An empty `message` gets the generic text. */
 export interface FormSchemaIssue {
   readonly message: string;
   readonly path: readonly PropertyKey[];
@@ -42,23 +44,29 @@ export type FormSchemaResult<Value> =
 /**
  * The three human-readable strings {@link FormAssociatedElement} needs but must not source from any
  * particular i18n library. `saveFailed`/`validationSummary` are resolved strings; `invalid` is a
- * function of the (already-resolved) field label so the "{field} is not valid." interpolation stays
- * with the message author. An application's provider (see {@link configureDefaultFormMessages}) is invoked
+ * function of the (already-resolved) field label and the issue, so the interpolation and any
+ * translation of the issue stay with the message author. An application's provider (see {@link configureDefaultFormMessages}) is invoked
  * fresh each time `messages()` is read, so it always reflects the current locale.
  */
 export interface FormMessages {
-  /** Per-field message for a failed parse; receives the resolved field label from `fieldLabel`. */
-  invalid: (field: string) => string;
+  /**
+   * The text shown for a `parseDraft` issue, from the field's label (`fieldLabel`) and the issue.
+   * The default returns `issue.message`, or "{field} is not valid." when that is empty; replace it
+   * to translate or reword. For a form-level issue (empty `path`) `field` is `''`, and returning
+   * `''` shows `validationSummary`. A commit-failure issue without a `message`, and the `required`
+   * violation of `sb-checkbox`/`sb-switch`, arrive with an empty `message`.
+   */
+  invalid: (field: string, issue: FormSchemaIssue) => string;
   /** Shown when a commit throws (the submit-failure catch). */
   saveFailed: string;
-  /** Generic summary when 2+ fields (or a form-level issue) are invalid. */
+  /** Generic summary when 2+ fields are invalid, or a form-level issue has no text. */
   validationSummary: string;
 }
 
 // The zero-config default: plain English, so a consumer that never configures a provider gets
 // working text.
 const ENGLISH_FORM_MESSAGES: FormMessages = {
-  invalid: (field) => `${field} is not valid.`,
+  invalid: (field, issue) => issue.message || (field === '' ? '' : `${field} is not valid.`),
   saveFailed: 'Changes were not saved. Review the form and try again.',
   validationSummary: 'Review the highlighted fields.',
 };
@@ -810,24 +818,26 @@ export abstract class FormAssociatedElement<
       return;
     }
     const parsed = this.parseDraft(this.draftValue);
-    const invalidFields = new Set<string>();
+    // The first issue of each field, as on submit.
+    const issuesByField = new Map<string, FormSchemaIssue>();
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const field = typeof issue.path[0] === 'string' ? issue.path[0] : null;
-        if (field) {
-          invalidFields.add(field);
+        if (field && !issuesByField.has(field)) {
+          issuesByField.set(field, issue);
         }
       }
     }
     const messages = this.messages();
     for (const field of this.touchedFields) {
-      if (invalidFields.has(field)) {
-        this.validationIssuesByField.set(field, messages.invalid(this.fieldLabel(field)));
+      const issue = issuesByField.get(field);
+      if (issue) {
+        this.validationIssuesByField.set(field, messages.invalid(this.fieldLabel(field), issue));
       } else {
         this.validationIssuesByField.delete(field);
       }
     }
-    this.applyValidityFromIssues(false);
+    this.applyValidityFromIssues();
   }
 
   protected configurationChanged(_configuration: Configuration): void {}
@@ -936,13 +946,14 @@ export abstract class FormAssociatedElement<
       for (const field of Object.keys(patch)) {
         this.validationIssuesByField.delete(field);
       }
+      this.formLevelMessage = undefined;
     }
     // Both reconcile the controls and the summary with the remaining errors; the live pass also
     // re-validates the touched fields first.
     if (this.touchedFields.size > 0) {
       this.refreshTouchedValidation();
     } else if (showsErrors) {
-      this.applyValidityFromIssues(false);
+      this.applyValidityFromIssues();
     }
     this.syncFormValue();
     this.draftChanged(this.draftValue);
@@ -1002,9 +1013,9 @@ export abstract class FormAssociatedElement<
    * exactly one field is invalid, `applyValidityFromIssues` puts that field's specific text in the
    * form-level summary, adjacent to the control and pointed at by its `aria-describedby`. Printing
    * the identical sentence twice, once in the summary's `role="alert"` and once underneath, would
-   * announce it twice. So the inline slot appears only when the summary has fallen back to the
-   * generic "Review the highlighted fields." (2+ invalid fields, or a form-level issue) and the
-   * per-field text would otherwise be discarded.
+   * announce it twice. So the inline slot appears only when the summary shows something else (the
+   * generic "Review the highlighted fields." for 2+ invalid fields, or a form-level issue's text)
+   * and the per-field text would otherwise be discarded.
    *
    * Consequence: a single-field form (e.g. `/login`) shows its field error in the summary only,
    * unless a form-level issue is also present.
@@ -1087,7 +1098,8 @@ export abstract class FormAssociatedElement<
       failed = true;
       // The generic message is set first, so it stays the fallback if `commitFailed` returns no
       // issues, or throws, which rejects this handler and leaves that error visible.
-      this.validationMessage = this.messages().saveFailed;
+      this.formLevelMessage = this.messages().saveFailed;
+      this.validationMessage = this.formLevelMessage;
       this.internals.ariaInvalid = 'true';
       this.internals.setValidity({ customError: true }, this.validationMessage);
       const issues = this.commitFailed(error, configuration);
@@ -1125,8 +1137,8 @@ export abstract class FormAssociatedElement<
    * server rejection (a 409/422 naming a field) reaches the user: an issue whose `path[0]` names a
    * field marks that control `aria-invalid` and shows its `message` as that field's error; an issue
    * with an empty path shows its `message` in the form-level summary. Unlike `parseDraft` issues,
-   * whose text is the generic `messages().invalid(label)`, these messages are shown verbatim, so
-   * write them for the person filling in the form. Like any submit error, a field's error clears
+   * which go through `messages().invalid(label, issue)`, these messages are shown verbatim (an
+   * empty one gets the generic text), so write them for the person filling in the form. Like any submit error, a field's error clears
    * when that field is edited, and a form-level one at the next edit of any field.
    */
   protected commitFailed(
@@ -1142,8 +1154,8 @@ export abstract class FormAssociatedElement<
   };
 
   /** Maps every issue to its field (not just the first) so a multi-error form can show every field's
-   * error at once. Parse issues carry the generic `invalid` text; commit-failure issues
-   * ({@link commitFailed}) carry their own `message`, and the first form-level one becomes the
+   * error at once. Parse issues take their text from `messages().invalid`; commit-failure issues
+   * ({@link commitFailed}) carry their own `message`. The first form-level issue becomes the
    * summary. */
   private applyValidationIssues(
     issues: readonly FormSchemaIssue[],
@@ -1151,16 +1163,15 @@ export abstract class FormAssociatedElement<
   ): void {
     const messages = this.messages();
     this.validationIssuesByField.clear();
-    let hasFormLevelIssue = false;
-    let formLevelMessage: string | undefined;
+    this.formLevelMessage = undefined;
     const liveFields = this.liveValidatedFields();
     for (const issue of issues) {
       const field = typeof issue.path[0] === 'string' ? issue.path[0] : null;
       if (!field) {
-        hasFormLevelIssue = true;
-        if (source === 'commit') {
-          formLevelMessage ??= issue.message || messages.saveFailed;
-        }
+        this.formLevelMessage ??=
+          source === 'commit'
+            ? issue.message || messages.saveFailed
+            : messages.invalid('', issue) || messages.validationSummary;
         continue;
       }
       if (!this.validationIssuesByField.has(field)) {
@@ -1168,7 +1179,7 @@ export abstract class FormAssociatedElement<
           field,
           source === 'commit' && issue.message
             ? issue.message
-            : messages.invalid(this.fieldLabel(field))
+            : messages.invalid(this.fieldLabel(field), issue)
         );
       }
       // A field surfaced by a failed submit becomes live from then on: the user gets the "reward
@@ -1177,8 +1188,12 @@ export abstract class FormAssociatedElement<
         this.touchedFields.add(field);
       }
     }
-    this.applyValidityFromIssues(hasFormLevelIssue, formLevelMessage);
+    this.applyValidityFromIssues();
   }
+
+  /** The summary text of a form-level issue or a failed save. It outlives the live re-validation
+   * of single fields; an edit, or the next submit, drops it. */
+  private formLevelMessage: string | undefined;
 
   /** Controls on which this class wrote `aria-invalid="true"`. `clearValidation` unwinds only these,
    * never a subclass template's own binding (a lit binding does not re-commit an unchanged value). */
@@ -1189,18 +1204,14 @@ export abstract class FormAssociatedElement<
    * and the live path ({@link refreshTouchedValidation}) so both stay consistent. The per-control loop
    * both adds aria to invalid controls and clears it from valid ones, so live re-validation that
    * empties a field's error also drops its aria (rather than relying on a later `clearValidation`). */
-  private applyValidityFromIssues(hasFormLevelIssue: boolean, formLevelMessage?: string): void {
-    // A single invalid field keeps the specific "X is not valid." message; 2+ (or a form-level issue)
-    // fall back to the generic summary: the alert can't read out every field's message at once, but
+  private applyValidityFromIssues(): void {
+    // A form-level message is the summary. Otherwise a single invalid field keeps its own message and
+    // 2+ fall back to the generic summary: the alert can't read out every field's message at once, but
     // each field's own `field()` error slot still can (`fieldError`).
-    const messages = this.messages();
     const fieldMessages = [...this.validationIssuesByField.values()];
-    const singleFieldMessage =
-      fieldMessages.length === 1 && !hasFormLevelIssue ? fieldMessages[0] : undefined;
     this.validationMessage =
-      formLevelMessage ??
-      singleFieldMessage ??
-      (fieldMessages.length > 0 || hasFormLevelIssue ? messages.validationSummary : '');
+      this.formLevelMessage ??
+      (fieldMessages.length > 1 ? this.messages().validationSummary : (fieldMessages[0] ?? ''));
 
     let anchor: HTMLElement | undefined;
     for (const element of this.querySelectorAll<HTMLElement>('[name]')) {
@@ -1228,7 +1239,7 @@ export abstract class FormAssociatedElement<
       }
     }
 
-    if (this.validationIssuesByField.size === 0 && !hasFormLevelIssue) {
+    if (this.validationIssuesByField.size === 0 && this.formLevelMessage === undefined) {
       this.internals.ariaInvalid = null;
       this.internals.setValidity({});
       this.constraintReported = false;
@@ -1277,6 +1288,7 @@ export abstract class FormAssociatedElement<
 
   private clearValidation(): void {
     this.validationIssuesByField.clear();
+    this.formLevelMessage = undefined;
     this.validationMessage = '';
     this.internals.ariaInvalid = null;
     this.internals.setValidity({});

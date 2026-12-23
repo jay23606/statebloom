@@ -1252,6 +1252,13 @@ error clears as soon as the value is fixed. Editing a field clears that field's 
 form-level message; the other fields keep their errors until they are edited or the form is
 submitted again.
 
+The person filling in the form reads the `message` of each issue `parse` returns: under its field
+(`path[0]`), or above the fields for an empty `path`. Write each one as a sentence that names the
+field, says what is wrong and how to fix it, since a single field error is shown above the fields. A
+schema library's own messages are usually written for developers, so set your own. An empty `message`
+shows "{label} is not valid.". `configureDefaultFormMessages` from `@statebloom/view/forms` translates
+or replaces the text through `invalid(label, issue)`.
+
 A `number` field holding text that is not a number yet, such as `1e`, is `''` in the draft. Submitting
 it marks the field invalid, whatever `parse` says about `''`.
 

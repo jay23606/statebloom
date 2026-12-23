@@ -181,7 +181,7 @@ describe('DeclarativeFormElement — native constraint validity mirrors aria-inv
       parse: (draft): FormSchemaResult<unknown> =>
         draft.value === 'good'
           ? { data: draft, success: true }
-          : { error: { issues: [{ message: 'invalid', path: ['value'] }] }, success: false },
+          : { error: { issues: [{ message: '', path: ['value'] }] }, success: false },
       submitLabel: 'Save',
     };
     const element = document.createElement(
@@ -476,8 +476,8 @@ describe('DeclarativeFormElement — delegates input/textarea to the @statebloom
       parse: (): FormSchemaResult<unknown> => ({
         error: {
           issues: [
-            { message: 'required', path: ['email'] },
-            { message: 'required', path: ['reason'] },
+            { message: '', path: ['email'] },
+            { message: '', path: ['reason'] },
           ],
         },
         success: false,
@@ -877,7 +877,7 @@ describe('DeclarativeFormElement — an edit clears only its own field’s error
       parse: (draft) => {
         const issues = ['first', 'second', 'third']
           .filter((name) => draft[name] === '')
-          .map((name) => ({ message: 'required', path: [name] }));
+          .map((name) => ({ message: '', path: [name] }));
         return issues.length > 0
           ? { error: { issues }, success: false }
           : { data: { name: '' }, success: true };
