@@ -322,6 +322,30 @@ describe('DatePicker form state restore', () => {
     expect(state(el).value).toBe('2026-06-10');
   });
 
+  it('typed fields take the configured autocomplete, and `off` without one', () => {
+    const tokens = (el: DatePickerElement): (string | null)[] =>
+      [...el.querySelectorAll('[data-dp-input]')].map((input) =>
+        input.getAttribute('autocomplete')
+      );
+    expect(tokens(mountDate({ ...single, textEntry: true }))).toEqual(['off']);
+    expect(tokens(mountDate({ ...single, autocomplete: 'bday', textEntry: true }))).toEqual([
+      'bday',
+    ]);
+    expect(tokens(mountDate({ ...range, textEntry: true }))).toEqual(['off', 'off']);
+    expect(tokens(mountDate({ ...range, autocomplete: 'on', textEntry: true }))).toEqual([
+      'on',
+      'on',
+    ]);
+  });
+
+  it('a secret autocomplete token stores no restorable state and ignores a restored one', () => {
+    const el = mountDate({ ...single, autocomplete: 'one-time-code', textEntry: true });
+    expect(state(el).state).toBeNull();
+    expect(state(el).value).toBe('2026-06-10');
+    el.formStateRestoreCallback('2026-07-01', 'restore');
+    expect(state(el).value).toBe('2026-06-10');
+  });
+
   it('restores a range into a disabled picker, and a cleared one', () => {
     const el = mountDate({ ...range, disabled: true });
     el.formStateRestoreCallback('["2026-07-01","2026-07-05"]', 'restore');

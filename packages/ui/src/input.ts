@@ -27,6 +27,7 @@ import {
   visuallyHiddenClass,
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
+import type { AutocompleteToken } from './autocomplete.js';
 import { cn } from './cn.js';
 import { fieldLabel } from './field-label.js';
 import { defineElement } from '@statebloom/view/view';
@@ -35,36 +36,6 @@ import { isSecretAutocomplete } from './secret-autocomplete.js';
 
 /** The `type` values `<sb-input>` accepts. */
 export type InputType = 'email' | 'password' | 'search' | 'tel' | 'text' | 'url';
-
-/**
- * A curated subset of the WHATWG HTML autofill token list
- * (https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill). The full token
- * list is 60+ entries spanning shipping/billing address subfields and payment-instrument fields;
- * StateBloom is a domain-free primitive package with no address/payment concept of its own, so
- * this is a curated subset rather than the exhaustive spec union: a closed union either way, never a
- * `string` escape hatch. Covers identity/authentication (e.g. login fields) plus the common
- * single-line fields most forms wire. Extend this union, never add a passthrough, if a consumer needs
- * a missing token.
- */
-export type InputAutocomplete =
-  | 'off'
-  | 'on'
-  | 'name'
-  | 'given-name'
-  | 'family-name'
-  | 'nickname'
-  | 'email'
-  | 'username'
-  | 'new-password'
-  | 'current-password'
-  | 'one-time-code'
-  | 'organization'
-  | 'street-address'
-  | 'postal-code'
-  | 'country-name'
-  | 'tel'
-  | 'url'
-  | 'bday';
 
 /**
  * The full WHATWG `inputmode` enumeration
@@ -187,11 +158,11 @@ export type InputAddon =
 /** Configuration for `<sb-input>`. */
 export interface InputConfiguration {
   /**
-   * Forwarded verbatim to the native `autocomplete` attribute; see {@link InputAutocomplete} for the
-   * (closed, curated) set of accepted tokens. Native browser/password-manager autofill assistance;
-   * has no effect on validation or the committed value.
+   * Forwarded verbatim to the native `autocomplete` attribute; see {@link AutocompleteToken} for the
+   * accepted values. Native browser/password-manager autofill assistance; has no effect on
+   * validation or the committed value.
    */
-  readonly autocomplete?: InputAutocomplete;
+  readonly autocomplete?: AutocompleteToken;
   /**
    * Escape-hatch extra classes on the `<input>`: **the override contract** (§2/§9). Merged last
    * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
@@ -547,8 +518,8 @@ export class InputElement extends FormAssociatedElement<InputConfiguration, Inpu
       : undefined;
   }
 
-  /** Whether the value is a secret (`type: 'password'`, or a `current-password`/`new-password`/
-   * `one-time-code` autocomplete token). Latched: once any configuration has made the field a
+  /** Whether the value is a secret (`type: 'password'`, or an autocomplete value that
+   * `isSecretAutocomplete` accepts). Latched: once any configuration has made the field a
    * secret it stays one for the element's lifetime, so a show/hide toggle that switches a password
    * field to `type: 'text'` does not make the typed password restorable. Every configuration
    * assignment reads this (through `syncFormValue` and `restoreDraft`), so each one is seen. */

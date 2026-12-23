@@ -324,6 +324,55 @@ describe('DeclarativeFormElement — browser-assistance metadata', () => {
     ).toBe('one-time-code');
   });
 
+  it('forwards autocomplete on textarea, select and number fields, and restores no secret', () => {
+    const element = document.createElement(
+      'sb-declarative-form-label-test'
+    ) as DeclarativeFormElement;
+    const onDraftChange = vi.fn();
+    element.configuration = {
+      cancelLabel: 'Cancel',
+      fields: [
+        { autocomplete: 'street-address', kind: 'textarea', label: 'Address', name: 'address' },
+        {
+          autocomplete: 'country',
+          kind: 'select',
+          label: 'Country',
+          name: 'country',
+          options: [
+            { label: 'France', value: 'FR' },
+            { label: 'Japan', value: 'JP' },
+          ],
+        },
+        { autocomplete: 'bday-year', kind: 'number', label: 'Birth year', name: 'year' },
+        { autocomplete: 'cc-csc', kind: 'number', label: 'Security code', name: 'csc' },
+      ],
+      initialValues: { address: '', country: 'FR', csc: '', year: '' },
+      onCancel: () => {},
+      onCommit: vi.fn(),
+      onDraftChange,
+      parse: (draft): FormSchemaResult<unknown> => ({ data: draft, success: true }),
+      submitLabel: 'Submit',
+    };
+    document.body.append(element);
+    const token = (selector: string): string | null =>
+      element.querySelector(selector)!.getAttribute('autocomplete');
+    expect(token('textarea[name="address"]')).toBe('street-address');
+    expect(token('select[name="country"]')).toBe('country');
+    expect(token('input[name="year"]')).toBe('bday-year');
+    expect(token('input[name="csc"]')).toBe('cc-csc');
+
+    element.formStateRestoreCallback(
+      JSON.stringify({ address: 'x', country: 'JP', csc: '123', year: '1990' }),
+      'restore'
+    );
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      address: 'x',
+      country: 'JP',
+      csc: '',
+      year: '1990',
+    });
+  });
+
   it('forwards inputmode to the rendered input, independently of `type`', () => {
     const input = mountAssistanceForm({ inputmode: 'numeric' });
     expect(input.getAttribute('inputmode')).toBe('numeric');

@@ -1052,6 +1052,26 @@ submit a value only while an enabled item carries it, as native options and radi
 - **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
   `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
 
+## `autocomplete`: the purpose of a field
+
+`input`, `textarea`, the typed field(s) of `date-picker` and the `input`, `number`, `select` and
+`textarea` fields of `DeclarativeFormElement` take `autocomplete`, forwarded to the native
+attribute. Set it on every field that asks for information about the user, so the browser can fill
+it and assistive technology can identify it (WCAG 2.2 SC 1.3.5). The type, `AutocompleteToken`, is
+the whole WHATWG autofill grammar:
+
+```ts
+street.configuration = { autocomplete: 'shipping address-line1', label: 'Street' };
+birthday.configuration = { autocomplete: 'bday', label: 'Date of birth', textEntry: true };
+phone.configuration = {
+  autocomplete: 'section-gift billing work tel',
+  label: 'Phone',
+  type: 'tel',
+};
+```
+
+`date-picker` defaults to `'off'`; the others omit the attribute.
+
 ## `input`: max length, focus, and ids
 
 Three API questions for this primitive, two of them settled by **not** adding API.
@@ -1170,24 +1190,26 @@ nothing.
 The restorable state is a separate value (next section). For `input` and `textarea` it stays the
 serialised draft, so a state stored by an earlier version still restores.
 
-## Passwords and one-time codes are not restored
+## Passwords, one-time codes and card numbers are not restored
 
 A form-associated control hands the browser two things through `ElementInternals.setFormValue`: the
 value a form submits, and a restorable state that the browser keeps with the session-history entry
 and gives back on Back, tab reopen or session restore. A native `<input type="password">` is never
 restored that way, and these controls follow the same rule:
 
-- `input` with `type: 'password'`, or with `autocomplete` set to `current-password`, `new-password`
-  or `one-time-code`;
+- `input` with `type: 'password'`;
+- `input`, `textarea` and `date-picker` with an `autocomplete` value that contains
+  `current-password`, `new-password`, `one-time-code`, `cc-number` or `cc-csc`, alone or in a longer
+  value such as `section-login current-password`;
 - `input-otp`, always;
-- a `DeclarativeFormElement` field of `kind: 'input'` with one of those `autocomplete` tokens. The
-  other fields of the same form are still restored.
+- a `DeclarativeFormElement` field with one of those `autocomplete` tokens. The other fields of
+  the same form are still restored.
 
 The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
 never refills such a field, including one stored before the field became a secret: the check reads
 the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
 once. The secret is latched: once a configuration has made an `input` a secret, it stays one for the
-element's lifetime. A field behind a show/hide-password toggle therefore stays unrestorable while
+element's lifetime, and so does a `textarea`. A field behind a show/hide-password toggle therefore stays unrestorable while
 revealed as `type: 'text'`, with or without a credential `autocomplete`, and a field reused as plain
 text after it was a password never restores.
 

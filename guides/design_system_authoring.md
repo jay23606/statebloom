@@ -308,12 +308,13 @@ version of `field()`'s hint+error composition rather than being wrapped by `fiel
   the hint explains the constraint, the error reports the current violation of it. Neither source ever
   silently replaces the other, both render, and both ids are chained. Reuse this helper for any primitive
   with the same hint+error shape (textarea, input-group) rather than re-deriving it per control.
-- **Browser-assistance attributes**: `autocomplete` (`InputAutocomplete`, a curated subset of the
-  WHATWG autofill token list; StateBloom has no address/payment domain concept, so the full 60+-token
-  spec union would be dead weight; extend the union, never add a passthrough, if a token is missing),
-  `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type exhaustively), and
-  `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are forwarded verbatim to
-  the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three are **closed union types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto the native element.
+- **Browser-assistance attributes**: `autocomplete` (`AutocompleteToken`, the whole WHATWG autofill
+  grammar, shared by every control that takes it: WCAG 2.2 SC 1.3.5 applies to any field about the
+  user), `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type
+  exhaustively), and `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are
+  forwarded verbatim to the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three
+  are **closed types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto
+  the native element.
   `pattern`/`maxlength` are not forwarded: they are validation-shaped, and validation is a schema-contract concern that the primitive does not
   re-open natively.
 

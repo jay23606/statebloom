@@ -33,8 +33,9 @@
         },
         // Events and attribute values lit-analyzer's bundled HTML data omits: `cancel` (a standard
         // HTMLDialogElement event), `compositionend` (UI Events), the bubbling `focusin`/`focusout`, the
-        // `one-time-code` autofill token and the WHATWG `enterkeyhint` global attribute. Extending the analyzer's data keeps
-        // the rule on; renaming the binding would change the authored contract to suit the tool.
+        // full `autocomplete` grammar and the WHATWG `enterkeyhint` global attribute. Extending the
+        // analyzer's data keeps the rule on; renaming the binding would change the authored contract to
+        // suit the tool.
         "globalEvents": ["cancel", "compositionend", "focusin", "focusout"],
         "customHtmlData": ["./custom-data.json"]
       }

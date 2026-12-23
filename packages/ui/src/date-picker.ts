@@ -65,10 +65,12 @@ import {
   visuallyHiddenClass,
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
+import type { AutocompleteToken } from './autocomplete.js';
 import { cn } from './cn.js';
 import { normalizeDigits } from './digits.js';
 import { HostFormName } from './host-form-name.js';
 import { HTMLElementBase } from './html-element-base.js';
+import { isSecretAutocomplete } from './secret-autocomplete.js';
 import { hasCommandModifier } from './modifier-keys.js';
 import { TARGET_SIZE_MIN_BLOCK_CLASS, TARGET_SIZE_MIN_CLASS } from './target-size.js';
 
@@ -100,6 +102,13 @@ export type DatePickerSize = 'lg' | 'md' | 'sm';
 
 /** Fields shared by both the single-date and range configurations. */
 interface DatePickerSharedConfiguration {
+  /**
+   * The native `autocomplete` attribute of the typed field(s), for example `'bday'`; see
+   * {@link AutocompleteToken}. Default `'off'`. Range mode applies it to both endpoint fields. A
+   * password, one-time code or payment-card token also keeps the value out of the browser's
+   * restorable form state. Ignored unless `textEntry` is true.
+   */
+  readonly autocomplete?: AutocompleteToken;
   /**
    * Escape-hatch extra classes on the trigger `<button>`: the override contract (§2/§9). Merged last
    * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
@@ -1730,7 +1739,7 @@ export class DatePickerElement extends HTMLElementBase {
           if (submits) value = state;
         }
       }
-      internals.setFormValue(value, state);
+      internals.setFormValue(value, isSecretAutocomplete(config?.autocomplete) ? null : state);
     }
     if (typeof internals.setValidity === 'function') {
       const message = this.#rejectionMessage();
@@ -1781,7 +1790,7 @@ export class DatePickerElement extends HTMLElementBase {
    * `[start, end]` or `[]`. Malformed, out-of-bounds or other-mode state is ignored. */
   #restore(state: string): void {
     const config = this.#config;
-    if (!config) return;
+    if (!config || isSecretAutocomplete(config.autocomplete)) return;
     const bounds = resolveBounds(config);
     if (!isRangeConfig(config)) {
       const date = parseISO(state);
@@ -1883,7 +1892,7 @@ export class DatePickerElement extends HTMLElementBase {
         <input
           aria-describedby=${describedBy ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
-          autocomplete="off"
+          autocomplete=${config.autocomplete ?? 'off'}
           class=${cn(entryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}
@@ -1980,7 +1989,7 @@ export class DatePickerElement extends HTMLElementBase {
         <input
           aria-describedby=${describedBy(own) ?? nothing}
           aria-invalid=${invalid ? 'true' : 'false'}
-          autocomplete="off"
+          autocomplete=${config.autocomplete ?? 'off'}
           class=${cn(rangeEntryInputBase, entryInputSizes[config.size ?? 'md'])}
           data-dp-input
           ?data-invalid=${invalid}

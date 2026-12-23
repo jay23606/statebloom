@@ -45,6 +45,7 @@ import {
   type FormSchemaIssue,
   type FormSchemaResult,
 } from '@statebloom/view/forms';
+import type { AutocompleteToken } from '../autocomplete.js';
 import { fieldLabel, requiredMarker } from '../field-label.js';
 import { defineInput, InputElement, type InputConfiguration } from '../input.js';
 import { isSecretAutocomplete } from '../secret-autocomplete.js';
@@ -62,6 +63,16 @@ function sameDraftValue(a: DraftValue | undefined, b: DraftValue | undefined): b
 /** The two `@statebloom/ui` primitives this composer nests (§5k Rules 2–4). Kept as one named union so
  * the nested-control cache and the reset propagation below both speak about exactly this set. */
 type NestedControl = InputElement | TextareaElement;
+
+interface AutofillFieldBase extends FieldBase {
+  /**
+   * WCAG 2.2 SC 1.3.5 Identify Input Purpose. Forwarded verbatim to the rendered control's
+   * `autocomplete`, so browsers and password managers can offer a stored value and platforms can
+   * offer an emailed one-time code for one-tap fill; see {@link AutocompleteToken}. A field whose
+   * token marks a password, one-time code or payment card is submitted but never restored.
+   */
+  autocomplete?: AutocompleteToken;
+}
 
 interface FieldBase {
   /**
@@ -95,29 +106,7 @@ export type DeclarativeField =
        * of its own to expose. Default `'required'`; pass a translated word for a non-English form. */
       requiredLabel?: string;
     })
-  | (FieldBase & {
-      /**
-       * WCAG 2.2 SC 1.3.5 Identify Input Purpose. Forwarded verbatim to the rendered
-       * `<input autocomplete>`, so browsers and password managers can offer a stored value and
-       * platforms can offer an emailed one-time code for one-tap fill.
-       *
-       * A closed union that excludes arbitrary strings: the same allow-list contract as `@statebloom/ui`'s
-       * `Input` (`InputAutocomplete`). A passthrough would let any typo through silently, and a
-       * wrong autofill token is worse than none because the browser will confidently fill the wrong
-       * value. Extend the union when a consumer needs another WHATWG autofill token; never widen it
-       * to `string`.
-       */
-      autocomplete?:
-        | 'current-password'
-        | 'email'
-        | 'name'
-        | 'new-password'
-        | 'off'
-        | 'one-time-code'
-        | 'organization'
-        | 'tel'
-        | 'url'
-        | 'username';
+  | (AutofillFieldBase & {
       /**
        * The real `inputmode` attribute: which on-screen keyboard a touch device should show.
        * Separate from {@link type}, which selects the input's `type=`. One
@@ -137,17 +126,17 @@ export type DeclarativeField =
        * {@link inputmode}. */
       type?: 'email' | 'text' | 'url';
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'number';
       min?: number;
       placeholder?: string;
       step?: number;
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'select';
       options: readonly { disabled?: boolean; label: string; value: string }[];
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'textarea';
       placeholder?: string;
       rows?: number;
@@ -512,10 +501,10 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     };
   }
 
-  /** The names of `input` fields whose `autocomplete` marks a password or one-time code. */
+  /** The names of the fields whose value is a secret. */
   #secretFields(): string[] {
     return this.currentConfiguration.fields
-      .filter((field) => field.kind === 'input' && isSecretAutocomplete(field.autocomplete))
+      .filter((field) => 'autocomplete' in field && isSecretAutocomplete(field.autocomplete))
       .map((field) => field.name);
   }
 
@@ -545,6 +534,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     draft: DeclarativeDraft
   ): boolean {
     const field = this.currentConfiguration.fields.find((candidate) => candidate.name === name);
+    if (this.#secretFields().includes(name)) return false;
     switch (field?.kind) {
       case undefined:
         return super.restoresMember(name, value, draft);
@@ -552,8 +542,6 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         return typeof value === 'boolean';
       case 'checkboxes':
         return Array.isArray(value) && value.every((item) => typeof item === 'string');
-      case 'input':
-        return typeof value === 'string' && !isSecretAutocomplete(field.autocomplete);
       default:
         return typeof value === 'string';
     }
@@ -1006,6 +994,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         label: field.label,
         name: field.name,
         onInput: (next: string) => this.updateDraft({ [field.name]: next }),
+        ...(field.autocomplete === undefined ? {} : { autocomplete: field.autocomplete }),
         // Default to `rows="3"`; the primitive would otherwise fall through to the browser default
         // of 2.
         rows: field.rows ?? 3,
@@ -1035,6 +1024,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
             aria-disabled=${ifDefined(busy)}
             aria-invalid=${invalid ? 'true' : 'false'}
             aria-required=${ifDefined(required)}
+            autocomplete=${ifDefined(field.autocomplete)}
             class=${`${formClasses.select} ${formClasses.userInvalid}`}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
@@ -1067,8 +1057,8 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         </div>
       `;
     }
-    // `kind: 'number'`: the only remaining raw `<input>` branch. `autocomplete`/`inputmode`/
-    // `maxlength` apply only to `kind: 'input'`, which returns above, so they are not bound here.
+    // `kind: 'number'`: the only remaining raw `<input>` branch. `inputmode`/`maxlength` apply only
+    // to `kind: 'input'`, which returns above, so they are not bound here.
     // `live`: the input reports `''` for partial text such as `1e`, and writing that `''` back would
     // erase it. Comparing with the input's own value writes only a draft changed from outside it.
     return html`
@@ -1078,6 +1068,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           aria-disabled=${ifDefined(busy)}
           aria-invalid=${invalid ? 'true' : 'false'}
           aria-required=${ifDefined(required)}
+          autocomplete=${ifDefined(field.autocomplete)}
           class=${`${formClasses.input} ${formClasses.userInvalid}`}
           data-testid=${field.testId ?? nothing}
           ?disabled=${disabled}

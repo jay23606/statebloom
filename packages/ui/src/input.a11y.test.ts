@@ -202,6 +202,30 @@ describe('InputElement a11y', () => {
       expect(inputOf(el).getAttribute('autocomplete')).toBe('email');
     });
 
+    it.each([
+      'country',
+      'tel-national',
+      'additional-name',
+      'bday-year',
+      'shipping address-line1',
+      'billing work email',
+      'section-gift shipping home tel',
+    ] as const)('forwards autocomplete="%s"', (autocomplete) => {
+      expect(inputOf(mount({ autocomplete })).getAttribute('autocomplete')).toBe(autocomplete);
+    });
+
+    it('rejects values outside the autofill grammar at compile time', () => {
+      const rejected: InputConfiguration['autocomplete'][] = [
+        // @ts-expect-error a misspelled token
+        'adress-line1',
+        // @ts-expect-error a contact qualifier on a field that takes none
+        'home street-address',
+        // @ts-expect-error the address scope precedes the contact qualifier
+        'work billing tel',
+      ];
+      expect(rejected).toHaveLength(3);
+    });
+
     it('omits autocomplete when not provided', () => {
       const el = mount();
       expect(inputOf(el).hasAttribute('autocomplete')).toBe(false);
