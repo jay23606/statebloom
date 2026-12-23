@@ -8,9 +8,10 @@ import { MOTION_DURATION_BASE, MOTION_EASE_STANDARD } from './motion-tokens.js';
 // render effect gets the same auto-batched `@event=` handlers every consumer does.
 import { render } from './render.js';
 import { batch, computed, effect, signal, unowned } from './signals.js';
+import { releaseCell } from './vlist-cells.js';
 import { cancelEdit, commitEdit, endEdit } from './vlist-editing.js';
 import { isSelectionEmpty, selectionHas } from './vlist-identity.js';
-import { computeRenderRange } from './vlist-layout.js';
+import { computeRenderRange, type VisibleRange } from './vlist-layout.js';
 import { styleProperties } from './style-properties.js';
 import { CELL_STYLE, layoutGridRow } from './vlist-scaffold.js';
 import {
@@ -276,8 +277,59 @@ export function followViewport<Row>(s: VListState<Row>): void {
   emitWindow(s);
 }
 
+/** The ranks to render now: the part of the data window the viewport shows, plus overscan. */
+function renderRange<Row>(s: VListState<Row>): VisibleRange {
+  return computeRenderRange(
+    { start: s.windowStart, end: s.windowStart + s.rows.length },
+    s.container.scrollTop,
+    viewportHeight(s),
+    s.headerHeight,
+    s.rowHeight,
+    s.overscan
+  );
+}
+
 /**
- * Assign the rows {@link computeRenderRange} picks from the data window to pooled hosts
+ * Whether the row whose cell has focus is about to leave its host: its rank is no longer rendered,
+ * or another row takes the rank. Rows are compared by `rowId`. Without one, a new object at the same
+ * rank is taken for an edit of the same row, unless either object shows that the rows shifted.
+ */
+function enteredRowLeaves<Row>(s: VListState<Row>, { start, end }: VisibleRange): boolean {
+  const host = s.entered?.parentElement;
+  const entry = host && s.pool.find((e) => e.host === host);
+  if (!entry) return false;
+  const rank = entry.pos.peek();
+  if (rank < start || rank >= end) return true;
+  const before = entry.data.peek();
+  const after = rowAt(s, rank);
+  if (before === after) return false;
+  if (before === null || after === null) return true;
+  const { rowId } = s.options;
+  if (rowId) return rowId(before) !== rowId(after);
+  return s.rows.includes(before) || s.pool.some((e) => e.data.peek() === after);
+}
+
+/**
+ * Grow the pool to `size` hosts. A host is bound to a rank modulo the pool's size, so each rendered
+ * row's host moves to its rank's new slot: the row stays in the element it is in, with its focus.
+ */
+function growPool<Row>(s: VListState<Row>, size: number, { start, end }: VisibleRange): void {
+  const kept = new Map<number, PoolEntry<Row>>();
+  const spare: PoolEntry<Row>[] = [];
+  for (const entry of s.pool) {
+    const rank = entry.pos.peek();
+    if (rank >= start && rank < end) kept.set(rank % size, entry);
+    else spare.push(entry);
+  }
+  for (let slot = 0; slot < size; slot++) {
+    // A pooled row's effect lives until `destroy()` (via `s.disposers`), not until whatever
+    // effect called `apply()` re-runs.
+    s.pool[slot] = kept.get(slot) ?? spare.pop() ?? unowned(() => makeEntry(s));
+  }
+}
+
+/**
+ * Assign the rows {@link renderRange} picks from the data window to pooled hosts
  * (growing the pool as needed), hide the rest, and keep the shown hosts in rank order in the DOM.
  *
  * A host is bound to a rank (`rank % pool.length`) and never to an offset in the window. A window that
@@ -287,20 +339,18 @@ export function followViewport<Row>(s: VListState<Row>): void {
  * them share one.
  */
 function renderRows<Row>(s: VListState<Row>): void {
-  const { start, end } = computeRenderRange(
-    { start: s.windowStart, end: s.windowStart + s.rows.length },
-    s.container.scrollTop,
-    viewportHeight(s),
-    s.headerHeight,
-    s.rowHeight,
-    s.overscan
-  );
+  let range = renderRange(s);
+  if (enteredRowLeaves(s, range)) {
+    // Before any host changes, so the control's own blur and change handlers still see its row. They
+    // may apply a delta, so the range is read again.
+    releaseCell(s);
+    range = renderRange(s);
+  }
+  const { start, end } = range;
   if (s.pool.length < end - start) {
-    // Growing the pool re-maps ranks to hosts, so a running slide would land on another row's host.
+    // A spare host takes another row, so a running slide could land on it.
     finishReorderAnimations(s);
-    // A pooled row's effect lives until `destroy()` (via `s.disposers`), not until whatever
-    // effect called `apply()` re-runs.
-    while (s.pool.length < end - start) s.pool.push(unowned(() => makeEntry(s)));
+    growPool(s, end - start, range);
   }
   const size = s.pool.length;
   const bound = new Array<boolean>(size).fill(false);

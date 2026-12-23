@@ -9,9 +9,9 @@
 // types (declared in `vlist-types.ts`), `createVirtualList`, and the delta-apply step. The rest of the
 // renderer lives in the `vlist-*` modules, each taking the per-instance `VListState` (vlist-state.ts):
 // the DOM scaffold (vlist-scaffold.ts), the row pool (vlist-rows.ts), the cursor and selection
-// (vlist-selection.ts), inline editing (vlist-editing.ts), keyboard/pointer input (vlist-input.ts),
-// the opt-in keymap and row preview (vlist-keymap.ts), plus the pure layout (vlist-layout.ts) and
-// identity-remap (vlist-identity.ts) cores.
+// (vlist-selection.ts), inline editing (vlist-editing.ts), controls inside cells (vlist-cells.ts),
+// keyboard/pointer input (vlist-input.ts), the opt-in keymap and row preview (vlist-keymap.ts), plus
+// the pure layout (vlist-layout.ts) and identity-remap (vlist-identity.ts) cores.
 
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { VLIST_RANK_IDENTITY } from './diagnostic-registry.js';
@@ -19,6 +19,12 @@ import { emitDiagnostic } from './diagnostics.js';
 import { prefersReducedMotion } from './environment.js';
 import { signal } from './signals.js';
 import { applyDeltaToWindow } from './window-state.js';
+import {
+  handleCellBlur,
+  handleCellFocus,
+  handleCellMutations,
+  observeCells,
+} from './vlist-cells.js';
 import { beginEdit, cancelEdit, remapEditingByIdentity } from './vlist-editing.js';
 import {
   createPointerInput,
@@ -178,6 +184,8 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     anchor: 0,
     editing: signal<EditingCell | null>(null),
     editDraft: null,
+    entered: null,
+    cellObserver: new MutationObserver((records) => handleCellMutations(s, records)),
     pool: [],
     reorderAnimations: [],
     disposers: [],
@@ -191,6 +199,8 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
   const onScroll = (): void => followViewport(s);
   const onKeydown = (e: KeyboardEvent): void => handleKeydown(s, e);
   const onFocus = (e: FocusEvent): void => handleFocus(s, e);
+  const onCellFocus = (e: FocusEvent): void => handleCellFocus(s, e);
+  const onCellBlur = (e: FocusEvent): void => handleCellBlur(s, e);
   const onDoubleClick = (e: MouseEvent): void => handleDoubleClick(s, e);
   const onPreviewEnd = (e: FocusEvent | KeyboardEvent): void => endPreviewPress(s, e);
   const pointer = createPointerInput(s, container);
@@ -201,6 +211,10 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
   container.addEventListener('blur', onPreviewEnd);
   container.addEventListener('pointerdown', pointer.handlePointerDown);
   container.addEventListener('dblclick', onDoubleClick);
+  // The row layer is the list's own and goes with it, so these need no removal.
+  s.layer.addEventListener('focus', onCellFocus, true);
+  s.layer.addEventListener('blur', onCellBlur, true);
+  observeCells(s);
   // A measured viewport follows the container's height: a grown or shrunk container re-slices the
   // rows and re-requests its window, as a scroll does. Only a height change does so: the callback
   // the browser delivers right after `observe()` sees the height the list mounted at, so it never
@@ -255,6 +269,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
       container.removeEventListener('dblclick', onDoubleClick);
       pointer.cancel();
       resizeObserver?.disconnect();
+      s.cellObserver.disconnect();
       scaffold.unmount();
     },
   };

@@ -34,13 +34,14 @@ export interface PreviewPress {
 
 export interface VListState<Row> {
   /**
-   * The key of the cursor row's active cell, or null while the row itself has focus. Only an
-   * editable column can be active: Left/Right move it among the editable columns, Left from the
-   * first returns to the row, and F2/Enter edit it. A list with no editable column keeps it null.
+   * The key of the cursor row's active cell, or null while the row itself has focus. Left/Right move
+   * it over the columns, and back from the first column returns to the row.
    */
   readonly activeColumn: Signal<string | null>;
   /** Range pivot for shift-extend / selectRange. */
   anchor: number;
+  /** Watches the rendered cells for controls to keep out of the Tab order (vlist-cells.ts). */
+  readonly cellObserver: MutationObserver;
   readonly columns: ReadonlyArray<Column<Row>>;
   readonly container: HTMLElement;
   count: number;
@@ -61,6 +62,8 @@ export interface VListState<Row> {
   /** The cell under inline edit, or null. A signal so the owning row's effect re-renders the
    * read view into a <select> editor (and back) without disturbing any other row. */
   readonly editing: Signal<EditingCell | null>;
+  /** The cell whose own control has focus, or null (vlist-cells.ts). Not the open editor's cell. */
+  entered: HTMLElement | null;
   /** A single row's worth of vertical space reserved for the sticky header. */
   readonly headerHeight: number;
   /**

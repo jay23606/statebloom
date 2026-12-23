@@ -919,22 +919,26 @@ finger started on. A non-primary touch is not a tap and cancels a pending one.
 
 ## Grid keyboard
 
-`createVirtualList` and `createTable` keep focus on the grid container and name the focused row with
-`aria-activedescendant`.
+`createVirtualList` and `createTable` are one Tab stop. They keep focus on the grid container and name
+the focused row or cell with `aria-activedescendant`. Arrow Left/Right reach every cell of the row;
+selection is always of whole rows.
 
-| Key                           | Action                                                                  |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Arrow Up/Down, Page Up/Down   | Move the cursor and select that row; a multi-selection collapses.       |
-| Home, End                     | Move the cursor to the first or last row, the same way.                 |
-| Shift + any of the keys above | Extend the selection from the anchor to where the cursor moves.         |
-| Ctrl/Cmd + Arrow Up/Down      | Move the cursor and leave the selection as it is.                       |
-| Space, Ctrl/Cmd + Space       | Toggle the cursor row in or out of the selection.                       |
-| Shift + Space                 | Select the rows from the anchor to the cursor.                          |
-| Ctrl/Cmd + A, Escape          | Select every row; clear the selection.                                  |
-| Arrow Left/Right              | Move the active cell among the editable columns (lists with an editor). |
-| F2                            | Edit the active cell, or the row's first editable column.               |
-| Enter                         | Edit the active cell; on the row itself, fire `onActivate`.             |
-| Arrow Up on the first row     | `createTable` only: move to the header row (see below).                 |
+| Key                              | Action                                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Arrow Up/Down, Page Up/Down      | Move the cursor and select that row; a multi-selection collapses.                                                                 |
+| Home, End                        | On the row, move to the first or last row, the same way. On a cell, move to the first or last cell of the row.                    |
+| Shift + any of the keys above    | Extend the selection from the anchor to where the cursor moves; Home and End go to the first and last row.                        |
+| Ctrl/Cmd + Arrow Up/Down         | Move the cursor and leave the selection as it is.                                                                                 |
+| Ctrl/Cmd + Home, End             | Move to the first or last row (on a cell, to the first or last cell of the grid) and leave the selection as it is.                |
+| Space, Ctrl/Cmd + Space          | Toggle the cursor row in or out of the selection.                                                                                 |
+| Shift + Space                    | Select the rows from the anchor to the cursor.                                                                                    |
+| Ctrl/Cmd + A, Escape             | Select every row; clear the selection.                                                                                            |
+| Arrow Left/Right                 | Move from the row to its first cell, and from cell to cell; back from the first cell to the row. Swapped in a right-to-left page. |
+| Enter                            | Go to the active cell's first control, else edit the cell, else (and on the row itself) fire `onActivate`.                        |
+| F2                               | Edit the active cell, else go to its first control; on the row itself, edit the first editable column.                            |
+| Tab (in a cell's control)        | Move to the next control of that cell, then out of the grid.                                                                      |
+| Escape, F2 (in a cell's control) | Return to the grid, on that cell.                                                                                                 |
+| Arrow Up on the first row        | `createTable` only: move to the header row (see below).                                                                           |
 
 To select rows that are not next to each other, select one, move with Ctrl/Cmd + Arrow, and press
 Space on each further row. While nothing is selected the cursor row counts as selected, so the first
@@ -950,19 +954,34 @@ Ctrl/Cmd + click toggles a row without opening it. While nothing is explicitly s
 row counts as selected, so the first Ctrl/Cmd + click keeps it selected next to the clicked row, as
 Ctrl/Cmd + Arrow does.
 
-Columns with an `edit` config have an active cell. Arrow Right from the row moves it to the first
-editable column and on to the next; Arrow Left moves back, and from the first editable column puts
-focus back on the row. While a cell is active, `aria-activedescendant` names that cell, which carries
-an id and the `data-active-cell` attribute for styling, and Up/Down keep the same column. In a list
-with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
-on the handle opens a given column's editor.
+While a cell is active, `aria-activedescendant` names that cell, which carries an id and the
+`data-active-cell` attribute, and Up/Down keep the same column. Style `[data-active-cell]`, or a
+sighted keyboard user cannot see which cell is active. `beginEdit(columnKey)` on the handle opens a
+given column's editor.
+
+A control that a `Column.cell` renders (a button, link or field, or a custom element with a `tabindex`
+or an open shadow root that holds one) is not a Tab stop of its own: the grid sets `tabindex="-1"` on
+it and restores its own `tabindex` while focus is in that cell. Enter or F2 goes to the first control.
+Keys then belong to the control, except Escape and F2, which come back to the grid. An Escape that the
+control calls `preventDefault()` on, or that closes an open popover, does not leave the cell. A click
+on a control works as before. A control you render with `tabindex="-1"` yourself is left out, so
+give the keyboard another way to do what it does.
+
+Row elements are reused as the list scrolls and changes. A focused control stays with its row: when
+the row scrolls out of the rendered range, or a delta moves it to another rank or removes it, focus
+goes back to the grid first, so the next key cannot act on another row. A field's `blur` and
+`change` handlers run before the row changes, and text it did not commit is lost. The same happens when
+the row re-renders without the focused control, or disables it. A delta that only edits the row leaves
+focus where it is. Pass `rowId`: without it, the list can tell that rows shifted only when the same row
+objects come back at other ranks.
 
 A `createTable` with sortable columns is still one Tab stop. Its sortable headers are not focusable
 elements: Arrow Up from the first row moves to the header row, and `aria-activedescendant` names
-the focused header cell, which carries `data-active-cell`. Arrow Left/Right move to the previous or
-next sortable header, and Home/End to the first or last. Each sortable header has the accessible
-description "Activate to sort", so a screen reader says it can be activated; `sortDescription`
-replaces the text, for another language. Enter or Space sorts the focused header
+the focused header cell, which carries `data-active-cell`. From an active cell it goes to that
+column's header when it is sortable, otherwise to the header last used. Arrow Left/Right move to the
+previous or next sortable header, and Home/End to the first or last. Each sortable header has the
+accessible description "Activate to sort", so a screen reader says it can be activated;
+`sortDescription` replaces the text, for another language. Enter or Space sorts the focused header
 (`aria-sort` and `onSort` update, and the header stays focused), and Arrow Down returns to the
 cursor row without changing the selection. Arrow Up in the header row, and the other keys the grid
 maps (Page Up/Down, F2, Ctrl/Cmd + A), do nothing there. A click on a header also sorts it. Focus
@@ -972,7 +991,7 @@ is unchanged.
 The grid leaves other keys alone. A key from a focused element inside a row (a field, button or
 link in a cell, or a control with a `role` or `tabindex` such as `sb-toggle`) belongs to that
 element, as does a key an earlier handler already called `preventDefault()` on. Alt chords and every
-Ctrl/Cmd chord other than the ones in the table (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
+Ctrl/Cmd chord other than the ones in the tables (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
 Left/Right, any chord with Shift) go to the browser and the system. Focus entering the grid sets
 `aria-activedescendant` to the cursor row and announces it. The inline editor is labelled with its
 column's `header`, else its `key`. Enter and Escape in the editor return focus to the grid; Tab or a

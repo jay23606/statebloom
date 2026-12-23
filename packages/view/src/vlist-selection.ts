@@ -181,10 +181,15 @@ function moveCursor<Row>(s: VListState<Row>, rank: number): void {
  * Move the cursor to `rank` and leave the selection as it is (Ctrl/Cmd+Arrow), so Space can then
  * toggle a row that is not next to the others. While the selection is empty the cursor row counts
  * as selected (the single-select fallback); that row is first written into the selection, so the
- * move neither unselects it nor selects the row the cursor lands on.
+ * move neither unselects it nor selects the row the cursor lands on. In a list nothing selects in,
+ * where `aria-selected` only marks the cursor row, this is a plain move.
  */
 export function moveFocus<Row>(s: VListState<Row>, rank: number): void {
   if (s.count === 0) return;
+  if (!s.selectable) {
+    selectIndex(s, rank);
+    return;
+  }
   batch(() => {
     const keep = keepCursorRow(s);
     moveCursor(s, rank);

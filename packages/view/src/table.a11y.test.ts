@@ -198,6 +198,30 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     expect(headerCell(1).hasAttribute('data-active-cell')).toBe(false);
   });
 
+  it('ArrowUp from a cell moves to its own column header, and ArrowDown back to the cell', () => {
+    mount().apply(reset(0, mkRows(0, 3), 3));
+    press('ArrowRight');
+    press('ArrowRight');
+    const cell = container.getAttribute('aria-activedescendant');
+    press('ArrowUp');
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('ArrowDown');
+    expect(container.getAttribute('aria-activedescendant')).toBe(cell);
+    press('ArrowRight'); // the third column is not sortable: the header last used
+    press('ArrowUp');
+    expect(focusedHeader()).toBe(headerCell(2));
+  });
+
+  it('Left/Right follow the mirrored columns in a right-to-left page', () => {
+    mount().apply(reset(0, mkRows(0, 3), 3));
+    container.dir = 'rtl';
+    press('ArrowUp');
+    press('ArrowLeft');
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('ArrowRight');
+    expect(focusedHeader()).toBe(headerCell(1));
+  });
+
   it('Enter and Space sort the focused header, advancing aria-sort and firing onSort', () => {
     const calls: Array<[string, string]> = [];
     const table = mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
@@ -259,6 +283,8 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
       expect(list.list.selectedRank).toBe(0);
     }
     press('a', { ctrlKey: true });
+    press('End', { ctrlKey: true });
+    expect(list.list.selectedRank).toBe(0);
     expect(selections).toEqual([]);
     expect(focusedHeader()).not.toBeNull();
   });

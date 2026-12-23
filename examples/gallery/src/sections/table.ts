@@ -24,7 +24,8 @@ export const section: GallerySection = {
     { keys: 'Arrow Up (on the first row)', action: 'Move to the header row.' },
     {
       keys: 'Arrow Left / Arrow Right (on a header)',
-      action: 'Move to the previous or next sortable header. Home and End: first and last.',
+      action:
+        'Move to the previous or next sortable header. Home and End: first and last. Swapped in right-to-left.',
     },
     {
       keys: 'Enter or Space (on a header)',
@@ -36,7 +37,16 @@ export const section: GallerySection = {
       action: 'Move the cursor one row and select it; a multi-selection collapses.',
     },
     { keys: 'Page Down / Page Up', action: 'Move the cursor one page and select that row.' },
-    { keys: 'Home / End', action: 'Move the cursor to the first or last row and select it.' },
+    {
+      keys: 'Arrow Right / Arrow Left',
+      action:
+        'Move from the row to its cells, one at a time; Arrow Left from the first one returns to the row. Swapped in right-to-left.',
+    },
+    {
+      keys: 'Home / End',
+      action:
+        'Move the cursor to the first or last row and select it; on a cell, move to the first or last cell of the row.',
+    },
     {
       keys: 'Shift + any of the keys above',
       action: 'Extend the selection from the anchor to where the cursor moves.',
@@ -45,11 +55,16 @@ export const section: GallerySection = {
       keys: 'Ctrl/Cmd+Arrow Down / Arrow Up',
       action: 'Move the cursor and leave the selection as it is.',
     },
+    {
+      keys: 'Ctrl/Cmd+Home / End',
+      action:
+        'Move to the first or last row, or cell of the grid, and leave the selection as it is.',
+    },
     { keys: 'Space', action: 'Add the cursor row to the selection, or remove it.' },
     { keys: 'Shift+Space', action: 'Select the rows from the anchor to the cursor.' },
     { keys: 'Ctrl/Cmd+A', action: 'Select every row.' },
     { keys: 'Escape', action: 'Clear the selection.' },
-    { keys: 'Enter (on a row)', action: 'Open the row.' },
+    { keys: 'Enter (on a row or cell)', action: 'Open the row.' },
   ],
   render: () => {
     const original = makeTasks(500);

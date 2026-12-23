@@ -13,7 +13,8 @@
 //     `aria-sort` attribute and cycles none→ascending→descending→none on click and on Enter/Space,
 //     firing `onSort(columnKey, direction)`. The header row joins the grid's keyboard model instead
 //     of adding Tab stops: the grid stays one Tab stop, focus stays on the container, ArrowUp from
-//     the first row moves to the header row, Left/Right/Home/End move between sortable headers
+//     the first row moves to the header row (from a cell, to its own column's header when that is
+//     sortable), Left/Right/Home/End move between sortable headers
 //     (`aria-activedescendant` names the header cell, which carries `data-active-cell`), and
 //     ArrowDown returns to the rows (the APG grid and sortable-table patterns). The header cell is
 //     the control, so what says it can be activated is its description (`sortDescription`), not a
@@ -39,6 +40,7 @@ import {
   type VirtualListOptions,
   createVirtualList,
 } from './virtual-list.js';
+import { resolveTextDirection } from './text-direction.js';
 import { keymapAction } from './vlist-keymap.js';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 
@@ -212,7 +214,15 @@ const HEADER_NAV_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** Keys the grid maps under Ctrl/Cmd (without Shift); the header row takes them too. */
-const HEADER_CHORD_KEYS: ReadonlySet<string> = new Set(['a', 'A', 'ArrowUp', 'ArrowDown', ' ']);
+const HEADER_CHORD_KEYS: ReadonlySet<string> = new Set([
+  'a',
+  'A',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  ' ',
+]);
 
 /** Advance a single-sort state for the activated column: none→ascending→descending→none. */
 function nextSortDirection(
@@ -366,7 +376,14 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
       if (e.key !== 'ArrowUp' || chord || e.shiftKey) return;
       if (list.selectedRank !== 0 || list.editing !== null) return;
       e.preventDefault();
-      headerFocus = Math.min(lastHeader, sortableCells.length - 1);
+      // From a cell, to the header above it when that one is sortable.
+      const column = container
+        .querySelector('[data-rowindex] > [data-active-cell]')
+        ?.getAttribute('aria-colindex');
+      const above = sortableCells.findIndex(
+        ({ cell }) => cell.getAttribute('aria-colindex') === column
+      );
+      headerFocus = above >= 0 ? above : Math.min(lastHeader, sortableCells.length - 1);
       showHeaderFocus();
       return;
     }
@@ -380,11 +397,11 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
     const last = sortableCells.length - 1;
     switch (e.key) {
       case 'ArrowLeft':
-        headerFocus = Math.max(headerFocus - 1, 0);
+      case 'ArrowRight': {
+        const forward = resolveTextDirection(container) === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+        headerFocus = Math.min(Math.max(headerFocus + (e.key === forward ? 1 : -1), 0), last);
         break;
-      case 'ArrowRight':
-        headerFocus = Math.min(headerFocus + 1, last);
-        break;
+      }
       case 'Home':
         headerFocus = 0;
         break;

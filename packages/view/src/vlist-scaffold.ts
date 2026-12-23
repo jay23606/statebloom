@@ -59,11 +59,11 @@ export interface VListScaffold {
  *
  * Focus stays on the container and `aria-activedescendant` names what has focus inside it. The
  * selection model is row-granular (the cursor and the selection are row ranks or ids), so focus
- * is on a row by default. Cells only matter for editing: Left/Right move an active cell among the
- * focused row's editable columns, and `aria-activedescendant` then names that cell (it gets an id
- * only while active). Left from the first editable column puts focus back on the row, as the APG
- * treegrid does for row focus. F2 or Enter edits the active cell. A list with no editable column
- * keeps row focus only, and Left/Right keep their default action there.
+ * is on a row by default. Left/Right move an active cell over the focused row's columns, so every
+ * cell can be read, and `aria-activedescendant` then names that cell (it gets an id only while
+ * active). Left from the first column puts focus back on the row, as the APG treegrid does for row
+ * focus. Enter or F2 goes into the active cell: DOM focus moves to its control (vlist-cells.ts) or
+ * its editor, and Escape brings it back to the container.
  */
 export function mountVirtualListScaffold<Row>(
   container: HTMLElement,

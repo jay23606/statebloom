@@ -1,6 +1,6 @@
 // Keyboard selection and cell navigation of the grid: Ctrl/Cmd+Arrow moves the cursor without
 // touching the selection so Space can build a non-contiguous one, Shift extends the range with every
-// move key, and Left/Right move an active cell among the editable columns, which F2/Enter edit.
+// move key, and Left/Right move an active cell over the columns, which F2/Enter edit where they can.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
@@ -179,38 +179,103 @@ describe('VirtualList keyboard: Shift extends the range with every move key', ()
   });
 });
 
-describe('VirtualList keyboard: active cell among editable columns', () => {
-  it('Right/Left move the active cell over the editable columns only, and Left returns to the row', () => {
+describe('VirtualList keyboard: active cell', () => {
+  it.each([
+    ['ltr', 'ArrowRight', 'ArrowLeft'],
+    ['rtl', 'ArrowLeft', 'ArrowRight'],
+  ])('in %s, %s visits every cell of the row and %s goes back to the row', (dir, next, back) => {
     const list = mount({ columns: editableColumns });
+    container.dir = dir;
     list.apply(reset(mkRows(4)));
     list.selectIndex(1);
     const row = container.querySelector('[data-rowindex="1"]') as HTMLElement;
     expect(activeDescendant()).toBe(row);
 
-    expect(key('ArrowRight').defaultPrevented).toBe(true);
-    let cell = activeDescendant();
-    expect(cell?.parentElement).toBe(row);
-    expect(cell?.classList.contains('status')).toBe(true);
-    expect(cell?.getAttribute('role')).toBe('gridcell');
-    expect(cell?.hasAttribute('data-active-cell')).toBe(true);
+    for (const cell of row.querySelectorAll('[role="gridcell"]')) {
+      expect(key(next).defaultPrevented).toBe(true);
+      expect(activeDescendant()).toBe(cell);
+      expect(cell.hasAttribute('data-active-cell')).toBe(true);
+      expect(row.querySelectorAll('[id]')).toHaveLength(1); // only the active cell has an id
+    }
+    key(next); // stays on the last column
+    expect(activeDescendant()).toBe(row.lastElementChild);
 
-    key('ArrowRight'); // skips the read-only `id` column
-    cell = activeDescendant();
-    expect(cell?.classList.contains('priority')).toBe(true);
-    expect(row.querySelectorAll('[id]')).toHaveLength(1); // only the active cell has an id
-    key('ArrowRight'); // stays on the last editable column
-    expect(activeDescendant()?.classList.contains('priority')).toBe(true);
-
-    key('ArrowLeft');
-    key('ArrowLeft');
+    for (let i = 0; i < editableColumns.length; i++) key(back);
     expect(activeDescendant()).toBe(row);
     expect(row.querySelector('[data-active-cell]')).toBeNull();
     expect(list.selectedRank).toBe(1);
+    expect(ariaSelected(1)).toBe('true');
+    expect(list.selectedRanks).toEqual([]);
+  });
+
+  it('Home and End move to the first and last cell while a cell is active, and to the first and last row otherwise', () => {
+    const list = mount();
+    list.apply(reset(mkRows(6)));
+    list.selectIndex(2);
+    const row = container.querySelector('[data-rowindex="2"]');
+    key('ArrowRight');
+    key('End');
+    expect(activeDescendant()).toBe(row?.lastElementChild);
+    key('Home');
+    expect(activeDescendant()).toBe(row?.firstElementChild);
+    expect(list.selectedRank).toBe(2);
+    key('ArrowLeft'); // back on the row
+    key('End');
+    expect(list.selectedRank).toBe(5);
+    key('Home');
+    expect(list.selectedRank).toBe(0);
+  });
+
+  it.each([['ctrlKey'], ['metaKey']] as const)(
+    '%s+Home/End move to the ends of the grid and leave the selection alone',
+    (mod) => {
+      const list = mount();
+      list.apply(reset(mkRows(6)));
+      list.selectIndex(2);
+      key(' ');
+      expect(key('End', { [mod]: true }).defaultPrevented).toBe(true);
+      expect(activeDescendant()).toBe(container.querySelector('[data-rowindex="5"]'));
+      key('ArrowRight');
+      key('Home', { [mod]: true });
+      expect(activeDescendant()).toBe(
+        container.querySelector('[data-rowindex="0"]')?.firstElementChild
+      );
+      key('End', { [mod]: true });
+      expect(activeDescendant()).toBe(
+        container.querySelector('[data-rowindex="5"]')?.lastElementChild
+      );
+      expect(list.selectedRanks).toEqual([2]);
+    }
+  );
+
+  it('Ctrl+Home/End move the cursor of a grid nothing selects in, and select nothing', () => {
+    const list = mount({ keymap: {} });
+    list.apply(reset(mkRows(6)));
+    key('End', { ctrlKey: true });
+    expect(list.selectedRank).toBe(5);
+    expect(ariaSelected(5)).toBe('true'); // the cursor row, as in any single-select grid
+    expect(list.selectedRanks).toEqual([]);
+  });
+
+  it('scrolls a grid wider than its container to the active cell', () => {
+    const list = mount();
+    container.style.width = '100px';
+    const content = container.querySelector<HTMLElement>('[role="row"]')?.nextElementSibling;
+    const rows = content?.nextElementSibling as HTMLElement;
+    rows.style.width = '400px'; // two columns of 200px
+    list.apply(reset(mkRows(3)));
+    key('ArrowRight');
+    expect(container.scrollLeft).toBe(0);
+    key('ArrowRight');
+    expect(container.scrollLeft).toBe(200);
+    key('ArrowLeft');
+    expect(container.scrollLeft).toBe(0);
   });
 
   it('the active column follows the cursor to the next row', () => {
     const list = mount({ columns: editableColumns });
     list.apply(reset(mkRows(4)));
+    key('ArrowRight');
     key('ArrowRight');
     key('ArrowDown');
     const cell = activeDescendant();
@@ -225,13 +290,25 @@ describe('VirtualList keyboard: active cell among editable columns', () => {
     const list = mount({ columns: editableColumns, onActivate });
     list.apply(reset(mkRows(4)));
     key('ArrowRight');
-    key('ArrowRight');
+    key('End');
     key('F2');
     expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
     list.cancelEdit();
     key('Enter');
     expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
     expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('on a read-only cell Enter activates the row and F2 edits nothing', () => {
+    const onActivate = vi.fn();
+    const list = mount({ columns: editableColumns, onActivate });
+    list.apply(reset(mkRows(4)));
+    key('ArrowRight');
+    key('F2');
+    expect(list.editing).toBeNull();
+    key('Enter');
+    expect(list.editing).toBeNull();
+    expect(onActivate).toHaveBeenCalledTimes(1);
   });
 
   it('Enter on the row itself still activates it, and F2 there edits the first editable column', () => {
@@ -252,15 +329,6 @@ describe('VirtualList keyboard: active cell among editable columns', () => {
     expect(list.editing).toBeNull();
     list.beginEdit('priority');
     expect(list.editing).toEqual({ rank: 0, columnKey: 'priority' });
-  });
-
-  it('a list with no editable column leaves Left/Right alone', () => {
-    const list = mount();
-    list.apply(reset(mkRows(4)));
-    list.selectIndex(1);
-    expect(key('ArrowRight').defaultPrevented).toBe(false);
-    expect(key('ArrowLeft').defaultPrevented).toBe(false);
-    expect(activeDescendant()).toBe(container.querySelector('[data-rowindex="1"]'));
   });
 });
 
@@ -318,8 +386,6 @@ describe('VirtualList keyboard: keys the grid does not own', () => {
     ['PageDown', { ctrlKey: true }],
     ['PageUp', { ctrlKey: true }],
     ['ArrowLeft', { metaKey: true }],
-    ['Home', { ctrlKey: true }],
-    ['End', { metaKey: true }],
     ['Enter', { ctrlKey: true }],
     ['Enter', { metaKey: true }],
     ['F2', { ctrlKey: true }],

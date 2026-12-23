@@ -3,9 +3,8 @@
 //  2. `aria-colcount`/`aria-colindex` give cells real column identity.
 //  3. A labeled `role="columnheader"` row.
 //  4. The live-region announcer is injectable (`announce`), not hardcoded English.
-// A list with no editable column keeps row-level focus only: Left/Right do not move between cells
-// (see the comment on `mountVirtualListScaffold` in `vlist-scaffold.ts`). That behavior is asserted
-// below; the active cell of an editable list is covered in `virtual-list.keyboard.test.ts`.
+// Moving between cells is covered in `virtual-list.keyboard.test.ts`, and controls inside cells in
+// `virtual-list.cell-controls.test.ts`.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
@@ -190,29 +189,11 @@ describe('VirtualList — text spacing (WCAG 1.4.12)', () => {
   });
 });
 
-describe('VirtualList — a list with no editable column keeps row-level focus', () => {
-  it('ignores Left/Right — no cell-level navigation, cursor/activedescendant/selection unchanged', () => {
-    const list = mount();
-    list.apply(reset(0, mkRows(0, 3), 3));
-    list.selectIndex(1);
-    expect(list.selectedRank).toBe(1);
-    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1));
-
-    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-
-    expect(list.selectedRank).toBe(1); // unmoved — Left/Right carry no row-cursor meaning
-    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1)); // still names a row
-    expect(list.selectedRanks).toEqual([]); // no accidental selection side-effect either
-  });
-
-  it('names activedescendant by row, not by cell — the reduced-pattern id scheme', () => {
+describe('VirtualList — focus is on a row until a key moves it to a cell', () => {
+  it('names activedescendant by row, not by cell', () => {
     const list = mount();
     list.apply(reset(0, mkRows(0, 3), 3));
     list.selectIndex(2);
-    // One id per row — never a per-cell `…-col-${colIndex}` — is the contract; cells carry column
-    // identity only via `aria-colindex`, never their own focus target. What is pinned is that
-    // activedescendant names the row host, not the id's spelling.
     const cursorRow = container.querySelector('[data-rowindex="2"]') as HTMLElement;
     expect(container.getAttribute('aria-activedescendant')).toBe(cursorRow.id);
     expect(cursorRow.id).not.toBe('');
