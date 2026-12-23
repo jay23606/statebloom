@@ -12,10 +12,15 @@
 //     elements the overlay added: the trigger is operated, a new overlay must appear, and Escape
 //     must close it. A trigger that opens nothing fails. The attribute's value says how to operate
 //     the trigger: empty for a click, `focus` to focus it (a tooltip), `contextmenu` for a
-//     right-click (a context menu). For an overlay that Escape does not close (a toast), the
+//     right-click (a context menu), `ArrowDown` to focus it and press that key (a combobox). A
+//     trigger inside an overlay (a submenu's item, a select in a dialog) is operated with that overlay
+//     open, and closing what it opens must leave the outer one open. For an overlay that Escape does not close (a toast), the
 //     trigger's `data-gallery-close` names a button inside the overlay by its accessible name; the
 //     check clicks that button instead of pressing Escape, and the overlay must close.
-// In the light theme it also checks that the page does not scroll horizontally at 320 CSS px.
+// The light theme runs twice, the second time at 320 by 256 CSS px (a 1280 by 1024 screen at 400%
+// zoom, WCAG 1.4.10), where it also proves that the page does not scroll horizontally, that no demo is
+// wider than its frame (which scrolls, so it would hide that from the page) and that each open overlay
+// lies inside the viewport with nothing in it that scrolls sideways.
 //
 // Once per run (when the light theme is checked) it runs these checks, each on a fresh page:
 //   - forced-colors-focus: with forced colors emulated (`forcedColors: 'active'`, what Windows
@@ -24,11 +29,17 @@
 //     overlay. Every focused control must draw a computed focus outline (`outline-style` other
 //     than `none`, `outline-width` above 0). Forced colors remove `box-shadow`, so a `ring-*`
 //     focus ring alone does not count (WCAG 2.4.7).
+//   - forced-colors-state: in the same mode, each state shown on the page and in each open overlay
+//     (checked, selected, highlighted, current, invalid, the filled part of a slider or progress
+//     bar) must be visible: screenshots of the element with and without the state's styling must
+//     differ. scripts/lib/gallery-states.mjs lists the states, and an element in a state it does not
+//     cover fails. Chromium and Firefox only: Playwright's WebKit keeps author colours.
 //   - target-size: every visible, enabled interactive element on the page and in each open
 //     overlay must measure at least 24 by 24 CSS px, or have a `<label>` that does (WCAG 2.5.8).
 //   - text-spacing: WCAG 1.4.12's line, letter, word and paragraph spacing is applied over the
 //     page's styles; no text may be cut off by an `overflow: hidden` or `clip` box, or overlap
-//     another element's text, where it was not before the override.
+//     another element's text, where it was not before the override. A virtual list or table cell may
+//     end its line in an ellipsis; see `textLayout`.
 //   - keyboard: `tabWalk` from `@statebloom/testing` presses Tab from the top of the page to the
 //     end (no stop without a visible focus indicator, outside the viewport or second inside one
 //     composite widget; no focus on <body> before the end; no trap). Each `data-gallery-open`
@@ -36,9 +47,10 @@
 //     for a context menu, Tab for a tooltip): focus must land in the overlay (or stay on the
 //     trigger for one that takes no focus), Tab must cycle inside a modal one
 //     (`expectFocusContained`), Escape must return focus to the trigger, and a non-modal one must
-//     close once Tab moves focus out of it. See `checkKeyboard`.
-//   - rtl: at `?theme=light&dir=rtl` it measures geometry (`getBoundingClientRect`): no horizontal
-//     scroll at 320 CSS px; the skip link on screen when focused; every switch thumb inside its
+//     close once Tab moves focus out of it. A control with `aria-haspopup` and no
+//     `data-gallery-open` fails. See `checkKeyboard`.
+//   - rtl: at `?theme=light&dir=rtl` it measures geometry (`getBoundingClientRect`): the reflow
+//     measurements above at 320 CSS px; the skip link on screen when focused; every switch thumb inside its
 //     track with "on" left of "off", and the reverse inside a `dir="ltr"` island; the toast stack
 //     at the inline end (the left); directional icons mirrored. See `checkRtl`.
 // The two Tab walks import the helpers from packages/testing/dist, which the build step builds.
@@ -99,6 +111,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCliArgsOrExit } from './lib/cli-args.mjs';
 import { staleFailures } from './lib/gallery-stale.mjs';
+import { prepareStates, stateProblems } from './lib/gallery-states.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GALLERY_DIR = join(repoRoot, 'examples/gallery');
@@ -107,7 +120,14 @@ const SECTIONS_DIR = join(GALLERY_DIR, 'src/sections');
 const EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-axe-exceptions.json');
 const CHECK_EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-check-exceptions.json');
 /** The checks besides axe, by the name scripts/gallery-check-exceptions.json uses. */
-const CHECKS = ['forced-colors-focus', 'target-size', 'text-spacing', 'keyboard', 'rtl'];
+const CHECKS = [
+  'forced-colors-focus',
+  'forced-colors-state',
+  'target-size',
+  'text-spacing',
+  'keyboard',
+  'rtl',
+];
 /**
  * SC 2.5.8's exceptions a target-size entry may name instead of an issue. `spacing` is verified:
  * the entry covers only an undersized target whose 24 CSS px circle meets no other target.
@@ -138,6 +158,8 @@ const THEMES = [
 const DARK_THEMES = new Set(['dark', 'dark-high-contrast', 'frappe', 'macchiato', 'mocha']);
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE_SECTION = '(page)';
+/** A 1280 by 1024 screen zoomed to 400% (WCAG 1.4.10), in CSS px: narrow, and short for an overlay. */
+const REFLOW_VIEWPORT = { width: 320, height: 256 };
 const SECTION_SELECTOR = 'section[data-testid^="gallery.section."]';
 const TESTING_DIST = join(repoRoot, 'packages/testing/dist/index.js');
 /** Upper bound on Tab presses in one walk; the gallery has a few hundred stops. */
@@ -171,11 +193,43 @@ const TARGET_SELECTOR = [
   ].map((role) => `[role="${role}"]`),
 ].join(', ');
 
+/** Opens a list that no click opens: a combobox's. */
+async function openWithArrowDown(trigger, page) {
+  await trigger.focus({ timeout: 5000 });
+  await page.keyboard.press('ArrowDown');
+}
+
+/**
+ * Focuses `trigger`; an item of an open menu is reached with Arrow Down from the item that has focus,
+ * since the menu acts on the item its own keys moved to.
+ */
+async function reachWithKeys(trigger, page) {
+  const inMenu = await trigger.evaluate((el) => el.matches('[role="menu"] [role="menuitem"]'));
+  if (!inMenu) {
+    await trigger.focus({ timeout: 5000 });
+    return;
+  }
+  // oxlint-disable-next-line no-undef -- runs inside the page
+  const focused = () => trigger.evaluate((el) => el === document.activeElement);
+  for (let press = 0; press < MAX_LAYER_STOPS && !(await focused()); press += 1) {
+    await page.keyboard.press('ArrowDown');
+  }
+}
+
 /** How a trigger is operated, by its `data-gallery-open` value. */
 const OPEN_ACTIONS = new Map([
   ['', (trigger) => trigger.click({ timeout: 5000 })],
-  ['focus', (trigger) => trigger.focus({ timeout: 5000 })],
+  [
+    'focus',
+    async (trigger, page) => {
+      // A pointer left where the last click was hovers whatever focusing scrolls under it, and a
+      // hover that arrives after Escape opens the tooltip again.
+      await page.mouse.move(0, 0);
+      await trigger.focus({ timeout: 5000 });
+    },
+  ],
   ['contextmenu', (trigger) => trigger.click({ button: 'right', timeout: 5000 })],
+  ['ArrowDown', openWithArrowDown],
 ]);
 
 /**
@@ -186,7 +240,7 @@ const KEY_OPEN_ACTIONS = new Map([
   [
     '',
     async (trigger, page) => {
-      await trigger.focus({ timeout: 5000 });
+      await reachWithKeys(trigger, page);
       await page.keyboard.press('Enter');
     },
   ],
@@ -198,6 +252,7 @@ const KEY_OPEN_ACTIONS = new Map([
       await page.keyboard.press('Shift+F10');
     },
   ],
+  ['ArrowDown', openWithArrowDown],
 ]);
 
 /** What an opened overlay looks like: dialogs, menus, listboxes, tooltips, popovers, toasts. */
@@ -330,6 +385,8 @@ const inPage = {
     window.__galleryOverlay = found ?? null;
     return found !== undefined;
   },
+  /** Whether the open overlay is a menu or a list, where an arrow key moves a highlight. */
+  arrowsMove: () => window.__galleryOverlay.matches('[role="menu"], [role="listbox"]'),
   overlayGone: () => {
     const el = window.__galleryOverlay;
     return !el || !el.isConnected || !el.checkVisibility();
@@ -362,16 +419,116 @@ const inPage = {
     window.__galleryAdded = outermost;
     return { primary: path(primary), added: outermost.map(path) };
   },
+  /**
+   * The visible `data-gallery-open` triggers inside the open overlay: their names. They count as
+   * seen, for `unseenTriggers`.
+   */
+  nestedTriggers: () => {
+    window.__gallerySeen ??= new WeakSet();
+    return window.__galleryNested().map((el) => {
+      window.__gallerySeen.add(el);
+      return (el.getAttribute('aria-label') ?? el.textContent).trim().slice(0, 40);
+    });
+  },
+  /** Trigger `index` of `nestedTriggers`; the overlay it sits in becomes `__galleryParent`. */
+  enterNested: (index) => {
+    window.__galleryParent = window.__galleryOverlay;
+    return window.__galleryNested()[index];
+  },
+  parentOpen: () => window.__galleryParent.isConnected && window.__galleryParent.checkVisibility(),
+  /** Makes the overlay a nested one was opened from the open overlay again. */
+  leaveNested: () => {
+    window.__galleryOverlay = window.__galleryParent;
+  },
+  /** Hidden `data-gallery-open` triggers of `sections` that no opened overlay showed. */
+  unseenTriggers: (sections) =>
+    sections.flatMap((id) =>
+      [...document.getElementById(id).querySelectorAll('[data-gallery-open]')]
+        .filter((el) => !el.checkVisibility() && !window.__gallerySeen?.has(el))
+        .map((el) => `${id}: "${el.textContent.trim().slice(0, 40)}"`)
+    ),
+  /**
+   * Visible, enabled controls inside `roots` (selectors) that say they open a popup and carry no
+   * `data-gallery-open`, so no check would open it. A command palette's field is left out: its rows
+   * are always shown.
+   */
+  unmarkedTriggers: (roots) =>
+    roots.flatMap((css) =>
+      [...(document.querySelector(css)?.querySelectorAll('[aria-haspopup]') ?? [])]
+        .filter(
+          (el) =>
+            !el.matches('[aria-haspopup="false"], [data-gallery-open], :disabled, sb-command *') &&
+            el.getAttribute('aria-disabled') !== 'true' &&
+            el.checkVisibility()
+        )
+        .map((el) => window.__galleryDescribe(el).label)
+    ),
   /** The section a violating element sits in, from its axe selector (outermost frame first). */
   sectionOf: (selector) => {
     const el = document.querySelector(selector);
     const section = el?.closest('section[data-testid^="gallery.section."]');
     return section ? section.id : null;
   },
-  overflow: () => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }),
+  /**
+   * What is wider than the screen: the document, each demo of `sections` (its frame scrolls, so the
+   * document does not widen with it) and, with an overlay open (`overlay`), everything it added,
+   * which must also lie inside the viewport. A box inside them that scrolls sideways itself, such as
+   * a grid, is a finding only in an overlay. Returns `{ section, target, message }` for each.
+   */
+  overflow: ({ sections, overlay }) => {
+    const root = document.documentElement;
+    const { clientWidth, clientHeight } = root;
+    const found = [];
+    const sticksOut = (box) => {
+      const { left, right } = box.getBoundingClientRect();
+      const inner = left + box.clientLeft;
+      const wide = [...box.querySelectorAll('*')].filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && (rect.right > right + 0.5 || rect.left < inner - 0.5);
+      });
+      const first = wide.find((el) => !wide.some((other) => other !== el && other.contains(el)));
+      return first ? `, because of ${window.__galleryDescribe(first).label}` : '';
+    };
+    const wider = (box) => box.scrollWidth > box.clientWidth;
+    if (wider(root)) {
+      found.push({
+        section: null,
+        target: 'document',
+        message: `the document scrolls horizontally (${root.scrollWidth} > ${clientWidth})`,
+      });
+    }
+    for (const id of overlay ? [] : sections) {
+      const demo = document.querySelector(`section[id="${id}"] .gallery-demo`);
+      if (!demo || !wider(demo)) continue;
+      found.push({
+        section: id,
+        target: 'demo',
+        message: `the demo is wider than its frame (${demo.scrollWidth} > ${demo.clientWidth})${sticksOut(demo)}`,
+      });
+    }
+    for (const box of overlay ? window.__galleryAdded : []) {
+      const { label } = window.__galleryDescribe(box);
+      const { left, top, right, bottom } = box.getBoundingClientRect();
+      if (left < -0.5 || top < -0.5 || right > clientWidth + 0.5 || bottom > clientHeight + 0.5) {
+        const edges = [left, top, right, bottom].map((edge) => Math.round(edge)).join(', ');
+        found.push({
+          section: null,
+          target: label,
+          message: `${label} is partly off screen (left, top, right, bottom ${edges} in ${clientWidth}x${clientHeight})`,
+        });
+      }
+      for (const el of [box, ...box.querySelectorAll('*')]) {
+        const { overflowX } = getComputedStyle(el);
+        if (!wider(el) || (overflowX !== 'auto' && overflowX !== 'scroll')) continue;
+        found.push({
+          section: null,
+          target: label,
+          message: `${window.__galleryDescribe(el).label} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})${sticksOut(el)}`,
+        });
+      }
+    }
+    return found;
+  },
   /**
    * Every visible `sb-switch` control in a gallery section: whether its thumb lies inside its
    * track, and how far the thumb's centre is right of the track's (negative: left of it).
@@ -434,6 +591,10 @@ const inPage = {
    * and a CSS path that selects `el` (from the nearest ancestor with an id).
    */
   installDescribe: () => {
+    window.__galleryNested = () =>
+      window.__galleryAdded.flatMap((root) =>
+        [...root.querySelectorAll('[data-gallery-open]')].filter((el) => el.checkVisibility())
+      );
     const path = (el) => {
       const parts = [];
       for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
@@ -518,13 +679,30 @@ const inPage = {
    * Every visible text run (a non-blank text node) in the gallery sections, checked two ways.
    * `clipped`: an ancestor up to the section whose `overflow` is `hidden` or `clip` cuts part of
    * the run off. `overlaps`: the runs of two different elements in one section intersect by more
-   * than 1 CSS px each way. Each item has a `key` that is the same on a second call for the same
+   * than 1 CSS px each way. A virtual list or table cell keeps its text on one line and ends it in an
+   * ellipsis (rows have a fixed height), so a run in one counts only as far as its cell reaches:
+   * being cut at the cell's inline end is not `clipped`, while being cut off above or below is, as is
+   * any text cut by an ellipsis elsewhere. Each item has a `key` that is the same on a second call for the same
    * finding, so a caller can compare two layouts of one page.
    */
   textLayout: () => {
     const clipped = [];
     const overlaps = [];
     let runs = 0;
+    const truncates = (cell) => {
+      const { overflowX, textOverflow, whiteSpace } = getComputedStyle(cell);
+      return overflowX === 'hidden' && textOverflow === 'ellipsis' && whiteSpace === 'nowrap';
+    };
+    const withinInline = ({ left, right, top, bottom }, cell) => {
+      const box = cell.getBoundingClientRect();
+      const start = box.left + cell.clientLeft;
+      return {
+        left: Math.max(left, start),
+        right: Math.min(right, start + cell.clientWidth),
+        top,
+        bottom,
+      };
+    };
     for (const section of document.querySelectorAll('section[data-testid^="gallery.section."]')) {
       const inSection = [];
       const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -555,7 +733,10 @@ const inPage = {
         if (hiddenBox) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+        const cell = el.closest('[data-vlist] :is([role="gridcell"], [role="columnheader"])');
+        const rects = [...range.getClientRects()]
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => (cell && truncates(cell) ? withinInline(r, cell) : r));
         if (rects.length === 0) continue;
         runs += 1;
         const text = node.data.trim().replaceAll(/\s+/g, ' ').slice(0, 40);
@@ -624,7 +805,11 @@ const inPage = {
     return {
       label: el ? window.__galleryDescribe(el).label : '<body>',
       inLayer: el !== null && added.some((root) => root?.contains(el)),
-      onTrigger: el !== null && trigger.contains(el),
+      // A context menu returns focus to its area, also when a button inside the area opened it.
+      onTrigger:
+        el !== null &&
+        (trigger.contains(el) ||
+          (el.matches('[data-context-menu-trigger]') && el.contains(trigger))),
       modal:
         layer !== null &&
         (layer.matches(modalSelector) ||
@@ -809,9 +994,13 @@ async function runAxe(page, state, include, fallbackSection) {
   }
 }
 
-/** Checks one theme on a fresh page. Returns `{ failures, violations, excepted, overlays }`. */
+/**
+ * Checks one theme on a fresh page, at 1280 CSS px wide, or with `narrow` at REFLOW_VIEWPORT, where
+ * it also measures the page, each demo and each open overlay for reflow (WCAG 1.4.10). Returns
+ * `{ failures, violations, excepted, overlays }`.
+ */
 async function checkTheme(browser, baseUrl, theme, options) {
-  const { sections: selected, allSections, lightBg, exceptions } = options;
+  const { sections: selected, allSections, lightBg, exceptions, narrow = false } = options;
   const failures = [];
   const pageErrors = [];
   const consoleErrors = [];
@@ -821,7 +1010,7 @@ async function checkTheme(browser, baseUrl, theme, options) {
   const context = await browser.newContext({
     colorScheme: 'light',
     reducedMotion: 'reduce',
-    viewport: { width: 1280, height: 900 },
+    viewport: narrow ? REFLOW_VIEWPORT : { width: 1280, height: 900 },
   });
   try {
     const page = await context.newPage();
@@ -843,6 +1032,7 @@ async function checkTheme(browser, baseUrl, theme, options) {
 
     await page.goto(`${baseUrl}/index.html?theme=${theme}`, { waitUntil: 'load' });
     await page.waitForSelector('section[data-testid^="gallery.section."]', { timeout: 10_000 });
+    await page.evaluate(inPage.installDescribe);
 
     // Theme applied, and the colours really changed.
     const applied = await page.evaluate(inPage.theme);
@@ -890,6 +1080,16 @@ async function checkTheme(browser, baseUrl, theme, options) {
     const full = selected.length === allSections.length;
     const include = full ? null : selected.map((id) => `section[id="${id}"]`);
     await runAxe(page, state, include, null);
+    const measureReflow = async (overlay, where) => {
+      if (!narrow) return;
+      for (const { section, message } of await page.evaluate(inPage.overflow, {
+        sections: selected,
+        overlay,
+      })) {
+        failures.push(`${where ?? section ?? PAGE_SECTION}: ${message}`);
+      }
+    };
+    await measureReflow(false);
 
     // Overlays: open each trigger, run axe on what opening it changed, close it with Escape. The scan
     // covers the trigger's section (its expanded state, an inline panel) and every element the
@@ -899,29 +1099,10 @@ async function checkTheme(browser, baseUrl, theme, options) {
     // targets). The rules on <html>, <head> and <body> (`bypass`, `document-title`, `html-has-lang`,
     // `html-lang-valid`, `meta-viewport`, `aria-hidden-body`…) fall outside this scope and do not run;
     // opening an overlay changes none of what they test.
-    let overlays = 0;
-    for (const { id, trigger, label } of await galleryTriggers(page, selected)) {
-      overlays += 1;
-      try {
-        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
-        await runAxe(page, state, [`section[id="${id}"]`, ...overlay.added], id);
-        await closeOverlay(page, trigger, overlay);
-      } catch (error) {
-        failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-        await page.keyboard.press('Escape').catch(() => {});
-      }
-    }
-
-    // Reflow, in the light theme only.
-    if (theme === 'light') {
-      await page.setViewportSize({ width: 320, height: 800 });
-      const { scrollWidth, clientWidth } = await page.evaluate(inPage.overflow);
-      if (scrollWidth > clientWidth) {
-        failures.push(
-          `at 320 CSS px the document scrolls horizontally (scrollWidth ${scrollWidth} > ${clientWidth})`
-        );
-      }
-    }
+    const overlays = await visitOverlays(page, selected, OPEN_ACTIONS, failures, async (open) => {
+      await runAxe(page, state, [`section[id="${open.id}"]`, ...open.overlay.added], open.id);
+      await measureReflow(true, open.label);
+    });
 
     if (pageErrors.length > 0) failures.push(`page errors:\n      ${pageErrors.join('\n      ')}`);
     if (consoleErrors.length > 0)
@@ -937,7 +1118,10 @@ async function checkTheme(browser, baseUrl, theme, options) {
   }
 }
 
-/** Every `data-gallery-open` trigger in `sections`, as `{ id, trigger, label }`. */
+/**
+ * Every visible `data-gallery-open` trigger in `sections`, as `{ id, trigger, label }`. A hidden one
+ * is inside an overlay; `visitOverlays` opens it from there.
+ */
 async function galleryTriggers(page, sections) {
   const found = [];
   for (const id of sections) {
@@ -945,6 +1129,7 @@ async function galleryTriggers(page, sections) {
     const count = await triggers.count();
     for (let index = 0; index < count; index += 1) {
       const trigger = triggers.nth(index);
+      if (!(await trigger.isVisible())) continue;
       const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent());
       found.push({
         id,
@@ -967,6 +1152,8 @@ async function openOverlay(page, trigger, actions) {
     const known = [...actions.keys()].map((key) => `"${key}"`).join(', ');
     throw new Error(`data-gallery-open="${mode}" is not one of ${known}`);
   }
+  // Scrolled to first, so that opening it does not scroll the page under the popup it places.
+  await trigger.scrollIntoViewIfNeeded({ timeout: 5000 });
   await page.evaluate(inPage.rememberOverlays, OVERLAY_SELECTOR);
   await open(trigger, page);
   await page
@@ -974,7 +1161,80 @@ async function openOverlay(page, trigger, actions) {
     .catch(() => {
       throw new Error('opened no overlay');
     });
+  // A popup is placed in the frames after it opens.
+  await page.evaluate(
+    // oxlint-disable-next-line no-undef -- runs inside the page
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
   return page.evaluate(inPage.overlaySelectors, OVERLAY_SELECTOR);
+}
+
+/**
+ * Opens every overlay of `sections` in turn with `actions`, calls `visit` while it is open and closes
+ * it. An overlay may hold `data-gallery-open` triggers of its own (a submenu's item, a select in a
+ * dialog): each is then opened the same way from inside it, and closing it must leave the outer
+ * overlay open if it was. `visit` gets `{ id, trigger, label, overlay, outer }`, `outer` being the
+ * outer overlay's trigger, or null; what it returns is called right after the overlay closed.
+ * Failures to open or close are pushed to `errors`. Returns how many overlays it visited.
+ */
+async function visitOverlays(page, sections, actions, errors, visit) {
+  let visited = 0;
+  const gone = () => page.evaluate(inPage.overlayGone);
+  const attempt = async (label, step) => {
+    try {
+      return await step();
+    } catch (error) {
+      errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      // One for a nested overlay, one for the overlay around it.
+      for (let layer = 0; layer < 2; layer += 1) {
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+      return [];
+    }
+  };
+  for (const { id, trigger, label } of await galleryTriggers(page, sections)) {
+    const names = await attempt(label, async () => {
+      const overlay = await openOverlay(page, trigger, actions);
+      const nested = await page.evaluate(inPage.nestedTriggers);
+      visited += 1;
+      const closed = await visit({ id, trigger, label, overlay, outer: null });
+      if (!(await gone())) await closeOverlay(page, trigger, overlay);
+      await closed?.();
+      return nested;
+    });
+    for (const [index, name] of names.entries()) {
+      const nestedLabel = `${label}, its "${name}"`;
+      await attempt(nestedLabel, async () => {
+        const around = await openOverlay(page, trigger, actions);
+        const inner = await page.evaluateHandle(inPage.enterNested, index);
+        const overlay = await openOverlay(page, inner, actions);
+        visited += 1;
+        const closed = await visit({
+          id,
+          trigger: inner,
+          label: nestedLabel,
+          overlay,
+          outer: trigger,
+        });
+        if (!(await gone())) {
+          const stays = await page.evaluate(inPage.parentOpen);
+          await closeOverlay(page, inner, overlay);
+          if (stays && !(await page.evaluate(inPage.parentOpen))) {
+            throw new Error('closing it also closed the overlay it was opened from');
+          }
+        }
+        await closed?.();
+        await page.evaluate(inPage.leaveNested);
+        if (!(await gone())) await closeOverlay(page, trigger, around);
+      });
+    }
+  }
+  for (const hidden of await page.evaluate(inPage.unseenTriggers, sections)) {
+    errors.push(
+      `${hidden} has data-gallery-open but is hidden, and no overlay that opened shows it`
+    );
+  }
+  return visited;
 }
 
 /** Closes the open overlay with Escape, or with the button the trigger's `data-gallery-close` names. */
@@ -1068,38 +1328,82 @@ async function checkForcedColorsFocus(browser, baseUrl, checked, { tabWalk }) {
     // has focus and every stop Tab reaches while focus stays inside the overlay.
     let layerStops = 0;
     const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
-    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
-      try {
-        const overlay = await openOverlay(page, trigger, KEY_OPEN_ACTIONS);
-        await page.evaluate(() => {
-          // oxlint-disable-next-line no-undef -- runs inside the page
-          window.__galleryStops = [];
-        });
-        for (let press = 0; press <= MAX_LAYER_STOPS; press += 1) {
-          if (press > 0) await page.keyboard.press('Tab');
-          const stop = await page.evaluate(inPage.forcedColorsFocus);
-          if (stop === null || stop.repeat || !stop.inLayer) break;
-          layerStops += 1;
-          report(stop, id, `${label} overlay: `);
-        }
-        // Tab may have left an overlay that stays open; close it from inside, where Escape works.
-        if (!(await page.evaluate(inPage.overlayGone))) {
-          await page.evaluate(() =>
-            // oxlint-disable-next-line no-undef -- runs inside the page
-            window.__galleryStops.findLast((el) => window.__galleryOverlay?.contains(el))?.focus()
-          );
-          await closeOverlay(page, trigger, overlay);
-        }
-      } catch (error) {
-        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-        await page.keyboard.press('Escape').catch(() => {});
+    const checkedSections = sections.filter(checked);
+    await visitOverlays(page, checkedSections, KEY_OPEN_ACTIONS, errors, async ({ id, label }) => {
+      await page.evaluate(() => {
+        // oxlint-disable-next-line no-undef -- runs inside the page
+        window.__galleryStops = [];
+      });
+      for (let press = 0; press <= MAX_LAYER_STOPS; press += 1) {
+        if (press > 0) await page.keyboard.press('Tab');
+        const stop = await page.evaluate(inPage.forcedColorsFocus);
+        if (stop === null || stop.repeat || !stop.inLayer) break;
+        layerStops += 1;
+        report(stop, id, `${label} overlay: `);
       }
-    }
+      // Tab may have left an overlay that stays open; close it from inside, where Escape works.
+      await page.evaluate(() =>
+        // oxlint-disable-next-line no-undef -- runs inside the page
+        window.__galleryStops.findLast((el) => window.__galleryOverlay?.contains(el))?.focus()
+      );
+    });
     return {
       errors,
       problems,
       summary: `${stops.length + layerStops} Tab stop(s) on the page and in overlays`,
     };
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Forced colors: every state shown on the page and in each open overlay (checked, selected, current,
+ * highlighted, filled up to a value) can still be seen. scripts/lib/gallery-states.mjs lists the
+ * states and compares screenshots. Playwright's WebKit reports forced colors as active and keeps
+ * author colours, as does Safari, which has no such mode, so there is nothing to measure there.
+ */
+async function checkForcedColorsState(browser, engine, baseUrl, checked) {
+  const errors = [];
+  const problems = [];
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    forcedColors: 'active',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await openGalleryPage(context, baseUrl);
+    if (!(await prepareStates(page))) {
+      if (engine !== 'webkit') errors.push('forced colors did not replace a background colour');
+      return { errors, problems, summary: 'not measured: this engine keeps author colours' };
+    }
+    const sections = (await page.evaluate(inPage.sections))
+      .map((section) => section.id)
+      .filter(checked);
+    let count = 0;
+    const measure = async (roots, section, where) => {
+      const found = await stateProblems(page, roots);
+      count += found.count;
+      for (const problem of found.problems) {
+        problems.push({
+          section: section ?? problem.section,
+          target: problem.target,
+          message: `${where}${problem.message}`,
+        });
+      }
+    };
+    await measure(
+      sections.map((id) => `section[id="${id}"] .gallery-demo`),
+      null,
+      ''
+    );
+    await visitOverlays(page, sections, OPEN_ACTIONS, errors, async ({ id, label, overlay }) => {
+      // Opened with the mouse, a menu or list may highlight nothing until an arrow key moves in it.
+      if (await page.evaluate(inPage.arrowsMove)) await page.keyboard.press('ArrowDown');
+      await measure(overlay.added, id, `${label} overlay: `);
+    });
+    return { errors, problems, summary: `${count} state(s) on the page and in overlays` };
   } finally {
     await context.close();
   }
@@ -1154,16 +1458,10 @@ async function checkLayout(browser, baseUrl, checked) {
     // The targets inside each overlay, measured while it is open (the rest of the page included
     // for the spacing test). Their section is the trigger's.
     const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
-    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
-      try {
-        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
-        measured += await measure(overlay.added, id, `${label} overlay: `);
-        await closeOverlay(page, trigger, overlay);
-      } catch (error) {
-        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-        await page.keyboard.press('Escape').catch(() => {});
-      }
-    }
+    const checkedSections = sections.filter(checked);
+    await visitOverlays(page, checkedSections, OPEN_ACTIONS, errors, async (open) => {
+      measured += await measure(open.overlay.added, open.id, `${open.label} overlay: `);
+    });
 
     const before = await page.evaluate(inPage.textLayout);
     await page.addStyleTag({ content: TEXT_SPACING_CSS });
@@ -1196,7 +1494,7 @@ async function checkLayout(browser, baseUrl, checked) {
 
 /**
  * Right to left, on one light-theme page at `?dir=rtl`, by geometry:
- *   - no horizontal scroll at 320 CSS px;
+ *   - at 320 CSS px no horizontal scroll, no demo wider than its frame, no overlay off screen;
  *   - the skip link is inside the viewport when focused, at 1280 and 320 CSS px;
  *   - every switch thumb is inside its track, "on" left of "off"; then each demo with a switch gets
  *     `dir="ltr"` (an LTR island in the RTL page) and "on" must be right of "off";
@@ -1289,27 +1587,20 @@ async function checkRtl(browser, baseUrl, checked) {
     };
     await measureIcons(null, '');
     const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
-    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
-      try {
-        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
-        await measureIcons(id, `${label} overlay: `);
-        const stack = await page.evaluate(inPage.toastStack);
-        if (stack !== null) {
-          toasts += 1;
-          if (stack.left >= stack.right) {
-            report(
-              id,
-              `${label}: toast stack`,
-              `is not at the inline end: ${Math.round(stack.left)}px from the left, ${Math.round(stack.right)}px from the right`
-            );
-          }
-        }
-        await closeOverlay(page, trigger, overlay);
-      } catch (error) {
-        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-        await page.keyboard.press('Escape').catch(() => {});
+    const checkedSections = sections.filter(checked);
+    await visitOverlays(page, checkedSections, OPEN_ACTIONS, errors, async ({ id, label }) => {
+      await measureIcons(id, `${label} overlay: `);
+      const stack = await page.evaluate(inPage.toastStack);
+      if (stack === null) return;
+      toasts += 1;
+      if (stack.left >= stack.right) {
+        report(
+          id,
+          `${label}: toast stack`,
+          `is not at the inline end: ${Math.round(stack.left)}px from the left, ${Math.round(stack.right)}px from the right`
+        );
       }
-    }
+    });
     for (const [section, count, what] of [
       ['switch', switches, 'switch'],
       ['toast', toasts, 'toast stack'],
@@ -1318,16 +1609,26 @@ async function checkRtl(browser, baseUrl, checked) {
       if (checked(section) && count === 0) errors.push(`found no ${what} to measure`);
     }
 
-    await page.setViewportSize({ width: 320, height: 800 });
-    const { scrollWidth, clientWidth } = await page.evaluate(inPage.overflow);
-    if (scrollWidth > clientWidth) {
-      report(
-        null,
-        'document',
-        `scrolls horizontally at 320 CSS px (scrollWidth ${scrollWidth} > ${clientWidth})`
-      );
-    }
+    await page.setViewportSize(REFLOW_VIEWPORT);
     await skipLink(320);
+    const measureReflow = async (section, where) => {
+      for (const found of await page.evaluate(inPage.overflow, {
+        sections: checkedSections,
+        overlay: section !== null,
+      })) {
+        const inSection = section ?? found.section;
+        if (!checked(inSection)) continue;
+        problems.push({
+          section: inSection ?? PAGE_SECTION,
+          target: `reflow: ${found.target}`,
+          message: `${where}at 320 CSS px ${found.message}`,
+        });
+      }
+    };
+    await measureReflow(null, '');
+    await visitOverlays(page, checkedSections, OPEN_ACTIONS, errors, ({ id, label }) =>
+      measureReflow(id, `${label} overlay: `)
+    );
 
     return {
       errors,
@@ -1355,7 +1656,10 @@ const PASSIVE_OVERLAY_ROLES = new Set(['status', 'alert', 'tooltip', 'listbox'])
  *   - Escape (or Enter on the `data-gallery-close` button) closes it; after Escape focus must be
  *     back on the trigger, and after the button focus must not be on <body>;
  *   - a non-modal overlay that is not a status is opened again and Tab is pressed until focus
- *     leaves it: it must close then.
+ *     leaves it: it must close then;
+ *   - an overlay opened from inside another takes focus, and Escape closes it alone and returns focus to
+ *     the control that opened it (`visitOverlays`);
+ *   - a control with `aria-haspopup`, on the page or in an overlay, has `data-gallery-open`.
  */
 async function checkKeyboard(
   browser,
@@ -1405,7 +1709,7 @@ async function checkKeyboard(
       const key =
         mode === 'contextmenu'
           ? 'Shift+F10'
-          : (await trigger.getAttribute('role')) === 'combobox'
+          : mode === 'ArrowDown' || (await trigger.getAttribute('role')) === 'combobox'
             ? 'ArrowDown'
             : 'Enter';
       const how = mode === 'focus' ? reach : key;
@@ -1517,6 +1821,39 @@ async function checkKeyboard(
         await page.keyboard.press('Escape').catch(() => {});
       }
     }
+
+    // Overlays opened from inside another one, and controls that no check would open.
+    const demos = sections.filter(checked).map((id) => `section[id="${id}"] .gallery-demo`);
+    const unmarked = async (roots, where) => {
+      for (const label of await page.evaluate(inPage.unmarkedTriggers, roots)) {
+        errors.push(`${where}${label} opens a popup and has no data-gallery-open`);
+      }
+    };
+    await unmarked(demos, '');
+    await visitOverlays(page, sections.filter(checked), KEY_OPEN_ACTIONS, errors, async (open) => {
+      const { id, trigger, label, overlay, outer } = open;
+      await unmarked(overlay.added, `${label} overlay: `);
+      if (outer === null) return undefined;
+      opened += 1;
+      const report = (code, message) =>
+        problems.push({
+          section: id,
+          target: `${code}: ${label}`,
+          message: `${label}: ${message}`,
+        });
+      const at = await trigger.evaluate(inPage.focusPlacement);
+      if (!at.inLayer && !(at.onTrigger && at.activeDescendant)) {
+        report('placement', `focus is on ${at.label}, not inside the ${at.role} it opened`);
+      }
+      return async () => {
+        // The outer trigger, when opening this overlay closed the one that held its own trigger.
+        const back = (await trigger.isVisible()) ? trigger : outer;
+        const after = await back.evaluate(inPage.focusPlacement);
+        if (!after.onTrigger) {
+          report('return', `after Escape focus is on ${after.label}, not back on its trigger`);
+        }
+      };
+    });
     return {
       errors,
       problems,
@@ -1555,6 +1892,7 @@ async function checkEngine(browser, engine, baseUrl, options) {
     const checked = (section) => (section === null ? full : sections.includes(section));
     const results = {
       'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
+      'forced-colors-state': await checkForcedColorsState(browser, engine, baseUrl, checked),
       ...(await checkLayout(browser, baseUrl, checked)),
       keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard, condition),
       rtl: await checkRtl(browser, baseUrl, checked),
@@ -1579,27 +1917,33 @@ async function checkEngine(browser, engine, baseUrl, options) {
   }
 
   const lightBg = await readLightBackground(browser, baseUrl);
-  for (const theme of themes) {
+  // The light theme once more on a narrow, short screen: themes change colours, not layout.
+  const runs = themes.flatMap((theme) => [
+    { theme, narrow: false, label: theme },
+    ...(theme === 'light' ? [{ theme, narrow: true, label: 'light at 320px' }] : []),
+  ]);
+  for (const { theme, narrow, label } of runs) {
     const result = await checkTheme(browser, baseUrl, theme, {
       sections,
       allSections,
       lightBg,
       exceptions,
+      narrow,
     });
     const problems = result.failures.length + result.violations.length;
     if (problems === 0) {
       console.log(
-        `ok   ${engine} ${theme}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
+        `ok   ${engine} ${label}: ${sections.length} section(s), ${result.overlays} overlay(s), axe clean` +
           (result.excepted > 0 ? `, ${result.excepted} excepted` : '')
       );
       continue;
     }
     passed = false;
     console.error(
-      `FAIL ${engine} ${theme}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
+      `FAIL ${engine} ${label}: ${result.failures.length} check(s), ${result.violations.length} axe violation(s)`
     );
     for (const failure of result.failures) console.error(`    ${failure}`);
-    printViolations(`${engine} ${theme}`, result.violations);
+    printViolations(`${engine} ${label}`, result.violations);
   }
   return { passed, condition };
 }

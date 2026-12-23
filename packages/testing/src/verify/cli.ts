@@ -15,7 +15,8 @@
 // package. A tool's entry comes from its package's `bin` and is started directly, never through a
 // shell, so no path or argument is re-parsed. A rung whose tool is not installed is skipped and
 // listed under "Not exercised" with the install that enables it. Coded diagnostics carry the
-// rewrite `statebloom-help <code>` prints (from `@statebloom/view`, when installed).
+// rewrite `statebloom-help <code>` prints (from `@statebloom/view`, when installed). "Not exercised"
+// also lists, on every run, the accessibility checks no rung makes (report.ts).
 //
 // `bin/statebloom-verify.mjs` is the one caller. Exit: 0 every rung that ran passed, 1 a rung
 // failed, 2 usage error.
@@ -85,9 +86,10 @@ const USAGE = [
   'Checks a StateBloom app in order and stops at the first problem: typecheck, template',
   'diagnostics, lint, a DOM boot of index.html, accessibility, and with --browser a Chromium load',
   'of the dev server through Playwright. Each problem is printed with its fix; anything the app',
-  'has no tool for is listed under "Not exercised". Tools are looked up only in the app\'s own',
-  "node_modules, from the app's directory up to the filesystem root; NODE_PATH and global folders",
-  'are not searched, and the tools it starts get no NODE_PATH.',
+  'has no tool for is listed under "Not exercised", as are, on every run, the accessibility checks',
+  "left to do by hand. Tools are looked up only in the app's own node_modules, from the app's",
+  'directory up to the filesystem root; NODE_PATH and global folders are not searched, and the',
+  'tools it starts get no NODE_PATH.',
 ];
 
 /** How long the browser rung lets the page run after `load` before reading its console. */
@@ -548,9 +550,7 @@ function a11y(root: string, report: BootReport | undefined): RungResult {
     ...(files.length > 0 && vitest !== undefined ? [`npx --no vitest run ${files.join(' ')}`] : []),
   ].join('; ');
   if (files.length === 0) {
-    notExercised.push(
-      'a11y: keyboard and focus behaviour; there are no src/**/*.a11y.test.ts files'
-    );
+    notExercised.push('a11y: no test of your own ran; there are no src/**/*.a11y.test.ts files');
   } else if (vitest === undefined) {
     notExercised.push(`a11y: ${files.join(', ')} did not run (vitest is not installed)`);
   } else if (findings.length === 0) {

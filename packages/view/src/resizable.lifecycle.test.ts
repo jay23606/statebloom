@@ -114,13 +114,21 @@ describe('children that arrive after connect', () => {
   });
 
   it('leaves no observer behind once wired or disconnected', async () => {
-    const instances: Array<{ disconnect: Mock }> = [];
+    // `targets` tells the observer waiting for parts (on the host) from the ones watching each pane.
+    const instances: Array<{ disconnect: Mock; targets: Node[] }> = [];
+    const waiting = () =>
+      instances.filter(({ targets }) => targets.some((t) => t.nodeName === 'SB-RESIZABLE'));
     const Real = globalThis.MutationObserver;
     class Spy extends Real {
       public readonly disconnectSpy = vi.fn();
+      readonly #targets: Node[] = [];
       public constructor(cb: MutationCallback) {
         super(cb);
-        instances.push({ disconnect: this.disconnectSpy });
+        instances.push({ disconnect: this.disconnectSpy, targets: this.#targets });
+      }
+      public override observe(target: Node, options?: MutationObserverInit): void {
+        this.#targets.push(target);
+        super.observe(target, options);
       }
       public override disconnect(): void {
         this.disconnectSpy();
@@ -132,22 +140,27 @@ describe('children that arrive after connect', () => {
       // wired late: observer disconnects after wiring
       const late = document.createElement('sb-resizable') as ResizableElement;
       document.body.append(late);
-      expect(instances).toHaveLength(1);
-      expect(instances[0]!.disconnect).not.toHaveBeenCalled();
+      expect(waiting()).toHaveLength(1);
+      expect(waiting()[0]!.disconnect).not.toHaveBeenCalled();
       late.append(pane(), handleEl(), pane());
       await Promise.resolve(); // MutationObserver callbacks run as microtasks
-      expect(instances[0]!.disconnect).toHaveBeenCalledTimes(1);
+      expect(waiting()[0]!.disconnect).toHaveBeenCalledTimes(1);
 
       // removed before the parts ever arrive: observer disconnects on removal
       const never = document.createElement('sb-resizable') as ResizableElement;
       document.body.append(never);
-      expect(instances).toHaveLength(2);
+      expect(waiting()).toHaveLength(2);
       never.remove();
-      expect(instances[1]!.disconnect).toHaveBeenCalledTimes(1);
+      expect(waiting()[1]!.disconnect).toHaveBeenCalledTimes(1);
 
       // an element whose parts are already there never creates one
-      mount();
-      expect(instances).toHaveLength(2);
+      const { el } = mount();
+      expect(waiting()).toHaveLength(2);
+
+      // the ones on the panes end when their element is removed
+      late.remove();
+      el.remove();
+      for (const { disconnect } of instances) expect(disconnect).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

@@ -179,6 +179,7 @@ export const section: GallerySection = {
               <sb-select-trigger
                 aria-labelledby=${`select-size-${size}-label`}
                 class=${selectTriggerClass({ size })}
+                data-gallery-open
                 >Choose a size</sb-select-trigger
               >
               <sb-select-content

@@ -23,12 +23,16 @@ export function layoutGridRow(row: HTMLElement): void {
 
 /**
  * Inline style of every header and body cell, applied with `styleProperties`: a track may shrink
- * below its content, and a cell never grows past its row, clipping what does not fit.
+ * below its content, and a cell never grows past its row. Text stays on one line and ends in an
+ * ellipsis where it does not fit: rows have a fixed height, so wrapped text (with WCAG 1.4.12 text
+ * spacing, say) would be cut off with no sign of it.
  */
 export const CELL_STYLE: StyleProperties = {
   'max-height': '100%',
   'min-width': '0',
   overflow: 'hidden',
+  'text-overflow': 'ellipsis',
+  'white-space': 'nowrap',
 };
 
 /** What `mountVirtualListScaffold` returns: the nodes it added to the container (header row, row
@@ -55,17 +59,18 @@ export interface VListScaffold {
  *
  * Focus stays on the container and `aria-activedescendant` names what has focus inside it. The
  * selection model is row-granular (the cursor and the selection are row ranks or ids), so focus
- * is on a row by default. Cells only matter for editing: Left/Right move an active cell among the
- * focused row's editable columns, and `aria-activedescendant` then names that cell (it gets an id
- * only while active). Left from the first editable column puts focus back on the row, as the APG
- * treegrid does for row focus. F2 or Enter edits the active cell. A list with no editable column
- * keeps row focus only, and Left/Right keep their default action there.
+ * is on a row by default. Left/Right move an active cell over the focused row's columns, so every
+ * cell can be read, and `aria-activedescendant` then names that cell (it gets an id only while
+ * active). Left from the first column puts focus back on the row, as the APG treegrid does for row
+ * focus. Enter or F2 goes into the active cell: DOM focus moves to its control (vlist-cells.ts) or
+ * its editor, and Escape brings it back to the container.
  */
 export function mountVirtualListScaffold<Row>(
   container: HTMLElement,
   columns: ReadonlyArray<Column<Row>>,
   rowHeight: number,
-  selectable: boolean
+  selectable: boolean,
+  label: string | undefined
 ): VListScaffold {
   // Snapshot everything about to be touched on the caller's element so destroy() can restore it:
   // this widget decorates the container in place rather than owning a private inner element, so a
@@ -79,6 +84,8 @@ export function mountVirtualListScaffold<Row>(
     'aria-rowcount': container.getAttribute('aria-rowcount'),
     'aria-activedescendant': container.getAttribute('aria-activedescendant'),
     tabindex: container.getAttribute('tabindex'),
+    // Only when this list writes it: a caller's own name is not ours to restore.
+    ...(label === undefined ? {} : { 'aria-label': container.getAttribute('aria-label') }),
   };
   const priorContainerStyle = {
     position: container.style.position,
@@ -93,6 +100,7 @@ export function mountVirtualListScaffold<Row>(
   // the caller's element.
   container.setAttribute('data-vlist', '');
   container.setAttribute('role', 'grid');
+  if (label !== undefined) container.setAttribute('aria-label', label);
   if (selectable) container.setAttribute('aria-multiselectable', 'true');
   container.setAttribute('aria-colcount', String(columns.length));
   container.tabIndex = 0;

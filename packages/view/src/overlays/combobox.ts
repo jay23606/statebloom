@@ -75,8 +75,11 @@ const inputBase =
   'flex h-10 w-full rounded-control border border-border-control bg-surface px-3 py-2 text-base md:text-sm text-app-fg placeholder:text-text-soft focus:outline-hidden focus:ring-focus focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50';
 const listboxBase =
   'z-overlay max-h-60 overflow-auto rounded-control border border-border bg-surface py-1 text-sm shadow-overlay';
+// The selected option has a check mark, drawn as in `selectItemClass` (`@statebloom/ui/select`): a
+// medium weight alone looks like the regular one in a font without it, and forced colors leave
+// nothing else. Every row keeps the space, so the labels line up.
 const optionBase =
-  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium forced-colors:data-[highlighted]:outline-solid forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:[outline-color:Highlight] aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:text-[GrayText]';
+  "flex cursor-pointer items-center gap-2 px-3 py-2 text-app-fg transition-colors duration-fast ease-standard before:block before:h-2.5 before:w-1.5 before:shrink-0 before:-translate-y-0.5 before:rotate-45 before:content-[''] data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium data-[selected]:before:border-r-2 data-[selected]:before:border-b-2 data-[selected]:before:border-current forced-colors:data-[highlighted]:outline-solid forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:[outline-color:Highlight] aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:text-[GrayText]";
 
 // ── Scope compared with reference implementations ─────────────────────────────────────────────────
 // Compared against Base UI's, Zag.js's, and Ark UI's combobox implementations (all MIT-licensed;
@@ -469,7 +472,9 @@ export class ComboboxElement extends HTMLElementBase {
             >
               ${
                 filtered.length === 0
-                  ? html`<li class="px-3 py-2 text-text-soft" role="presentation">
+                  ? // Hidden from assistive technology: a listbox may hold only options, and the live
+                    // region says the same.
+                    html`<li aria-hidden="true" class="px-3 py-2 text-text-soft">
                       ${config.noMatchLabel ?? 'No matches'}
                     </li>`
                   : visible.map((option, index) => {

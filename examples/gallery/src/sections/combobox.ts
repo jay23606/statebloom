@@ -18,6 +18,17 @@ const CITIES: ReadonlyArray<ComboboxOption> = [
   { value: 'mad', label: 'Madrid' },
 ];
 
+/**
+ * An `<sb-combobox>` that can be opened. The element renders its own field, so the overlay marker the
+ * browser check looks for goes onto it once `configuration` has rendered it.
+ */
+function openable(configuration: ComboboxConfiguration): HTMLElement {
+  const element = document.createElement('sb-combobox');
+  element.configuration = configuration;
+  element.querySelector('[data-combobox-input]')?.setAttribute('data-gallery-open', 'ArrowDown');
+  return element;
+}
+
 export const section: GallerySection = {
   id: 'combobox',
   title: 'Combobox',
@@ -70,12 +81,11 @@ export const section: GallerySection = {
       <div class="gallery-grid">
         <div class="gallery-stack">
           <h3 class="gallery-label">Filtering as you type</h3>
-          <sb-combobox .configuration=${filtering}></sb-combobox>
-          ${readout('Current value', () => city() || '(none)')}
+          ${openable(filtering)} ${readout('Current value', () => city() || '(none)')}
         </div>
         <div class="gallery-stack">
           <h3 class="gallery-label">Empty result</h3>
-          <sb-combobox .configuration=${empty}></sb-combobox>
+          ${openable(empty)}
         </div>
         <div class="gallery-stack">
           <h3 class="gallery-label">Disabled</h3>

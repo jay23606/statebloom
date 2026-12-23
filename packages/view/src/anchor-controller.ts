@@ -10,6 +10,8 @@
 // `stop()` from their own `disconnectedCallback`. Either way, one place owns the floating-ui
 // lifecycle.
 //
+// The height limit (`size`) and its fallbacks: packages/view/DESIGN.md, "anchor-controller.ts".
+//
 // Why floating-ui rather than an owned engine or anchor-positioning-first: collision-aware
 // anchoring (flip/shift/scroll-reposition) is a long tail of edge cases that differentiates
 // nothing, and anchor-positioning-first would ship broken popovers to Firefox users.
@@ -20,6 +22,7 @@ import {
   flip,
   offset,
   shift,
+  size,
   type Placement,
   type VirtualElement,
 } from '@floating-ui/dom';
@@ -43,6 +46,56 @@ export type { VirtualElement } from '@floating-ui/dom';
  * above). `computePosition`/`autoUpdate` accept `Element | VirtualElement` natively; this alias
  * names the union once for {@link AnchorControllerOptions.reference} and `#reposition`. */
 type AnchorReference = HTMLElement | VirtualElement;
+
+/** The least height, in px, worth giving a taller floating element beside its reference. With less
+ * on both sides it may cover the reference. */
+const MIN_HEIGHT_BESIDE = 80;
+
+/** The inline styles `start()` found on the floating element, and its authored `max-height`. */
+interface AuthoredSize {
+  readonly floating: HTMLElement;
+  readonly inlineMaxHeight: string;
+  readonly inlineOverflowY: string;
+  /** The computed `max-height`, `none` when there is none. */
+  readonly maxHeight: string;
+  /** Vertical padding and border, in px, that `max-height` leaves out under `content-box`. */
+  readonly outsideMaxHeight: number;
+}
+
+function readAuthoredSize(floating: HTMLElement): AuthoredSize {
+  const computed = getComputedStyle(floating);
+  const outside =
+    computed.boxSizing === 'border-box'
+      ? []
+      : [
+          computed.paddingTop,
+          computed.paddingBottom,
+          computed.borderTopWidth,
+          computed.borderBottomWidth,
+        ];
+  return {
+    floating,
+    inlineMaxHeight: floating.style.maxHeight,
+    inlineOverflowY: floating.style.overflowY,
+    maxHeight: computed.maxHeight,
+    outsideMaxHeight: outside.reduce((sum, width) => sum + (Number.parseFloat(width) || 0), 0),
+  };
+}
+
+/** Scrolls `floating`, and nothing around it, so its focused or highlighted descendant is in view. */
+function revealActive(floating: HTMLElement): void {
+  const focused = document.activeElement;
+  const active =
+    focused !== floating && floating.contains(focused)
+      ? focused
+      : floating.querySelector('[data-highlighted]');
+  if (!active) return;
+  const item = active.getBoundingClientRect();
+  const top = floating.getBoundingClientRect().top + floating.clientTop;
+  const below = item.bottom - (top + floating.clientHeight);
+  if (item.top < top) floating.scrollTop += item.top - top;
+  else if (below > 0) floating.scrollTop += Math.min(below, item.top - top);
+}
 
 /**
  * The two floating-ui functions the controller depends on, behind an interface so tests can inject a
@@ -68,7 +121,7 @@ export interface AnchorControllerOptions {
   floating: () => HTMLElement | null;
   /** Main-axis gap between reference and floating element, in px. Default `4`. */
   offset?: number;
-  /** Viewport padding kept clear by `flip`/`shift`, in px. Default `8`. */
+  /** Viewport padding kept clear by `flip`/`shift` and the height limit, in px. Default `8`. */
   padding?: number;
   /** Preferred side/alignment; flip may move it to the opposite side on collision. Default `bottom`.
    * A getter is allowed for a primitive whose alignment is only known after connect (e.g. read from
@@ -89,6 +142,11 @@ export interface AnchorControllerOptions {
  * stay in view, and `autoUpdate` re-runs the computation on scroll, resize, and layout shifts, so
  * the floating element tracks its anchor.
  *
+ * A floating element taller than the space beside its reference gets an inline `max-height` (never
+ * above its own) and scrolls, with the focused or `[data-highlighted]` descendant kept in view. When
+ * neither side has a usable height it may cover the reference, and a `left` or `right` placement
+ * that is too wide for both sides goes below or above instead.
+ *
  * Lifecycle: `start()` when the floating element becomes visible, `stop()` when it hides.
  * Idempotent:
  * `start()` tears down any prior subscription first, and `stop()` is safe to call when inactive. When
@@ -98,6 +156,7 @@ export interface AnchorControllerOptions {
  */
 export class AnchorController implements ReactiveController {
   #cleanup: (() => void) | null = null;
+  #authored: AuthoredSize | null = null;
 
   constructor(
     host: ReactiveControllerHost | null,
@@ -126,15 +185,35 @@ export class AnchorController implements ReactiveController {
     this.stop();
     if (!reference || !floating) return;
     const engine = this.options.engine ?? defaultAnchorEngine;
+    this.#authored = readAuthoredSize(floating);
     this.#cleanup = engine.autoUpdate(reference, floating, () => {
       void this.#reposition(reference, floating, engine);
     });
   }
 
-  /** Stop tracking and remove the scroll/resize listeners. Idempotent. */
+  /** Stop tracking, remove the scroll/resize listeners and lift the height limit. Idempotent. */
   stop(): void {
     this.#cleanup?.();
     this.#cleanup = null;
+    const authored = this.#authored;
+    if (!authored) return;
+    this.#authored = null;
+    authored.floating.style.maxHeight = authored.inlineMaxHeight;
+    authored.floating.style.overflowY = authored.inlineOverflowY;
+  }
+
+  /** Limits `floating` to `available` px of height. Returns whether that made it shorter. */
+  #limitHeight(floating: HTMLElement, available: number): boolean {
+    const authored = this.#authored;
+    if (authored?.floating !== floating) return false;
+    const limit = `${Math.max(0, available - authored.outsideMaxHeight)}px`;
+    const before = floating.offsetHeight;
+    floating.style.maxHeight =
+      authored.maxHeight === 'none' ? limit : `min(${authored.maxHeight}, ${limit})`;
+    if (floating.offsetHeight >= before) return false;
+    // A popup with the `popover` attribute scrolls by default; any other would spill out of its box.
+    if (getComputedStyle(floating).overflowY === 'visible') floating.style.overflowY = 'auto';
+    return true;
   }
 
   async #reposition(
@@ -143,15 +222,33 @@ export class AnchorController implements ReactiveController {
     engine: AnchorEngine
   ): Promise<void> {
     const strategy = this.options.strategy ?? 'fixed';
-    const preferred =
+    let preferred =
       typeof this.options.placement === 'function'
         ? this.options.placement()
         : (this.options.placement ?? 'bottom');
+    const gap = this.options.offset ?? 4;
+    const padding = this.options.padding ?? 8;
+    const anchor = reference.getBoundingClientRect();
+    const { clientHeight, clientWidth } = document.documentElement;
+    const beside = Math.max(anchor.left, clientWidth - anchor.right) - gap - padding;
+    if (/^(?:left|right)/.test(preferred) && floating.offsetWidth > beside) {
+      preferred = preferred.replace(/^(?:left|right)/, 'bottom') as Placement;
+    }
+    const aboveOrBelow = Math.max(anchor.top, clientHeight - anchor.bottom) - gap - padding;
+    const coverReference = aboveOrBelow < Math.min(MIN_HEIGHT_BESIDE, floating.offsetHeight);
+    let shortened = false;
     const { x, y, placement } = await engine.computePosition(reference, floating, {
       middleware: [
-        offset(this.options.offset ?? 4),
-        flip({ padding: this.options.padding ?? 8 }),
-        shift({ padding: this.options.padding ?? 8 }),
+        offset(gap),
+        flip({ padding }),
+        shift({ crossAxis: coverReference && /^(?:top|bottom)/.test(preferred), padding }),
+        // After `shift`, which decides whether the height beside the reference or the viewport's counts.
+        size({
+          apply: ({ availableHeight }) => {
+            if (this.#cleanup && this.#limitHeight(floating, availableHeight)) shortened = true;
+          },
+          padding,
+        }),
       ],
       placement: preferred,
       strategy,
@@ -177,5 +274,7 @@ export class AnchorController implements ReactiveController {
     // off `[data-placement^='top']`: the ADR-0008 styling hook, with appearance owned by the
     // consumer.
     floating.setAttribute('data-placement', placement);
+    // Focus and highlight are placed when the element opens, before its height is limited.
+    if (shortened) revealActive(floating);
   }
 }

@@ -61,8 +61,8 @@ export interface SliderMark {
 interface SliderSharedConfiguration {
   /** Passthrough accessible name, for a caller supplying a plain string label. */
   readonly ariaLabel?: string;
-  /** Passthrough accessible name, for a caller wiring its own external `<label>` by id (preferred
-   * when a visible label already exists). */
+  /** Id of the element that names the slider, such as a visible label the caller renders
+   * (preferred when one exists). A `<label for>` cannot name the thumb; see `id`. */
   readonly ariaLabelledby?: string;
   /**
    * Escape-hatch extra classes on the track: the override contract (§2/§9). Merged last through
@@ -74,9 +74,10 @@ interface SliderSharedConfiguration {
   /** Visually hides the self-owned `label` (`sr-only`); see `combobox`'s `hideLabel`. Only
    * meaningful together with `label`. */
   readonly hideLabel?: boolean;
-  /** Element id applied to the focusable thumb (`role="slider"`). Lets an external `<label for>` (or
-   * a test's `getByLabelText`) target the thumb even though this primitive does not own that label. In
-   * range mode, suffixed `-lower`/`-upper` for the two thumbs. */
+  /** Element id applied to the focusable thumb (`role="slider"`), for references such as a test
+   * selector. It does not let a `<label for>` name the thumb: a `div` is not labelable, so name the
+   * slider with `label`, `ariaLabelledby` or `ariaLabel`. In range mode, suffixed `-lower`/`-upper`
+   * for the two thumbs. */
   readonly id?: string;
   /** Optional self-owned label (rendered like `input`/`combobox`'s own `label`). Omit when the caller
    * supplies its own external label and wires `ariaLabelledby` instead. */
@@ -190,9 +191,12 @@ const rangeThumbName = (
 // `before:`: a transparent 24px-high band centred on the 8px track (SC 2.5.8), still part of the
 // track for pointer events. `before:-inset-y-2` adds 8px above and below; the label's own `mb-2`
 // keeps the band off the label.
+// Forced colors replace backgrounds, so the track and range take SystemColors as `progress()` does:
+// an outline for the track's extent (a border would eat into the 8px track), `Highlight` for the range.
 const trackBase =
-  "relative flex h-2 w-full cursor-pointer touch-pan-y items-center rounded-full bg-[color:var(--surface-muted)] before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
-const rangeBase = 'absolute h-full rounded-full bg-[color:var(--accent-strong)]';
+  "relative flex h-2 w-full cursor-pointer touch-pan-y items-center rounded-full bg-[color:var(--surface-muted)] before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-1 forced-colors:[outline-color:CanvasText]";
+const rangeBase =
+  'absolute h-full rounded-full bg-[color:var(--accent-strong)] forced-colors:bg-[Highlight]';
 // `forced-colors:data-[dragging]:…`: `data-dragging`'s other visual signal is `cursor-grabbing`, a
 // real channel (cursor shape is never color-adjusted), but a mid-drag pointer is often occluded by
 // the pointer itself, and it conveys nothing to a user who checks the thumb after releasing focus, or

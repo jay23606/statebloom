@@ -3,6 +3,8 @@
 import { LATENCY_BUDGET_EXCEEDED } from './diagnostic-registry.js';
 import { emitDiagnostic } from './diagnostics.js';
 import { type BudgetOptions, type BudgetReport, measureBudget } from './latency-budget.js';
+import { resolveTextDirection } from './text-direction.js';
+import { enterCell, releaseCell } from './vlist-cells.js';
 import { beginEdit, moveActiveColumn, setActiveColumn } from './vlist-editing.js';
 import { isSelectionEmpty } from './vlist-identity.js';
 import { keymapAction, pressPreview } from './vlist-keymap.js';
@@ -91,10 +93,38 @@ function fromRowControl(e: KeyboardEvent): boolean {
   return host !== null && host !== target;
 }
 
+/** Whether Escape will close an open popover, which the browser does after the key handlers ran. */
+function escapeClosesPopover<Row>(s: VListState<Row>): boolean {
+  const root = s.container.getRootNode() as Document | ShadowRoot;
+  return [...root.querySelectorAll(':popover-open')].some(
+    (popover) => popover.getAttribute('popover') !== 'manual' && !popover.contains(s.container)
+  );
+}
+
 /**
- * The keys of the Ctrl/Cmd chords the grid maps: Ctrl/Cmd+A, Ctrl/Cmd+Space and Ctrl/Cmd+Arrow
- * Up/Down. Every other chord (Ctrl+PageUp/PageDown, Cmd+Arrow Left/Right, Ctrl/Cmd+Enter, and any
- * with Shift) is left to the browser and the operating system.
+ * A key from a control in a cell. All but two are the control's own: Escape and F2, unless it took
+ * them, give focus back to the grid with that cell active. The cursor then moves there (it is
+ * elsewhere when a click focused the control) without changing the selection.
+ */
+function handleCellKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
+  const cell = s.entered;
+  const host = cell?.parentElement;
+  if (!cell || !host || (e.key !== 'Escape' && e.key !== 'F2')) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape' && escapeClosesPopover(s)) return;
+  e.preventDefault();
+  const rank = Number(host.dataset.rowindex);
+  const column = s.columns[Array.prototype.indexOf.call(host.children, cell)];
+  if (rank !== s.selected.peek()) moveFocus(s, rank);
+  if (column) setActiveColumn(s, column.key);
+  releaseCell(s);
+}
+
+/**
+ * The keys of the Ctrl/Cmd chords the grid maps: Ctrl/Cmd+A, Ctrl/Cmd+Space, Ctrl/Cmd+Arrow Up/Down
+ * and Ctrl/Cmd+Home/End. Every other chord (Ctrl+PageUp/PageDown, Cmd+Arrow Left/Right,
+ * Ctrl/Cmd+Enter, and any with Shift) is left to the browser and the operating system.
  */
 const GRID_CHORD_KEYS: Readonly<Record<string, true>> = {
   ' ': true,
@@ -102,6 +132,8 @@ const GRID_CHORD_KEYS: Readonly<Record<string, true>> = {
   A: true,
   ArrowUp: true,
   ArrowDown: true,
+  Home: true,
+  End: true,
 };
 
 /**
@@ -116,7 +148,10 @@ export function handleFocus<Row>(s: VListState<Row>, e: FocusEvent): void {
 export function handleKeydown<Row>(s: VListState<Row>, e: KeyboardEvent): void {
   // A handler before this one (a cell control, or the application) already took the key.
   if (e.defaultPrevented) return;
-  if (fromRowControl(e)) return;
+  if (fromRowControl(e)) {
+    handleCellKey(s, e);
+    return;
+  }
   // A keymap can bind letters, so it takes no key from any other element in the container (a search
   // field beside the rows), nor one an input method is composing with (keyCode 229 in Safari).
   if (s.options.keymap && (e.target !== s.container || e.isComposing || e.keyCode === 229)) return;
@@ -167,10 +202,10 @@ function runKeymapKey<Row>(s: VListState<Row>, e: KeyboardEvent): boolean {
   }
   const chord = e.ctrlKey || e.metaKey;
   if (e.key === ' ' && !chord && !e.shiftKey && keymap.toggleSelection) return true;
-  // Of the Ctrl/Cmd chords only the selection ones reach here.
+  // Of the Ctrl/Cmd chords the grid maps, all but Home and End are for selecting.
   return (
     !s.selectable &&
-    (chord ||
+    ((chord && e.key !== 'Home' && e.key !== 'End') ||
       e.key === ' ' ||
       e.key === 'Escape' ||
       (e.shiftKey && /^(Arrow[UD]|Page|Home|End)/.test(e.key)))
@@ -182,17 +217,23 @@ function runGridKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
   if (runKeymapKey(s, e)) return;
   const modifier = e.ctrlKey || e.metaKey;
   // F2 begins editing the active cell, or the focused row's first editable cell (the
-  // conventional spreadsheet edit key).
+  // conventional spreadsheet edit key). In a cell with no editor it enters the cell's controls. The
+  // repeats of a held F2 that just left a cell do not go back in.
   if (e.key === 'F2') {
     e.preventDefault();
+    if (e.repeat) return;
     beginEdit(s);
+    if (s.editing.peek() === null) enterCell(s, e.key);
     return;
   }
-  // Enter edits the active cell; on the row itself it activates (opens the row). Space toggles
-  // the focused row's selection: opening a row and (de)selecting it are distinct gestures.
+  // Enter goes into the active cell: to its first control, else its editor. On any other cell, and on
+  // the row itself, it activates (opens the row). Space toggles the focused row's selection: opening
+  // a row and (de)selecting it are distinct gestures.
   if (e.key === 'Enter') {
     e.preventDefault();
-    if (s.activeColumn.peek() !== null) {
+    if (enterCell(s, e.key)) return;
+    const active = s.activeColumn.peek();
+    if (s.columns.some((c) => c.key === active && c.edit)) {
       beginEdit(s);
       return;
     }
@@ -208,10 +249,12 @@ function runGridKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
     else toggleSelection(s);
     return;
   }
-  // Left/Right move the active cell among the focused row's editable columns. With no editable
-  // column they mean nothing here and keep their default action (scrolling the container).
+  // Left/Right move the active cell over the focused row's columns, which a right-to-left page
+  // mirrors.
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (moveActiveColumn(s, e.key === 'ArrowLeft' ? -1 : 1)) e.preventDefault();
+    e.preventDefault();
+    const forward = resolveTextDirection(s.container) === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    moveActiveColumn(s, e.key === forward ? 1 : -1);
     return;
   }
   if (modifier && (e.key === 'a' || e.key === 'A')) {
@@ -220,10 +263,23 @@ function runGridKey<Row>(s: VListState<Row>, e: KeyboardEvent): void {
     return;
   }
   if (e.key === 'Escape') {
-    if (isSelectionEmpty(s.selection.peek())) return;
+    // The repeats of a held Escape that just left a cell do not clear the selection.
+    if (e.repeat || isSelectionEmpty(s.selection.peek())) return;
     e.preventDefault();
     clearSelection(s);
     return;
+  }
+  // Home/End move to the row's first or last cell while a cell is active, and to the first or last
+  // row otherwise. Ctrl/Cmd+Home/End always go to that row (and, with a cell active, to its first or
+  // last cell) and, like Ctrl/Cmd+Arrow, leave the selection alone. Shift extends it, below.
+  if ((e.key === 'Home' || e.key === 'End') && !e.shiftKey) {
+    const onCell = s.activeColumn.peek() !== null;
+    if (modifier || onCell) {
+      e.preventDefault();
+      if (modifier) moveFocus(s, e.key === 'Home' ? 0 : s.count - 1);
+      if (onCell) setActiveColumn(s, s.columns.at(e.key === 'Home' ? 0 : -1)?.key ?? null);
+      return;
+    }
   }
   const page = Math.max(1, Math.ceil(viewportHeight(s) / s.rowHeight));
   const moves: Record<string, number> = {

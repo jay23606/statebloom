@@ -41,44 +41,42 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
     asking whether the value could be written in HTML:
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr>
-          <th>The input's value</th>
-          <th>Declare it in</th>
-          <th>Set it with</th>
-          <th>Converted?</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>A string, number or boolean that markup should be able to set</td>
-          <td><code>props</code></td>
-          <td>
-            The attribute, kebab-cased (<code>maxCount</code> is <code>max-count</code>), or the
-            property
-          </td>
-          <td>
-            Yes: a present boolean attribute is <code>true</code>, a number goes through
-            <code>Number()</code>
-          </td>
-        </tr>
-        <tr>
-          <td>An object, array, function, <code>Node</code> or renderable content</td>
-          <td><code>properties</code></td>
-          <td>The property only: <code>el.member = {'{'} name: 'Ada' {'}'}</code></td>
-          <td>No: stored as given, never written to an attribute</td>
-        </tr>
-        <tr>
-          <td>Markup an author writes between the tags</td>
-          <td>Nothing: every element has <code>inputs.content</code></td>
-          <td>Children in the page, taken once at first connect (see <a href="#content">below</a>)</td>
-          <td>No</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>The input's value</th>
+        <th>Declare it in</th>
+        <th>Set it with</th>
+        <th>Converted?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>A string, number or boolean that markup should be able to set</td>
+        <td><code>props</code></td>
+        <td>
+          The attribute, kebab-cased (<code>maxCount</code> is <code>max-count</code>), or the
+          property
+        </td>
+        <td>
+          Yes: a present boolean attribute is <code>true</code>, a number goes through
+          <code>Number()</code>
+        </td>
+      </tr>
+      <tr>
+        <td>An object, array, function, <code>Node</code> or renderable content</td>
+        <td><code>properties</code></td>
+        <td>The property only: <code>el.member = {'{'} name: 'Ada' {'}'}</code></td>
+        <td>No: stored as given, never written to an attribute</td>
+      </tr>
+      <tr>
+        <td>Markup an author writes between the tags</td>
+        <td>Nothing: every element has <code>inputs.content</code></td>
+        <td>Children in the page, taken once at first connect (see <a href="#content">below</a>)</td>
+        <td>No</td>
+      </tr>
+    </tbody>
+  </table>
 
   <CodeBlock lang="ts" code={sample('inputs')} />
 
@@ -172,9 +170,6 @@ const sample = (id: string) => exampleFromText(samplesSource, SAMPLES, id);
   </p>
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;

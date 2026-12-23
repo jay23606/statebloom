@@ -105,8 +105,8 @@ passes the same tests.
 
 ### More than a renderer
 
-Beside `@statebloom/view`, the repository ships `@statebloom/ui`, a styled component catalog that axe
-checks against WCAG 2.2 AA in every theme; `@statebloom/local-first`, a local store whose writes apply
+Beside `@statebloom/view`, the repository ships `@statebloom/ui`, a styled component catalog whose gallery
+axe scans with its WCAG A and AA rules in every theme (these rules test part of the standard); `@statebloom/local-first`, a local store whose writes apply
 at once and sync to your server; `@statebloom/router`, `@statebloom/devtools` and
 `@statebloom/testing`. [Packages](#packages) lists them all. Lit, Solid and Preact Signals ship
 neither UI components nor a local data store.
@@ -261,7 +261,7 @@ host frameworks in the same three engines. `pnpm check:island` packs `@statebloo
 Chromium that the no-build island hydrates, styles and validates with only an import map.
 `pnpm check:create-statebloom-nobuild` loads the shipped no-build page in Chromium against the built
 `@statebloom/view/view` entry, checks that the counter increments and that the page never requests
-`@floating-ui/dom` or `motion`. `pnpm check:gallery` builds the component gallery and checks every theme in Chromium, Firefox and WebKit (CI also runs WebKit on macOS, the engine Safari uses): the theme applies, every section renders, the console is clean, and axe finds no WCAG 2.2 AA violation on the page or in any overlay a demo opens (`examples/gallery/README.md`).
+`@floating-ui/dom` or `motion`. `pnpm check:gallery` builds the component gallery and checks every theme in Chromium, Firefox and WebKit (CI also runs WebKit on macOS, the engine Safari uses): the theme applies, every section renders, the console is clean, and axe's WCAG 2.0, 2.1 and 2.2 A and AA rules, which test part of the standard, report no violation on the page or in any overlay a demo opens. It also checks keyboard operation, reflow, target size, text spacing, forced colors and right-to-left layout (`examples/gallery/README.md`).
 `pnpm smoke:create-statebloom` packs the packages, scaffolds a new app from them and runs it.
 They need `pnpm exec playwright install chromium firefox webkit`. CI runs them in separate jobs on every push and
 pull request: `browser-checks` runs `check:native-upgrade`, `check:framework-interop`, `check:island` and

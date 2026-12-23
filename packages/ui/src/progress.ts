@@ -125,9 +125,11 @@ const toneFills: Record<ProgressTone, FillColor> = {
 const determinateFill = ({ solid }: FillColor): string =>
   `h-full rounded-full ${solid} forced-colors:bg-[Highlight]`;
 // The `motion-reduce:forced-colors:` pair repeats the stripes in `Highlight`: the plain
-// `forced-colors:` fill would otherwise paint the whole track solid, which reads as 100%.
+// `forced-colors:` fill would otherwise paint the whole track solid, which reads as 100%. Forced
+// colors also drop every gradient, which would leave the track empty (0%), so the stripes opt out;
+// they are drawn in a system color only.
 const indeterminateFill = ({ solid, stripes }: FillColor): string =>
-  `h-full w-2/5 rounded-full ${solid} animate-pulse motion-reduce:animate-none motion-reduce:w-full motion-reduce:bg-transparent ${stripes} forced-colors:bg-[Highlight] motion-reduce:forced-colors:bg-transparent motion-reduce:forced-colors:bg-[repeating-linear-gradient(135deg,Highlight_0_4px,transparent_4px_8px)]`;
+  `h-full w-2/5 rounded-full ${solid} animate-pulse motion-reduce:animate-none motion-reduce:w-full motion-reduce:bg-transparent ${stripes} forced-colors:bg-[Highlight] motion-reduce:forced-colors:bg-transparent motion-reduce:forced-colors:forced-color-adjust-none motion-reduce:forced-colors:bg-[repeating-linear-gradient(135deg,Highlight_0_4px,transparent_4px_8px)]`;
 
 const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
 

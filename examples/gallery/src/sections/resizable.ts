@@ -16,6 +16,8 @@ interface Split {
   readonly max: number;
   readonly min: number;
   readonly orientation: 'horizontal' | 'vertical';
+  /** Accessible names of the primary and secondary pane, each a Tab stop while it scrolls. */
+  readonly panes: readonly [string, string];
   readonly primary: TemplateResult;
   /** The visible name of the primary pane's size, before the percentage. */
   readonly readout: string;
@@ -42,7 +44,14 @@ function split(options: Split): TemplateResult {
       step="5"
       @change=${onChange}
     >
-      <div data-resizable-pane class=${resizablePaneClass()}>${options.primary}</div>
+      <div
+        data-resizable-pane
+        role="group"
+        aria-label=${options.panes[0]}
+        class=${resizablePaneClass()}
+      >
+        ${options.primary}
+      </div>
       <div data-resizable-gutter class=${resizableGutterClass()}>
         <div data-resizable-handle class=${resizableHandleClass()}></div>
         <button
@@ -62,7 +71,14 @@ function split(options: Split): TemplateResult {
           +
         </button>
       </div>
-      <div data-resizable-pane class=${resizablePaneClass()}>${options.secondary}</div>
+      <div
+        data-resizable-pane
+        role="group"
+        aria-label=${options.panes[1]}
+        class=${resizablePaneClass()}
+      >
+        ${options.secondary}
+      </div>
     </sb-resizable>
     ${live(() => html`<p>${options.readout}: ${value()}%</p>`)}
   </div>`;
@@ -90,7 +106,11 @@ export const section: GallerySection = {
       keys: 'Enter',
       action: 'Collapse the first pane to its smallest size; press it again to restore the size.',
     },
-    { keys: 'Tab / Shift+Tab', action: 'Move between the separator and its step buttons.' },
+    {
+      keys: 'Tab / Shift+Tab',
+      action:
+        'Move between the separator, its step buttons and any pane whose content does not fit, which the arrow keys then scroll.',
+    },
   ],
   render: () => {
     // Registers <sb-resizable>.
@@ -99,6 +119,7 @@ export const section: GallerySection = {
       <h3 class="gallery-label">Side by side (vertical separator)</h3>
       ${split({
         label: 'Folders and messages',
+        panes: ['Folders', 'Message'],
         orientation: 'vertical',
         value: 30,
         min: 20,
@@ -117,6 +138,7 @@ export const section: GallerySection = {
       <h3 class="gallery-label">Stacked (horizontal separator)</h3>
       ${split({
         label: 'Editor and preview',
+        panes: ['Editor', 'Preview'],
         orientation: 'horizontal',
         value: 50,
         min: 25,

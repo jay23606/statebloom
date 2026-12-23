@@ -16,7 +16,8 @@
 #   4. A malformed row is a hard error, never a skipped line, and a feature has at most one row.
 #   5. Active rows print on every run: a green check still states what scaffolding is outstanding.
 #
-# A row is NOT a way to adopt a Baseline `limited` feature; those are not adopted (ADR-0011 §6).
+# A row is NOT a way to adopt a Baseline `limited` feature; those are not adopted (ADR-0011 §6). The one
+# exception, `hidden-until-found`, has no low date and so no row: ADR-0011's 2026-12-22 amendment.
 #
 # Both dates come from the WebDX Baseline dataset when the row is written, never from memory:
 #

@@ -48,71 +48,69 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <h2>At a glance</h2>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th></th><th>StateBloom</th><th>Lit 3</th><th>Solid 2.0</th><th>Preact Signals</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Component model</td>
-          <td>Custom elements (<code>defineView</code> or a hand-written <code>HTMLElement</code>)</td>
-          <td>Custom elements (<code>LitElement</code>)</td>
-          <td>Functions that run once</td>
-          <td>None of its own; adapters for Preact and React components</td>
-        </tr>
-        <tr>
-          <td>Templates</td>
-          <td><code>lit-html</code> tagged templates</td>
-          <td><code>lit-html</code> tagged templates</td>
-          <td>JSX, compiled to DOM operations</td>
-          <td>The host's (Preact or React JSX)</td>
-        </tr>
-        <tr>
-          <td>Reactivity</td>
-          <td>Signals in the core</td>
-          <td>Reactive properties; signals in a Labs package</td>
-          <td>Signals in the core</td>
-          <td>Signals are the library</td>
-        </tr>
-        <tr>
-          <td>When a write reaches the DOM</td>
-          <td>Synchronously, inside <code>set()</code>, by default</td>
-          <td>Batched, on a later microtask</td>
-          <td>Batched, on a microtask, or at <code>flush()</code></td>
-          <td><a href="/glossary/#effect">Effects</a> run synchronously after the write or batch</td>
-        </tr>
-        <tr>
-          <td>Default DOM</td>
-          <td><a href="/glossary/#light-dom">Light DOM</a></td>
-          <td>Shadow DOM</td>
-          <td>Light DOM</td>
-          <td>The host's</td>
-        </tr>
-        <tr>
-          <td>Server rendering</td>
-          <td>None</td>
-          <td>Labs package (<code>@lit-labs/ssr</code>)</td>
-          <td>Yes, with hydration and server functions</td>
-          <td>Through the host</td>
-        </tr>
-        <tr>
-          <td>Ships UI components</td>
-          <td>Yes (<code>@statebloom/ui</code>)</td>
-          <td>No</td>
-          <td>No</td>
-          <td>No</td>
-        </tr>
-        <tr>
-          <td>Ships a local data store</td>
-          <td>Yes (<code>@statebloom/local-first</code>)</td>
-          <td>No</td>
-          <td>No</td>
-          <td>No</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th></th><th>StateBloom</th><th>Lit 3</th><th>Solid 2.0</th><th>Preact Signals</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Component model</td>
+        <td>Custom elements (<code>defineView</code> or a hand-written <code>HTMLElement</code>)</td>
+        <td>Custom elements (<code>LitElement</code>)</td>
+        <td>Functions that run once</td>
+        <td>None of its own; adapters for Preact and React components</td>
+      </tr>
+      <tr>
+        <td>Templates</td>
+        <td><code>lit-html</code> tagged templates</td>
+        <td><code>lit-html</code> tagged templates</td>
+        <td>JSX, compiled to DOM operations</td>
+        <td>The host's (Preact or React JSX)</td>
+      </tr>
+      <tr>
+        <td>Reactivity</td>
+        <td>Signals in the core</td>
+        <td>Reactive properties; signals in a Labs package</td>
+        <td>Signals in the core</td>
+        <td>Signals are the library</td>
+      </tr>
+      <tr>
+        <td>When a write reaches the DOM</td>
+        <td>Synchronously, inside <code>set()</code>, by default</td>
+        <td>Batched, on a later microtask</td>
+        <td>Batched, on a microtask, or at <code>flush()</code></td>
+        <td><a href="/glossary/#effect">Effects</a> run synchronously after the write or batch</td>
+      </tr>
+      <tr>
+        <td>Default DOM</td>
+        <td><a href="/glossary/#light-dom">Light DOM</a></td>
+        <td>Shadow DOM</td>
+        <td>Light DOM</td>
+        <td>The host's</td>
+      </tr>
+      <tr>
+        <td>Server rendering</td>
+        <td>None</td>
+        <td>Labs package (<code>@lit-labs/ssr</code>)</td>
+        <td>Yes, with hydration and server functions</td>
+        <td>Through the host</td>
+      </tr>
+      <tr>
+        <td>Ships UI components</td>
+        <td>Yes (<code>@statebloom/ui</code>)</td>
+        <td>No</td>
+        <td>No</td>
+        <td>No</td>
+      </tr>
+      <tr>
+        <td>Ships a local data store</td>
+        <td>Yes (<code>@statebloom/local-first</code>)</td>
+        <td>No</td>
+        <td>No</td>
+        <td>No</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2 id="same">Where StateBloom deliberately matches</h2>
 
@@ -315,9 +313,6 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;

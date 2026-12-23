@@ -281,8 +281,8 @@
     width: calc(var(--spacing) * 6);
     height: calc(var(--spacing) * 6);
   }
-  .h-0\.5 {
-    height: calc(var(--spacing) * 0.5);
+  .h-0 {
+    height: 0px;
   }
   .h-1 {
     height: var(--spacing);
@@ -503,8 +503,13 @@
   .basis-full {
     flex-basis: 100%;
   }
-  .border-collapse {
-    border-collapse: collapse;
+  .border-separate {
+    border-collapse: separate;
+  }
+  .border-spacing-0 {
+    --tw-border-spacing-x: 0px;
+    --tw-border-spacing-y: 0px;
+    border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
   }
   .origin-center {
     transform-origin: center;
@@ -777,6 +782,10 @@
     border-top-style: var(--tw-border-style);
     border-top-width: 1px;
   }
+  .border-t-2 {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 2px;
+  }
   .border-r-2 {
     border-right-style: var(--tw-border-style);
     border-right-width: 2px;
@@ -860,9 +869,6 @@
   }
   .border-t-transparent {
     border-top-color: transparent;
-  }
-  .bg-\[color\:var\(--accent-contrast\)\] {
-    background-color: var(--accent-contrast);
   }
   .bg-\[color\:var\(--accent-soft\)\] {
     background-color: var(--accent-soft);
@@ -1108,6 +1114,9 @@
   }
   .break-words {
     overflow-wrap: break-word;
+  }
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
   }
   .whitespace-nowrap {
     white-space: nowrap;
@@ -1832,13 +1841,6 @@
   .aria-disabled\:active\:text-text-muted[aria-disabled='true']:active {
     color: var(--text-muted);
   }
-  .aria-expanded\:border-solid[aria-expanded='true'] {
-    --tw-border-style: solid;
-    border-style: solid;
-  }
-  .aria-expanded\:border-\[color\:var\(--accent-strong\)\][aria-expanded='true'] {
-    border-color: var(--accent-strong);
-  }
   .aria-expanded\:bg-surface-muted[aria-expanded='true'] {
     background-color: var(--surface-muted);
   }
@@ -1944,6 +1946,13 @@
     border-inline-start-style: var(--tw-border-style);
     border-inline-start-width: 2px;
   }
+  .data-\[context-menu-open\]\:border-solid[data-context-menu-open] {
+    --tw-border-style: solid;
+    border-style: solid;
+  }
+  .data-\[context-menu-open\]\:border-\[color\:var\(--accent-strong\)\][data-context-menu-open] {
+    border-color: var(--accent-strong);
+  }
   .data-\[disabled\]\:cursor-not-allowed[data-disabled] {
     cursor: not-allowed;
   }
@@ -2009,6 +2018,15 @@
   .data-\[outside\]\:text-text-soft[data-outside] {
     color: var(--text-soft);
   }
+  .data-\[overlay-stacked\]\:flex-none[data-overlay-stacked] {
+    flex: none;
+  }
+  .data-\[overlay-stacked\]\:overflow-auto[data-overlay-stacked] {
+    overflow: auto;
+  }
+  .data-\[overlay-stacked\]\:overflow-visible[data-overlay-stacked] {
+    overflow: visible;
+  }
   .data-\[selected\]\:bg-\[color\:var\(--accent-strong\)\][data-selected] {
     background-color: var(--accent-strong);
   }
@@ -2018,6 +2036,20 @@
   }
   .data-\[selected\]\:text-\[color\:var\(--accent-contrast\)\][data-selected] {
     color: var(--accent-contrast);
+  }
+  .data-\[selected\]\:before\:border-r-2[data-selected]::before {
+    content: var(--tw-content);
+    border-right-style: var(--tw-border-style);
+    border-right-width: 2px;
+  }
+  .data-\[selected\]\:before\:border-b-2[data-selected]::before {
+    content: var(--tw-content);
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 2px;
+  }
+  .data-\[selected\]\:before\:border-current[data-selected]::before {
+    content: var(--tw-content);
+    border-color: currentcolor;
   }
   .data-\[state\=checked\]\:border-\[color\:var\(--accent-strong\)\][data-state='checked'] {
     border-color: var(--accent-strong);
@@ -2261,11 +2293,22 @@
       outline-style: var(--tw-outline-style);
       outline-width: 1px;
     }
+    .forced-colors\:outline-2 {
+      outline-style: var(--tw-outline-style);
+      outline-width: 2px;
+    }
+    .forced-colors\:-outline-offset-2 {
+      outline-offset: calc(2px * -1);
+    }
     .forced-colors\:\[outline-color\:CanvasText\] {
       outline-color: CanvasText;
     }
     .forced-colors\:\[outline-color\:Highlight\] {
       outline-color: Highlight;
+    }
+    .forced-colors\:outline-solid {
+      --tw-outline-style: solid;
+      outline-style: solid;
     }
     .forced-colors\:group-focus-within\:\[outline-color\:Highlight\]:is(
       :where(.group):focus-within *
@@ -2289,13 +2332,6 @@
     .forced-colors\:aria-disabled\:line-through[aria-disabled='true'] {
       text-decoration-line: line-through;
     }
-    .forced-colors\:aria-expanded\:border-2[aria-expanded='true'] {
-      border-style: var(--tw-border-style);
-      border-width: 2px;
-    }
-    .forced-colors\:aria-expanded\:\[border-color\:Highlight\][aria-expanded='true'] {
-      border-color: Highlight;
-    }
     .forced-colors\:aria-expanded\:outline-2[aria-expanded='true'] {
       outline-style: var(--tw-outline-style);
       outline-width: 2px;
@@ -2309,6 +2345,13 @@
     .forced-colors\:aria-expanded\:outline-solid[aria-expanded='true'] {
       --tw-outline-style: solid;
       outline-style: solid;
+    }
+    .forced-colors\:data-\[context-menu-open\]\:border-2[data-context-menu-open] {
+      border-style: var(--tw-border-style);
+      border-width: 2px;
+    }
+    .forced-colors\:data-\[context-menu-open\]\:\[border-color\:Highlight\][data-context-menu-open] {
+      border-color: Highlight;
     }
     .forced-colors\:data-\[disabled\]\:line-through[data-disabled] {
       text-decoration-line: line-through;
@@ -2402,6 +2445,9 @@
       }
       .motion-reduce\:forced-colors\:bg-\[repeating-linear-gradient\(135deg\,Highlight_0_4px\,transparent_4px_8px\)\] {
         background-image: repeating-linear-gradient(135deg, Highlight 0 4px, transparent 4px 8px);
+      }
+      .motion-reduce\:forced-colors\:forced-color-adjust-none {
+        forced-color-adjust: none;
       }
     }
   }
@@ -2965,6 +3011,16 @@
     box-sizing: border-box;
   }
 }
+@property --tw-border-spacing-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-border-spacing-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
 @property --tw-translate-x {
   syntax: '*';
   inherits: false;
@@ -3223,6 +3279,8 @@
     ::before,
     ::after,
     ::backdrop {
+      --tw-border-spacing-x: 0;
+      --tw-border-spacing-y: 0;
       --tw-translate-x: 0;
       --tw-translate-y: 0;
       --tw-translate-z: 0;

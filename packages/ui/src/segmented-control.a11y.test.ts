@@ -52,9 +52,9 @@ function mount(
 }
 
 describe('segmented control composition — role/aria/custom states match the plain primitive', () => {
-  it('the Root exposes role=group and each segment exposes role=button + aria-pressed, exactly as the plain primitive does', () => {
+  it('the Root exposes role=toolbar and each segment exposes role=button + aria-pressed, exactly as the plain primitive does', () => {
     const el = mount();
-    expect(el.getAttribute('role')).toBe('group');
+    expect(el.getAttribute('role')).toBe('toolbar');
     const segments = Array.from(el.querySelectorAll<HTMLElement>('[role="button"]'));
     expect(segments).toHaveLength(3);
     for (const segment of segments) {

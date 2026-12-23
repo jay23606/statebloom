@@ -1,7 +1,8 @@
 // Inline cell editing for `createVirtualList`. The editor itself renders in vlist-rows.ts; this
 // module owns opening, closing, committing, and re-keying an open edit across deltas.
+import { scrollActiveCellIntoView } from './vlist-cells.js';
 import { buildRankIdMaps, remapEditingIdentity } from './vlist-identity.js';
-import { activeDescendantId, isRendered, type VListState } from './vlist-state.js';
+import { isRendered, nameCursor, type VListState } from './vlist-state.js';
 import type { Column } from './vlist-types.js';
 
 /**
@@ -21,31 +22,25 @@ export function beginEdit<Row>(s: VListState<Row>, columnKey?: string): void {
 }
 
 /**
- * Make the editable column `columnKey` the cursor row's active cell, or give focus back to the row
- * with null. A key that names no editable column is ignored. `aria-activedescendant` follows.
+ * Make the column `columnKey` the cursor row's active cell, or give focus back to the row with null.
+ * `aria-activedescendant` follows.
  */
 export function setActiveColumn<Row>(s: VListState<Row>, columnKey: string | null): void {
-  if (columnKey !== null && !s.columns.some((c) => c.key === columnKey && c.edit)) return;
   s.activeColumn.set(columnKey);
-  if (s.count > 0) {
-    s.container.setAttribute('aria-activedescendant', activeDescendantId(s, s.selected.peek()));
-  }
+  if (s.count === 0) return;
+  nameCursor(s);
+  scrollActiveCellIntoView(s);
 }
 
 /**
- * Left (`step` -1) or Right (+1): move the active cell to the previous or next editable column of
- * the cursor row; Left from the first editable column gives focus back to the row, and Right from
- * the last stays put. Returns false when the list has no editable column, so the key keeps its
- * default action.
+ * Move the active cell to the previous (`step` -1) or next (+1) column of the cursor row. Back from
+ * the first column gives focus to the row, and on from the last stays put.
  */
-export function moveActiveColumn<Row>(s: VListState<Row>, step: -1 | 1): boolean {
-  const editable = s.columns.filter((c) => c.edit);
-  if (editable.length === 0) return false;
+export function moveActiveColumn<Row>(s: VListState<Row>, step: -1 | 1): void {
   const current = s.activeColumn.peek();
-  const at = current === null ? -1 : editable.findIndex((c) => c.key === current);
-  const next = Math.min(Math.max(at + step, -1), editable.length - 1);
-  if (next !== at) setActiveColumn(s, editable[next]?.key ?? null);
-  return true;
+  const at = current === null ? -1 : s.columns.findIndex((c) => c.key === current);
+  const next = Math.min(Math.max(at + step, -1), s.columns.length - 1);
+  if (next !== at) setActiveColumn(s, s.columns[next]?.key ?? null);
 }
 
 /**

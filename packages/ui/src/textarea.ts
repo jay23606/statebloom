@@ -26,13 +26,21 @@ import {
   type TemplateResult,
 } from '@statebloom/view/view';
 import { composeDescribedBy } from './aria.js';
+import type { AutocompleteToken } from './autocomplete.js';
 import { cn } from './cn.js';
 import { fieldLabel } from './field-label.js';
+import { isSecretAutocomplete } from './secret-autocomplete.js';
 import { defineElement } from '@statebloom/view/view';
 import { FormAssociatedElement, type FormSchemaResult } from '@statebloom/view/forms';
 
 /** Configuration for `<sb-textarea>`. */
 export interface TextareaConfiguration {
+  /**
+   * Forwarded verbatim to the native `autocomplete` attribute; see {@link AutocompleteToken} for the
+   * accepted values. A password, one-time code or payment-card token also keeps the value out of
+   * the browser's restorable form state.
+   */
+  readonly autocomplete?: AutocompleteToken;
   /**
    * Escape-hatch extra classes on the `<textarea>`: **the override contract** (§2/§9). Merged last
    * through `cn`. Once `@statebloom/ui/merge` is loaded, a conflicting consumer utility
@@ -227,8 +235,25 @@ export class TextareaElement extends FormAssociatedElement<
   /** The restorable state is the serialised draft, the shape `restoreDraft` reads back (and the one
    * older versions stored). It excludes the raw submission value. */
   protected override restorableState(draft: TextareaDraft): string | null {
-    return JSON.stringify(draft);
+    return this.#holdsSecret() ? null : JSON.stringify(draft);
   }
+
+  /** A restored state never repopulates a secret, including one stored before it was a secret. */
+  protected override restoreDraft(
+    draft: TextareaDraft,
+    state: string | null
+  ): TextareaDraft | null {
+    return this.#holdsSecret() ? null : super.restoreDraft(draft, state);
+  }
+
+  /** Whether an autocomplete value marks the text as a secret. Latched as in `input.ts`: once any
+   * configuration has made the field a secret it stays one for the element's lifetime. */
+  #holdsSecret(): boolean {
+    if (isSecretAutocomplete(this.currentConfiguration.autocomplete)) this.#secretLatched = true;
+    return this.#secretLatched;
+  }
+
+  #secretLatched = false;
 
   /**
    * The `controlled` opt-in, with the same shape as `input.ts`'s `configurationIdentity()` and
@@ -316,6 +341,7 @@ export class TextareaElement extends FormAssociatedElement<
       <textarea
         aria-describedby=${describedBy ?? nothing}
         aria-invalid=${invalid ? 'true' : 'false'}
+        autocomplete=${ifDefined(config.autocomplete)}
         class=${cn(
           textareaBase,
           textareaSizes[config.size ?? 'md'],

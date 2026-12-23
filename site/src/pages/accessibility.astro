@@ -3,10 +3,9 @@ import CodeBlock from '../components/CodeBlock.astro';
 import MovedSections from '../components/MovedSections.astro';
 import DocsLayout from '../layouts/DocsLayout.astro';
 
-// Accessible components. Hand-authored guide to building your own components to the bar
-// StateBloom's shipped primitives meet. It links that bar rather than restating it, and every
-// behavioural claim names the test that proves it; a claim with no named test does not belong
-// here. Test names are quoted verbatim; if you rename one, update this page.
+// Accessible components. Hand-authored guide to building your own components the way
+// StateBloom's shipped primitives are built. Every behavioural claim names the test that proves it;
+// a claim with no named test does not belong here. Test names are quoted verbatim; if you rename one, update this page.
 //
 // The worked example is the create-statebloom scaffold's src/rename-title.ts and its
 // src/rename-title.a11y.test.ts, run against packed tarballs by `pnpm smoke:create-statebloom`'s
@@ -21,14 +20,14 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   <h1>Accessible components</h1>
 
   <p>
-    Every primitive StateBloom ships is built to one accessibility bar: keyboard operation, visible
-    focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced colors and text spacing. Unit
-    tests check what a DOM without layout can show, and <code>pnpm check:gallery</code> runs an axe
-    scan of the component gallery in a real browser in eight themes, measures its forced-colors
-    focus outlines, target sizes and text spacing, and checks parts of its right-to-left layout. This
-    page is about the
-    components <em>you</em> write with <code>defineView</code>: how to build them to the same bar,
-    and how to test that they meet it. Each rule below names the test in this repository that
+    StateBloom builds its primitives for keyboard operation, visible focus, reflow at 320 CSS pixels,
+    24×24 pointer targets (or the spacing WCAG 2.5.8 allows instead), forced colors and text
+    spacing. <code>pnpm check:gallery</code> checks these in real browsers on the primitives the
+    component gallery shows, and
+    <a href="/accessibility-testing/#browser">Testing accessibility</a> lists what it measures and
+    what it leaves out. StateBloom claims no WCAG conformance and no screen reader testing. This
+    page is about the components <em>you</em> write with <code>defineView</code>: how to build them
+    the same way, and how to test them. Each rule below names the test in this repository that
     proves StateBloom's own code follows it, or says that no automated check does.
   </p>
 
@@ -102,7 +101,8 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </ul>
 
   <p>
-    Without options, <code>RovingTabindexController</code> builds a vertical listbox, and its roles
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox, which also
+    moves to an item when its first characters are typed (type-ahead). Its roles
     are wrong for anything else. Pass <code>role: 'toolbar'</code> for a toolbar, or
     <code>role: null</code> for a native list of links or buttons; see
     <a href="/controllers/">the controllers page</a> for the other options.

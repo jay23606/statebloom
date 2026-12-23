@@ -19,100 +19,98 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <h2>The mapping</h2>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Svelte 5 (runes)</th><th>StateBloom concept</th><th>Note</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>let n = $state(0)</code></td>
-          <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
-          <td>Svelte's compiler rewrites plain reads/writes of <code>n</code> into reactive
-            get/set under the hood. A StateBloom <a href="/glossary/#signal">signal</a> is explicit: <code>n()</code> to read,
-            <code>n.set(v)</code> to write: no compiler magic involved.</td>
-        </tr>
-        <tr>
-          <td><code>let d = $derived(expr)</code></td>
-          <td><a href="/signals/#computed">Computed value</a>: <code>const d = computed(() =&gt; expr)</code></td>
-          <td>Same laziness and auto-tracking; StateBloom's takes an explicit function rather than a
-            compiler-transformed expression.</td>
-        </tr>
-        <tr>
-          <td><code>$effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
-          <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
-          <td>Near-identical shape, including the cleanup-return convention. Auto-tracked
-            dependencies both sides.</td>
-        </tr>
-        <tr>
-          <td><code>.svelte</code> file (script + markup)</td>
-          <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
-          <td>One factory call rather than a compiled single-file component; templates are
-            written with <code>lit-html</code> tagged templates. Svelte's template syntax does not apply.</td>
-        </tr>
-        <tr>
-          <td><code>let {'{'} x, y {'}'} = $props()</code></td>
-          <td><a href="/defining-components/#inputs">props / properties</a></td>
-          <td>Svelte's single destructured props object splits into two channels: coercible
-            primitives (<a href="/glossary/#props-and-properties"><code>props</code></a>) vs. rich values (<code>properties</code>).</td>
-        </tr>
-        <tr>
-          <td>a callback prop (Svelte 5's replacement for event dispatching)</td>
-          <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
-          <td>Same shape already: Svelte 5 itself moved to callback props over
-            <code>createEventDispatcher</code>, and StateBloom's <code>properties</code> channel is where
-            that callback lives.</td>
-        </tr>
-        <tr>
-          <td><code>{'{'}@render children(){'}'}</code> / <code>&lt;slot&gt;</code> (Svelte 4)</td>
-          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
-          <td>One unnamed, captured-once zone: see "What doesn't map" below for named/parameterized
-            snippets.</td>
-        </tr>
-        <tr>
-          <td><code>setContext</code> / <code>getContext</code></td>
-          <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
-          <td>Same DI-down-the-tree shape; StateBloom's is the Web Components CG Context Protocol, so a
-            StateBloom provider can also serve a Lit consumer.</td>
-        </tr>
-        <tr>
-          <td>a shared function / <code>use:action</code></td>
-          <td><a href="/controllers/">Reactive controller</a></td>
-          <td>A class attached via <code>host.addController(this)</code>, with
-            <code>hostConnected</code>/<code>hostDisconnected</code> as the acquire/release edges;
-            more structure than an action function, less than a whole component.</td>
-        </tr>
-        <tr>
-          <td><code>{'{'}#each items as item (item.id){'}'}</code></td>
-          <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
-          <td>Svelte's keyed-each has a direct analogue: <code>keyedRepeat(items, (i) =&gt; i.id, tpl)</code>.
-            A plain <code>.map()</code> covers the unkeyed case; <code>key=</code> in an
-            <code>html``</code> template (unlike Svelte's each-key) is inert.</td>
-        </tr>
-        <tr>
-          <td><code>bind:value</code></td>
-          <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
-          <td>No two-way-binding syntax; a control's value is a signal you read/write explicitly.</td>
-        </tr>
-        <tr>
-          <td>SvelteKit routing</td>
-          <td><a href="/routing/"><code>@statebloom/router</code></a></td>
-          <td>A Navigation-API SPA router with zero domain coupling: no file-based routing or
-            server <code>load</code> functions.</td>
-        </tr>
-        <tr>
-          <td>@testing-library/svelte</td>
-          <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
-          <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
-        </tr>
-        <tr>
-          <td>Svelte devtools</td>
-          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
-          <td>Plus <a href="/glossary/#intent">intent</a>-log time-travel, which has no Svelte-devtools equivalent.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Svelte 5 (runes)</th><th>StateBloom concept</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>let n = $state(0)</code></td>
+        <td><a href="/signals/#signals">Signal</a>: <code>const n = signal(0)</code></td>
+        <td>Svelte's compiler rewrites plain reads/writes of <code>n</code> into reactive
+          get/set under the hood. A StateBloom <a href="/glossary/#signal">signal</a> is explicit: <code>n()</code> to read,
+          <code>n.set(v)</code> to write: no compiler magic involved.</td>
+      </tr>
+      <tr>
+        <td><code>let d = $derived(expr)</code></td>
+        <td><a href="/signals/#computed">Computed value</a>: <code>const d = computed(() =&gt; expr)</code></td>
+        <td>Same laziness and auto-tracking; StateBloom's takes an explicit function rather than a
+          compiler-transformed expression.</td>
+      </tr>
+      <tr>
+        <td><code>$effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
+        <td><a href="/signals/#effects">Effect</a>: <code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></td>
+        <td>Near-identical shape, including the cleanup-return convention. Auto-tracked
+          dependencies both sides.</td>
+      </tr>
+      <tr>
+        <td><code>.svelte</code> file (script + markup)</td>
+        <td><a href="/defining-components/">defineView</a>: <code>defineView({'{'} state, template {'}'})</code></td>
+        <td>One factory call rather than a compiled single-file component; templates are
+          written with <code>lit-html</code> tagged templates. Svelte's template syntax does not apply.</td>
+      </tr>
+      <tr>
+        <td><code>let {'{'} x, y {'}'} = $props()</code></td>
+        <td><a href="/defining-components/#inputs">props / properties</a></td>
+        <td>Svelte's single destructured props object splits into two channels: coercible
+          primitives (<a href="/glossary/#props-and-properties"><code>props</code></a>) vs. rich values (<code>properties</code>).</td>
+      </tr>
+      <tr>
+        <td>a callback prop (Svelte 5's replacement for event dispatching)</td>
+        <td><a href="/defining-components/#outputs">a callback <code>properties</code> entry</a></td>
+        <td>Same shape already: Svelte 5 itself moved to callback props over
+          <code>createEventDispatcher</code>, and StateBloom's <code>properties</code> channel is where
+          that callback lives.</td>
+      </tr>
+      <tr>
+        <td><code>{'{'}@render children(){'}'}</code> / <code>&lt;slot&gt;</code> (Svelte 4)</td>
+        <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
+        <td>One unnamed, captured-once zone: see "What doesn't map" below for named/parameterized
+          snippets.</td>
+      </tr>
+      <tr>
+        <td><code>setContext</code> / <code>getContext</code></td>
+        <td><a href="/composition/#context">Context</a>: <code>ContextProvider</code> / <code>consume</code></td>
+        <td>Same DI-down-the-tree shape; StateBloom's is the Web Components CG Context Protocol, so a
+          StateBloom provider can also serve a Lit consumer.</td>
+      </tr>
+      <tr>
+        <td>a shared function / <code>use:action</code></td>
+        <td><a href="/controllers/">Reactive controller</a></td>
+        <td>A class attached via <code>host.addController(this)</code>, with
+          <code>hostConnected</code>/<code>hostDisconnected</code> as the acquire/release edges;
+          more structure than an action function, less than a whole component.</td>
+      </tr>
+      <tr>
+        <td><code>{'{'}#each items as item (item.id){'}'}</code></td>
+        <td><a href="/templates/#lists"><code>keyedRepeat</code></a></td>
+        <td>Svelte's keyed-each has a direct analogue: <code>keyedRepeat(items, (i) =&gt; i.id, tpl)</code>.
+          A plain <code>.map()</code> covers the unkeyed case; <code>key=</code> in an
+          <code>html``</code> template (unlike Svelte's each-key) is inert.</td>
+      </tr>
+      <tr>
+        <td><code>bind:value</code></td>
+        <td><a href="/forms/"><code>field()</code> / <code>FormAssociatedElement</code></a></td>
+        <td>No two-way-binding syntax; a control's value is a signal you read/write explicitly.</td>
+      </tr>
+      <tr>
+        <td>SvelteKit routing</td>
+        <td><a href="/routing/"><code>@statebloom/router</code></a></td>
+        <td>A Navigation-API SPA router with zero domain coupling: no file-based routing or
+          server <code>load</code> functions.</td>
+      </tr>
+      <tr>
+        <td>@testing-library/svelte</td>
+        <td><a href="/testing/"><code>@statebloom/testing</code></a></td>
+        <td>Lifecycle + fixture hygiene only: bring your own query/assertion library.</td>
+      </tr>
+      <tr>
+        <td>Svelte devtools</td>
+        <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
+        <td>Plus <a href="/glossary/#intent">intent</a>-log time-travel, which has no Svelte-devtools equivalent.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2>What doesn't map</h2>
 
@@ -165,37 +163,35 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     (background: <a href="https://github.com/statebloom/statebloom/blob/main/adrs/0017-progressive-custom-element-ownership.md#the-one-writer-rule-normative-applies-to-every-profile">the one-writer rule in ADR-0017</a>).
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Plain DOM (control)</td>
-          <td>n/a</td>
-          <td><code>el.config = value</code></td>
-        </tr>
-        <tr>
-          <td>React</td>
-          <td>19.2.7</td>
-          <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
-            callback prop</td>
-        </tr>
-        <tr>
-          <td>Vue</td>
-          <td>3.5.41</td>
-          <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
-        </tr>
-        <tr>
-          <td>Svelte</td>
-          <td>5.56.9</td>
-          <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
-            an <code>on*</code>-named callback prop</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Plain DOM (control)</td>
+        <td>n/a</td>
+        <td><code>el.config = value</code></td>
+      </tr>
+      <tr>
+        <td>React</td>
+        <td>19.2.7</td>
+        <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
+          callback prop</td>
+      </tr>
+      <tr>
+        <td>Vue</td>
+        <td>3.5.41</td>
+        <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
+      </tr>
+      <tr>
+        <td>Svelte</td>
+        <td>5.56.9</td>
+        <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
+          an <code>on*</code>-named callback prop</td>
+      </tr>
+    </tbody>
+  </table>
 
   <p>
     <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
@@ -241,9 +237,6 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;

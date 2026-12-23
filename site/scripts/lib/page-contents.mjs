@@ -20,7 +20,8 @@ function decodeEntities(text) {
   });
 }
 
-const plainText = (html) => decodeEntities(html.replaceAll(/<[^>]*>/g, '')).replaceAll(/\s+/g, ' ').trim();
+/** The text of an HTML fragment: tags removed, entities decoded, white space collapsed. */
+export const plainText = (html) => decodeEntities(html.replaceAll(/<[^>]*>/g, '')).replaceAll(/\s+/g, ' ').trim();
 
 const slugify = (text) =>
   text

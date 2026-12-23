@@ -30,21 +30,19 @@ const rows = HOW_DO_I.map((row) => ({ ...row, example: exampleLink(row, (path) =
     <a href="/glossary/">glossary</a> says what StateBloom's own words mean.
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Need</th><th>Guide</th><th>Example</th><th>Export</th></tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr>
-            <td>{row.need}</td>
-            <td><a href={row.guide.path} set:html={inline(row.guide.title)} /></td>
-            <td><a href={row.example.url} set:html={inline(row.example.label)} /></td>
-            <td set:html={inline(exportCell(row))} />
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Need</th><th>Guide</th><th>Example</th><th>Export</th></tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr>
+          <td>{row.need}</td>
+          <td><a href={row.guide.path} set:html={inline(row.guide.title)} /></td>
+          <td><a href={row.example.url} set:html={inline(row.example.label)} /></td>
+          <td set:html={inline(exportCell(row))} />
+        </tr>
+      ))}
+    </tbody>
+  </table>
 </DocsLayout>

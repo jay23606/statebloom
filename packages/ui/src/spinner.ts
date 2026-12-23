@@ -1,14 +1,22 @@
 // Spinner primitive. A stateless lit-html template function (D2, §3):
 // `spinner(opts) => TemplateResult`. One visual language for loading indicators, carrying only the
 // industry-norm `size` axis of the §1 naming spine and emitting `@theme`-bridged utilities. No domain
-// concepts, no `data-*` state (ADR-0008: a spinner has no interactive state, only the native
-// `role="status"` announcement it renders). The label is hidden text inside that node: a live region
-// announces content, not an `aria-label` on an empty node.
+// concepts, no `data-*` state (ADR-0008: a spinner has no interactive state). The label is hidden text
+// inside the `role="status"` node, and is spoken once, politely, when the spinner appears and when the
+// label changes. It goes through the shared `announce()` regions, since a live region inserted with
+// its text is often silent; `aria-live="off"` keeps the node itself from speaking it a second time.
 //
 // Not i18n-aware (same convention as button.ts's `ariaLabel`/icon.ts's `ariaLabel`): the primitive
 // stays generic, so callers pass their own translated `label`; a plain "Loading" fallback covers
 // call sites that have nothing more specific to say.
-import { html, nothing, type TemplateResult, visuallyHiddenClass } from '@statebloom/view/view';
+import {
+  html,
+  nothing,
+  ref,
+  type TemplateResult,
+  visuallyHiddenClass,
+} from '@statebloom/view/view';
+import { announcesContent } from './announce-content.js';
 import { cn } from './cn.js';
 
 /** One size scale everywhere (§1). */
@@ -21,8 +29,9 @@ export interface SpinnerOptions {
    * conflicting utility beats the primitive's own (§9).
    */
   readonly class?: string;
-  /** Text announced by the `role="status"` node, rendered inside it as visually hidden text. Defaults
-   * to "Loading". */
+  /** Text announced when the spinner appears, rendered inside its `role="status"` node as visually
+   * hidden text. Defaults to "Loading". A spinner inside `aria-hidden="true"`, `hidden` or `inert` is
+   * not announced. */
   readonly label?: string;
   readonly size?: SpinnerSize;
   /** Passthrough to `data-testid`, the codebase-wide E2E/unit selector hook. */
@@ -54,7 +63,13 @@ export function spinnerClass(options: SpinnerOptions = {}): string {
  */
 export function spinner(options: SpinnerOptions = {}): TemplateResult {
   const { label = 'Loading', testId } = options;
-  return html`<div class=${spinnerClass(options)} role="status" data-testid=${testId ?? nothing}>
+  return html`<div
+    class=${spinnerClass(options)}
+    role="status"
+    aria-live="off"
+    data-testid=${testId ?? nothing}
+    ${ref(announcesContent())}
+  >
     <span class=${visuallyHiddenClass()}>${label}</span>
   </div>`;
 }

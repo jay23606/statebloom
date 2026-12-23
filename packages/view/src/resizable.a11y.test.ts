@@ -8,6 +8,7 @@
 // (`data-resizable-pane` / `data-resizable-handle` / `data-resizable-step`) and the full design
 // rationale, including why the step controls are siblings of the separator rather than children.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { capture } from './diagnostics.js';
 import { ResizableElement } from './resizable.js';
 
 beforeAll(() => {
@@ -637,5 +638,47 @@ describe('resizable drag ends and resolution', () => {
     pointer(handle, 'pointerdown', 820);
     pointer(handle, 'pointermove', 1000); // the handle's start lands at 1000 - 100 = 900 px of 1800
     expect(el.value).toBe(50);
+  });
+});
+
+describe('resizable separator name (#399)', () => {
+  it('follows the host label and labelledby after connect', () => {
+    const { el, handle } = mount();
+    expect(handle.getAttribute('aria-label')).toBe('Sidebar and content');
+
+    el.setAttribute('aria-label', 'Barre latérale et contenu');
+    expect(handle.getAttribute('aria-label')).toBe('Barre latérale et contenu');
+
+    el.setAttribute('aria-labelledby', 'split-title');
+    expect(handle.getAttribute('aria-labelledby')).toBe('split-title');
+    expect(handle.hasAttribute('aria-label')).toBe(false);
+
+    el.removeAttribute('aria-labelledby');
+    el.removeAttribute('aria-label');
+    expect(handle.hasAttribute('aria-labelledby')).toBe(false);
+    expect(handle.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('never overwrites a name authored on the handle', () => {
+    const { el, handle } = mount();
+    handle.setAttribute('aria-label', 'Splitter');
+    el.setAttribute('aria-label', 'Changed');
+    expect(handle.getAttribute('aria-label')).toBe('Splitter');
+  });
+
+  it('reports an unnamed separator once, and not a named one', async () => {
+    const diagnostics = capture();
+    try {
+      mount();
+      const { el } = mount();
+      el.removeAttribute('aria-label');
+      await Promise.resolve();
+      el.remove();
+      document.body.append(el);
+      await Promise.resolve();
+      expect(diagnostics.events.map((event) => event.code)).toEqual(['SB405']);
+    } finally {
+      diagnostics.stop();
+    }
   });
 });

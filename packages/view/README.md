@@ -35,7 +35,7 @@ independent halves that compose but do not depend on each other beyond the share
 | `@statebloom/view/virtual-list`   | `createVirtualList` and its types, without the rest of the root barrel. Its module graph is the list and lit-html: no `motion`, no `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/table`          | `createTable` and `applyTableQuery` with their types. Its module graph is the table, the virtual list and lit-html: no `motion`, no `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/context`        | The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Stable; a tree-shakeable subset of the root export, graph-checked. |
-| `@statebloom/view/announcer`      | `announce` and `teardownAnnouncer`, the screen-reader announcer, with its options and timing constants. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Stable; a tree-shakeable subset of the root export, graph-checked. |
+| `@statebloom/view/announcer`      | `announce`, `mountAnnouncer` and `teardownAnnouncer`, the screen-reader announcer, with its options and timing constants. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/anchor`         | `AnchorController` and its engine, options and `Placement` types, for anchored positioning without `AnimationController`. Its only third-party import is `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Stable; a tree-shakeable subset of the root export, graph-checked. |
 
 ### `/overlays`, `/forms` and `/latency-budget` are subpath-only
@@ -80,7 +80,7 @@ run the test in a DOM environment (happy-dom, jsdom).
   the curated directives `keyedRepeat`/`ref`/`createRef`; see "Curated template directives" below) so a
   consumer never takes a direct dependency on lit-html itself, and it stays swappable, in principle,
   behind this package's boundary.
-- **@floating-ui/dom**: collision-aware anchored positioning (flip/shift/scroll-reposition),
+- **@floating-ui/dom**: collision-aware anchored positioning (flip/shift/size/scroll-reposition),
   referenced from exactly one file, `anchor-controller.ts`. Every floating primitive
   (popover/tooltip/menu/combobox) built on `AnchorController` never imports floating-ui directly.
 - **motion**: animation engine for transitions and micro-interactions, referenced behind
@@ -429,10 +429,10 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 | `sb-accordion-trigger` | `:state(open)` `:state(disabled)`                       | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
 | `sb-combobox`          | none                                                    | none            | `data-combobox-listbox` `data-combobox-input` `data-highlighted` `data-index` `data-combobox-status` `data-state` `data-disabled` `data-selected` `data-combobox-more` | none                                                                                                                                 |
 | `sb-command`           | none                                                    | none            | `data-index` `data-command-more`                                                                                                                                       | `--border` `--surface-muted` `--surface` `--app-fg` `--focus-ring` `--text-soft` `--text-muted` `--accent-soft` `--accent-soft-text` |
-| `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item`                                                                                       | none                                                                                                                                 |
+| `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item` `data-context-menu-open`                                                              | none                                                                                                                                 |
 | `sb-menu`              | none                                                    | none            | `data-menu-trigger` `data-menu-content` `data-menu-item`                                                                                                               | none                                                                                                                                 |
 | `sb-menubar`           | none                                                    | none            | `data-menubar-item` `data-menu-content` `data-menu-item` `data-highlighted`                                                                                            | none                                                                                                                                 |
-| `sb-overlay`           | none                                                    | `overlay-close` | `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                                                 | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
+| `sb-overlay`           | none                                                    | `overlay-close` | `data-overlay-stacked` `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                          | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
 | `sb-popover`           | none                                                    | none            | `data-popover-trigger` `data-popover-content` `data-state`                                                                                                             | none                                                                                                                                 |
 | `sb-radio`             | `:state(checked)` `:state(disabled)`                    | none            | `data-radio`                                                                                                                                                           | none                                                                                                                                 |
 | `sb-radio-group`       | none                                                    | `change`        | `data-radio`                                                                                                                                                           | none                                                                                                                                 |
@@ -451,6 +451,60 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 `sb-resizable` also marks the step buttons it generates with `data-resizable-generated`, so it labels
 those and leaves an authored button's own label alone. It is the element's to write: do not set it on
 your buttons.
+
+### Context menu triggers
+
+`sb-context-menu` makes its `[data-context-menu-trigger]` focusable. A plain trigger (a `<div>` or
+`<span>` with no `role` and no control inside) also becomes a `role="button"` that announces its menu.
+Any other trigger, such as a `<tr>`, an `<li>` or a card with links or buttons in it, keeps its role,
+so its contents stay available to assistive technology. A right-click, a long press, a click, Enter,
+Space, Shift+F10 and the ContextMenu key open the menu on both kinds.
+
+Nothing announces the menu of a trigger that keeps its role, and nothing on screen shows it. Give such
+a trigger a visible menu button that calls `show()`:
+
+```html
+<sb-context-menu id="report-menu">
+  <div data-context-menu-trigger role="group" aria-label="Quarterly report">
+    <a href="/reports/q3">Quarterly report</a>
+    <button type="button" id="report-actions" aria-haspopup="menu">Actions</button>
+  </div>
+  <div data-context-menu-content>
+    <button type="button" data-context-menu-item>Rename</button>
+  </div>
+</sb-context-menu>
+<script type="module">
+  const menu = document.getElementById('report-menu');
+  document.getElementById('report-actions').addEventListener('click', () => menu.show());
+</script>
+```
+
+A `<div>` that keeps its lack of a role is an unnamed Tab stop, so give it a role and a name, as
+`role="group"` and `aria-label` do here. A role you set always wins. Set one also when the trigger holds
+a control the element cannot see, inside a shadow root. To style an open trigger, select
+`data-context-menu-open`: `aria-expanded` is present only when the role allows it.
+
+### Toggle groups
+
+`sb-toggle-group` is a toolbar: it takes `role="toolbar"` and `aria-orientation` from its
+`orientation` attribute (`horizontal` by default), has one Tab stop, and its arrow keys move focus
+between the toggles. Give it a name with `aria-label` or `aria-labelledby`. A `role` you set wins.
+Set `role="group"` on a toggle group inside another toolbar; it then gets no `aria-orientation`.
+
+```html
+<sb-toggle-group aria-label="Text style" type="multiple">
+  <sb-toggle value="bold">Bold</sb-toggle>
+  <sb-toggle value="italic">Italic</sb-toggle>
+</sb-toggle-group>
+```
+
+Name the separator with `aria-label` or `aria-labelledby` on `<sb-resizable>`. A handle with no name
+of its own takes the element's and follows later changes, such as a locale switch. Development builds
+warn about an unnamed separator (SB405).
+
+A pane that scrolls (`overflow: auto` or `scroll`) is a Tab stop while its content does not fit, so the
+arrow keys can scroll it, and takes `role="group"` when it has no role. Set `role="group"` and an
+`aria-label` on such a pane yourself to name the stop. A `tabindex` you set is left alone.
 
 ### Submenus
 
@@ -873,22 +927,26 @@ finger started on. A non-primary touch is not a tap and cancels a pending one.
 
 ## Grid keyboard
 
-`createVirtualList` and `createTable` keep focus on the grid container and name the focused row with
-`aria-activedescendant`.
+`createVirtualList` and `createTable` are one Tab stop. They keep focus on the grid container and name
+the focused row or cell with `aria-activedescendant`. Arrow Left/Right reach every cell of the row;
+selection is always of whole rows.
 
-| Key                           | Action                                                                  |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Arrow Up/Down, Page Up/Down   | Move the cursor and select that row; a multi-selection collapses.       |
-| Home, End                     | Move the cursor to the first or last row, the same way.                 |
-| Shift + any of the keys above | Extend the selection from the anchor to where the cursor moves.         |
-| Ctrl/Cmd + Arrow Up/Down      | Move the cursor and leave the selection as it is.                       |
-| Space, Ctrl/Cmd + Space       | Toggle the cursor row in or out of the selection.                       |
-| Shift + Space                 | Select the rows from the anchor to the cursor.                          |
-| Ctrl/Cmd + A, Escape          | Select every row; clear the selection.                                  |
-| Arrow Left/Right              | Move the active cell among the editable columns (lists with an editor). |
-| F2                            | Edit the active cell, or the row's first editable column.               |
-| Enter                         | Edit the active cell; on the row itself, fire `onActivate`.             |
-| Arrow Up on the first row     | `createTable` only: move to the header row (see below).                 |
+| Key                              | Action                                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Arrow Up/Down, Page Up/Down      | Move the cursor and select that row; a multi-selection collapses.                                                                 |
+| Home, End                        | On the row, move to the first or last row, the same way. On a cell, move to the first or last cell of the row.                    |
+| Shift + any of the keys above    | Extend the selection from the anchor to where the cursor moves; Home and End go to the first and last row.                        |
+| Ctrl/Cmd + Arrow Up/Down         | Move the cursor and leave the selection as it is.                                                                                 |
+| Ctrl/Cmd + Home, End             | Move to the first or last row (on a cell, to the first or last cell of the grid) and leave the selection as it is.                |
+| Space, Ctrl/Cmd + Space          | Toggle the cursor row in or out of the selection.                                                                                 |
+| Shift + Space                    | Select the rows from the anchor to the cursor.                                                                                    |
+| Ctrl/Cmd + A, Escape             | Select every row; clear the selection.                                                                                            |
+| Arrow Left/Right                 | Move from the row to its first cell, and from cell to cell; back from the first cell to the row. Swapped in a right-to-left page. |
+| Enter                            | Go to the active cell's first control, else edit the cell, else (and on the row itself) fire `onActivate`.                        |
+| F2                               | Edit the active cell, else go to its first control; on the row itself, edit the first editable column.                            |
+| Tab (in a cell's control)        | Move to the next control of that cell, then out of the grid.                                                                      |
+| Escape, F2 (in a cell's control) | Return to the grid, on that cell.                                                                                                 |
+| Arrow Up on the first row        | `createTable` only: move to the header row (see below).                                                                           |
 
 To select rows that are not next to each other, select one, move with Ctrl/Cmd + Arrow, and press
 Space on each further row. While nothing is selected the cursor row counts as selected, so the first
@@ -904,17 +962,34 @@ Ctrl/Cmd + click toggles a row without opening it. While nothing is explicitly s
 row counts as selected, so the first Ctrl/Cmd + click keeps it selected next to the clicked row, as
 Ctrl/Cmd + Arrow does.
 
-Columns with an `edit` config have an active cell. Arrow Right from the row moves it to the first
-editable column and on to the next; Arrow Left moves back, and from the first editable column puts
-focus back on the row. While a cell is active, `aria-activedescendant` names that cell, which carries
-an id and the `data-active-cell` attribute for styling, and Up/Down keep the same column. In a list
-with no editable column, Left/Right do nothing and keep their default action. `beginEdit(columnKey)`
-on the handle opens a given column's editor.
+While a cell is active, `aria-activedescendant` names that cell, which carries an id and the
+`data-active-cell` attribute, and Up/Down keep the same column. Style `[data-active-cell]`, or a
+sighted keyboard user cannot see which cell is active. `beginEdit(columnKey)` on the handle opens a
+given column's editor.
+
+A control that a `Column.cell` renders (a button, link or field, or a custom element with a `tabindex`
+or an open shadow root that holds one) is not a Tab stop of its own: the grid sets `tabindex="-1"` on
+it and restores its own `tabindex` while focus is in that cell. Enter or F2 goes to the first control.
+Keys then belong to the control, except Escape and F2, which come back to the grid. An Escape that the
+control calls `preventDefault()` on, or that closes an open popover, does not leave the cell. A click
+on a control works as before. A control you render with `tabindex="-1"` yourself is left out, so
+give the keyboard another way to do what it does.
+
+Row elements are reused as the list scrolls and changes. A focused control stays with its row: when
+the row scrolls out of the rendered range, or a delta moves it to another rank or removes it, focus
+goes back to the grid first, so the next key cannot act on another row. A field's `blur` and
+`change` handlers run before the row changes, and text it did not commit is lost. The same happens when
+the row re-renders without the focused control, or disables it. A delta that only edits the row leaves
+focus where it is. Pass `rowId`: without it, the list can tell that rows shifted only when the same row
+objects come back at other ranks.
 
 A `createTable` with sortable columns is still one Tab stop. Its sortable headers are not focusable
 elements: Arrow Up from the first row moves to the header row, and `aria-activedescendant` names
-the focused header cell, which carries `data-active-cell`. Arrow Left/Right move to the previous or
-next sortable header, and Home/End to the first or last. Enter or Space sorts the focused header
+the focused header cell, which carries `data-active-cell`. From an active cell it goes to that
+column's header when it is sortable, otherwise to the header last used. Arrow Left/Right move to the
+previous or next sortable header, and Home/End to the first or last. Each sortable header has the
+accessible description "Activate to sort", so a screen reader says it can be activated;
+`sortDescription` replaces the text, for another language. Enter or Space sorts the focused header
 (`aria-sort` and `onSort` update, and the header stays focused), and Arrow Down returns to the
 cursor row without changing the selection. Arrow Up in the header row, and the other keys the grid
 maps (Page Up/Down, F2, Ctrl/Cmd + A), do nothing there. A click on a header also sorts it. Focus
@@ -924,7 +999,7 @@ is unchanged.
 The grid leaves other keys alone. A key from a focused element inside a row (a field, button or
 link in a cell, or a control with a `role` or `tabindex` such as `sb-toggle`) belongs to that
 element, as does a key an earlier handler already called `preventDefault()` on. Alt chords and every
-Ctrl/Cmd chord other than the ones in the table (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
+Ctrl/Cmd chord other than the ones in the tables (Ctrl+PageUp/PageDown, Ctrl/Cmd+Enter, Cmd+Arrow
 Left/Right, any chord with Shift) go to the browser and the system. Focus entering the grid sets
 `aria-activedescendant` to the cursor row and announces it. The inline editor is labelled with its
 column's `header`, else its `key`. Enter and Escape in the editor return focus to the grid; Tab or a
@@ -1014,6 +1089,13 @@ Alt, Ctrl and Cmd chords not listed here (Alt or Cmd + Arrow Left goes back in t
 are left to the browser and the system. The same holds for the arrow-key widgets: the accordion,
 radio group, toggle group, resizable, menus, menubar and `RovingTabindexController`.
 
+A `RovingTabindexController` listbox has type-ahead: a typed character moves to the next item whose
+label (`aria-label`, else its text) starts with it, characters typed within 700 ms of each other
+form a prefix, and a repeated character cycles through the matches. Space is part of the prefix
+while such a search is running and activates the item otherwise. Keys from a text field or another
+control inside the listbox, and keys an earlier handler called `preventDefault()` on, are left
+alone. Toolbars, tab lists and the other roles have no type-ahead.
+
 The combobox and the command palette each have a visually hidden `role="status"` region that speaks
 the match count, and the combobox's listbox is named by its `label`. The combobox waits 400 ms after
 the last keystroke (or after the list opens) before it speaks, so typing a word is one announcement;
@@ -1029,12 +1111,27 @@ reused until the query, the options array or, for the command palette, the `filt
 so a custom `filter` must be a pure function of `items` and `query`. Options and rows share one
 delegated click handler each, keyed by a `data-index` attribute.
 
+## Name every virtual list
+
+A `role="grid"` needs an accessible name. Pass `label` to `createVirtualList`, or set `aria-label` or
+`aria-labelledby` on the container; `createTable` takes `caption`. `label` is read once, so on a
+locale switch set `aria-label` on the container again.
+
 ## Grid column layout needs no stylesheet
 
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header
 and every data row is a CSS grid whose tracks are the container's `--vlist-cols` custom property
 (`createTable`'s `gridTemplateColumns` sets it), or equal-width columns when it is unset, and each
-row clips to its fixed `rowHeight`. Cells may shrink below their content and clip what does not fit.
+row clips to its fixed `rowHeight`.
+
+Every header and body cell is one line: text that does not fit its column ends in an ellipsis. Rows
+are positioned by `rowHeight` and are not measured, so they do not grow, including under a reader's
+own text spacing (WCAG 1.4.12). What the ellipsis hides stays in the cell for a screen reader but
+cannot be seen, so give the full value somewhere else, such as the detail `onActivate` opens or the
+keymap's row preview. Choose a `rowHeight` of at least one line at a line height of 1.5 (21 px for
+14 px text), plus any cell padding. An element you render inside a cell that lays out its own text
+(a block with several lines, say) gets no ellipsis and is clipped.
+
 These styles are written through the CSSOM, so they apply under a strict `style-src` CSP.
 Everything else is theme: style it under the container's `[data-vlist]` attribute (gaps, padding,
 borders, the sticky header's background, `[data-selected]`/`[data-cursor]` rows). Inline styles win
@@ -1105,15 +1202,39 @@ this repo's pnpm release-age cooldown, `pnpm-workspace.yaml`); a doc cannot rot 
 `toast.success()`, `toast.error()` and `toast.critical()` (from `@statebloom/view/overlays`) raise a
 notice that `<sb-toaster>` shows. Mount one `<sb-toaster>` per page.
 
-- **Timing.** A success toast without an action closes after 5 seconds. An `error` toast and a toast
-  with an `action` stay until the user dismisses them. An explicit `duration` applies to every kind;
-  `persistent: true` (or `toast.critical()`) never has a timer and is spoken through `announce()`.
+- **Timing.** A success toast without an action closes after 5 seconds. Set the `duration` attribute
+  of `<sb-toaster>` to change that for the page, in milliseconds (`duration="10000"`), or to
+  `duration="off"` to keep such a toast until the user dismisses it. It can change at any time, so it
+  can follow a user setting (WCAG 2.2.1). An `error` toast and a toast
+  with an `action` stay until the user dismisses them. The `duration` option of a toast wins over all
+  of this and applies to every kind; `persistent: true` (or `toast.critical()`) never has a timer.
   The timer pauses while the pointer or keyboard focus is on the toast, while a touch or pen is on it
   (and for 3 seconds after), and while the page is hidden; after a hide it goes on with the time left.
+- **Queue.** One toast shows at a time and the next waits for it, except that one more shows beside a
+  toast that has no timer.
+- **Announcements.** Each toast is spoken once, when it becomes visible, through the live regions of
+  `announce()`: an `error` toast assertively, a success politely, with an action's label after the
+  message. The toast itself is `role="status"` with `aria-live="off"`; select one by
+  `data-toast-type`.
 - **Keyboard.** F6 moves focus to the newest toast, and F6 or Escape inside the stack moves it back to
   the element that had focus. Dismissing or actioning a toast that has focus moves focus to the next
   toast, then back to that element (the `main` landmark when it is gone). While a modal dialog is
-  open the stack sits inside it, and focus stays in the dialog.
+  open the stack sits inside it, and focus stays in the dialog. Nothing on screen shows the F6 key, so
+  list it where your application explains its keyboard shortcuts.
+- **Focus not obscured (WCAG 2.4.11).** The stack is fixed to the top of the window and can cover the
+  control that has focus. Reserve its height on the page's scroll container while a toast is up, so
+  a control that Tab brings into view stops below it. The package does not do this for you, because
+  the scroll container is your layout's choice:
+
+  ```css
+  :root:has([role='region'] > [data-toast-type]) {
+    scroll-padding-top: 7rem; /* one toast of up to three lines */
+  }
+  ```
+
+  With a sticky header, use `max(<header height>, 7rem)`. The padding acts only when the page scrolls
+  a control into view: check in your application that a small control at the top of the page is not
+  covered completely.
 
 ## If `sb-*` collides with something else on the page
 

@@ -11,14 +11,18 @@ export const section: GallerySection = {
   group: 'Data display',
   module: '@statebloom/view/virtual-list',
   summary:
-    'A scrolling grid of 2,000 rows that renders only the rows in view. It is one tab stop: arrows move the cursor, Space and Shift select, and an enumerated cell edits in place.',
+    'A scrolling grid of 2,000 rows that renders only the rows in view. It is one tab stop: arrows move the cursor by row and by cell, Space and Shift select rows, and an enumerated cell edits in place.',
   keys: [
     {
       keys: 'Arrow Down / Arrow Up',
       action: 'Move the cursor one row and select it; a multi-selection collapses.',
     },
     { keys: 'Page Down / Page Up', action: 'Move the cursor one page and select that row.' },
-    { keys: 'Home / End', action: 'Move the cursor to the first or last row and select it.' },
+    {
+      keys: 'Home / End',
+      action:
+        'Move the cursor to the first or last row and select it; on a cell, move to the first or last cell of the row.',
+    },
     {
       keys: 'Shift + any of the keys above',
       action: 'Extend the selection from the anchor to where the cursor moves.',
@@ -27,6 +31,11 @@ export const section: GallerySection = {
       keys: 'Ctrl/Cmd+Arrow Down / Arrow Up',
       action: 'Move the cursor and leave the selection as it is.',
     },
+    {
+      keys: 'Ctrl/Cmd+Home / End',
+      action:
+        'Move to the first or last row, or cell of the grid, and leave the selection as it is.',
+    },
     { keys: 'Space', action: 'Add the cursor row to the selection, or remove it.' },
     { keys: 'Shift+Space', action: 'Select the rows from the anchor to the cursor.' },
     { keys: 'Ctrl/Cmd+A', action: 'Select every row.' },
@@ -34,10 +43,18 @@ export const section: GallerySection = {
     {
       keys: 'Arrow Right / Arrow Left',
       action:
-        'Move the active cell among the editable columns; Arrow Left from the first one returns to the row. Swapped in right-to-left.',
+        'Move from the row to its cells, one at a time; Arrow Left from the first one returns to the row. Swapped in right-to-left.',
     },
-    { keys: 'F2', action: 'Edit the active cell, or the first editable cell of the row.' },
-    { keys: 'Enter', action: 'Edit the active cell; on the row itself, open the row.' },
+    { keys: 'F2', action: 'Edit the active cell; on the row itself, its first editable cell.' },
+    {
+      keys: 'Enter',
+      action: 'Edit the active cell; on the row itself or a read-only cell, open the row.',
+    },
+    {
+      keys: 'Enter or F2 (on a cell that holds a control)',
+      action:
+        'Go to the control; Tab moves to the next one, and Escape or F2 returns to the grid. This demo has no such cell.',
+    },
     {
       keys: 'Enter or Escape (in the editor)',
       action: 'Commit the chosen value, or cancel; focus returns to the grid.',

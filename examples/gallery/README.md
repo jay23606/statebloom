@@ -211,8 +211,8 @@ id of your own, prefix it with the section id (`switch-notifications`).
 ### Overlay triggers: `data-gallery-open`
 
 Give every control that opens an overlay the attribute `data-gallery-open`: the button that opens a
-dialog, drawer, menu, select, popover or toast, the trigger of a tooltip and the target area of a
-context menu. The browser check operates each one, expects a new overlay to appear, runs axe on the
+dialog, drawer, menu, select, popover or toast, the trigger of a tooltip, the field of a combobox and the target area
+of a context menu. The browser check operates each one, expects a new overlay to appear, runs axe on the
 trigger's section and on every element the overlay added (wherever it is in the document), then
 presses Escape and expects it to close. For a button template, pass it through `attrs`:
 
@@ -223,13 +223,18 @@ button({ attrs: { 'data-gallery-open': '' }, on: { click: () => open() } }, 'Del
 For markup you write yourself, put the attribute on the trigger element:
 `<button data-gallery-open …>`. Controls that do not open an overlay must not carry it.
 
+A control inside an overlay that opens another one (a menu item with a submenu, a select in a dialog)
+carries it too. The check opens the outer overlay first, then the inner one, and expects Escape to
+close the inner one only. A control with `aria-haspopup` and no `data-gallery-open` fails the check.
+
 The value says how the check operates the trigger:
 
-| Value         | The check       | For                                                |
-| ------------- | --------------- | -------------------------------------------------- |
-| empty         | clicks it       | a dialog, drawer, menu, select, popover, toast     |
-| `focus`       | focuses it      | a tooltip, which opens on hover and keyboard focus |
-| `contextmenu` | right-clicks it | a context menu's target area                       |
+| Value         | The check                         | For                                                |
+| ------------- | --------------------------------- | -------------------------------------------------- |
+| empty         | clicks it                         | a dialog, drawer, menu, select, popover, toast     |
+| `focus`       | focuses it                        | a tooltip, which opens on hover and keyboard focus |
+| `contextmenu` | right-clicks it                   | a context menu's target area                       |
+| `ArrowDown`   | focuses it and presses Arrow Down | a combobox, which no click opens                   |
 
 An overlay that Escape does not close, such as a toast, names the button that closes it: put
 `data-gallery-close="<accessible name>"` on the trigger, for example
@@ -322,7 +327,8 @@ headless Chromium, Firefox and WebKit, once per theme in each. CI runs it on Lin
 WebKit on macOS (`--browser webkit`), because Playwright's Linux WebKit is not the port Safari
 uses. It fails when a theme does not apply, a section file does not
 render or shows the error state, the page logs an error or requests another origin, the page scrolls
-horizontally at 320 CSS px, axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
+horizontally at 320 CSS px, a demo is wider than its frame or an open overlay leaves the screen there,
+a state such as "selected" cannot be seen in forced colors, axe finds a WCAG 2.0, 2.1 or 2.2 A/AA violation on the page or inside
 an overlay opened by a `data-gallery-open` trigger, or such an overlay does not open, or does not
 close on Escape (or on its `data-gallery-close` button). It needs the three engines
 (`pnpm exec playwright install chromium firefox webkit`).

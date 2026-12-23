@@ -28,12 +28,12 @@ Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <expor
 
 3. Open these when the work reaches them:
 
-   - [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/ui`, `@statebloom/local-first`, `@statebloom/router`, `@statebloom/testing`, `@statebloom/devtools`, `@statebloom/vite-hmr`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->934 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/devtools` 19, `@statebloom/local-first` 148, `@statebloom/observe` 69, `@statebloom/router` 43, `@statebloom/testing` 26, `@statebloom/ui` 216, `@statebloom/view` 345, `@statebloom/vite-hmr` 6)<!-- /generated:exports -->.
+   - [API Reference](https://docs.statebloom.dev/api-reference/): landing page linking the generated per-package references for `@statebloom/view`, `@statebloom/ui`, `@statebloom/local-first`, `@statebloom/router`, `@statebloom/testing`, `@statebloom/devtools`, `@statebloom/vite-hmr`, `@statebloom/boundaries`, `@statebloom/core`, `@statebloom/observe`: <!-- generated:exports -->935 documented exports (`@statebloom/boundaries` 11, `@statebloom/core` 51, `@statebloom/devtools` 19, `@statebloom/local-first` 148, `@statebloom/observe` 69, `@statebloom/router` 43, `@statebloom/testing` 26, `@statebloom/ui` 216, `@statebloom/view` 346, `@statebloom/vite-hmr` 6)<!-- /generated:exports -->.
    - [Design tokens](https://docs.statebloom.dev/tokens.md): the full token grammar — color, typography, spacing, layers, motion.
    - [Override contract](https://docs.statebloom.dev/override-contract.md): the `class`/tailwind-merge override contract and the `data-*` state-styling contract.
    - [Content & Slots](https://docs.statebloom.dev/content-projection/): the `inputs.content` captured-once contract and how composition works without `<slot>`.
    - [Editor support](https://docs.statebloom.dev/editor-support/): the generated `custom-elements.json` / `web-types.json` an adopter's IDE reads, what they cover, and the stateless template-function primitives they structurally cannot; the scaffold's template diagnostics (`lit-analyzer` in CI, `ts-lit-plugin` in the editor), how to declare your own elements for them, and what TypeScript, template diagnostics and runtime checks each catch.
-   - [Accessible components](https://docs.statebloom.dev/accessibility/): building your own components to the bar the shipped primitives meet — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
+   - [Accessible components](https://docs.statebloom.dev/accessibility/): building your own accessible components — native HTML first, names and descriptions, keyboard models, focus entry and return, `announce()`, reduced motion, `data-*`/`:state()` vs ARIA — each rule with the test that proves it, and when a component needs its own `.a11y.test.ts`.
    - [Diagnostics](https://docs.statebloom.dev/diagnostics/): every development-time diagnostic with its stable `SBnnn` code, the exact rewrite and a fix section; also `npx --no statebloom-help <code|export>` (from `@statebloom/view`), which resolves a diagnostic code or an export's kind, signature and import path offline, so ask it before guessing.
    - [Glossary](https://docs.statebloom.dev/glossary/): what StateBloom's own words mean (kernel, `mount*`, `MountHost`, `fromObject`, island, ownership profile, eject), each with the page that teaches it.
    - [Where's context?](https://docs.statebloom.dev/context/): the answer for anyone arriving expecting a React/Vue-style context API.
@@ -80,6 +80,33 @@ Each row is a need StateBloom already covers: read the guide, copy the shape of 
 
 <!-- /generated:how-do-i -->
 
+## Accessibility rules
+
+Type checks, lint and an axe scan cannot tell whether these hold. Check each one yourself, keyboard
+and focus in a real browser.
+
+- **Names.** Every control, composite widget and dialog has an accessible name. Use visible text or a
+  `<label>`; use `aria-label` or `aria-labelledby` where no `<label>` or own text names it. The name
+  of a control that shows text contains that text. A placeholder is not a label.
+- **Native elements.** Use `<button>`, `<a href>`, `<input>`, `<select>`, `<table>` and headings before
+  ARIA: `@click` on a `<div>` gives no focus and no keys. For a composite widget (menu, listbox,
+  tabs), use a shipped primitive. A hand-built one needs the whole keyboard model of its WAI-ARIA
+  Authoring Practices pattern.
+- **Keyboard.** Everything a pointer can do, the keyboard can do. Tab follows the reading order (no
+  positive `tabindex`). A composite widget is one Tab stop with the arrow keys moving inside it
+  (`RovingTabindexController`). Escape closes what the user opened. Focus stays visible.
+- **Focus return.** When something opens for the user to work in, move focus into it (in a
+  `defineView` component, after `await host.updateComplete`). When it closes, move focus back to the
+  control that opened it. When the focused element is removed, move focus to a logical neighbor,
+  so it never falls to `<body>`. `dialog()`, `drawer()` and `sb-menu` handle opening and closing.
+- **Announcements.** Report a change away from the focus (saved, result count, load failed) with
+  `announce(message)` from `@statebloom/view`; pass `{ politeness: 'assertive' }` only for what
+  cannot wait. Do not insert your own `aria-live` element together with its text: it is often not
+  read.
+- **Text alternatives.** Every `<img>` has `alt`: what it conveys, or `alt=""` for decoration. `icon()`
+  is hidden from screen readers unless you pass `ariaLabel`; an icon-only button needs a name. A
+  chart or canvas has a text equivalent, video has captions and audio a transcript.
+
 ## Before you finish
 
 Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` prints its docs link.
@@ -87,7 +114,7 @@ Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` 
 - [ ] Every export used was confirmed with `npx --no statebloom-help <export>` or the package's API reference.
 - [ ] Templates read signals by calling them, lists use `keyedRepeat`, and no template uses `key=`.
 - [ ] Every effect and listener added outside a template is cleaned up when its element disconnects.
-- [ ] Interactive elements are native HTML first, have an accessible name, and work from the keyboard.
+- [ ] Every [accessibility rule](#accessibility-rules) holds: names, native elements, keyboard, focus return, announcements and text alternatives.
 - [ ] The project's type check, lint and tests pass.
 - [ ] No SB101 (Unregistered custom element in the DOM; tags with your prefix only): Call defineView({ tag, ... }) or defineElement(tag, Class) for the tag, and import the module that does.
 - [ ] No SB102 (Custom-element registration safety): Give each component its own tag name, define a subclass for the second tag, or pass an onCollision option.
@@ -114,5 +141,6 @@ Each `No SBnnn` line is a diagnostic to clear; `npx --no statebloom-help SBnnn` 
 - [ ] No SB402 (Unregistered icon name): Register the icon with registerIcons({ name: entry }) at boot, or correct the name.
 - [ ] No SB403 (Hand-built overlay): Use dialog(), alertDialog() or drawer() from @statebloom/ui, or sb-popover, sb-menu, sb-tooltip, sb-select or sb-combobox from @statebloom/view.
 - [ ] No SB404 (Menu nested in a menu popup): Use a submenu: follow an item of the outer menu with its popup as the next sibling, instead of nesting sb-menu.
+- [ ] No SB405 (Resizable separator without a name): Set aria-label or aria-labelledby on sb-resizable.
 - [ ] No SB501 (any on store data): Type the store (createLocalStore<Todo>(...)) and use the typed projection, or parse the value, instead of casting it to any.
 - [ ] No SB601 (Latency budget exceeded): Make the measured work faster, or raise the budget for that gate on purpose. To report overruns without throwing, call setBudgetMode('lenient') at bootstrap or pass { mode: 'lenient' } to that gate; the library's own gates never throw.

@@ -19,13 +19,13 @@
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { hasCommandModifier } from '../modifier-keys.js';
 import { resolveTextDirection } from '../text-direction.js';
+import { TypeAhead } from '../type-ahead.js';
 import {
   applyRovingHighlight,
   ensureMenuItemRole,
   isCheckableMenuItem,
   isMenuItemDisabled,
   menuKeyIntent,
-  MenuTypeAhead,
 } from './menu-level.js';
 import { initPopoverContent, nameFromTrigger, setPopoverVisible } from './popover-visibility.js';
 
@@ -80,7 +80,7 @@ export class MenuTree {
   readonly #eventSelector: string;
   /** Indexed by depth; a rooted tree leaves depth 0, its root popup, empty. */
   readonly #open: OpenLevel[] = [];
-  readonly #typeAhead = new MenuTypeAhead();
+  readonly #typeAhead = new TypeAhead();
 
   /** Wires the root popup's items and their submenus, and adds the listeners. */
   public constructor(options: MenuTreeOptions) {

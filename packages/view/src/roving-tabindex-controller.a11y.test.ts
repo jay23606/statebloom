@@ -526,3 +526,75 @@ describe('RovingTabindexController — role, selection attribute and orientation
     expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
   });
 });
+
+describe('RovingTabindexController — listbox type-ahead', () => {
+  function mountLabelled(labels: string[], options: Partial<RovingTabindexOptions> = {}) {
+    const s = scaffold(labels.length);
+    s.items.forEach((el, i) => (el.textContent = labels[i] ?? ''));
+    const host = new MountHost(() => {});
+    new RovingTabindexController(host, {
+      container: () => s.container,
+      items: () => s.items,
+      ...options,
+    });
+    host.connect();
+    s.items[0]?.focus();
+    return s;
+  }
+  const fruit = ['Apple', 'Banana', 'New Jersey', 'New York', 'Blueberry'];
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves to the next match and cycles when a character is repeated', async () => {
+    const { items } = mountLabelled(fruit);
+    await userEvent.keyboard('b');
+    expect(document.activeElement).toBe(items[1]);
+    expect(selected(items)).toEqual(['false', 'true', 'false', 'false', 'false']);
+    await userEvent.keyboard('b');
+    expect(document.activeElement).toBe(items[4]);
+    await userEvent.keyboard('b');
+    expect(document.activeElement).toBe(items[1]);
+  });
+
+  it('matches a prefix with spaces in it, where Space does not activate', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    const onActivate = vi.fn();
+    const { items } = mountLabelled(fruit, { onActivate });
+    await userEvent.keyboard('new y');
+    expect(document.activeElement).toBe(items[3]);
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('starts a new search after a pause, and Space activates again', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    const onActivate = vi.fn();
+    const { items } = mountLabelled(fruit, { onActivate });
+    await userEvent.keyboard('n');
+    now.mockReturnValue(20_000);
+    await userEvent.keyboard(' ');
+    expect(onActivate).toHaveBeenCalledWith(2, items[2]);
+    await userEvent.keyboard('a');
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('leaves typing in a text field inside the listbox, and a key already handled, alone', async () => {
+    const { container, items } = mountLabelled(fruit);
+    const field = document.createElement('input');
+    container.prepend(field);
+    field.focus();
+    await userEvent.keyboard('ban');
+    expect(field.value).toBe('ban');
+    expect(document.activeElement).toBe(field);
+
+    items[0]?.addEventListener('keydown', (e) => e.preventDefault());
+    items[0]?.focus();
+    await userEvent.keyboard('b');
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('has no type-ahead outside the listbox role', async () => {
+    const { items } = mountLabelled(fruit, { role: 'toolbar' });
+    await userEvent.keyboard('b');
+    expect(document.activeElement).toBe(items[0]);
+  });
+});

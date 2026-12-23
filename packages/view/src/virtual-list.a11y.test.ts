@@ -3,9 +3,8 @@
 //  2. `aria-colcount`/`aria-colindex` give cells real column identity.
 //  3. A labeled `role="columnheader"` row.
 //  4. The live-region announcer is injectable (`announce`), not hardcoded English.
-// A list with no editable column keeps row-level focus only: Left/Right do not move between cells
-// (see the comment on `mountVirtualListScaffold` in `vlist-scaffold.ts`). That behavior is asserted
-// below; the active cell of an editable list is covered in `virtual-list.keyboard.test.ts`.
+// Moving between cells is covered in `virtual-list.keyboard.test.ts`, and controls inside cells in
+// `virtual-list.cell-controls.test.ts`.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectionDelta } from '@statebloom/boundaries';
 import { type Column, type VirtualList, createVirtualList } from './virtual-list.js';
@@ -69,6 +68,24 @@ afterEach(() => {
   for (const el of document.querySelectorAll('[aria-live="polite"]')) el.remove();
 });
 
+describe('VirtualList — grid name (#399)', () => {
+  it('names the grid from `label` and gives the container its own name back on destroy', () => {
+    const list = mount({ label: 'Tasks' });
+    expect(container.getAttribute('aria-label')).toBe('Tasks');
+    list.destroy();
+    currentList = undefined;
+    expect(container.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('leaves a name the caller set alone without `label`', () => {
+    const list = mount();
+    container.setAttribute('aria-label', 'Set by the caller');
+    list.destroy();
+    currentList = undefined;
+    expect(container.getAttribute('aria-label')).toBe('Set by the caller');
+  });
+});
+
 describe('VirtualList — ARIA grid multiselect + column identity', () => {
   it('advertises aria-multiselectable so screen readers announce the mode', () => {
     const list = mount();
@@ -109,29 +126,92 @@ describe('VirtualList — ARIA grid multiselect + column identity', () => {
   });
 });
 
-describe('VirtualList — a list with no editable column keeps row-level focus', () => {
-  it('ignores Left/Right — no cell-level navigation, cursor/activedescendant/selection unchanged', () => {
+describe('VirtualList — aria-activedescendant never names a missing row', () => {
+  /** The attribute, after checking that the id it holds is a row of this grid. */
+  const reference = (): string | null => {
+    const id = container.getAttribute('aria-activedescendant');
+    if (id !== null) expect(container.querySelector(`#${id}`), id).not.toBeNull();
+    return id;
+  };
+
+  const scrollTo = (top: number): void => {
+    container.scrollTop = top;
+    container.dispatchEvent(new Event('scroll'));
+  };
+
+  function mountScrollable() {
+    const list = mount();
+    container.style.height = '100px';
+    return list;
+  }
+
+  it('drops the reference while the cursor row is scrolled out, and restores it', () => {
+    const list = mountScrollable();
+    list.apply(reset(0, mkRows(0, 100), 100));
+    list.selectIndex(2);
+    expect(reference()).toBe(rowIdAt(2));
+
+    scrollTo(1000);
+    expect(reference()).toBeNull();
+
+    scrollTo(0);
+    expect(reference()).toBe(rowIdAt(2));
+  });
+
+  it('names a cursor row the data window does not hold only once it arrives', () => {
+    const list = mountScrollable();
+    list.apply(reset(0, mkRows(0, 10), 100));
+    list.selectIndex(0);
+    list.selectIndex(50);
+    expect(reference()).toBeNull();
+
+    list.apply({ type: 'window', start: 45, rows: mkRows(45, 12) });
+    expect(reference()).toBe(rowIdAt(50));
+  });
+
+  it('drops the reference when the result empties', () => {
     const list = mount();
     list.apply(reset(0, mkRows(0, 3), 3));
     list.selectIndex(1);
-    expect(list.selectedRank).toBe(1);
-    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1));
-
-    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-
-    expect(list.selectedRank).toBe(1); // unmoved — Left/Right carry no row-cursor meaning
-    expect(container.getAttribute('aria-activedescendant')).toBe(rowIdAt(1)); // still names a row
-    expect(list.selectedRanks).toEqual([]); // no accidental selection side-effect either
+    list.apply(reset(0, [], 0));
+    expect(reference()).toBeNull();
   });
+});
 
-  it('names activedescendant by row, not by cell — the reduced-pattern id scheme', () => {
+describe('VirtualList — text spacing (WCAG 1.4.12)', () => {
+  it('keeps a cell to one line and marks what does not fit with an ellipsis', () => {
+    const spacing = document.createElement('style');
+    spacing.textContent = `* { line-height: 1.5 !important; letter-spacing: 0.12em !important;
+      word-spacing: 0.16em !important; }`;
+    document.head.append(spacing);
+    try {
+      const list = mount({
+        columns: [{ key: 'title', header: 'A long column header here', cell: (r) => r.title }],
+        rowHeight: 36,
+      });
+      container.style.width = '120px';
+      container.style.fontSize = '14px';
+      list.apply(reset(0, [{ id: 'a', title: 'several words that cannot fit this cell' }], 1));
+      const cells = container.querySelectorAll<HTMLElement>(
+        '[role="columnheader"], [role="gridcell"]'
+      );
+      expect(cells).toHaveLength(2);
+      for (const cell of cells) {
+        expect(cell.scrollHeight, cell.textContent!).toBeLessThanOrEqual(cell.clientHeight);
+        expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth);
+        expect(getComputedStyle(cell).textOverflow).toBe('ellipsis');
+      }
+    } finally {
+      spacing.remove();
+    }
+  });
+});
+
+describe('VirtualList — focus is on a row until a key moves it to a cell', () => {
+  it('names activedescendant by row, not by cell', () => {
     const list = mount();
     list.apply(reset(0, mkRows(0, 3), 3));
     list.selectIndex(2);
-    // One id per row — never a per-cell `…-col-${colIndex}` — is the contract; cells carry column
-    // identity only via `aria-colindex`, never their own focus target. What is pinned is that
-    // activedescendant names the row host, not the id's spelling.
     const cursorRow = container.querySelector('[data-rowindex="2"]') as HTMLElement;
     expect(container.getAttribute('aria-activedescendant')).toBe(cursorRow.id);
     expect(cursorRow.id).not.toBe('');

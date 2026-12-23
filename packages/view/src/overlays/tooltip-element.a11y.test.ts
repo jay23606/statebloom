@@ -1,6 +1,7 @@
 // a11y coverage for TooltipElement, with plain DOM assertions: role=tooltip + aria-describedby
 // wiring, show-on-focus/hover, hide-on-blur/leave/Escape without moving focus.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { TooltipElement } from './tooltip-element.js';
 
 // Mirrors the module-level `HOVER_CLOSE_GRACE_MS` in tooltip-element.ts. Not imported directly (it is
@@ -16,6 +17,15 @@ beforeAll(() => {
 afterEach(() => {
   document.body.replaceChildren();
 });
+
+/** Somewhere for the pointer to be that is clear of the trigger and its bubble. */
+function mountElsewhere(): HTMLElement {
+  const elsewhere = document.createElement('p');
+  elsewhere.textContent = 'elsewhere';
+  elsewhere.style.marginTop = '200px';
+  document.body.append(elsewhere);
+  return elsewhere;
+}
 
 function mount(): { content: HTMLElement; trigger: HTMLButtonElement } {
   const el = document.createElement('sb-tooltip');
@@ -69,6 +79,61 @@ describe('TooltipElement a11y', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // SC 1.4.13 Persistent, with real pointer input. Fake timers are installed before the pointer
+  // moves, so advancing them runs any close the movement scheduled.
+  it('stays open when the pointer passes over a focused trigger', async () => {
+    const { content, trigger } = mount();
+    const elsewhere = mountElsewhere();
+    await userEvent.hover(elsewhere);
+    vi.useFakeTimers();
+    try {
+      trigger.focus();
+      await userEvent.hover(trigger);
+      await userEvent.hover(elsewhere);
+      vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS);
+      expect(content.getAttribute('data-state')).toBe('open');
+
+      trigger.blur();
+      expect(content.getAttribute('data-state')).toBe('closed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['trigger', 'content'] as const)(
+    'stays open on blur while the pointer is over the %s, then closes when it leaves',
+    async (part) => {
+      const parts = mount();
+      const elsewhere = mountElsewhere();
+      await userEvent.hover(elsewhere);
+      vi.useFakeTimers();
+      try {
+        parts.trigger.focus();
+        await userEvent.hover(parts[part]);
+        vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS);
+        parts.trigger.blur();
+        vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS);
+        expect(parts.content.getAttribute('data-state')).toBe('open');
+
+        await userEvent.hover(elsewhere);
+        vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS);
+        expect(parts.content.getAttribute('data-state')).toBe('closed');
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('forgets a hover on content that Escape hid, so a later blur still closes', () => {
+    const { content, trigger } = mount();
+    content.dispatchEvent(new Event('pointerenter'));
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+    trigger.focus();
+    expect(content.getAttribute('data-state')).toBe('open');
+    trigger.blur();
+    expect(content.getAttribute('data-state')).toBe('closed');
   });
 
   it('keeps the tooltip open when the pointer travels from the trigger onto the content (SC 1.4.13 Hoverable)', () => {

@@ -11,7 +11,8 @@
 // `selectionAttribute` and `orientation` options describe any other set, such as a toolbar of
 // buttons or a list of links. Only a listbox implies item semantics: for every other role the items
 // keep their own unless the options say otherwise, because `option` and `aria-selected` are wrong on
-// a toolbar's buttons. Left and Right swap under `dir=rtl` (see `text-direction.ts`).
+// a toolbar's buttons. Left and Right swap under `dir=rtl` (see `text-direction.ts`). A listbox also
+// has the APG's type-ahead (see `type-ahead.ts`); the other roles do not.
 //
 // Focus model: roving tabindex. Exactly one item carries `tabindex="0"` (the active item, reachable
 // by Tab), every other carries `tabindex="-1"` (reachable only via the arrow keys this controller
@@ -24,6 +25,7 @@ import { isInsideEditableControl } from './editable-control.js';
 import { hasCommandModifier } from './modifier-keys.js';
 import type { ReactiveController, ReactiveControllerHost } from './reactive-controller.js';
 import { resolveTextDirection } from './text-direction.js';
+import { TypeAhead } from './type-ahead.js';
 
 /** Container roles whose implicit `aria-orientation` is horizontal. */
 const HORIZONTAL_ROLES: ReadonlySet<string> = new Set(['menubar', 'tablist', 'toolbar']);
@@ -86,7 +88,12 @@ export interface RovingTabindexOptions {
  * ArrowUp/ArrowDown (ArrowLeft/ArrowRight when horizontal) to
  * move the active item and Home/End to jump to the ends, clamping at the bounds (no wrap, as a
  * deterministic default; a consumer wanting wrap can layer it via `onActiveChange`). With `onActivate`
- * set, Enter and Space on an item call it, so an item selected by click is selectable by keyboard too. Each move updates
+ * set, Enter and Space on an item call it, so an item selected by click is selectable by keyboard too.
+ * In a listbox, typing a character moves to the next item whose label (its `aria-label`, else its
+ * text) starts with what was typed; characters typed in quick succession form a prefix, in which
+ * Space is a character and does not activate, and a repeated character cycles through the matches. A
+ * key an earlier handler called `preventDefault()` on, and one from a text field or another element
+ * that is neither an item nor the container, is left alone. Each move updates
  * `tabindex` and the selection attribute and moves real DOM focus to the newly-active item. Except in
  * a vertical listbox, a text field or other editable control that is not itself an item keeps its
  * arrow, Home and End keys. The keydown listener
@@ -110,6 +117,8 @@ export class RovingTabindexController implements ReactiveController {
   private readonly itemRole: string | null;
   private readonly selectionAttribute: string | null;
   private readonly orientation: 'horizontal' | 'vertical';
+  /** The listbox's search buffer; null for any other role. */
+  private readonly typeAhead: TypeAhead | null;
 
   constructor(
     host: ReactiveControllerHost,
@@ -123,6 +132,7 @@ export class RovingTabindexController implements ReactiveController {
       selectionAttribute === undefined && listbox ? 'aria-selected' : (selectionAttribute ?? null);
     this.orientation =
       orientation ?? (role !== null && HORIZONTAL_ROLES.has(role) ? 'horizontal' : 'vertical');
+    this.typeAhead = listbox ? new TypeAhead() : null;
     host.addController(this);
   }
 
@@ -248,11 +258,33 @@ export class RovingTabindexController implements ReactiveController {
     return key === forward ? 1 : -1;
   }
 
+  /** Move to the item a typed character names (listbox only). True when the key was consumed. */
+  private handleTypeAhead(event: KeyboardEvent, items: HTMLElement[]): boolean {
+    const { attachedTo, typeAhead } = this;
+    const target = event.target as HTMLElement;
+    if (
+      !typeAhead?.takes(event) ||
+      event.defaultPrevented ||
+      attachedTo === null ||
+      (target !== attachedTo && !items.includes(target)) ||
+      isInsideEditableControl(target, attachedTo)
+    ) {
+      return false;
+    }
+    const index = typeAhead.match(event, items, this.resolveActiveIndex());
+    // A Space in a running search never activates or scrolls, with or without a match.
+    if (index !== null || event.key === ' ') event.preventDefault();
+    if (index !== null) this.applyActive(index, true);
+    return true;
+  }
+
   private readonly handleKeydown = (event: KeyboardEvent): void => {
     if (hasCommandModifier(event)) return;
     const items = this.options.items();
     if (items.length === 0 || this.inOwnEditableControl(event, items)) return;
+    if (this.handleTypeAhead(event, items)) return;
     if (event.key === 'Enter' || event.key === ' ') {
+      this.typeAhead?.reset();
       this.handleActivationKey(event, items);
       return;
     }
@@ -267,6 +299,7 @@ export class RovingTabindexController implements ReactiveController {
       next = this.resolveActiveIndex() + step; // start from the active item's current place
     }
     event.preventDefault();
+    this.typeAhead?.reset(); // the search ends where an arrow, Home or End takes over
     this.applyActive(next, true);
   };
 }

@@ -17,6 +17,8 @@
 //   - `overflow-y-auto` is on `[data-overlay-content]`, not the `<dialog>`: the dialog is a flex
 //     column of a `shrink-0` header and a `flex-1 min-h-0 overflow-y-auto` content region. `min-h-0`
 //     is required, or the region overflows the cap instead of scrolling.
+//   - When the header leaves the region less than `MIN_REGION_HEIGHT`, `data-overlay-stacked` makes
+//     the dialog the one scroller and the header scrolls with the body.
 //   - The content region has `tabindex="0"` so it is keyboard-scrollable. It is one of the stops the
 //     focus trap moves through (it re-reads them, `tabbable.ts`, on every Tab keydown) but never the
 //     initial-focus target.
@@ -277,7 +279,7 @@ const SIZE_CLASS: Record<OverlaySize, string> = {
 // lands centred or on the opposite edge; the `block-end` sheet also drops the UA `max-width`
 // (`max-w-none`) so it spans the viewport.
 const DRAWER_SURFACE_BASE =
-  'fixed m-0 overflow-hidden border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
+  'fixed m-0 overflow-hidden data-[overlay-stacked]:overflow-auto border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden';
 
 // Rounded only on the edge that is not flush with the viewport; the flush edge stays square.
 // `rounded-e-*`/`rounded-s-*` are logical (they mirror alongside the drawer's own `start-0`/`end-0`);
@@ -345,6 +347,29 @@ function applyOverlayHeightCap(
   appliedHeightCaps.set(dialog, cap);
 }
 
+/** The least height, in px, the content region keeps under a header that does not scroll. */
+const MIN_REGION_HEIGHT = 96;
+
+/** Sets `data-overlay-stacked` on `dialog` and its content region when the header leaves the region
+ * less than {@link MIN_REGION_HEIGHT}, and removes it otherwise. The height compared is the cap's,
+ * which does not depend on the current layout, so the two layouts cannot alternate. */
+function fitOverlayHeader(dialog: HTMLDialogElement, header: Element, region: Element): void {
+  const style = getComputedStyle(dialog);
+  const room =
+    Number.parseFloat(style.maxHeight) -
+    Number.parseFloat(style.paddingTop) -
+    Number.parseFloat(style.paddingBottom) -
+    header.getBoundingClientRect().height -
+    Number.parseFloat(getComputedStyle(header).marginBottom);
+  const stacked = room < MIN_REGION_HEIGHT;
+  if (dialog.hasAttribute('data-overlay-stacked') === stacked) return;
+  dialog.toggleAttribute('data-overlay-stacked', stacked);
+  region.toggleAttribute('data-overlay-stacked', stacked);
+  // The focused control may have been in view only in the previous layout.
+  const focused = document.activeElement;
+  if (focused !== dialog && dialog.contains(focused)) focused?.scrollIntoView({ block: 'nearest' });
+}
+
 /**
  * Headless modal overlay: plain `HTMLElement` + lit-html over a native `<dialog>` opened with
  * `showModal()`. Owns focus trap (native to `showModal`) + focus restore, Escape/backdrop close (gated
@@ -373,6 +398,8 @@ export class OverlayElement extends HTMLElementBase {
   /** The dialog this element opened with `showModal()` and recorded with {@link addOpenModal}, until
    * it closes. */
   private openModal: HTMLDialogElement | null = null;
+  /** Re-runs {@link fitOverlayHeader} when the dialog or its header changes size. */
+  private headerObserver: ResizeObserver | null = null;
 
   public set configuration(value: OverlayConfiguration) {
     this.config = value;
@@ -440,6 +467,8 @@ export class OverlayElement extends HTMLElementBase {
     if (!this.holdsScrollLock) return;
     this.holdsScrollLock = false;
     releaseScrollLock();
+    this.headerObserver?.disconnect();
+    this.headerObserver = null;
   }
 
   /** Drops this element's dialog from the open modal dialogs, which sends the toast stack and live
@@ -485,10 +514,12 @@ export class OverlayElement extends HTMLElementBase {
       this.holdsScrollLock = true;
       acquireScrollLock();
     }
+    const contentRegion = this.querySelector<HTMLElement>('[data-overlay-content]');
+    const header = dialog.querySelector(':scope > header');
+    if (header && contentRegion) this.watchHeader(dialog, header, contentRegion);
     // Initial focus: the first of these that takes it, so focus always lands inside the dialog. An
     // `[autofocus]` element was already focused by `showModal()`; it is focused again rather than
     // overridden, which also covers the non-modal fallback.
-    const contentRegion = this.querySelector<HTMLElement>('[data-overlay-content]');
     const targets = [
       this.config?.initialFocus,
       dialog.querySelector<HTMLElement>('[autofocus]'),
@@ -503,6 +534,19 @@ export class OverlayElement extends HTMLElementBase {
       this.openModal = dialog;
       addOpenModal(dialog);
     }
+  }
+
+  // Fitted once at open, before focus is placed, so the focused control is scrolled into view in the
+  // layout it will be seen in.
+  private watchHeader(dialog: HTMLDialogElement, header: Element, region: Element): void {
+    fitOverlayHeader(dialog, header, region);
+    if (typeof ResizeObserver === 'undefined') return;
+    this.headerObserver?.disconnect();
+    this.headerObserver = new ResizeObserver(() => {
+      if (dialog.open) fitOverlayHeader(dialog, header, region);
+    });
+    this.headerObserver.observe(dialog);
+    this.headerObserver.observe(header);
   }
 
   // The dismissal entry point (Escape via `handleCancel`, backdrop via `handleBackdropClick`, the
@@ -698,7 +742,7 @@ export class OverlayElement extends HTMLElementBase {
     // the size's `max-w-*` replaces the browser's own `max-width` gutter for a `<dialog>`.
     const surfaceClass =
       placement === 'center'
-        ? `m-auto w-[calc(100%-2rem)] ${size} overflow-hidden rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden`
+        ? `m-auto w-[calc(100%-2rem)] ${size} overflow-hidden data-[overlay-stacked]:overflow-auto rounded-surface border border-[color:var(--border)] bg-[color:var(--surface)] p-6 backdrop:bg-overlay open:flex open:flex-col print:open:hidden`
         : drawerSurfaceClass(placement, size);
     return html`
       <dialog
@@ -714,7 +758,7 @@ export class OverlayElement extends HTMLElementBase {
         @keydown=${this.handleKeydown}
       >
         <header class="mb-4 flex shrink-0 items-start justify-between gap-4">
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1 wrap-anywhere">
             <h2 class="text-xl font-semibold text-[color:var(--app-fg)]" id=${this.titleId}>
               ${config.title}
             </h2>
@@ -742,7 +786,7 @@ export class OverlayElement extends HTMLElementBase {
         </header>
         <div
           aria-labelledby=${this.titleId}
-          class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          class="min-h-0 flex-1 overflow-y-auto overscroll-contain data-[overlay-stacked]:flex-none data-[overlay-stacked]:overflow-visible"
           data-overlay-content
           role="group"
           tabindex="0"

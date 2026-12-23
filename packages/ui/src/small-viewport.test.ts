@@ -1,0 +1,332 @@
+// Reflow (WCAG 1.4.10) at 320x256, a 1280x1024 window at 400% zoom, with the real elements and the
+// checked-in stylesheet: everything in a popup or dialog can be brought on screen by keyboard.
+import './test-setup.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import {
+  defineContextMenu,
+  defineMenu,
+  defineMenubar,
+  definePopover,
+} from '@statebloom/view/overlays';
+import { defineDatePicker, type DatePickerElement } from './date-picker.js';
+import { dialog, type DialogHandle } from './dialog.js';
+import { drawer, type DrawerHandle, type DrawerPlacement } from './drawer.js';
+import { menuContentClass, menuItemClass, menuTriggerClass } from './menu.js';
+import { popoverContentClass, popoverTriggerClass } from './popover.js';
+
+const WIDTH = 320;
+const HEIGHT = 256;
+
+beforeAll(async () => {
+  const sheet = document.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = new URL('../styles.css', import.meta.url).href;
+  const loaded = new Promise((resolve, reject) => {
+    sheet.addEventListener('load', resolve);
+    sheet.addEventListener('error', reject);
+  });
+  document.head.append(sheet);
+  await loaded;
+  defineMenu();
+  defineContextMenu();
+  defineMenubar();
+  definePopover();
+  defineDatePicker();
+});
+
+beforeEach(() => page.viewport(WIDTH, HEIGHT));
+
+let handle: DialogHandle | DrawerHandle | undefined;
+afterEach(() => {
+  handle?.destroy();
+  handle = undefined;
+  document.body.replaceChildren();
+});
+
+/** Whether `inner` is wholly inside `outer` and the viewport, to a pixel. */
+function shown(inner: Element, outer: Element): boolean {
+  const a = inner.getBoundingClientRect();
+  const b = outer.getBoundingClientRect();
+  return (
+    a.height > 0 &&
+    a.top >= Math.max(b.top, 0) - 1 &&
+    a.bottom <= Math.min(b.bottom, HEIGHT) + 1 &&
+    a.left >= Math.max(b.left, 0) - 1 &&
+    a.right <= Math.min(b.right, WIDTH) + 1
+  );
+}
+
+function insideViewport(element: Element): boolean {
+  const rect = element.getBoundingClientRect();
+  return (
+    rect.height > 0 &&
+    rect.top >= -1 &&
+    rect.left >= -1 &&
+    rect.bottom <= HEIGHT + 1 &&
+    rect.right <= WIDTH + 1
+  );
+}
+
+const rows = (count: number, name: string, attribute = 'data-menu-item'): string =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      `<button type="button" ${attribute} class="${menuItemClass()}">${name} ${String(i + 1)}</button>`
+  ).join('');
+
+/** An Arrow Down on the focused element, which the menu must claim or the page would scroll. */
+function pressArrowDown(): void {
+  const event = new KeyboardEvent('keydown', {
+    bubbles: true,
+    cancelable: true,
+    key: 'ArrowDown',
+  });
+  document.activeElement!.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}
+
+/** Puts `html` in the page with its first element `top` px down and `left` px in. */
+function mount<T extends HTMLElement>(html: string, top: number, left = 16): T {
+  document.body.innerHTML = `<div style="position:absolute;top:${String(top)}px;left:${String(left)}px">${html}</div>`;
+  return document.body.firstElementChild!.firstElementChild as T;
+}
+
+/**
+ * Walks from the focused first item to the last and back to the first, each fully on screen. The
+ * first and last presses are real. The ones between are dispatched in the page: a real press is a
+ * round trip through the test runner, and twenty of them on a loaded machine outlast the test.
+ */
+async function walk(popup: HTMLElement, items: readonly HTMLElement[]): Promise<void> {
+  // An engine may scroll to a focused element a frame after `focus()`, so what is shown is polled.
+  await expect.poll(() => document.activeElement).toBe(items[0]);
+  await expect.poll(() => shown(items[0]!, popup)).toBe(true);
+  expect(insideViewport(popup)).toBe(true);
+  for (const [index, item] of items.slice(1).entries()) {
+    if (index === 0) await userEvent.keyboard('{ArrowDown}');
+    else pressArrowDown();
+    expect(document.activeElement).toBe(item);
+    await expect.poll(() => shown(item, popup), { message: item.textContent }).toBe(true);
+  }
+  await userEvent.keyboard('{Home}');
+  expect(document.activeElement).toBe(items[0]);
+  await expect.poll(() => shown(items[0]!, popup)).toBe(true);
+}
+
+const ownItems = (popup: HTMLElement): HTMLElement[] =>
+  Array.from(
+    popup.querySelectorAll<HTMLElement>(
+      ':scope > [data-menu-item], :scope > [data-context-menu-item]'
+    )
+  );
+
+describe('a menu longer than the screen', () => {
+  const menu = (items: string): string => `<sb-menu>
+    <button type="button" data-menu-trigger class="${menuTriggerClass()}">Actions</button>
+    <div data-menu-content class="${menuContentClass()}">${items}</div>
+  </sb-menu>`;
+
+  it.each([
+    ['top', 8],
+    ['middle', 110],
+    ['bottom', 215],
+  ])('shows every item of a dropdown opened from the %s', async (_name, top) => {
+    const host = mount(menu(rows(20, 'Item')), top);
+    host.querySelector<HTMLElement>('[data-menu-trigger]')!.focus();
+    await userEvent.keyboard('{Enter}');
+    const popup = host.querySelector<HTMLElement>('[data-menu-content]')!;
+    await walk(popup, ownItems(popup));
+  });
+
+  it('shows the last item when the menu opens on it', async () => {
+    const host = mount(menu(rows(20, 'Item')), 8);
+    // A page that can scroll, which opening the menu must not do.
+    const filler = document.createElement('div');
+    filler.style.height = '2000px';
+    document.body.append(filler);
+    host.querySelector<HTMLElement>('[data-menu-trigger]')!.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    const popup = host.querySelector<HTMLElement>('[data-menu-content]')!;
+    const last = ownItems(popup).at(-1)!;
+    expect(document.activeElement).toBe(last);
+    await expect.poll(() => shown(last, popup)).toBe(true);
+    expect(window.scrollY).toBe(0);
+  });
+
+  it('shows every item of a submenu that fits on neither side of its owner', async () => {
+    const submenu = `<div data-menu-content class="${menuContentClass({ class: 'w-60' })}">${rows(12, 'Sub')}</div>`;
+    const host = mount(menu(rows(6, 'Item') + submenu + rows(6, 'More')), 8);
+    host.querySelector<HTMLElement>('[data-menu-trigger]')!.focus();
+    await userEvent.keyboard('{Enter}');
+    const popup = host.querySelector<HTMLElement>('[data-menu-content]')!;
+    const owner = ownItems(popup)[5]!;
+    for (let i = 0; i < 5; i += 1) pressArrowDown();
+    expect(document.activeElement).toBe(owner);
+    await userEvent.keyboard('{ArrowRight}');
+    const nested = popup.querySelector<HTMLElement>('[data-menu-content]')!;
+    await walk(nested, ownItems(nested));
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(owner);
+    await expect.poll(() => shown(owner, popup)).toBe(true);
+  });
+
+  it('shows every item of a menubar dropdown', async () => {
+    const host = mount(
+      `<sb-menubar>
+        <button type="button" data-menubar-item>File</button>
+        <div data-menu-content class="${menuContentClass()}">${rows(20, 'Item')}</div>
+      </sb-menubar>`,
+      100
+    );
+    host.querySelector<HTMLElement>('[data-menubar-item]')!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const popup = host.querySelector<HTMLElement>('[data-menu-content]')!;
+    await walk(popup, ownItems(popup));
+  });
+
+  it('shows every item of a context menu whose target fills the screen', async () => {
+    const host = mount(
+      `<sb-context-menu>
+        <div data-context-menu-trigger style="width:288px;height:240px">Canvas</div>
+        <div data-context-menu-content class="${menuContentClass()}">${rows(20, 'Item', 'data-context-menu-item')}</div>
+      </sb-context-menu>`,
+      8
+    );
+    host.querySelector<HTMLElement>('[data-context-menu-trigger]')!.focus();
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    const popup = host.querySelector<HTMLElement>('[data-context-menu-content]')!;
+    await walk(popup, ownItems(popup));
+  });
+});
+
+describe('a popover longer than the screen', () => {
+  const popover = (content: string): HTMLElement =>
+    mount(
+      `<sb-popover align="start">
+        <button type="button" data-popover-trigger class="${popoverTriggerClass()}">Terms</button>
+        <div data-popover-content class="${popoverContentClass()}">${content}</div>
+      </sb-popover>`,
+      60
+    );
+  const paragraphs = Array.from({ length: 12 }, (_, i) => `<p>Paragraph ${String(i)}</p>`).join('');
+
+  it('is a named Tab stop that scrolls by keyboard when it holds only text', async () => {
+    const host = popover(paragraphs);
+    const trigger = host.querySelector<HTMLElement>('[data-popover-trigger]')!;
+    const content = host.querySelector<HTMLElement>('[data-popover-content]')!;
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => content.getAttribute('tabindex')).toBe('0');
+    expect(insideViewport(content)).toBe(true);
+    expect(page.getByRole('dialog', { exact: true, name: 'Terms' }).query()).toBe(content);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(content);
+    const last = content.lastElementChild!;
+    expect(shown(last, content)).toBe(false);
+    await userEvent.keyboard('{End}');
+    await expect.poll(() => shown(last, content)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+    expect(content.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('shows the control it focuses on open', async () => {
+    const host = popover(`${paragraphs}<button type="button">Accept</button>`);
+    host.querySelector<HTMLElement>('[data-popover-trigger]')!.focus();
+    await userEvent.keyboard('{Enter}');
+    const content = host.querySelector<HTMLElement>('[data-popover-content]')!;
+    const accept = content.querySelector('button')!;
+    await expect.poll(() => document.activeElement).toBe(accept);
+    await expect.poll(() => shown(accept, content)).toBe(true);
+  });
+
+  it('adds no Tab stop when nothing scrolls', async () => {
+    const host = popover('<p>Short</p>');
+    host.querySelector<HTMLElement>('[data-popover-trigger]')!.focus();
+    await userEvent.keyboard('{Enter}');
+    const content = host.querySelector<HTMLElement>('[data-popover-content]')!;
+    await expect.poll(() => content.getAttribute('data-placement')).not.toBeNull();
+    // The element decides in a `ResizeObserver` callback, which runs before the second frame.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    expect(content.hasAttribute('tabindex')).toBe(false);
+  });
+});
+
+describe('a date picker calendar', () => {
+  it('scrolls to the focused day', async () => {
+    const host = mount<DatePickerElement>('<sb-date-picker></sb-date-picker>', 100);
+    host.configuration = { label: 'Start', value: '2026-01-31' };
+    host.querySelector<HTMLElement>('[data-dp-trigger]')!.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => host.querySelector('[data-dp-dialog]')).not.toBeNull();
+    const calendar = host.querySelector<HTMLElement>('[data-dp-dialog]')!;
+    await expect.poll(() => insideViewport(calendar)).toBe(true);
+    await expect.poll(() => calendar.contains(document.activeElement)).toBe(true);
+    await expect.poll(() => shown(document.activeElement!, calendar)).toBe(true);
+  });
+});
+
+describe('a dialog header longer than the screen', () => {
+  const title = 'Delete the quarterly reconciliation of the northern regional accounts and ledgers';
+  const description = 'This removes every ledger, comment and attachment in it. '.repeat(8).trim();
+  const message = 'Members lose access at once. '.repeat(20).trim();
+
+  const open = (placement: DrawerPlacement | 'center'): HTMLDialogElement => {
+    const options = { description, message, onClose() {}, title };
+    handle = placement === 'center' ? dialog(options) : drawer({ ...options, placement });
+    return document.querySelector('dialog')!;
+  };
+
+  /** Whether the end of `element`'s text is on screen, inside every box that clips it. */
+  const endShown = (element: Element, surface: Element): boolean => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const end = [...range.getClientRects()].findLast((rect) => rect.width > 0)!;
+    const box = surface.getBoundingClientRect();
+    return end.top >= Math.max(0, box.top) - 1 && end.bottom <= Math.min(HEIGHT, box.bottom) + 1;
+  };
+
+  it.each<DrawerPlacement | 'center'>(['center', 'inline-end', 'block-end'])(
+    'scrolls with the body, by keyboard, from the first line to the last: %s',
+    async (placement) => {
+      const surface = open(placement);
+      await expect.poll(() => insideViewport(surface)).toBe(true);
+      const region = surface.querySelector<HTMLElement>('[data-overlay-content]')!;
+      region.focus();
+      await userEvent.keyboard('{Home}');
+      await expect.poll(() => surface.scrollTop).toBe(0);
+      await expect.poll(() => endShown(surface.querySelector('h2')!, surface)).toBe(true);
+      const descriptionEnd = surface.querySelector('[data-overlay-description]')!;
+      // Engines animate the scroll, so the key is pressed until the text is on screen.
+      const pressDown = async (): Promise<boolean> => {
+        await userEvent.keyboard('{ArrowDown}');
+        return endShown(descriptionEnd, surface);
+      };
+      await expect.poll(pressDown, { timeout: 5000 }).toBe(true);
+      const body = surface.querySelector('[data-dialog-message]')!;
+      const pressEnd = async (): Promise<boolean> => {
+        await userEvent.keyboard('{End}');
+        return endShown(body, surface);
+      };
+      await expect.poll(pressEnd, { timeout: 5000 }).toBe(true);
+    }
+  );
+
+  it('stays in place when the screen has room for it', async () => {
+    const surface = open('center');
+    expect(surface.scrollHeight).toBeGreaterThan(surface.clientHeight);
+    await page.viewport(1280, 700);
+    await expect.poll(() => surface.scrollHeight).toBe(surface.clientHeight);
+    await page.viewport(WIDTH, HEIGHT);
+    await expect.poll(() => surface.scrollHeight).toBeGreaterThan(surface.clientHeight);
+  });
+
+  it('wraps a title of one unbroken word', () => {
+    handle = dialog({ message: 'Body', onClose() {}, title: 'reconciliation_'.repeat(6) });
+    const surface = document.querySelector('dialog')!;
+    expect(insideViewport(surface.querySelector('[data-overlay-close]')!)).toBe(true);
+    const heading = surface.querySelector('h2')!.getBoundingClientRect();
+    expect(heading.left).toBeGreaterThanOrEqual(0);
+    expect(heading.right).toBeLessThanOrEqual(WIDTH);
+  });
+});

@@ -380,6 +380,19 @@ html[data-view='section']
   min-block-size: 24px;
 }
 
+/* The tab strip of src/sections/tabs.ts marks the selected tab with its background, which forced
+   colors replace. A border, not an outline: the outline is the focus indicator, and the selected
+   tab is the one that has focus. */
+@media (forced-colors: active) {
+  .gallery-tab {
+    border: 2px solid Canvas;
+  }
+
+  .gallery-tab[data-selected] {
+    border-color: Highlight;
+  }
+}
+
 /* The check mark of a checkable menu item: the menu draws none, so the demo does, from `aria-checked`. */
 .gallery-menu-check {
   display: inline-block;

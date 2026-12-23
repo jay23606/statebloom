@@ -58,7 +58,10 @@ export const section: GallerySection = {
             @change=${(event: CustomEvent<SelectChangeDetail>) =>
               folder.set(event.detail.value ?? '')}
           >
-            <sb-select-trigger aria-labelledby="nested-folder-label" class=${selectTriggerClass()}
+            <sb-select-trigger
+              aria-labelledby="nested-folder-label"
+              class=${selectTriggerClass()}
+              data-gallery-open
               >Choose a folder</sb-select-trigger
             >
             <sb-select-content aria-labelledby="nested-folder-label" class=${selectContentClass()}>
@@ -68,7 +71,7 @@ export const section: GallerySection = {
             </sb-select-content>
           </sb-select>
           <sb-menu>
-            <button type="button" data-menu-trigger class=${menuTriggerClass()}>
+            <button type="button" data-menu-trigger data-gallery-open class=${menuTriggerClass()}>
               More actions
             </button>
             <div data-menu-content class=${menuContentClass()}>
@@ -139,7 +142,13 @@ export const section: GallerySection = {
               Document
             </button>
             <div data-menu-content class=${menuContentClass()}>
-              <button type="button" data-menu-item class=${menuItemClass()} @click=${openRename}>
+              <button
+                type="button"
+                data-menu-item
+                data-gallery-open
+                class=${menuItemClass()}
+                @click=${openRename}
+              >
                 Rename…
               </button>
             </div>

@@ -1,19 +1,20 @@
 // Per-field validation messages on multi-field declarative forms (WCAG 2.2 SC 3.3.1 Error
 // Identification / SC 3.3.3 Error Suggestion).
 //
-// `FormAssociatedElement` computes a specific "<Label> is not valid." message for every invalid
-// field into `validationIssuesByField`, and `DeclarativeFormElement.fieldTemplate()` renders it in a
+// `FormAssociatedElement` puts a message for every invalid field (the issue's own, or "<Label> is
+// not valid." for one without text) into `validationIssuesByField`, and `DeclarativeFormElement.fieldTemplate()` renders it in a
 // per-field slot. With 2+ invalid fields the form-level summary is the generic "Review the
 // highlighted fields.", so without per-field slots every invalid control's `aria-describedby` would
 // point at that one generic string, and a screen-reader user landing on a highlighted control would
 // learn only that something, somewhere, is wrong.
 //
-// With a single invalid field the summary carries the specific text, adjacent and correctly
-// associated, so no inline slot renders. These tests pin both halves.
+// With a single invalid field the summary carries that field's text, and the slot under the field
+// still shows it: every error sits next to its field. These tests pin both.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defineDeclarativeForm,
   DeclarativeFormElement,
+  type DeclarativeField,
   type DeclarativeFormConfiguration,
 } from './declarative-form-element.js';
 import { type FormSchemaResult } from '@statebloom/view/forms';
@@ -61,7 +62,7 @@ function mountForm(initialValues: Record<string, string>): DeclarativeFormElemen
     parse: (draft): FormSchemaResult<unknown> => {
       const issues = Object.entries(draft)
         .filter(([, value]) => value === '')
-        .map(([name]) => ({ message: 'required', path: [name] }));
+        .map(([name]) => ({ message: '', path: [name] }));
       return issues.length > 0
         ? { error: { issues }, success: false }
         : { data: draft, success: true };
@@ -144,17 +145,19 @@ describe('DeclarativeFormElement — per-field validation messages', () => {
     expect(element.querySelectorAll('[aria-live]')).toHaveLength(0);
   });
 
-  it('does not duplicate the message when a single invalid field already fills the summary', () => {
-    // The single-field case (login): the summary carries the specific text, is adjacent to the
-    // field, and is what `aria-describedby` points at. An inline slot here would print the same
-    // sentence twice.
+  it('shows the message under a single invalid field too, described by that slot only', () => {
     const element = mountForm({ email: '', fullName: 'Ada', reason: 'ok' });
 
     submit(element);
 
-    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
-    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(element.querySelector(idSelector(summaryId(element)))?.textContent?.trim()).toBe(
+      'Email is not valid.'
+    );
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
     expect(describedByText(element, 'email')).toBe('Email is not valid.');
+    expect(element.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 
   it('drops the per-field slot and its describedby token once the field becomes valid', () => {
@@ -198,9 +201,9 @@ describe('DeclarativeFormElement — aria-describedby merge policy', () => {
     expect(email.getAttribute('aria-describedby')).toBe('consumer-help');
   });
 
-  it('does not leave a stale error token behind when the summary id takes over', () => {
-    // Two invalid fields (per-field ids), then one invalid field (summary id). The token that no
-    // longer applies must be gone, not merely joined by the new one.
+  it('keeps one error token when a single invalid field remains', () => {
+    // Two invalid fields, then one: the summary takes over that field's text, but the control stays
+    // described by its own slot alone, so its description is not read twice.
     const element = mountForm({ email: '', fullName: '', reason: 'ok' });
     submit(element);
     expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
@@ -212,7 +215,9 @@ describe('DeclarativeFormElement — aria-describedby merge policy', () => {
     fullName.dispatchEvent(new Event('input', { bubbles: true }));
     submit(element);
 
-    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
   });
 });
 
@@ -263,9 +268,6 @@ describe('DeclarativeFormElement — fieldErrorId stays validity-independent', (
   });
 
   it('pristine field with an invalid initial value shows no inline error; the field shows one after blur', () => {
-    // Two fields so the inline slot renders at all (`inlineFieldError`'s doc: a single invalid
-    // field renders its text in the shared summary only), as in this file's multi-field pattern
-    // above.
     const element = document.createElement(
       'sb-declarative-form-field-error-id-test'
     ) as ExposedFieldErrorIdForm;
@@ -282,10 +284,10 @@ describe('DeclarativeFormElement — fieldErrorId stays validity-independent', (
       parse: (draft): FormSchemaResult<unknown> => {
         const issues: { message: string; path: string[] }[] = [];
         if (!String(draft.email).includes('@')) {
-          issues.push({ message: 'invalid', path: ['email'] });
+          issues.push({ message: '', path: ['email'] });
         }
         if (draft.fullName === '') {
-          issues.push({ message: 'required', path: ['fullName'] });
+          issues.push({ message: '', path: ['fullName'] });
         }
         return issues.length > 0
           ? { error: { issues }, success: false }
@@ -340,10 +342,11 @@ describe('DeclarativeFormElement — no dangling describedby after editing an in
 
     expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
     expect(email.getAttribute('aria-describedby')).toBeNull();
-    // `fullName` stays invalid. As the only invalid field its message moves into the summary, so its
-    // inline slot stops rendering and its token is swapped for the summary's.
-    expect(element.querySelector(idSelector(errorId(element, 'fullName')))).toBeNull();
-    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(summaryId(element));
+    // `fullName` stays invalid, described by its own slot.
+    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'fullName')
+    );
+    expect(describedByText(element, 'fullName')).toBe('Full name is not valid.');
   });
 
   it('preserves a foreign describedby token through the same edit', () => {
@@ -507,7 +510,7 @@ describe.each([
       onCancel: vi.fn(),
       onCommit: vi.fn(),
       parse: (draft): FormSchemaResult<unknown> => {
-        const issues = Object.keys(draft).map((name) => ({ message: 'required', path: [name] }));
+        const issues = Object.keys(draft).map((name) => ({ message: '', path: [name] }));
         return { error: { issues }, success: false };
       },
       submitLabel: 'Save',
@@ -551,5 +554,76 @@ describe.each([
       expect([...control.labels!].map((label) => label.textContent?.trim())).toEqual([field.label]);
       expect(document.getElementById(control.id)).toBe(control);
     }
+  });
+});
+
+describe('DeclarativeFormElement — field hints', () => {
+  const fields: readonly DeclarativeField[] = [
+    { hint: 'About input', kind: 'input', label: 'Input', name: 'input' },
+    { hint: 'About textarea', kind: 'textarea', label: 'Textarea', name: 'textarea' },
+    { hint: 'About number', kind: 'number', label: 'Number', name: 'number' },
+    { hint: 'About select', kind: 'select', label: 'Select', name: 'select', options: [] },
+    { hint: 'About checkbox', kind: 'checkbox', label: 'Checkbox', name: 'checkbox' },
+    {
+      hint: 'About checkboxes',
+      kind: 'checkboxes',
+      label: 'Checkboxes',
+      name: 'checkboxes',
+      options: [{ label: 'One', value: 'one' }],
+    },
+  ];
+
+  function mountHinted(configured: readonly DeclarativeField[]): {
+    configuration: DeclarativeFormConfiguration;
+    element: DeclarativeFormElement;
+  } {
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    const configuration: DeclarativeFormConfiguration = {
+      cancelLabel: 'Cancel',
+      fields: configured,
+      initialValues: {},
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: () => ({
+        error: { issues: configured.map(({ name }) => ({ message: 'Wrong.', path: [name] })) },
+        success: false,
+      }),
+      submitLabel: 'Save',
+    };
+    element.configuration = configuration;
+    document.body.append(element);
+    return { configuration, element };
+  }
+
+  it('describes every kind of control by its hint, with and without an error', () => {
+    const { element } = mountHinted(fields);
+    for (const { hint, name } of fields) {
+      expect(describedByText(element, name)).toBe(hint);
+    }
+
+    submit(element);
+
+    for (const { hint, name } of fields) {
+      expect(describedByText(element, name)).toBe(`Wrong. | ${hint}`);
+    }
+  });
+
+  it('keeps the error described when a hint is added or removed while it shows', () => {
+    const plain: DeclarativeField = { kind: 'input', label: 'Email', name: 'email' };
+    const { configuration, element } = mountHinted([plain]);
+    submit(element);
+
+    element.configuration = { ...configuration, fields: [{ ...plain, hint: 'Work address' }] };
+    submit(element);
+    expect(describedByText(element, 'email')).toBe('Wrong. | Work address');
+
+    element.configuration = { ...configuration, fields: [{ ...plain, hint: 'Home address' }] };
+    expect(describedByText(element, 'email')).toContain('Home address');
+
+    element.configuration = { ...configuration, fields: [plain] };
+    submit(element);
+    expect(describedByText(element, 'email')).toBe('Wrong.');
   });
 });

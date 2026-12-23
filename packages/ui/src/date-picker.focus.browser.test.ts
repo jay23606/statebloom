@@ -18,6 +18,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AxeBuilder } from '@axe-core/playwright';
 import {
   chromium,
   firefox,
@@ -269,6 +270,73 @@ describe.each([...engines, ['webkit', webkit] as const])(
     it('closes on a click outside it', async () => {
       await page.click('#after');
       expect(await isOpen(page)).toBe(false);
+    });
+  }
+);
+
+describe.each([...engines, ['webkit', webkit] as const])(
+  'sb-date-picker calendar semantics in %s',
+  (_name, type) => {
+    let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
+    let page: Page;
+
+    beforeAll(async () => {
+      browser = await type.launch();
+      context = await browser.newContext();
+    }, scaled(60_000));
+
+    afterAll(async () => {
+      await context?.close().catch(() => undefined);
+      await browser?.close().catch(() => undefined);
+    }, scaled(30_000));
+
+    // A fresh page with an invalid range picker, its calendar opened from the keyboard.
+    beforeEach(async () => {
+      page = await context!.newPage();
+      const { port } = server.address() as AddressInfo;
+      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.waitForFunction(() => (globalThis as { ready?: boolean }).ready === true);
+      await page.evaluate(() => {
+        const picker = document.getElementById('picker') as HTMLElement & {
+          configuration: unknown;
+        };
+        picker.configuration = {
+          errorMessage: 'Pick a later period.',
+          invalid: true,
+          label: 'Report period',
+          locale: 'en-US',
+          mode: 'range',
+          value: { end: '2026-06-24', start: '2026-06-20' },
+        };
+      });
+      await page.focus('#picker [data-dp-trigger]');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(
+        () => document.activeElement?.hasAttribute('data-dp-day') === true
+      );
+    });
+
+    afterEach(async () => {
+      await page?.close().catch(() => undefined);
+    });
+
+    it('arrows between gridcells of a range', async () => {
+      await page.keyboard.press('ArrowRight');
+      expect(await where(page)).toBe('dialog:Sunday, June 21, 2026');
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe(
+        'gridcell'
+      );
+    });
+
+    it('passes axe with an open range grid and an invalid trigger', async () => {
+      // The fixture is a bare component page, so the page-level rules do not apply to it. It has no
+      // frames, so legacy mode finds the same without loading axe into a second, blank page.
+      const { violations } = await new AxeBuilder({ page })
+        .include('#picker')
+        .setLegacyMode()
+        .analyze();
+      expect(violations.map((violation) => violation.id)).toEqual([]);
     });
   }
 );

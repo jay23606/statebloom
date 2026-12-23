@@ -45,6 +45,7 @@ import {
   type FormSchemaIssue,
   type FormSchemaResult,
 } from '@statebloom/view/forms';
+import type { AutocompleteToken } from '../autocomplete.js';
 import { fieldLabel, requiredMarker } from '../field-label.js';
 import { defineInput, InputElement, type InputConfiguration } from '../input.js';
 import { isSecretAutocomplete } from '../secret-autocomplete.js';
@@ -63,7 +64,23 @@ function sameDraftValue(a: DraftValue | undefined, b: DraftValue | undefined): b
  * the nested-control cache and the reset propagation below both speak about exactly this set. */
 type NestedControl = InputElement | TextareaElement;
 
+interface AutofillFieldBase extends FieldBase {
+  /**
+   * WCAG 2.2 SC 1.3.5 Identify Input Purpose. Forwarded verbatim to the rendered control's
+   * `autocomplete`, so browsers and password managers can offer a stored value and platforms can
+   * offer an emailed one-time code for one-tap fill; see {@link AutocompleteToken}. A field whose
+   * token marks a password, one-time code or payment card is submitted but never restored.
+   */
+  autocomplete?: AutocompleteToken;
+}
+
 interface FieldBase {
+  /**
+   * Persistent help for the person filling in the field, such as a format rule: shown with the field,
+   * also while its error is showing, and added to the control's `aria-describedby` (to every
+   * option's for `checkboxes`).
+   */
+  hint?: string;
   label: string;
   name: string;
   /**
@@ -89,29 +106,7 @@ export type DeclarativeField =
        * of its own to expose. Default `'required'`; pass a translated word for a non-English form. */
       requiredLabel?: string;
     })
-  | (FieldBase & {
-      /**
-       * WCAG 2.2 SC 1.3.5 Identify Input Purpose. Forwarded verbatim to the rendered
-       * `<input autocomplete>`, so browsers and password managers can offer a stored value and
-       * platforms can offer an emailed one-time code for one-tap fill.
-       *
-       * A closed union that excludes arbitrary strings: the same allow-list contract as `@statebloom/ui`'s
-       * `Input` (`InputAutocomplete`). A passthrough would let any typo through silently, and a
-       * wrong autofill token is worse than none because the browser will confidently fill the wrong
-       * value. Extend the union when a consumer needs another WHATWG autofill token; never widen it
-       * to `string`.
-       */
-      autocomplete?:
-        | 'current-password'
-        | 'email'
-        | 'name'
-        | 'new-password'
-        | 'off'
-        | 'one-time-code'
-        | 'organization'
-        | 'tel'
-        | 'url'
-        | 'username';
+  | (AutofillFieldBase & {
       /**
        * The real `inputmode` attribute: which on-screen keyboard a touch device should show.
        * Separate from {@link type}, which selects the input's `type=`. One
@@ -131,17 +126,17 @@ export type DeclarativeField =
        * {@link inputmode}. */
       type?: 'email' | 'text' | 'url';
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'number';
       min?: number;
       placeholder?: string;
       step?: number;
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'select';
       options: readonly { disabled?: boolean; label: string; value: string }[];
     })
-  | (FieldBase & {
+  | (AutofillFieldBase & {
       kind: 'textarea';
       placeholder?: string;
       rows?: number;
@@ -174,6 +169,10 @@ export interface DeclarativeFormConfiguration<CommitValue = unknown> {
    */
   onCommitError?: (error: unknown) => readonly FormSchemaIssue[] | void;
   onDraftChange?: (draft: Readonly<DeclarativeDraft>) => void;
+  /** Validates the draft on submit (and on blur and edit for a live field). The person filling in
+   * the form reads each issue's `message`: under its field (`path[0]`), or above the fields for an
+   * empty path. An empty `message` shows the generic text; `configureDefaultFormMessages` translates
+   * or replaces both. */
   parse: (draft: DeclarativeDraft) => FormSchemaResult<CommitValue>;
   submitLabel: string;
   /** Optional label shown on the submit button while a commit is in flight; falls back to
@@ -495,17 +494,17 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     if (partial.length === 0) {
       return parsed;
     }
-    const issues = partial.map(({ name }) => ({ message: 'not a number', path: [name] }));
+    const issues = partial.map(({ name }) => ({ message: 'Enter a number.', path: [name] }));
     return {
       error: { issues: parsed.success ? issues : [...parsed.error.issues, ...issues] },
       success: false,
     };
   }
 
-  /** The names of `input` fields whose `autocomplete` marks a password or one-time code. */
+  /** The names of the fields whose value is a secret. */
   #secretFields(): string[] {
     return this.currentConfiguration.fields
-      .filter((field) => field.kind === 'input' && isSecretAutocomplete(field.autocomplete))
+      .filter((field) => 'autocomplete' in field && isSecretAutocomplete(field.autocomplete))
       .map((field) => field.name);
   }
 
@@ -535,6 +534,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     draft: DeclarativeDraft
   ): boolean {
     const field = this.currentConfiguration.fields.find((candidate) => candidate.name === name);
+    if (this.#secretFields().includes(name)) return false;
     switch (field?.kind) {
       case undefined:
         return super.restoresMember(name, value, draft);
@@ -542,8 +542,6 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         return typeof value === 'boolean';
       case 'checkboxes':
         return Array.isArray(value) && value.every((item) => typeof item === 'string');
-      case 'input':
-        return typeof value === 'string' && !isSecretAutocomplete(field.autocomplete);
       default:
         return typeof value === 'string';
     }
@@ -595,6 +593,48 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   protected override requestRender(): void {
     super.requestRender();
     this.#syncNestedBusy();
+    this.#syncHints();
+  }
+
+  /** Whether any configuration has had a hint, so a control may carry a hint token to remove. */
+  #hadHints = false;
+
+  /**
+   * Add each hinted field's hint to its control's `aria-describedby`, and take it away when the hint
+   * goes. Like the error token the base writes, this edits single tokens on the rendered control
+   * (see Rule 3 above {@link fieldTemplate}). A template binding, or the nested primitive's own
+   * `hint`, rewrites the whole attribute when a hint appears or goes, which drops the error token.
+   */
+  #syncHints(): void {
+    const controls = this.querySelectorAll<HTMLElement>('form [name]');
+    if (controls.length === 0) {
+      return;
+    }
+    const hinted = new Set<string>();
+    for (const field of this.currentConfiguration.fields) {
+      if (field.hint) {
+        hinted.add(field.name);
+      }
+    }
+    this.#hadHints ||= hinted.size > 0;
+    if (!this.#hadHints) {
+      return;
+    }
+    for (const control of controls) {
+      const name = control.getAttribute('name')!;
+      const hintId = this.#fieldHintId(name);
+      const tokens = (control.getAttribute('aria-describedby') ?? '').split(/\s+/u).filter(Boolean);
+      const wanted = hinted.has(name);
+      if (tokens.includes(hintId) === wanted) {
+        continue;
+      }
+      const next = wanted ? [...tokens, hintId] : tokens.filter((token) => token !== hintId);
+      if (next.length === 0) {
+        control.removeAttribute('aria-describedby');
+      } else {
+        control.setAttribute('aria-describedby', next.join(' '));
+      }
+    }
   }
 
   #syncNestedBusy(): void {
@@ -689,9 +729,27 @@ export class DeclarativeFormElement extends FormAssociatedElement<
     return `declarative-form-control-${this.instanceSeq}-${encodeURIComponent(field)}`;
   }
 
+  /** The id of a field's hint, distinct from its control's and its error slot's. */
+  #fieldHintId(field: string): string {
+    return `declarative-form-${this.instanceSeq}-${encodeURIComponent(field)}-hint`;
+  }
+
+  private fieldHintTemplate(field: DeclarativeField) {
+    if (!field.hint) {
+      return nothing;
+    }
+    return html`<p
+      class="text-xs text-text-muted"
+      data-testid=${field.testId === undefined ? nothing : `${field.testId}.hint`}
+      id=${this.#fieldHintId(field.name)}
+    >
+      ${field.hint}
+    </p>`;
+  }
+
   /** The stable id of this field's inline error slot (see `fieldErrorTemplate`). Returned
    * unconditionally by contract: the base decides when to point `aria-describedby` here (exactly when
-   * `inlineFieldError` has text, which is exactly when the slot renders) and needs a stable name to
+   * `fieldError` has text, which is exactly when the slot renders) and needs a stable name to
    * strip the token again once the field recovers. Distinct from every control id (see
    * `fieldControlId`), and distinct per field name for the same encoding reason. */
   protected override fieldErrorId(field: string): string {
@@ -707,17 +765,13 @@ export class DeclarativeFormElement extends FormAssociatedElement<
    * and by assistive tech through the `aria-describedby` the base points at it when the user reaches
    * the control.
    *
-   * It renders only when `inlineFieldError` returns text, i.e. only when the summary has fallen back
-   * to its generic copy. See that method for why: on a single-invalid-field form the summary already
-   * carries this exact sentence, so a slot here would print it twice.
-   *
    * §5k Rule 3 (one announcer) makes this the sole error-text renderer for the delegated
    * `input`/`textarea` kinds too: `errorMessage` is not passed into the nested primitive, which would
    * render a second `<p role="alert">` (`input.ts`'s error slot) for the same failure. The nested
    * primitive is given `invalid` only.
    */
   private fieldErrorTemplate(field: DeclarativeField) {
-    const message = this.inlineFieldError(field.name);
+    const message = this.fieldError(field.name);
     if (message === undefined) {
       return nothing;
     }
@@ -859,7 +913,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           />
           <span>${field.label}${requiredMarker(field.required)}</span>
         </label>
-        ${this.fieldErrorTemplate(field)}
+        ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
       `;
     }
     if (field.kind === 'checkboxes') {
@@ -901,7 +955,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               `
             )}
           </div>
-          ${this.fieldErrorTemplate(field)}
+          ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
         </fieldset>
       `;
     }
@@ -927,7 +981,9 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
-      return html`<div class="space-y-2">${control}${this.fieldErrorTemplate(field)}</div>`;
+      return html`<div class="space-y-2">
+        ${control}${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
+      </div>`;
     }
 
     if (field.kind === 'textarea') {
@@ -938,6 +994,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         label: field.label,
         name: field.name,
         onInput: (next: string) => this.updateDraft({ [field.name]: next }),
+        ...(field.autocomplete === undefined ? {} : { autocomplete: field.autocomplete }),
         // Default to `rows="3"`; the primitive would otherwise fall through to the browser default
         // of 2.
         rows: field.rows ?? 3,
@@ -947,7 +1004,9 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
-      return html`<div class="space-y-2">${control}${this.fieldErrorTemplate(field)}</div>`;
+      return html`<div class="space-y-2">
+        ${control}${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
+      </div>`;
     }
 
     const id = this.fieldControlId(field.name);
@@ -965,6 +1024,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
             aria-disabled=${ifDefined(busy)}
             aria-invalid=${invalid ? 'true' : 'false'}
             aria-required=${ifDefined(required)}
+            autocomplete=${ifDefined(field.autocomplete)}
             class=${`${formClasses.select} ${formClasses.userInvalid}`}
             data-testid=${field.testId ?? nothing}
             ?disabled=${disabled}
@@ -993,12 +1053,12 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               `
             )}
           </select>
-          ${this.fieldErrorTemplate(field)}
+          ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
         </div>
       `;
     }
-    // `kind: 'number'`: the only remaining raw `<input>` branch. `autocomplete`/`inputmode`/
-    // `maxlength` apply only to `kind: 'input'`, which returns above, so they are not bound here.
+    // `kind: 'number'`: the only remaining raw `<input>` branch. `inputmode`/`maxlength` apply only
+    // to `kind: 'input'`, which returns above, so they are not bound here.
     // `live`: the input reports `''` for partial text such as `1e`, and writing that `''` back would
     // erase it. Comparing with the input's own value writes only a draft changed from outside it.
     return html`
@@ -1008,6 +1068,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           aria-disabled=${ifDefined(busy)}
           aria-invalid=${invalid ? 'true' : 'false'}
           aria-required=${ifDefined(required)}
+          autocomplete=${ifDefined(field.autocomplete)}
           class=${`${formClasses.input} ${formClasses.userInvalid}`}
           data-testid=${field.testId ?? nothing}
           ?disabled=${disabled}
@@ -1021,7 +1082,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           .value=${live(typeof value === 'string' ? value : '')}
           @input=${(event: Event) => this.updateDraft({ [field.name]: inputValue(event) })}
         />
-        ${this.fieldErrorTemplate(field)}
+        ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
       </div>
     `;
   }

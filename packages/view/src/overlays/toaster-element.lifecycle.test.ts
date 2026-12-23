@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToasterElement } from './toaster-element.js';
 import { toast } from './toast.js';
-import { teardownAnnouncer } from '../announcer.js';
+import { announce, teardownAnnouncer } from '../announcer.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-toaster')) {
@@ -31,8 +31,8 @@ const texts = (el: HTMLElement): string[] =>
   [...el.querySelectorAll('[data-testid="toast"] > span:first-child')].map((n) =>
     n.textContent!.trim()
   );
-const assertiveText = (): string =>
-  document.querySelector('[data-sb-live-region="assertive"]')?.textContent ?? '';
+const liveText = (politeness: 'assertive' | 'polite'): string =>
+  document.querySelector(`[data-sb-live-region="${politeness}"]`)?.textContent ?? '';
 
 describe('ToasterElement — move in the DOM', () => {
   it('a transient front toast still auto-dismisses and the queue drains after a move', () => {
@@ -50,6 +50,21 @@ describe('ToasterElement — move in the DOM', () => {
     expect(texts(el)).toEqual([]);
   });
 
+  it('a transient toast is not re-announced by a move', () => {
+    const el = mount();
+    toast.success('Saved', { duration: 60_000 });
+    vi.advanceTimersByTime(1000);
+    expect(liveText('polite')).toBe('Saved');
+    announce('Something else');
+    vi.advanceTimersByTime(1000);
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    holder.append(el);
+    vi.advanceTimersByTime(1000);
+    expect(texts(el)).toEqual(['Saved']);
+    expect(liveText('polite')).toBe('Something else');
+  });
+
   it('a persistent front toast is not re-announced by a move and gets no timer', () => {
     const el = mount();
     toast.critical('Sync failed');
@@ -59,7 +74,7 @@ describe('ToasterElement — move in the DOM', () => {
     holder.append(el);
     vi.advanceTimersByTime(60_000);
     expect(texts(el)).toEqual(['Sync failed']);
-    expect(assertiveText().match(/Sync failed/g) ?? []).toHaveLength(1);
+    expect(liveText('assertive').match(/Sync failed/g) ?? []).toHaveLength(1);
   });
 });
 

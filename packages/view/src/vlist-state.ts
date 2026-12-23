@@ -34,13 +34,14 @@ export interface PreviewPress {
 
 export interface VListState<Row> {
   /**
-   * The key of the cursor row's active cell, or null while the row itself has focus. Only an
-   * editable column can be active: Left/Right move it among the editable columns, Left from the
-   * first returns to the row, and F2/Enter edit it. A list with no editable column keeps it null.
+   * The key of the cursor row's active cell, or null while the row itself has focus. Left/Right move
+   * it over the columns, and back from the first column returns to the row.
    */
   readonly activeColumn: Signal<string | null>;
   /** Range pivot for shift-extend / selectRange. */
   anchor: number;
+  /** Watches the rendered cells for controls to keep out of the Tab order (vlist-cells.ts). */
+  readonly cellObserver: MutationObserver;
   readonly columns: ReadonlyArray<Column<Row>>;
   readonly container: HTMLElement;
   count: number;
@@ -61,6 +62,8 @@ export interface VListState<Row> {
   /** The cell under inline edit, or null. A signal so the owning row's effect re-renders the
    * read view into a <select> editor (and back) without disturbing any other row. */
   readonly editing: Signal<EditingCell | null>;
+  /** The cell whose own control has focus, or null (vlist-cells.ts). Not the open editor's cell. */
+  entered: HTMLElement | null;
   /** A single row's worth of vertical space reserved for the sticky header. */
   readonly headerHeight: number;
   /**
@@ -74,6 +77,11 @@ export interface VListState<Row> {
   readonly layer: HTMLElement;
   /** The visually-hidden `aria-live` announcer (a sibling of the grid). */
   readonly live: HTMLElement;
+  /**
+   * Whether `aria-activedescendant` should name the cursor: true from the first time the list had
+   * something to name. The attribute itself is absent while the cursor row is not rendered.
+   */
+  namesCursor: boolean;
   readonly options: VirtualListOptions<Row>;
   readonly overscan: number;
   readonly pool: PoolEntry<Row>[];
@@ -88,6 +96,8 @@ export interface VListState<Row> {
   /** The per-instance row DOM id, also what `aria-activedescendant` names. */
   readonly rowDomId: (pos: number) => string;
   readonly rowHeight: number;
+  /** What every row and cell id of this list starts with. */
+  readonly rowIdPrefix: string;
   rows: (Row | null)[];
   /** False for a grid with a `keymap` and no `onSelectionChange`: it takes no selection gesture. */
   readonly selectable: boolean;
@@ -153,17 +163,38 @@ export function cellDomId<Row>(s: VListState<Row>, rank: number, colIndex: numbe
 }
 
 /**
- * What `aria-activedescendant` names while the cursor is at `rank`: the active cell when there is
- * one (see {@link VListState.activeColumn}), else the row.
+ * Point `aria-activedescendant` at the cursor: the active cell when there is one (see
+ * {@link VListState.activeColumn}), else the row. While the cursor row is not rendered (it is
+ * scrolled out of the slice, still to be delivered, or gone) the attribute is removed: every id it
+ * names exists.
  */
-export function activeDescendantId<Row>(s: VListState<Row>, rank: number): string {
+export function nameCursor<Row>(s: VListState<Row>): void {
+  s.namesCursor = true;
+  const rank = s.selected.peek();
+  if (!isRendered(s, rank)) {
+    s.container.removeAttribute('aria-activedescendant');
+    return;
+  }
   const key = s.activeColumn.peek();
   const colIndex = key === null ? -1 : s.columns.findIndex((c) => c.key === key);
-  return colIndex < 0 ? s.rowDomId(rank) : cellDomId(s, rank, colIndex);
+  s.container.setAttribute(
+    'aria-activedescendant',
+    colIndex < 0 ? s.rowDomId(rank) : cellDomId(s, rank, colIndex)
+  );
+}
+
+/**
+ * Keep the reference true after the rendered rows changed. A reference to anything but a row or cell
+ * of this list (`createTable`'s focused header) is left to whoever wrote it.
+ */
+export function syncCursorReference<Row>(s: VListState<Row>): void {
+  if (!s.namesCursor) return;
+  const current = s.container.getAttribute('aria-activedescendant');
+  if (current === null || current.startsWith(s.rowIdPrefix)) nameCursor(s);
 }
 
 export function announce<Row>(s: VListState<Row>, rank: number): void {
-  s.container.setAttribute('aria-activedescendant', activeDescendantId(s, rank));
+  nameCursor(s);
   s.live.textContent = (s.options.announce ?? defaultAnnounce)(rank, s.count);
 }
 

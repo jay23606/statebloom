@@ -314,7 +314,16 @@
         },
         {
           "name": "sb-toaster",
-          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it."
+          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "duration",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ]
         },
         {
           "name": "sb-tooltip",
@@ -452,6 +461,20 @@
                 "kind": "plain",
                 "type": "string"
               }
+            },
+            {
+              "name": "aria-label",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            },
+            {
+              "name": "aria-labelledby",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
             }
           ],
           "js": {
@@ -532,7 +555,7 @@
             "properties": [
               {
                 "name": "orientation",
-                "description": "`\"horizontal\"` (default) or `\"vertical\"`; mirrors the `orientation` attribute. It picks the arrow keys that move focus: Left/Right or Up/Down. The other pair is left to the page.",
+                "description": "`\"horizontal\"` (default) or `\"vertical\"`; mirrors the `orientation` attribute. It picks the arrow keys that move focus: Left/Right or Up/Down. The other pair is left to the page. A toolbar also exposes it as `aria-orientation`.",
                 "type": "'horizontal' | 'vertical'",
                 "read-only": true
               },

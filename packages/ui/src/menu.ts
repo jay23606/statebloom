@@ -10,7 +10,8 @@
 // Rules:
 //   - Hooks are the attributes the elements write on consumer-authored nodes (ADR-0008: these are
 //     not custom elements, so there is no `:state()`): `aria-expanded` on a trigger, a menubar item
-//     and a submenu-owning item; `data-highlighted` on the roving item; `aria-haspopup="menu"` on a
+//     and a submenu-owning item; `data-context-menu-open` on a context-menu target, whose role may
+//     not allow `aria-expanded`; `data-highlighted` on the roving item; `aria-haspopup="menu"` on a
 //     submenu-owning item. Disabled is `aria-disabled="true"`, which the consumer writes and the
 //     elements read to refuse activation; it is the only disabled hook, so the look and the behaviour
 //     key off the same attribute.
@@ -149,12 +150,13 @@ export function menuTriggerClass(options: MenuTriggerClassOptions = {}): string 
 /**
  * Classes for a `<sb-context-menu>`'s `[data-context-menu-trigger]`: the target area a right-click,
  * Shift+F10, the ContextMenu key, Enter or Space opens the menu on. A dashed outline marks it as a
- * region; while the menu is open (`aria-expanded`) the border turns solid and accent-coloured. The
- * element makes the area focusable and gives it `role="button"` when it has neither.
+ * region; while the menu is open (`data-context-menu-open`) the border turns solid and
+ * accent-coloured. The element makes the area focusable, and gives it `role="button"` when it is a plain
+ * element with no controls inside.
  */
 export function contextMenuTriggerClass(options: ContextMenuTriggerClassOptions = {}): string {
   return cn(
-    'flex min-h-24 w-full min-w-0 cursor-context-menu items-center justify-center rounded-surface border border-dashed border-border-control bg-surface-muted p-6 text-center text-sm text-app-fg transition-colors duration-fast ease-standard select-none focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface aria-expanded:border-solid aria-expanded:border-[color:var(--accent-strong)] forced-colors:aria-expanded:border-2 forced-colors:aria-expanded:[border-color:Highlight]',
+    'flex min-h-24 w-full min-w-0 cursor-context-menu items-center justify-center rounded-surface border border-dashed border-border-control bg-surface-muted p-6 text-center text-sm text-app-fg transition-colors duration-fast ease-standard select-none focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[context-menu-open]:border-solid data-[context-menu-open]:border-[color:var(--accent-strong)] forced-colors:data-[context-menu-open]:border-2 forced-colors:data-[context-menu-open]:[border-color:Highlight]',
     options.class
   );
 }

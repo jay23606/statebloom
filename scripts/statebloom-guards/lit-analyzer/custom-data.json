@@ -14,7 +14,7 @@
   "globalAttributes": [
     {
       "name": "autocomplete",
-      "valueSet": "sb-autocomplete-gap"
+      "description": "WHATWG autofill value. No value set: lit-analyzer lists single tokens only and rejects multi-token values such as `shipping postal-code`; tsc checks bound values against `AutocompleteToken`."
     },
     {
       "name": "enterkeyhint",
@@ -23,10 +23,6 @@
     }
   ],
   "valueSets": [
-    {
-      "name": "sb-autocomplete-gap",
-      "values": [{ "name": "one-time-code" }]
-    },
     {
       "name": "sb-enterkeyhint",
       "values": [

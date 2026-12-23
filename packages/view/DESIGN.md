@@ -70,19 +70,56 @@ find-in-page search; `until-found` keeps it out of assistive-technology exposure
 searchable. The browser fires `beforematch` just before revealing the panel, and the panel turns that
 into `context.toggle(value)`, the call the trigger's click handler makes. A find-in-page reveal
 therefore goes through the ordinary Root state path: single-mode exclusivity, `collapsible`,
-controlled `value`/`values` and the `change` event behave as for a click. Chrome and Edge 102+ and
-Firefox 148+ support it. Safari treats any non-empty `hidden` value as a plain boolean hide, so no
-feature detection is needed. The IDL boolean setter (`this.hidden = !expanded`) can only write an
-empty-string attribute, so using it would stop find-in-page from reaching collapsed panels while
-`.hidden` assertions kept passing, because the boolean getter reflects attribute presence.
+controlled `value`/`values` and the `change` event behave as for a click. Writing a boolean
+(`this.hidden = !expanded`) sets an empty-string attribute, so it would stop find-in-page from
+reaching collapsed panels.
+
+Chrome and Edge 102+, Firefox 139+ and Safari 26.2+ have `until-found`. An older engine treats the
+value as a plain `hidden`, whose user-agent `display: none` loses to an inline `display: block`: the
+collapsed content would stay painted, exposed to assistive technology and in the Tab order. The panel
+therefore checks for `onbeforematch`, which shipped with the value in every engine, and without it
+collapses with a plain `hidden` and an inline `display: none`. The `none` is inline because a
+`display` in the consumer's CSS would override the user-agent rule too. Find-in-page does not reach a
+collapsed panel in such an engine.
+
+Baseline lists `hidden-until-found` as `limited`, because Safari's find-in-page reveals a match without
+scrolling to it ([WebKit bug 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)). The panel uses
+it under a named exception to ADR-0011 §6 (the 2026-12-22 amendment in
+`adrs/0011-baseline-support-floor.md`), which explains why the fallback has no expiry row and when to
+check the status again.
+
+In Safari 26.2 and later releases without the fix for
+[WebKit bug 310623](https://bugs.webkit.org/show_bug.cgi?id=310623) (landed in WebKit on 2026-06-27),
+VoiceOver may not reach content after a script removes `until-found`, which is what expanding a panel
+does. The panel has no workaround for it.
 
 `content-visibility: hidden` does not reproduce the layout behavior of `display: none`, and the
 difference does not show in devtools (computed style reads `content-visibility: hidden`) but does in a
 screenshot. It only takes effect on an element with an atomic principal box; on a custom element's
-default `display: inline` it is a no-op and the collapsed content stays painted, so the panel keeps
-`display: block` unconditionally. Even then, size containment collapses only the auto-sized content
-height; a consumer's own padding sits outside the containment and still renders as blank space, so
-`sync()` zeroes the panel's padding while it is collapsed.
+default `display: inline` it is a no-op and the collapsed content stays painted, so a panel collapsed
+with `until-found` keeps `display: block`. Even then, size containment collapses only the auto-sized
+content height; a consumer's own padding sits outside the containment and still renders as blank
+space, so `sync()` zeroes the panel's padding while it is collapsed.
+
+## anchor-controller.ts
+
+The height limit. On a 320x256 viewport (400% zoom) a menu is often taller than the space on either
+side of its trigger, and `flip` and `shift` alone leave the rest off screen with no way to scroll to
+it. So the controller also writes an inline `max-height`: the space beside the reference, or the
+element's own computed `max-height` when that is smaller, read once at `start()` and put back at
+`stop()`. It is written by the controller rather than by a class so that every anchored surface gets
+it, a consumer's own styles included. The Popover API's user agent style makes the content scroll; a
+surface without the `popover` attribute gets `overflow-y: auto` when it is cut.
+
+Two layouts leave no usable space beside the reference. When it nearly fills the viewport's height (a
+context menu opened by keyboard on a large target), the surface may cover it: focus is in the menu by
+then. A `left` or `right` placement too wide for both sides (a submenu at 320 px) goes to `bottom`,
+keeping its alignment, so the owning item stays visible.
+
+The primitives place focus or the highlight before the asynchronous first positioning, when the
+element still has its full height. So whenever the limit makes the element shorter, the controller
+scrolls the focused or `[data-highlighted]` descendant back into view. It sets the element's own
+`scrollTop`, since `scrollIntoView()` could move the page too.
 
 ## announcer.ts
 
@@ -132,6 +169,10 @@ Placement stays in `ensureRegions`, which runs on every `announce()` and on ever
 region is in its destination, and empty, before the clear-then-set step writes into it. A move
 between connected places keeps the de-dupe state, since the text was spoken where it was; only a
 region that left the document resets it.
+
+Messages at the same time. The region holds one write, and a write that replaced a pending one would lose a message nobody has heard: a "Saved" toast and the spinner of the reload it triggers land in one task. A message that arrives while a write is pending joins it, and the region then holds both, in order. A message after the write replaces the text, as the screen reader has already been told about the change.
+
+Mounting ahead. The first `announce()` creates the regions 50ms before its text, which may be too short for a screen reader to notice them first. `mountAnnouncer()` lets an application, or a component that will speak later, put them in the page early. It is a call and not a module side effect, so importing the module stays free of effects.
 
 ## context.ts
 
@@ -601,6 +642,13 @@ stack at narrow widths flips the observed `orientation` attribute; the element d
 breakpoint. The step-button labels are handled the way `overlays/overlay-messages.ts` handles the
 overlay shells: an English default the host overrides.
 
+A pane scrolls whenever the separator, the viewport or the font makes it smaller than its content, so
+whether it needs a Tab stop cannot be known when the page is written. Chromium and Firefox let Tab reach
+a scroller by themselves; WebKit does not. The element therefore gives a pane `tabindex="0"` while it
+scrolls, with the `watchScrollStop` helper the popover uses, and `role="group"` when it has no role,
+because a stop without one is not announced. Naming the pane is left to the author, since the host's
+name describes the whole split.
+
 ## skip-link.ts
 
 WCAG 2.2 SC 2.4.1 lists ARIA landmarks as a sufficient technique on their own: a screen-reader user
@@ -706,13 +754,20 @@ An editable control nested inside a toggle keeps its own keys and clicks, groupe
 `orientation` (`horizontal` by default, or `vertical`) names the axis the arrows move on, as `sb-tabs`
 does: a horizontal group takes Left and Right and leaves Up and Down to page scrolling, a vertical
 group the reverse. A group that took both pairs would swallow the page's vertical scroll whenever focus
-sat on a segmented control. It does not write `aria-orientation`, because `role="group"` does not
-support it. As on the accordion, a held Enter or Space toggles once: auto-repeat `keydown`s are ignored.
+sat on a segmented control. As on the accordion, a held Enter or Space toggles once: auto-repeat
+`keydown`s are ignored.
+
+The Root defaults to `role="toolbar"` and writes the axis to `aria-orientation`. The group is one Tab
+stop, and `group` would not say that arrow keys move inside it. An author `role` wins, because a
+toggle group nested in another toolbar should not be a second toolbar; `role="group"` is the usual
+choice there. `aria-orientation` is written only while the role is `toolbar`, since `group` does not
+support it. The role is read when the group connects and when `orientation` changes; `role` is not
+observed.
 
 The Root is not form-associated because a toggle group provides toolbar-style controls (bold, italic,
 underline, alignment) without acting as a form field. `attachInternals()` carries no form-association
-requirement, so the Root still holds a handle through `ariaDefaults`, used only for the
-`role="group"` default.
+requirement, so the Root still holds a handle through `ariaDefaults`, used only for the role and
+orientation defaults.
 
 ## view.ts
 
@@ -809,7 +864,7 @@ The module is the generic half of a command palette. An application keeps its co
 
 The input carries `aria-label=${config.label}`, the same string the results grid uses. A combobox and its popup sharing one accessible name is a normal ARIA pattern, and it avoids a separate config field. `placeholder` alone is not enough: HTML-AAM accepts it as a last-resort name, so axe passes it, but it stops contributing once the field has a value, which is the entire interaction after the first keystroke.
 
-The results popup is a grid rather than a listbox for two reasons. Grid is a legitimate WAI-ARIA APG combobox popup type (the pattern permits `listbox`, `grid`, `tree` or `dialog`), and it is the right one here: each row carries more than one meaningful piece of content, a label and a keyboard shortcut or group, which is the condition under which APG points at `grid`. Switching to listbox would also change what assistive technology announces for existing consumers, and `command-element.a11y.test.ts` pins the grid semantics. Keeping focus in the input, with active-descendant rather than roving tabindex, is what lets the user keep typing.
+The results popup is a grid rather than a listbox for two reasons. Grid is a legitimate WAI-ARIA APG combobox popup type (the pattern permits `listbox`, `grid`, `tree` or `dialog`), and it is the right one here: each row carries more than one meaningful piece of content, a label and a keyboard shortcut or group, which is the condition under which APG points at `grid`. Because a combobox popup is taken to be a listbox unless the input says otherwise, the input sets `aria-haspopup="grid"`, and `aria-expanded` follows whether the grid is shown (it is hidden when nothing matches). Switching to listbox would also change what assistive technology announces for existing consumers, and `command-element.a11y.test.ts` pins the grid semantics. Keeping focus in the input, with active-descendant rather than roving tabindex, is what lets the user keep typing.
 
 Filtering is a caller-supplied hook. The default matcher uses case-insensitive substring matching over `label` and `keywords` joined into one haystack, with no fuzzy matching. Taking the matcher as a hook lets a host keep its own matching semantics and lets callers choose fuzzy matching without a breaking change to every consumer.
 
@@ -819,17 +874,23 @@ The rows expose no `data-*` state seam, a deliberate deviation from `design_syst
 
 ## overlays/context-menu-element.ts
 
-`ContextMenuElement` and `MenuElement` follow the same WAI-ARIA APG Menu Button contract: `aria-haspopup="menu"` and `aria-expanded` on the trigger, `role="menu"` content, roving-tabindex `role="menuitem"` children, Escape, outside-click and Tab dismissal, and activation that runs the item, closes, and restores focus. The deltas from `MenuElement` are the open trigger (`contextmenu`, a click, a touch or pen long press and the keyboard equivalents), the anchor reference (a point for right-click, the trigger box for keyboard), and trigger focusability (the trigger is a target area that need not be a button). The light-DOM contract has the same shape as `<sb-menu>` with different attribute names, so one page can host a dropdown and a context menu without collision.
+`ContextMenuElement` and `MenuElement` follow the same WAI-ARIA APG Menu Button contract: `aria-haspopup="menu"` and `aria-expanded` on the trigger where its role allows them, `role="menu"` content, roving-tabindex `role="menuitem"` children, Escape, outside-click and Tab dismissal, and activation that runs the item, closes, and restores focus. The deltas from `MenuElement` are the open trigger (`contextmenu`, a click, a touch or pen long press and the keyboard equivalents), the anchor reference (a point for right-click, the trigger box for keyboard), and trigger focusability (the trigger is a target area that need not be a button). The light-DOM contract has the same shape as `<sb-menu>` with different attribute names, so one page can host a dropdown and a context menu without collision.
 
-Pointer and touch access. The trigger is announced as a button, so a click opens the menu, anchored at the pointer. A press on the trigger while the menu is open closes it on `pointerdown` through the outside-press dismissal, and the click that follows is swallowed, so the trigger toggles instead of closing and reopening. iOS Safari sends no `contextmenu` on a long press, so a touch or pen contact held 500 ms without moving more than 10 CSS px opens the menu at the contact point; lifting the finger, a larger move or `pointercancel` cancels it, and the click that ends a long press that opened the menu is swallowed. A mouse button held down does nothing. A click or press on a control nested in the trigger (a button in a row) belongs to that control. Ctrl+click is left to the `contextmenu` event macOS sends with it.
+Trigger role. `role="button"` is written only on a plain trigger: an element HTML gives no role or `generic` (`<div>`, `<span>`, `<canvas>`), with no `role` attribute and no control inside. A button's children are presentational, so on a card the role could hide the links and buttons in it, and on a `<tr>` it would replace the row semantics (WCAG 1.3.1 and 4.1.2). Every other trigger keeps its role and children and only becomes focusable; the pointer, long-press and keyboard paths, Enter and Space included, are the same on it. A custom element counts as not plain, because it may set its role through `ElementInternals`, which cannot be read from outside. Controls can arrive after connect (a nested custom element upgrades, a view re-renders), so a `MutationObserver` on a plain trigger adds or removes the role as they come and go; a `WeakSet` records which roles the element wrote, so it never removes the author's.
 
-From code. `show(point?)` and `close()` are the pair every overlay element names its open and dismiss methods (`show`, because the private `open` flag has that name). `show(point)` anchors at viewport coordinates and `show()` at the trigger's box, as the keyboard paths do; on an open menu it closes without restoring focus and reopens, so it repositions. Whichever control called, focus goes back to the element's trigger, which is what `aria-controls` and `aria-expanded` describe.
+`aria-haspopup` and `aria-expanded` are written only on a role that supports both; on a generic element or a list item they are invalid and assistive technology may ignore them. `combobox`, `treeitem` and `row` are left out although ARIA allows `aria-expanded` there: on those it describes the listbox or the child rows, and stays the author's. `data-context-menu-open` is on every trigger while its menu is open, so a style does not depend on the role. It is not `data-state`, which authors use on rows for selection.
+
+A trigger that keeps its role does not say that it has a menu, so it should have a visible menu button that calls `show()`. The element does not generate one: its place, look and label are the author's.
+
+Pointer and touch access. A click on the trigger opens the menu, anchored at the pointer, as a button's would. A press on the trigger while the menu is open closes it on `pointerdown` through the outside-press dismissal, and the click that follows is swallowed, so the trigger toggles instead of closing and reopening. iOS Safari sends no `contextmenu` on a long press, so a touch or pen contact held 500 ms without moving more than 10 CSS px opens the menu at the contact point; lifting the finger, a larger move or `pointercancel` cancels it, and the click that ends a long press that opened the menu is swallowed. A mouse button held down does nothing. A click or press on a control nested in the trigger (a button in a row) belongs to that control. Ctrl+click is left to the `contextmenu` event macOS sends with it.
+
+From code. `show(point?)` and `close()` are the pair every overlay element names its open and dismiss methods (`show`, because the private `open` flag has that name). `show(point)` anchors at viewport coordinates and `show()` at the trigger's box, as the keyboard paths do; on an open menu it closes without restoring focus and reopens, so it repositions. Whichever control called, focus goes back to the element's trigger, the element that carries `aria-controls` and the open state.
 
 Keyboard access. A right-click-only affordance is a WCAG 2.1.1 keyboard failure, because there is otherwise no path to a context menu without a pointer. Windows and Linux keyboards carry a dedicated physical ContextMenu key (`KeyboardEvent.key === 'ContextMenu'`); `Shift+F10` is the near-universal software equivalent, works on keyboards without the dedicated key, and is what most desktop apps document. Real Chromium and Firefox also synthesize a native `contextmenu` event for these two key combinations, as if the mouse had right-clicked near the focused element. The element does not special-case that synthesis: `onContextMenu` tolerates being invoked while already open, closing and reopening at the new reference and never leaving a stale menu at a different position, so a browser that fires both a keydown and a synthesized `contextmenu` for one keypress just repositions harmlessly to a near-identical anchor. jsdom and happy-dom never perform that synthesis, so the unit suite exercises the keyboard path through keydown alone; `onTriggerKeydown` is not redundant with `onContextMenu` even though a real browser sometimes fires both.
 
 Anchoring. A dropdown menu anchors to its trigger element; a context menu anchors to the pointer's coordinates. `AnchorController` is the single import site for `@floating-ui/dom` (`design_system_authoring.md` §5b): no primitive may import `computePosition` or `autoUpdate` directly, so hand-rolling `position: fixed` at the click coordinates is not an option. It would also lose `flip`/`shift` viewport-collision handling, which right-click positions need more than a trigger-anchored dropdown does, since a click near the viewport edge is common while a trigger's own box rarely sits flush against it. floating-ui's idiom for positioning against a point is a virtual element: a plain object exposing `getBoundingClientRect()` (https://floating-ui.com/docs/virtual-elements), which `computePosition` and `autoUpdate` accept natively (`ReferenceElement = Element | VirtualElement`). `AnchorControllerOptions.reference` therefore accepts `() => (HTMLElement | VirtualElement) | null`, and the element picks the shape per open. The controller's middleware has no branch on reference shape, so `flip` and `shift` keep the menu inside the viewport for a pointer anchor too. The keyboard paths have no pointer position, so the focused element's box is the standard fallback, the same anchor a dropdown menu uses.
 
-Trigger focusability. A dropdown trigger is normally a real `<button>`; a context-menu trigger is conceptually the target area (a table row, a canvas, a card), which is often not a native interactive element. The Shift+F10 and ContextMenu-key path needs DOM focus on something to receive the keydown, so the target must be focusable. An already-focusable trigger, a real button or one the caller gave a tabindex, is left untouched. `aria-haspopup` and `aria-expanded` go on that same element rather than a wrapping container because it is the one focusable target-area node; splitting the ARIA state onto a non-focusable ancestor would disconnect it from the element that receives focus and the keydown. `MenuElement` applies the same reasoning to its button trigger.
+Trigger focusability. A dropdown trigger is normally a real `<button>`; a context-menu trigger is conceptually the target area (a table row, a canvas, a card), which is often not a native interactive element. The Shift+F10 and ContextMenu-key path needs DOM focus on something to receive the keydown, so the target must be focusable. An already-focusable trigger, a real button or one the caller gave a tabindex, is left untouched. `aria-controls`, and `aria-haspopup` and `aria-expanded` where the role allows them, go on that same element rather than a wrapping container because it is the one focusable target-area node; splitting the ARIA state onto a non-focusable ancestor would disconnect it from the element that receives focus and the keydown. `MenuElement` applies the same reasoning to its button trigger.
 
 Disabled items are enforced by the shared behavior in `menu-tree.ts`: Enter and Space never activate a disabled item, a pointer click on one is stopped in the capture phase before the caller's handler, and it stays in the roving-tabindex sequence (present, inspectable, inert), like `CommandItem.disabled` in `command-element.ts`.
 
@@ -846,6 +907,8 @@ Where submenu support lives. `menu-tree.ts`, an internal module that `sb-menu`, 
 Nested menu elements are unsupported (#385). An `sb-menu` in a popup has its trigger outside the outer menu's items, or, with `data-menu-item` on it, a popup both menus claim, since an item owns its next sibling popup. A submenu covers the use, so `sb-menu` warns in development (`nested-menu-check.ts`, SB404) and neither element coordinates with the other.
 
 The DOM contract. An item owns the `[data-menu-content]` that is its next element sibling, as in the APG menu examples: a top-level item (`[data-menubar-item]`) its dropdown, a `[data-menu-item]` inside a popup its submenu. Both shapes are structurally identical, which lets one recursive walk and one keydown model in `menu-tree.ts` handle a menubar dropdown, a dropdown or context menu and an arbitrarily nested submenu the same way, differing only by a `depth` number. A popup inside its owner would be part of the owner's name from content ("File File" while open), and an owner could not be a `<button>`, whose content cannot be interactive; as siblings, the popup is named by `aria-labelledby` pointing at the owner, and any element can be an item. The pair may be wrapped in one element for layout, such as an `<li>`; `menu-tree.ts` gives that wrapper `role="none"` when it has no role, so it does not separate the `menuitem` from its `menu` or `menubar`. Top-level items are the `[data-menubar-item]` elements outside every popup of the menubar. A level's items are every `[data-menu-item]` whose nearest `[data-menu-content]` is that level's, so they may sit in a `role="group"` while a submenu's items, or those of an `sb-menu` inside the popup, stay out. Owned content is found structurally with `item.nextElementSibling` rather than through a separate submenu-trigger attribute, because ownership is exactly "a menu follows this item".
+
+A top item with no popup is a command. Enter and Space call its `click()`, so it runs through the same listeners as a mouse click (the disabled refusal included), once per press: an auto-repeated keydown does nothing. ArrowDown and ArrowUp never activate.
 
 Why not `RovingTabindexController`. `roving-tabindex-controller.ts` implements the WAI-ARIA Listbox pattern by default, and its role options cover flat sets such as a toolbar. A menubar also needs `aria-expanded` and submenus, which it has no concept of; it does not wrap, while APG menubars do; and it has no hook for opening a menu on arrow-move or for lateral traversal between adjacent open dropdowns, which is the hard part of this primitive. `menu-element.ts` makes the same call for its single-level roving highlight.
 
@@ -871,6 +934,8 @@ The cap is an inline `max-height` written through the CSSOM (never a `style` att
 
 The content region owns scrolling while the `<dialog>` stays fixed. The dialog is a fixed-max-height flex column whose header (title and close, `shrink-0`) never scrolls out of reach, followed by the content region, the one scroll surface. `min-h-0` is required because a flex child's default `min-height: auto` refuses to shrink below its content's natural height, which would push the dialog past its own `max-height` instead of scrolling internally.
 
+A header that leaves little room scrolls too. A long title or description on a short viewport (400% zoom) would fill the capped dialog and leave the content region no height, with the end of the header cut off. When the region would get less than 96px, `data-overlay-stacked` goes on the dialog and the region: the dialog becomes the only scroller, and the header scrolls with the body. The region stays the Tab stop, and its arrow keys scroll the dialog, because `<dialog>` itself must not have a `tabindex`. The test compares the header with the height cap, which is the same in both layouts, so the two cannot alternate. A `ResizeObserver` on the dialog and its header repeats it while the dialog is open. A media query cannot replace it, since it does not know the height of the header.
+
 The content region is a tab stop so it is reachable and scrollable by keyboard (arrow keys, Page Down, Space) even when none of its descendants are focusable: a scrollable region with no focusable content is a keyboard dead end in some browsers, and making the scrolling container itself a tab stop is the SCR29-style technique. It is a Tab stop, so it is one of the stops the focus trap moves through. A focusable element needs a role and a name to announce, so it is a `role="group"` labelled by the dialog title; `region` would add a landmark inside the dialog. The initial-focus lookup searches only the region's descendants, excluding the region itself, so it does not change which element receives initial focus.
 
 Finding actual Tab stops. The focus trap's stops and the initial focus come from `tabbable.ts`, shared with `popover-element.ts`: a broad candidate selector (links, buttons, form controls, `summary`, `[contenteditable]`, `[tabindex]` and the rest), filtered by a test of each element: `tabIndex` of 0 or more (an editing host without a `tabindex` counts as 0), enabled, outside `inert`, and passing `checkVisibility()`. Hidden inputs are excluded. `checkVisibility()` is false inside `hidden`, `display: none`, a closed `<details>` and `visibility: hidden`. A selector cannot see any of those, and a stop that is not a real Tab stop (a combobox's hidden input) would be focused by the trap or, as an end, never reached. `tabOrder` puts them in the browser's sequential order: positive `tabindex` values first, ascending, and a named radio group as one stop (its checked button, or its first going forward and its last going back).
@@ -890,6 +955,10 @@ The close button's 32×32 CSS px hit area is above the WCAG 2.2 SC 2.5.8 24×24 
 Open modal dialogs. A dialog opened with `showModal()` is recorded in `open-modals.ts` after focus is placed in it, and dropped on every close route (its own close, a native close, `dispose()`, removal while open) before `overlay-close`, `onClose` and focus restore. The toast stack and the announcer regions follow the topmost entry; see `overlays/toaster-element.ts`. A native close that lands while a `beforeClose` hook is pending drops the entry at once, since the surface is already hidden, and the hook still completes the close.
 
 Exit-animation seam. With the `[open]` gating, a synchronous close leaves no paint window in which a closing overlay could animate its exit (the `AnimatePresence`-equivalent contract in design_system_authoring.md §5c). `beforeClose` is opaque because of layering: this package sits below `@statebloom/ui`, so a placement-aware exit animation cannot live here; `drawer()` owns its keyframes and its `AnimationController` in its own layer and hands this element only a promise. The no-hook branch is explicit rather than an unconditional `await` so overlays that do not opt in keep their synchronous close.
+
+## overlays/popover-element.ts
+
+Scrolling by keyboard. Popover content may hold only text, or text after its last control, so while it scrolls the content is a Tab stop. It already has the `dialog` role and a name, so the stop is announced. The `tabindex` is absent while nothing scrolls, where it would be an extra stop that does nothing, and an author's own `tabindex` is left alone. Content with a `menu`, `listbox`, `grid` or `tree` role gets none: its items take focus and scroll it.
 
 ## overlays/select.ts
 
@@ -919,17 +988,21 @@ Buffering. A toast emitted while no toaster is connected (during boot, a route c
 
 ## overlays/toaster-element.ts
 
-A wrapper live region on the stack would be redundant at best, since a `role="status"` child's implicit `aria-live="polite"` matches it, and a duplicate announcement at worst, with a `role="alert"` child's implicit assertive announcement racing the wrapper's separate polite one.
+Speech. Every toast is spoken through `announce()`, once, when it becomes visible: an error assertively, a success politely. A live region inserted together with its text is often silent (WCAG 4.1.3), and a toast is exactly that, a new element carrying its message. The `announce()` regions are in the page before any text is written to them, and the toaster mounts them with `mountAnnouncer()` when it connects, so the first toast does not race the regions' own insertion. A wrapper live region on the stack would also exist ahead of its text, but it would speak the dismiss button and every removal with it, and would leave a paired durable surface to speak the same failure a second time.
 
-Persistent toasts and `announce()`. A persistent toast is meant to be paired with a durable surface, an inline, page or dialog error, that may also call `announce()` with the same text. Routing the persistent toast's speech through `announce()` lets the existing cross-source de-dupe collapse the two into one spoken announcement. The persistent toast keeps its role so a screen-reader user still finds it identified as an alert or status, and because the role conveys the severity type, not just liveness; the explicit `aria-live="off"` overrides the role's implicit default. An ordinary toast is never paired with a durable surface, so it has nothing to de-dupe against and keeps its native announcement.
+One voice per toast. A toast is `role="status"` with `aria-live="off"`, so it can be found in the notifications region and is not a live region. No toast is `role="alert"`: Chromium raises an alert event when an element with that role is inserted, whatever its `aria-live` says (`ui/accessibility/ax_event_generator.cc`), so the toast would be spoken a second time. Severity reaches a screen reader user through the message and its politeness; `data-toast-type` carries it for styles and tests.
 
-Two alternatives are worse. Having every durable surface skip its own `announce()` when a toast with the same text is visible pushes coordination onto every surface author, each of whom would have to know a toast might be showing the same text and query for it. Dropping `role="alert"` and `role="status"` from every toast so all speech routes through `announce()` would make every toast, including a plain `toast.success('Saved')`, lose its native alert or status identity to gain a de-dupe it does not need; `toaster-element.a11y.test.ts`'s `alertOf` and `statusOf` helpers also select toasts by those roles.
+Persistent toasts. A persistent toast is meant to be paired with a durable surface, an inline, page or dialog error, that may also call `announce()` with the same text; the cross-source de-dupe collapses the two into one spoken announcement when both use the same politeness. Its message is therefore announced alone. Any other toast with an action is announced with the action's label after the message, since the user would otherwise not learn that there is an Undo to reach with F6. Having every durable surface skip its own `announce()` while a toast with the same text is visible would push that coordination onto every surface author.
 
-Two caveats matter before changing this. First, `announce()`'s own header reserves `assertive` for interrupting conditions and says a durable, re-readable surface plus a polite announcement is usually right. This file does not contradict it: an error toast already announces assertively through `role="alert"`'s implicit `aria-live="assertive"`, so routing a persistent error through `announce(..., 'assertive')` keeps the urgency it would have rather than escalating it. Dropping to `polite` would make the most consequential class of toast quieter than its transient siblings. The counter-argument is that a persistent toast cannot time out, so nothing is lost by not interrupting; either way, urgency should change for transient and persistent toasts together. Second, an explicit `aria-live` overriding a role's implicit value is spec-correct, but `role="alert"` is special-cased in some assistive-technology implementations and may still announce on insertion. The resulting double announcement affects persistent toasts only. This has not been verified against real screen readers.
+Urgency. `announce()`'s own header reserves `assertive` for interrupting conditions and says a durable, re-readable surface plus a polite announcement is usually right. An error toast is spoken assertively all the same, persistent or not, which is the urgency `role="alert"` gave it. The counter-argument is that an error toast does not time out, so nothing is lost by not interrupting; either way, urgency should change for every error toast together. None of this has been verified against real screen readers.
+
+The `duration` attribute. WCAG 2.2.1 lets a time limit stand when the user can turn it off or extend it, and only the application can offer that setting, so the toaster takes one attribute for the toasts that follow its default. `off` is a word, in line with the rule against a magic duration in `overlays/toast.ts`. A toast's own `duration` wins, because its call site knows its message. An error toast and a toast with an action keep no timer whatever the attribute says: a page-wide number must not start a countdown on them. With `off` a plain success never expires either, so it and a toast that stays until dismissed show side by side. A second plain success waits until the first is dismissed, as a second error does.
+
+F6. Nothing on screen shows the key. The notifications region carries `aria-keyshortcuts="F6"` for assistive technology that reads it, and the README asks the application to list the key in its own keyboard help.
 
 The English default for aria-labels, or the host-configured provider, resolves through the overlay-messages seam, and registration through `defineToaster` rather than a module-load side effect, the same seam `OverlayElement` uses.
 
-Modal dialogs. Under `<body>`, a toast is unusable while `dialog()` or `drawer()` is open. The HTML "blocked by a modal dialog" rule makes everything outside an open modal `<dialog>` inert, so its Undo and Dismiss buttons are dead and the hover and focus pauses cannot engage. The dialog's `::backdrop` paints over it, and Chromium and VoiceOver leave content outside the modal out of the accessibility tree, so neither `role="alert"`/`role="status"` nor `announce()` speech is heard. That is exactly where `DialogAction.onSelect` tells a caller to report a failed action. Decision: while an `OverlayElement` modal is open, the toaster and the `announce()` regions live inside the topmost open modal dialog and return to their original position when none is open. The rejected alternative, a `role="status"` region in each overlay that toast and `announce()` speech route to while it is open, fixes speech only: a sighted user still sees an inert, dimmed toast.
+Modal dialogs. Under `<body>`, a toast is unusable while `dialog()` or `drawer()` is open. The HTML "blocked by a modal dialog" rule makes everything outside an open modal `<dialog>` inert, so its Undo and Dismiss buttons are dead and the hover and focus pauses cannot engage. The dialog's `::backdrop` paints over it, and Chromium and VoiceOver leave content outside the modal out of the accessibility tree, so no `announce()` speech is heard. That is exactly where `DialogAction.onSelect` tells a caller to report a failed action. Decision: while an `OverlayElement` modal is open, the toaster and the `announce()` regions live inside the topmost open modal dialog and return to their original position when none is open. The rejected alternative, a `role="status"` region in each overlay that toast and `announce()` speech route to while it is open, fixes speech only: a sighted user still sees an inert, dimmed toast.
 
 The open signal uses the module-level registry `open-modals.ts`. An `overlay-open` event would miss some state changes. `dispose()` and removal while open end a modal without `overlay-close`, a listener on `document` misses any event a consumer stops from propagating, and the stack order falls out of the registration order: the topmost modal wins, and closing it hands the stack to the next one down. `OverlayElement` drops its entry synchronously on every close route, before it dispatches `overlay-close`, calls `onClose` or restores focus. Only dialogs opened with `showModal()` count. The non-modal fallback and the non-modal overlays (popover, menu, tooltip) attract nothing, and a modal the page opens itself with `showModal()` is not tracked.
 

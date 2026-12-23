@@ -19,6 +19,8 @@
 //     `--accent-strong`, `Highlight` under forced colors.
 //   - Focus: the handle and the step buttons each take focus and carry a `focus-visible:` ring
 //     without offset, so it stays inside the gutter's padding.
+//     A pane is a Tab stop while it scrolls; its ring is inset, since the host's edge and the gutter
+//     sit against it.
 //   - Target size: the element already writes a 24 CSS-px `min-inline-size`/`min-block-size` on the
 //     handle and step buttons; the `target-size.ts` floor is repeated as a class so it holds even
 //     for an override that drops the inline style.
@@ -92,9 +94,13 @@ export function resizableClass(options: ResizableClassOptions = {}): string {
 /**
  * Classes for each `[data-resizable-pane]`: body padding, and a scroll container so content that
  * does not fit the pane's current size stays reachable rather than clipped or overflowing the host.
+ * The element makes a pane a Tab stop while it scrolls, so it carries a focus ring.
  */
 export function resizablePaneClass(options: ResizablePaneClassOptions = {}): string {
-  return cn('min-h-0 min-w-0 overflow-auto p-4 text-sm text-app-fg', options.class);
+  return cn(
+    'min-h-0 min-w-0 overflow-auto p-4 text-sm text-app-fg focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-inset focus-visible:ring-focus-ring',
+    options.class
+  );
 }
 
 /**

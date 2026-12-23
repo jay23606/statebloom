@@ -10,6 +10,7 @@ import {
   ANNOUNCE_DEDUPE_WINDOW_MS,
   ANNOUNCE_REPEAT_DELAY_MS,
   announce,
+  mountAnnouncer,
   teardownAnnouncer,
 } from './announcer.js';
 
@@ -150,6 +151,36 @@ describe('announce() — cross-source de-duplication (AC4)', () => {
     vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
     expect(politeRegion()?.textContent).toBe('Offline');
     expect(assertiveRegion()?.textContent).toBe('Offline');
+  });
+});
+
+describe('announce() — different messages at the same time', () => {
+  it('speaks a message and the one that follows before it is written, in order', () => {
+    announce('Saved');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS / 2);
+    announce('Loading');
+    announce('Saved'); // a second source of the first message
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS / 2);
+    expect(politeRegion()?.textContent).toBe('Saved Loading');
+
+    // The next message is alone again.
+    announce('Loaded');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(politeRegion()?.textContent).toBe('Loaded');
+  });
+});
+
+describe('mountAnnouncer()', () => {
+  it('mounts the empty pair once, and announce() uses it', () => {
+    mountAnnouncer();
+    mountAnnouncer();
+    const polite = politeRegion();
+    expect(polite?.textContent).toBe('');
+    expect(document.querySelectorAll('[data-sb-live-region]')).toHaveLength(2);
+    announce('Hello');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(politeRegion()).toBe(polite);
+    expect(polite?.textContent).toBe('Hello');
   });
 });
 

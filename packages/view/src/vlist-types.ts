@@ -4,9 +4,10 @@ import type { ProjectionDelta } from '@statebloom/boundaries';
 
 /**
  * Inline editor for an enumerated cell (e.g. status/commitment). When a column carries one,
- * its cell becomes keyboard-editable: Left/Right make it the focused row's active cell, and F2 (or
- * Enter on the active cell) swaps the read view for a `<select>` seeded from `value`. A double-click
- * on the cell, or a touch tap on the active cell, does the same.
+ * its cell becomes keyboard-editable: once Left/Right made it the focused row's active cell, F2 or
+ * Enter swaps the read view for a `<select>` seeded from `value`. In a cell that also renders a
+ * control of its own, Enter goes to that control and F2 opens the editor. A double-click on the
+ * cell, or a touch tap on the active cell, opens the editor too.
  * Committing fires `VirtualListOptions.onEditCommit`; the host maps that to a write-path intent.
  */
 export interface CellEditor<Row> {
@@ -18,12 +19,16 @@ export interface CellEditor<Row> {
 
 /** One rendered column: its stable key, optional header text/cell content, and optional inline editor. */
 export interface Column<Row> {
-  /** Cell content for a row (string | number | lit-html result). */
+  /**
+   * Cell content for a row (string | number | lit-html result). A control in it (a button, link or
+   * field, or a custom element that is one) is not a Tab stop: the grid sets `tabindex="-1"` on it
+   * until focus is in its cell. Enter or F2 on the active cell goes to its first control, and Escape
+   * comes back. A control rendered with `tabindex="-1"` is left out of this.
+   */
   cell: (row: Row) => unknown;
   /**
-   * Optional inline editor; when present the cell advertises `aria-readonly="false"`, Left/Right
-   * can make it the active cell, and F2, Enter, a double-click or a tap on the active cell opens the
-   * editor.
+   * Optional inline editor; when present the cell advertises `aria-readonly="false"`, and F2 or Enter
+   * on the active cell, a double-click, or a tap on the active cell opens the editor.
    */
   edit?: CellEditor<Row>;
   /**
@@ -100,10 +105,16 @@ export interface VirtualListOptions<Row> {
    */
   keymap?: VirtualListKeymap<Row>;
   /**
-   * Fired when a row is activated (Enter while the row itself (excluding its editable cells) has
-   * focus, or a pointer tap); the host opens its detail. A mouse press activates on `pointerdown`.
-   * A touch or pen tap activates on `pointerup`, and only when the contact moved at most 10 CSS px
-   * and the list did not scroll: a pan never activates.
+   * Accessible name of the grid, written as `aria-label` on the container. A grid needs a name:
+   * pass this, or set `aria-label` or `aria-labelledby` on the container yourself. Read once; on a
+   * locale switch, set `aria-label` on the container again.
+   */
+  label?: string;
+  /**
+   * Fired when a row is activated (Enter while the row itself, or a cell with no control and no
+   * editor, has focus; or a pointer tap); the host opens its detail. A mouse press activates on
+   * `pointerdown`. A touch or pen tap activates on `pointerup`, and only when the contact moved at
+   * most 10 CSS px and the list did not scroll: a pan never activates.
    */
   onActivate?: (rank: number, row: Row | null) => void;
   /**

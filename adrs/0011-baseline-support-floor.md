@@ -13,13 +13,15 @@
 - Amended: 2026-08-04 — see "Amendment: the one case where the fallback IS
   the defect" at the end of this document. It adds one narrow, tested exception to §2 and
   changes nothing else; §1's floor and §3's expiry arithmetic stand as written.
+- Amended: 2026-12-22 — see "Amendment: `hidden="until-found"` on the accordion panel" at the end of
+  this document. It adds one named exception to §6 and changes nothing else.
 - Supersedes nothing.
 
 > **One-line rule.** StateBloom targets Baseline **`widely`**. A Baseline **`newly`** feature may be
 > adopted only behind an `@supports`/capability check **and** a row in
 > `scripts/statebloom-guards/baseline-fallback-expiries.tsv` recording the date the fallback is deleted — which is
 > deterministically the feature's `baseline.low_date + 30 months`, the date it becomes `widely`.
-> Baseline `limited` features are not adopted at all.
+> Baseline `limited` features are not adopted, with one named exception (the 2026-12-22 amendment).
 
 ## Context
 
@@ -137,7 +139,8 @@ An empty ledger is the goal state, not evidence the gate is unused.
 ### 6. `limited` is not adopted
 
 Baseline `limited` features are not used in shipping code under any fallback arrangement. They stay
-on a watch-list, each with an explicit re-check trigger.
+on a watch-list, each with an explicit re-check trigger. The one exception is named in "Amendment:
+`hidden="until-found"` on the accordion panel" below.
 
 ## The worked example — `:state()`
 
@@ -311,3 +314,51 @@ The worked example above stands as written, including its verified Baseline tabl
 2026-11-17 `widely` date. §3's arithmetic is untouched — it simply has nothing to compute for `:state()`,
 since no fallback exists to expire. `field-sizing` and `contrast-color()` remain deferred on §1
 grounds, unaffected by this amendment: neither is a case where a fallback would recreate a defect.
+
+---
+
+## Amendment: `hidden="until-found"` on the accordion panel
+
+- Added: 2026-12-22
+- Context: #389
+- Scope: one named exception to §6. §1 to §5 and the amendment above are unchanged.
+
+### Decision
+
+**The accordion panel (`packages/view/src/accordion.ts`) keeps `hidden="until-found"` although Baseline
+lists the feature as `limited`.** No other `limited` feature is covered, and neither is another use of
+this one.
+
+Verified 2026-12-22 with
+`curl -s https://api.webstatus.dev/v1/features/hidden-until-found | jq .baseline`, which returns
+`{"status": "limited"}` and no `low_date`. Chrome and Edge have it since 102 and Firefox since 148.
+Safari has had it since 26.2, but the compatibility data marks that as partial, because find-in-page
+reveals a match without scrolling to it
+([WebKit bug 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)).
+
+The exception rests on two facts, both needed:
+
+1. **It is a progressive enhancement.** The accordion works the same without it: a capability check
+   (`onbeforematch`) selects a plain `hidden` with `display: none`, which takes a collapsed panel out
+   of paint, the accessibility tree and the Tab order. Its trigger opens and closes it as before.
+2. **An unsupported engine loses only the enhancement.** Find-in-page does not reach the text of a
+   collapsed panel, which is how any `display: none` content behaves. In Safari 26.2 and later the
+   match is revealed and may need scrolling to.
+
+### The ledger has no row
+
+A row needs a `low_date`, and a `limited` feature has none, so the fallback has no computable deletion
+date. The watch-list entry below takes the row's place until there is one.
+
+| Watch-list entry | Feature id           | Tier      | Used in                          | Re-check when                                                        |
+| ---------------- | -------------------- | --------- | -------------------------------- | -------------------------------------------------------------------- |
+| `until-found`    | `hidden-until-found` | `limited` | `packages/view/src/accordion.ts` | WebKit bug 304174 is resolved, or the feature is no longer `limited` |
+
+When the feature becomes `newly`, §2 applies normally: add the ledger row with the expiry §3 computes,
+and delete this entry.
+
+### The bar for another exception
+
+§6 stands for every other `limited` feature. This amendment is not a precedent to cite: another
+exception needs its own owner decision and its own amendment here, with the verified status, what an
+unsupported engine loses, and a re-check trigger.

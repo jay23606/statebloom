@@ -17,6 +17,20 @@ beforeAll(() => {
   }
 });
 
+// `null` is how a primitive withdraws a state its current role does not support.
+describe('AriaDefaults withdrawing a default', () => {
+  it('removes the attribute it wrote and leaves an author value', () => {
+    const el = mount();
+    el.defaults.set('aria-orientation', 'horizontal');
+    el.defaults.set('aria-orientation', null);
+    expect(el.hasAttribute('aria-orientation')).toBe(false);
+
+    el.setAttribute('aria-orientation', 'vertical');
+    el.defaults.set('aria-orientation', null);
+    expect(el.getAttribute('aria-orientation')).toBe('vertical');
+  });
+});
+
 function mount(): AriaDefaultsHostElement {
   const el = document.createElement('sb-aria-defaults-host') as AriaDefaultsHostElement;
   document.body.append(el);

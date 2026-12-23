@@ -34,7 +34,8 @@
 // Find-in-page: a collapsed panel sets `hidden="until-found"`, and `beforematch` calls
 // `context.toggle(value)`, the same path as a click. Never write `this.hidden = !expanded`: the
 // boolean setter cannot write `"until-found"`. While collapsed the panel keeps `display: block` and
-// has its padding zeroed, or it stays painted or takes up space.
+// has its padding zeroed, or it stays painted or takes up space. An engine without `until-found`
+// gets a plain `hidden` and `display: none` instead (`supportsHiddenUntilFound`).
 //
 // No animation; never animate a layout property (`pnpm run check:layout-animations`). Imports only sibling
 // modules, ships no human text. Design decisions: packages/view/DESIGN.md, `accordion.ts`.
@@ -736,11 +737,18 @@ export class AccordionTriggerElement extends AccordionPartElement {
   };
 }
 
+/** Whether the engine hides `hidden="until-found"` content through `content-visibility` and reveals
+ * it with `beforematch`; `onbeforematch` shipped with the value in every engine. Without it, any
+ * `hidden` value means the UA's `display: none`, which an inline `display` overrides. */
+function supportsHiddenUntilFound(): boolean {
+  return 'onbeforematch' in HTMLElement.prototype;
+}
+
 /**
  * A single panel. `role="region"` + `aria-labelledby`, `hidden` when closed, and the `:state(open)`
  * custom state. No animation; reduced-motion reasoning: packages/view/DESIGN.md.
  *
- * Structural display default: a panel owns `display: block` at all times, open or closed. A custom
+ * Structural display default: a panel owns `display: block`, open or closed. A custom
  * element defaults to `display: inline`, under which horizontal padding does not indent wrapped
  * lines, so the second line of a long panel would touch the container's left edge. This is the one
  * piece of layout the otherwise headless accordion ships, because it is a correctness default
@@ -749,7 +757,8 @@ export class AccordionTriggerElement extends AccordionPartElement {
  * `!important`. While closed, `display: block` is also what lets the UA's `content-visibility:
  * hidden` (applied by `hidden="until-found"`) take effect: `content-visibility` computes to a no-op
  * on a non-atomic `inline` box, so clearing `display` while closed would leave the collapsed
- * panel's content painted. See packages/view/DESIGN.md, `accordion.ts`.
+ * panel's content painted. In an engine without `until-found` a closed panel is `display: none`.
+ * See packages/view/DESIGN.md, `accordion.ts`.
  */
 export class AccordionPanelElement extends AccordionPartElement {
   // As in the trigger: the item can arrive after this panel joined.
@@ -791,16 +800,14 @@ export class AccordionPanelElement extends AccordionPartElement {
     const value = item?.value ?? '';
     const expanded = context.expandedValues().includes(value);
     // `hidden="until-found"` (not plain `hidden`) while collapsed keeps the panel out of layout and
-    // AT exposure while leaving it reachable to the browser's find-in-page search (see the module
-    // header's find-in-page section for the rationale and the Safari gap). It is set/removed
-    // through the attribute rather than the `.hidden` boolean IDL setter, which can only write an
-    // empty-string value, never `"until-found"`. The boolean getter reflects attribute presence
-    // regardless of the string value, so `.hidden` still reads `true` while collapsed.
+    // AT exposure while leaving it reachable to the browser's find-in-page search (rationale and
+    // engine support: packages/view/DESIGN.md, `accordion.ts`).
+    const untilFound = supportsHiddenUntilFound();
     if (expanded) {
       this.removeAttribute('hidden');
       this.style.padding = '';
     } else {
-      this.setAttribute('hidden', 'until-found');
+      this.setAttribute('hidden', untilFound ? 'until-found' : '');
       // `content-visibility: hidden`'s size containment zeroes the panel's auto-sized content
       // height but not a consumer's own padding (e.g. the gallery demo's bottom-padding utility),
       // which would still render as blank space below the collapsed panel and push every later item
@@ -808,7 +815,9 @@ export class AccordionPanelElement extends AccordionPartElement {
       // `display: none` would make it. See packages/view/DESIGN.md, `accordion.ts`.
       this.style.padding = '0';
     }
-    this.style.display = 'block';
+    // The fallback writes `none` inline instead of leaving `display` to the UA's `[hidden]` rule,
+    // which any `display` in the consumer's own CSS would override.
+    this.style.display = expanded || untilFound ? 'block' : 'none';
     // `hidden` + the `display` default are the functional channel; `:state(open)` is the styling
     // hook, and neither animates (see the header).
     this.customStates.set('open', expanded);

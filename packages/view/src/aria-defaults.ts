@@ -27,7 +27,7 @@
 // wins in a real accessibility tree, which is the intended precedence; the internals value only
 // takes effect if the attribute is removed. The redundancy is intentional.
 //
-// Scope: only the five attributes below, the ones a primitive owns as a default. Attributes
+// Scope: only the six attributes below, the ones a primitive owns as a default. Attributes
 // carrying per-instance wiring rather than a default semantic (`aria-controls`, `aria-labelledby`,
 // `aria-activedescendant`, `aria-haspopup`, …) are not reflected: they name other nodes, so there
 // is no meaningful default to fall back to. ADR-0008 `data-*` state attributes remain the styling
@@ -40,6 +40,7 @@ export type AriaDefaultAttribute =
   | 'aria-checked'
   | 'aria-disabled'
   | 'aria-expanded'
+  | 'aria-orientation'
   | 'aria-selected'
   | 'role';
 
@@ -77,10 +78,17 @@ export class AriaDefaults {
   /**
    * Set the element's default for `attribute`. Always reflected onto `ElementInternals`; also written
    * as a DOM attribute unless the author has taken that attribute over (see {@link authorOwns}).
+   * `null` withdraws the default, for a state the element's current role does not support: the
+   * attribute this element wrote is removed, and an author's value stays.
    */
-  public set(attribute: AriaDefaultAttribute, value: string): void {
+  public set(attribute: AriaDefaultAttribute, value: string | null): void {
     this.#reflect(attribute, value);
     if (this.authorOwns(attribute)) return;
+    if (value === null) {
+      this.#host.removeAttribute(attribute);
+      this.#written.delete(attribute);
+      return;
+    }
     this.#host.setAttribute(attribute, value);
     this.#written.set(attribute, value);
   }
@@ -97,7 +105,7 @@ export class AriaDefaults {
 
   // A switch rather than an attribute->property lookup table: every branch is a distinct writable
   // `ARIAMixin` property, and this keeps the assignment individually type-checked with no cast.
-  #reflect(attribute: AriaDefaultAttribute, value: string): void {
+  #reflect(attribute: AriaDefaultAttribute, value: string | null): void {
     const internals = this.internals;
     if (internals === null) return;
     switch (attribute) {
@@ -109,6 +117,9 @@ export class AriaDefaults {
         return;
       case 'aria-expanded':
         internals.ariaExpanded = value;
+        return;
+      case 'aria-orientation':
+        internals.ariaOrientation = value;
         return;
       case 'aria-selected':
         internals.ariaSelected = value;

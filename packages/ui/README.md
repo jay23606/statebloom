@@ -301,7 +301,7 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 ```
 
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
-equivalents of a calm-light palette (a coherent, accessible baseline), plus dark, high-contrast and
+equivalents of a calm-light palette (a coherent baseline), plus dark, high-contrast and
 dark high-contrast variants of the same token names. It is a **starting point**: it has no density
 or motion scales, no 12-step ramps and no named brand themes (a brand accent is a
 recipe, see "A brand accent" below). It does define the full layer
@@ -845,6 +845,15 @@ Dialog pattern. Keyboard focus stays inside it while it is open:
 
 The page behind the dialog is not made `inert`.
 
+Each day is a focusable `gridcell` (`[data-dp-day]`), as in the APG example. Today has
+`aria-current="date"`, a day outside `min`/`max` has `aria-disabled="true"`, and the selected day is
+`aria-selected`. A range grid is `aria-multiselectable` and every day from start to end is
+`aria-selected`; `data-selected` marks the two ends and `data-in-range` the days between.
+
+An `invalid` picker-only trigger is a button, so it takes no `aria-invalid`. It renders
+`errorMessage` under itself (`[data-dp-error]`) and is described by it, after any `describedBy`.
+With no `errorMessage` it is described by the visually hidden `invalidLabel` (default `'Invalid'`).
+
 ## `date-picker`: sizes
 
 `size: 'sm' | 'md' | 'lg'` (default `'md'`) sets the height, inline padding and type size of the
@@ -927,8 +936,7 @@ both endpoints must be in the window.
 **Opt-in.** `textEntry` is opt-in and every related field is optional; without it only the calendar
 trigger renders. Two things differ _only_ inside `textEntry: true`, because the trigger is not
 the value-bearing control there: `config.id` lands on the `<input>` (the control an error-summary anchor
-should focus) rather than on the trigger button, and `config.errorMessage` is rendered. Picker-only
-mode points at an external error node via `describedBy`.
+should focus) rather than on the trigger button, and `aria-invalid` is set on the field.
 
 ## `date-picker`: typed entry in range mode
 
@@ -1052,6 +1060,26 @@ submit a value only while an enabled item carries it, as native options and radi
 - **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
   `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
 
+## `autocomplete`: the purpose of a field
+
+`input`, `textarea`, the typed field(s) of `date-picker` and the `input`, `number`, `select` and
+`textarea` fields of `DeclarativeFormElement` take `autocomplete`, forwarded to the native
+attribute. Set it on every field that asks for information about the user, so the browser can fill
+it and assistive technology can identify it (WCAG 2.2 SC 1.3.5). The type, `AutocompleteToken`, is
+the whole WHATWG autofill grammar:
+
+```ts
+street.configuration = { autocomplete: 'shipping address-line1', label: 'Street' };
+birthday.configuration = { autocomplete: 'bday', label: 'Date of birth', textEntry: true };
+phone.configuration = {
+  autocomplete: 'section-gift billing work tel',
+  label: 'Phone',
+  type: 'tel',
+};
+```
+
+`date-picker` defaults to `'off'`; the others omit the attribute.
+
 ## `input`: max length, focus, and ids
 
 Three API questions for this primitive, two of them settled by **not** adding API.
@@ -1170,24 +1198,26 @@ nothing.
 The restorable state is a separate value (next section). For `input` and `textarea` it stays the
 serialised draft, so a state stored by an earlier version still restores.
 
-## Passwords and one-time codes are not restored
+## Passwords, one-time codes and card numbers are not restored
 
 A form-associated control hands the browser two things through `ElementInternals.setFormValue`: the
 value a form submits, and a restorable state that the browser keeps with the session-history entry
 and gives back on Back, tab reopen or session restore. A native `<input type="password">` is never
 restored that way, and these controls follow the same rule:
 
-- `input` with `type: 'password'`, or with `autocomplete` set to `current-password`, `new-password`
-  or `one-time-code`;
+- `input` with `type: 'password'`;
+- `input`, `textarea` and `date-picker` with an `autocomplete` value that contains
+  `current-password`, `new-password`, `one-time-code`, `cc-number` or `cc-csc`, alone or in a longer
+  value such as `section-login current-password`;
 - `input-otp`, always;
-- a `DeclarativeFormElement` field of `kind: 'input'` with one of those `autocomplete` tokens. The
-  other fields of the same form are still restored.
+- a `DeclarativeFormElement` field with one of those `autocomplete` tokens. The other fields of
+  the same form are still restored.
 
 The value is still submitted, so a password reaches `new FormData(form)` as before. A restored state
 never refills such a field, including one stored before the field became a secret: the check reads
 the configuration at the time of the restore, so switching `type` to `'password'` takes effect at
 once. The secret is latched: once a configuration has made an `input` a secret, it stays one for the
-element's lifetime. A field behind a show/hide-password toggle therefore stays unrestorable while
+element's lifetime, and so does a `textarea`. A field behind a show/hide-password toggle therefore stays unrestorable while
 revealed as `type: 'text'`, with or without a credential `autocomplete`, and a field reused as plain
 text after it was a password never restores.
 
@@ -1244,6 +1274,16 @@ state to assistive tech: from the control, or for `checkboxes` from the group's 
 `requiredLabel` (default `'required'`; pass a translated word). It states the rule and does not enforce
 it, so `parse` still has to reject the empty value.
 
+## `DeclarativeFormElement`: hints
+
+`hint` on a field of any `kind` shows help text with the field, such as a format rule, and adds it to
+the control's `aria-describedby` (to every option's for `checkboxes`). It stays while the field's
+error is showing, and a screen reader hears the error first.
+
+```ts
+{ kind: 'input', label: 'Date', name: 'date', hint: 'Use the format YYYY-MM-DD.' }
+```
+
 ## `DeclarativeFormElement`: errors, submitting and focus
 
 A field is validated on submit. An `input` field with `type: 'email'`, or with
@@ -1251,6 +1291,13 @@ A field is validated on submit. An `input` field with `type: 'email'`, or with
 error clears as soon as the value is fixed. Editing a field clears that field's error and any
 form-level message; the other fields keep their errors until they are edited or the form is
 submitted again.
+
+The person filling in the form reads the `message` of each issue `parse` returns: under its field
+(`path[0]`), or above the fields for an empty `path`. Write each one as a sentence that names the
+field and says what is wrong and how to fix it, since a single field error is also the text above
+the fields. A schema library's own messages are usually written for developers, so set your own. An empty `message`
+shows "{label} is not valid.". `configureDefaultFormMessages` from `@statebloom/view/forms` translates
+or replaces the text through `invalid(label, issue)`.
 
 A `number` field holding text that is not a number yet, such as `1e`, is `''` in the draft. Submitting
 it marks the field invalid, whatever `parse` says about `''`.
@@ -1276,6 +1323,22 @@ follow the page outline without skipping a level. `item` renders no heading of i
 and `description` take `string | TemplateResult`, as `emptyState`'s do: a string renders as a plain
 title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
 the outline needs.
+
+## Announcements from `spinner` and `emptyState`
+
+`spinner` speaks its `label` once, politely, when it appears and when the label changes. Several
+spinners with the same label that appear together are spoken once. A spinner inside
+`aria-hidden="true"`, `hidden` or `inert` is not announced, so wrap one in `aria-hidden="true"` when
+other text already says what is loading.
+
+`emptyState` is silent unless you pass `announce: true`. Pass it when the empty state answers
+something the user did, such as a filter that matches nothing: its title and description are then
+spoken once, politely, when it appears and when a render changes them. Leave it out for a list that is
+empty when the page opens.
+
+Both speak through the shared live regions of `announce()` from `@statebloom/view`, since a live region
+that enters the page together with its text is often not read. An application whose first announcement
+comes right after it starts calls `mountAnnouncer()` from `@statebloom/view` at startup.
 
 ## `rejectNotice` and `syncStatus`: telling the user where their changes are
 
@@ -1424,6 +1487,9 @@ three.
   trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
   area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
   `[data-context-menu-content]`.
+- Give a `<sb-context-menu>` area that holds links or buttons, or that is a row or a list item, a
+  visible menu button that calls `show()` on the element: such an area keeps its own role, and nothing
+  else announces its menu. See "Context menu triggers" in the `@statebloom/view` README.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
 - Between items, a `<div role="separator">` with `menuSeparatorClass()`. You can wrap items in a
@@ -1490,8 +1556,17 @@ markup.
   Popover API, which a `display` utility would override.
 
 The toaster (`<sb-toaster>` and `toast`) renders and classes every part of a toast itself, so there
-is no module for it. Its timing and keyboard behavior (F6 moves focus to the newest toast and back) are
-described under "Toasts" in the `@statebloom/view` README.
+is no module for it. Its timing (the `duration` attribute), announcements and keyboard behavior (F6 moves
+focus to the newest toast and back) are described under "Toasts" in the `@statebloom/view` README.
+
+The toast stack is fixed to the top of the window and can cover the control that has focus (WCAG 2.4.11,
+Focus Not Obscured). Reserve its height on your scroll container while a toast is up:
+
+```css
+:root:has([role='region'] > [data-toast-type]) {
+  scroll-padding-top: 7rem; /* one toast of up to three lines; with a sticky header, max() of both */
+}
+```
 
 ## Typed tags
 
@@ -1552,7 +1627,7 @@ decides whether that matters to you.
 
 ## Maturity
 
-Pre-release. Version `0.1.0`. The package is exercised by comprehensive a11y and unit test suites.
+Pre-release. Version `0.1.0`. The package is exercised by a11y and unit test suites.
 
 `tokens.css` is a **starting-point** theme that offers no stable design-token API. There is no external
 adopter yet and the shape has not been through a public breaking-change cycle: treat every export as

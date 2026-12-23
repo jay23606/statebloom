@@ -85,8 +85,8 @@ so the distinction survives forced colors and a colour-only WCAG 1.4.1 check.
 For reflow at 320px (SC 1.4.10) a breadcrumb trail has no compact form that keeps the same
 information: dropping middle crumbs deletes navigation. The trail therefore wraps (`flex-wrap`)
 unconditionally, the same answer `pagination.ts` gives for its numbered range, and needs no
-container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a page that
-scrolls horizontally at 320 CSS px in the light theme.
+container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a demo
+that is wider than its frame at 320 CSS px in the light theme.
 
 ## button.ts
 
@@ -227,8 +227,8 @@ Both use it as the `@sb-sm:` variant, the `--container-sb-sm` token in `tokens.j
 The query measures a wrapper's `@container`, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
-narrow-container demo shows it, and `pnpm check:gallery` fails a page that scrolls horizontally at
-320 CSS px in the light theme. No automated check in this repository applies text-spacing overrides.
+narrow-container demo shows it, and `pnpm check:gallery` fails a demo that is wider than its frame at
+320 CSS px in the light theme.
 
 Several `<dd>`s per `<dt>` (several phone numbers for one contact) is the textbook `<dl>` case, and
 each value renders its own `<dd>` right after the shared `<dt>`, the shape the description-list
@@ -506,8 +506,8 @@ each for the popup, the item, the separator and the group label. Three modules w
 the popup and item strings three times and let them drift apart.
 
 Consumers author the parts as ordinary nodes, so the hooks are attributes (ADR-0008):
-`aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
-roving item, and `aria-haspopup="menu"`, which the three elements write on an item only when it
+`aria-expanded` on a dropdown trigger, a menubar item and a submenu-owning item,
+`data-context-menu-open` on a context-menu target, `data-highlighted` on the roving item, and `aria-haspopup="menu"`, which the three elements write on an item only when it
 owns a submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
 also the attribute the elements read to refuse activation, so the look cannot disagree with the
 behaviour; there is no other disabled hook on these nodes. The menubar item does not use
@@ -522,7 +522,9 @@ text, a neutral tint when highlighted, and `GrayText` plus `line-through` under 
 `segmented-control.ts`. The dropdown trigger is `button.ts`'s small outline button with a chevron
 drawn by `::after`, as in `accordion.ts`, rotated from down to up while open; a submenu-owning item
 gets a chevron pointing to the inline end, mirrored under `rtl`. The context-menu target is a dashed
-area whose border turns solid while the menu is open, which also survives forced colors.
+area whose border turns solid while the menu is open, which also survives forced colors. Its hook is
+`data-context-menu-open` because a target that keeps its own role, such as a row, may not carry
+`aria-expanded`.
 
 The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
 attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`
@@ -660,7 +662,9 @@ element writes inline, so it holds whatever happens to the inline style.
 The step buttons the element generates when the consumer writes none are native buttons with no
 class passthrough, and they keep the user agent's look; `resizableStepClass()` styles buttons the
 consumer writes. Panes scroll (`overflow-auto`) rather than clip, so content larger than a pane at its
-current size stays reachable. Stacked panes size as a percentage of the host's height, so
+current size stays reachable. The element makes a pane a Tab stop while it scrolls, so
+`resizablePaneClass()` has a focus ring, inset because the host's edge and the gutter sit against the
+pane. Stacked panes size as a percentage of the host's height, so
 `resizableClass()` gives the host `h-64` in that orientation only; side-by-side panes size from its
 width and need no height.
 

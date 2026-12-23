@@ -89,7 +89,7 @@ describe('triggers', () => {
   it('the context target turns its dashed border solid while open, a change forced colors keeps', () => {
     const cls = contextMenuTriggerClass();
     expect(cls).toContain('border-dashed');
-    expect(cls).toContain('aria-expanded:border-solid');
+    expect(cls).toContain('data-[context-menu-open]:border-solid');
     expect(cls).toContain('focus-visible:ring-focus');
   });
 });

@@ -155,12 +155,12 @@ describe('Toggle — standalone (no ToggleGroup ancestor: self-managed)', () => 
 
 describe('ToggleGroup — parts + context wiring', () => {
   it('the Root provides context so toggles pick up role=button + aria-pressed and register', () => {
-    // A full-subtree snapshot proves the wiring — role="group" on the Root, role="button" +
+    // A full-subtree snapshot proves the wiring — role="toolbar" on the Root, role="button" +
     // aria-pressed="false" + data-toggle-item on each of the three toggles — and that no other
     // attribute is present that a per-attribute assertion would miss.
     const { el } = mountGroup();
     expect(renderSnapshot(el).text()).toMatchInlineSnapshot(`
-      "<sb-toggle-group role="group" type="single">
+      "<sb-toggle-group aria-orientation="horizontal" role="toolbar" type="single">
         <sb-toggle aria-disabled="false" aria-pressed="false" data-toggle-item="" role="button" tabindex="0" value="left">
           "Left"
         <sb-toggle aria-disabled="false" aria-pressed="false" data-toggle-item="" role="button" tabindex="-1" value="center">
@@ -168,6 +168,39 @@ describe('ToggleGroup — parts + context wiring', () => {
         <sb-toggle aria-disabled="false" aria-pressed="false" data-toggle-item="" role="button" tabindex="-1" value="right">
           "Right""
     `);
+  });
+});
+
+describe('ToggleGroup — toolbar semantics', () => {
+  it('defaults to a horizontal toolbar, and aria-orientation follows the orientation attribute', () => {
+    const { el } = mountGroup();
+    expect(el.getAttribute('role')).toBe('toolbar');
+    expect(el.getAttribute('aria-orientation')).toBe('horizontal');
+
+    el.setAttribute('orientation', 'vertical');
+    expect(el.getAttribute('aria-orientation')).toBe('vertical');
+    el.removeAttribute('orientation');
+    expect(el.getAttribute('aria-orientation')).toBe('horizontal');
+  });
+
+  it('an author role wins, across reconnects, and a non-toolbar gets no aria-orientation', () => {
+    document.body.innerHTML = `
+      <sb-toggle-group aria-label="Alignment" orientation="vertical" role="group">
+        <sb-toggle value="left">Left</sb-toggle>
+      </sb-toggle-group>`;
+    const el = document.body.querySelector('sb-toggle-group') as ToggleGroupElement;
+    el.remove();
+    document.body.append(el);
+    el.setAttribute('orientation', 'horizontal');
+    expect(el.getAttribute('role')).toBe('group');
+    expect(el.hasAttribute('aria-orientation')).toBe(false);
+  });
+
+  it('an authored role="toolbar" still gets aria-orientation', () => {
+    document.body.innerHTML = `
+      <sb-toggle-group orientation="vertical" role="toolbar"></sb-toggle-group>`;
+    const el = document.body.querySelector('sb-toggle-group') as ToggleGroupElement;
+    expect(el.getAttribute('aria-orientation')).toBe('vertical');
   });
 });
 

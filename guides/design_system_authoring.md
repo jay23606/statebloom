@@ -287,7 +287,9 @@ addressable as rows are added and removed. Keyboard access to Add/Remove needs n
 real `<button type="button">` elements, so Tab order and activation come free from the browser. Focus
 follows the list: after Remove, focus moves to the Remove button of the row that took the removed
 row's place (the previous row's when the last row went, Add when none is left); after Add it moves
-to the first control of the new last row, provided `onAdd` appended one.
+to the first control of the new last row, provided `onAdd` appended one. To localize the Remove
+button, pass `removeText` (its visible text, "Remove" by default) together with a `removeLabel` that
+contains it, so speech input can target the button by what it shows.
 
 Both primitives are exported from the `@statebloom/view/forms` barrel.
 
@@ -308,12 +310,13 @@ version of `field()`'s hint+error composition rather than being wrapped by `fiel
   the hint explains the constraint, the error reports the current violation of it. Neither source ever
   silently replaces the other, both render, and both ids are chained. Reuse this helper for any primitive
   with the same hint+error shape (textarea, input-group) rather than re-deriving it per control.
-- **Browser-assistance attributes**: `autocomplete` (`InputAutocomplete`, a curated subset of the
-  WHATWG autofill token list; StateBloom has no address/payment domain concept, so the full 60+-token
-  spec union would be dead weight; extend the union, never add a passthrough, if a token is missing),
-  `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type exhaustively), and
-  `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are forwarded verbatim to
-  the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three are **closed union types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto the native element.
+- **Browser-assistance attributes**: `autocomplete` (`AutocompleteToken`, the whole WHATWG autofill
+  grammar, shared by every control that takes it: WCAG 2.2 SC 1.3.5 applies to any field about the
+  user), `inputMode` (`InputMode`, the full WHATWG `inputmode` enum; small enough to type
+  exhaustively), and `enterKeyHint` (`InputEnterKeyHint`, the full WHATWG `enterkeyhint` enum) are
+  forwarded verbatim to the native `autocomplete`/`inputmode`/`enterkeyhint` attributes. All three
+  are **closed types**; there is deliberately no `...rest`/`Record<string, string>` escape hatch onto
+  the native element.
   `pattern`/`maxlength` are not forwarded: they are validation-shaped, and validation is a schema-contract concern that the primitive does not
   re-open natively.
 
@@ -388,7 +391,8 @@ duration value.** A call such as `toast.error(message, { duration: Infinity })` 
 call site to know the primitive's internals to decode what `Infinity` means. `ToastOptions.persistent?: boolean`
 (plus the `toast.critical()` sugar for the common "error + persistent" pairing) says what it means without
 decoding a number, and defaults to auto-dismiss for a plain success toast. An `error` toast and a toast with an
-`action` stay until dismissed unless the call sets an explicit `duration`.
+`action` stay until dismissed unless the call sets an explicit `duration`. The toaster's own `duration`
+attribute follows the same rule: `duration="off"` turns the plain success toast's timer off.
 
 The same policy generalizes: a persistent notification must (1) never start whatever timer the
 transient case uses (not even one with an enormous value), (2) always keep an accessible
@@ -460,7 +464,8 @@ correctness-pitched library.
 releases the scroll/resize subscription automatically; or use it standalone (`host: null`) from a plain
 behavioral element and drive `start()`/`stop()` yourself. It gives every floating primitive collision-aware
 anchoring: `flip` (move to the opposite side on viewport overflow), `shift` (slide along the cross-axis
-to stay visible), and `autoUpdate` (reposition on scroll/resize).
+to stay visible), a height limit (an element taller than the space beside its anchor scrolls), and
+`autoUpdate` (reposition on scroll/resize).
 
 The shipped primitives (all headless-first, styled by the consumer off the §4 `data-*` seams). The
 Tag column is each primitive's StateBloom **default** (`*_DEFAULT_TAG`, ADR-0006 §2). An application
@@ -486,11 +491,15 @@ listening for `pointerenter`/`pointerleave` on **both** the trigger and the cont
 leaving either one schedules a close after a short, named grace period
 (`HOVER_CLOSE_GRACE_MS` in `tooltip-element.ts`, 200ms) rather than closing immediately, so the
 pointer has time to cross the `AnchorController`'s 6px anchor gap onto the content; re-entering either
-element cancels the pending close. Dismissal stays discrete for the
-keyboard path: `blur` and `Escape` close the tooltip immediately, with no grace period, because there
-is no spatial gap for a keyboard user to traverse; delaying those would just leave a stale tooltip
-open after the user has moved on. The tooltip still never receives or traps focus; only visibility is
-affected.
+element cancels the pending close.
+
+SC 1.4.13 also requires that the content stays visible until "the hover or focus trigger is removed,
+the user dismisses it, or its information is no longer valid" (Persistent). So focus and hover each
+keep the tooltip open: a pointer passing over a focused trigger does not close it, and a `blur` while
+the pointer is over the trigger or the content does not either. It closes once neither holds. A
+`blur` with no pointer on it closes at once, with no grace period, because there is no spatial gap
+for a keyboard user to traverse, and `Escape` always closes at once. The tooltip still never receives
+or traps focus; only visibility is affected.
 
 ---
 
@@ -880,7 +889,8 @@ at most one toast renders at a time (`this.toasts[0]`), and additional toasts wa
 activating its timer/announcement only once it becomes the front toast, never while still queued. One
 exception: a front toast that stays until dismissed (persistent, an `error`, or one with an action, unless it has
 an explicit `duration`) never expires, so the first queued transient toast shows alongside it (at most one such
-toast + one transient) rather than starving behind it. This bounds the occludable
+toast + one transient) rather than starving behind it. With `duration="off"` on the toaster a plain success
+toast does not expire either, and still shows beside such a toast. This bounds the occludable
 footprint by construction rather than by a larger guessed number. No browser check in this
 repository fires toasts repeatedly and measures the rendered stack; `pnpm check:gallery` opens each
 gallery toast once, scans it with axe and measures its targets.
@@ -961,7 +971,8 @@ anyway, since both are valid at parse time.
 **Scrolling is a dedicated region of the dialog.** The dialog is a fixed-max-height column
 (`header` pinned via `shrink-0`, then `[data-overlay-content]` as the one `flex-1 min-h-0
 overflow-y-auto` scroll surface); the title and close control never scroll out of reach, only the
-body does. The content region also carries `tabindex="0"` so it is keyboard-scrollable even when it
+body does. The exception is a header so long, or a viewport so short, that the content region would
+get less than 96px: the dialog then has `data-overlay-stacked` and scrolls as a whole. The content region also carries `tabindex="0"` so it is keyboard-scrollable even when it
 has no focusable descendants of its own (the SCR29 "make the scrolling container itself a tab stop"
 technique); this is picked up automatically by the `FOCUSABLE` selector and the Tab-wrap boundary,
 which both re-derive their focusable set live rather than caching it.
@@ -1072,7 +1083,9 @@ the policy for which utility to use is:
 **Browser check**: `pnpm check:gallery`'s text-spacing pass injects the four overrides with
 `page.addStyleTag` on the whole gallery page at 1280 by 900 CSS px and compares every text run with
 the same page before the overrides. It fails on text that a `hidden` or `clip` overflow now cuts
-off, or that now overlaps another element's text. It runs at one viewport width, and does not
+off, or that now overlaps another element's text. A cell of a virtual list or table keeps one line in
+a row of fixed height and ends it in an ellipsis, so text cut at the end of such a cell is not
+reported; text cut above or below, or by an ellipsis anywhere else, is. It runs at one viewport width, and does not
 re-measure target size under the overrides.
 
 ### Deliberate truncation: `line-clamp-*` / `truncate`
@@ -1333,7 +1346,7 @@ direction. Every direction-sensitive component in both packages is inverted and 
 | `ui/slider.ts`                                                                        | Yes; a horizontal slider's `ArrowRight` increases the _visible_ position              | **Inverted, as a unit.** Its geometry is a three-part coupled system: the inline inset is the logical `inset-inline-start: N%` (so the markup is direction-agnostic; identical `innerHTML` in both directions), the pointer math measures from `rect.right` under RTL (`clientX` is a physical coordinate CSS cannot mirror), and `ArrowRight`/`ArrowLeft` invert while `ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End` do not. Both keydown switches (single AND range) invert.                                                                                                     |
 | `ui/date-picker.ts`                                                                   | Yes; day-grid `ArrowLeft`/`ArrowRight`                                                | **Inverted, as a unit.** The `<table role="grid">` mirrors for free, so `ArrowLeft`/`ArrowRight` invert; `ArrowUp`/`ArrowDown` (weeks), `Home`/`End` (reading order), `PageUp`/`PageDown` (months) and the typed-entry field's `Alt+ArrowDown` combobox-open affordance do not. The month-nav chevrons always render `ArrowLeft` (previous) and `ArrowRight` (next) as directional icon entries, which mirror under RTL (see [Directional icons](#directional-icons)). Do not also swap the glyph names under RTL: a swapped directional glyph is mirrored twice.                           |
 | `runtime/accordion.ts`                                                                | No                                                                                    | `ArrowDown`/`ArrowUp`/`Home`/`End` only: block axis. No change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `runtime/virtual-list.ts`                                                             | No                                                                                    | `ArrowDown`/`ArrowUp` (+`Shift` range) only: block axis. No change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `runtime/virtual-list.ts`, `runtime/table.ts`                                         | Yes; `ArrowLeft`/`ArrowRight` between cells and between sortable headers              | **Inverted, horizontal pair only.** `Home`/`End` (reading order) and the block axis unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `runtime/roving-tabindex-controller.ts`                                               | No                                                                                    | `ArrowDown`/`ArrowUp` only (listbox). No change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `runtime/overlays/menu-element.ts`, `overlays/context-menu-element.ts`                | Yes; submenu open/close                                                               | **Inverted, submenu keys and side.** As in the menubar (the shared `overlays/menu-tree.ts`): `ArrowLeft` opens a submenu and `ArrowRight` steps out, resolved per keystroke, and the submenu opens on the left (`'left-start'`). `ArrowUp`/`ArrowDown`/`Home`/`End` are untouched.                                                                                                                                                                                                                                                                                                          |
 | `runtime/overlays/menubar-element.ts`                                                 | Yes; top-level roving tabindex, lateral traversal while open, AND submenu open/close  | **Inverted, all three.** `ArrowLeft`/`ArrowRight` swap which top item is "next", swap the direction of the open-vs-closed lateral hop between top-level menus, and swap which physical arrow opens vs. closes a submenu, all resolved from `resolveTextDirection(this)` per keystroke, never cached. `ArrowUp`/`ArrowDown`/`Home`/`End` are untouched (block axis / reading order). A submenu's floating placement also swaps physical side (`'right-start'` ltr / `'left-start'` rtl); see the file's own module header for why floating-ui's RTL auto-mirroring does not cover this case. |
@@ -1410,12 +1423,13 @@ host whose catalog registers a glyph as a bare fragment gets it unmirrored, and 
   marked.
 - **Rendered**: `pnpm check:gallery`'s `rtl` check loads the gallery at `?theme=light&dir=rtl` in
   Chromium, Firefox and WebKit and measures geometry with `getBoundingClientRect` ("does this
-  mirror?" has an exact answer that a pixel baseline would only approximate). The page does not
-  scroll horizontally at 320 CSS px; the focused skip link is on screen; each switch thumb is inside
+  mirror?" has an exact answer that a pixel baseline would only approximate). At 320 CSS px
+  the page does not scroll horizontally, no demo is wider than its frame and open overlays, submenus
+  included, stay on screen; the focused skip link is on screen; each switch thumb is inside
   its track with "on" left of "off", and right of it inside a `dir="ltr"` island; the toast stack is
   at the inline end; and directional icons are mirrored, the date picker's in its open calendar.
-  It does not render tab arrow direction, slider or calendar geometry, resizable panes or submenu
-  placement: for those, only the unit tests above hold.
+  It does not render tab arrow direction, slider or calendar geometry, resizable panes or the side a
+  submenu opens on: for those, only the unit tests above hold.
 
 ---
 

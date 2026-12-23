@@ -116,6 +116,22 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     expect(headerCell(1).textContent).toBe('ID');
   });
 
+  it('describes each sortable header as activatable, without changing its name or text', async () => {
+    mount();
+    await expect.element(headerCell(1)).toHaveAccessibleDescription('Activate to sort');
+    await expect.element(headerCell(2)).toHaveAccessibleDescription('Activate to sort');
+    await expect.element(headerCell(3)).not.toHaveAccessibleDescription();
+    await expect.element(headerCell(1)).toHaveAccessibleName('ID');
+  });
+
+  it('takes the sort description from the options and removes it on destroy', async () => {
+    const table = mount({ sortDescription: 'Sortieren' });
+    await expect.element(headerCell(1)).toHaveAccessibleDescription('Sortieren');
+    table.destroy();
+    current = undefined;
+    expect(container.textContent).not.toContain('Sortieren');
+  });
+
   it('non-sortable headers have no aria-sort and cannot take the header focus', () => {
     mount();
     expect(headerCell(3).hasAttribute('aria-sort')).toBe(false);
@@ -182,6 +198,30 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     expect(headerCell(1).hasAttribute('data-active-cell')).toBe(false);
   });
 
+  it('ArrowUp from a cell moves to its own column header, and ArrowDown back to the cell', () => {
+    mount().apply(reset(0, mkRows(0, 3), 3));
+    press('ArrowRight');
+    press('ArrowRight');
+    const cell = container.getAttribute('aria-activedescendant');
+    press('ArrowUp');
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('ArrowDown');
+    expect(container.getAttribute('aria-activedescendant')).toBe(cell);
+    press('ArrowRight'); // the third column is not sortable: the header last used
+    press('ArrowUp');
+    expect(focusedHeader()).toBe(headerCell(2));
+  });
+
+  it('Left/Right follow the mirrored columns in a right-to-left page', () => {
+    mount().apply(reset(0, mkRows(0, 3), 3));
+    container.dir = 'rtl';
+    press('ArrowUp');
+    press('ArrowLeft');
+    expect(focusedHeader()).toBe(headerCell(2));
+    press('ArrowRight');
+    expect(focusedHeader()).toBe(headerCell(1));
+  });
+
   it('Enter and Space sort the focused header, advancing aria-sort and firing onSort', () => {
     const calls: Array<[string, string]> = [];
     const table = mount({ onSort: (columnKey, direction) => calls.push([columnKey, direction]) });
@@ -243,6 +283,8 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
       expect(list.list.selectedRank).toBe(0);
     }
     press('a', { ctrlKey: true });
+    press('End', { ctrlKey: true });
+    expect(list.list.selectedRank).toBe(0);
     expect(selections).toEqual([]);
     expect(focusedHeader()).not.toBeNull();
   });
@@ -281,6 +323,19 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     // The cursor followed its row (id t0) to rank 3; the header still has the focus.
     expect(table.list.selectedRank).toBe(3);
     expect(focusedHeader()).toBe(headerCell(1));
+  });
+
+  it('keeps the header focused while the rows scroll', () => {
+    const list = mount();
+    container.style.height = '100px';
+    list.apply(reset(0, mkRows(0, 100), 100));
+    press('ArrowUp');
+
+    for (const top of [1000, 0]) {
+      container.scrollTop = top;
+      container.dispatchEvent(new Event('scroll'));
+      expect(focusedHeader()).toBe(headerCell(1));
+    }
   });
 
   it('gives the rows focus back when the grid loses and regains it', () => {

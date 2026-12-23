@@ -1,5 +1,6 @@
 import './test-setup.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import {
   SliderElement,
   type RangeSliderConfiguration,
@@ -699,5 +700,19 @@ describe('SliderElement class override', () => {
       expect(track.classList.contains('h-3')).toBe(true);
       expect(track.classList.contains('h-2')).toBe(false);
     }
+  });
+});
+
+describe('SliderElement — external label (#399)', () => {
+  it('is named through ariaLabelledby; a `<label for>` cannot label the thumb', async () => {
+    const label = document.createElement('label');
+    label.id = 'volume-label';
+    label.htmlFor = 'volume-thumb';
+    label.textContent = 'Volume';
+    document.body.append(label);
+    mount({ ariaLabelledby: 'volume-label', id: 'volume-thumb' });
+
+    expect(label.control).toBeNull();
+    await expect.element(page.getByRole('slider', { name: 'Volume' })).toBeInTheDocument();
   });
 });

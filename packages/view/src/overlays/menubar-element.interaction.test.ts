@@ -147,6 +147,32 @@ describe('menubar with real input', () => {
     expect(chosen).not.toHaveBeenCalled();
   });
 
+  it.each(['{Enter}', ' '])(
+    '%j on a top item with no menu runs it once per press, unless it is disabled',
+    async (key) => {
+      document.body.innerHTML = `<sb-menubar aria-label="Document">
+        <button type="button" data-menubar-item>Help</button>
+        <button type="button" data-menubar-item aria-disabled="true">Share</button>
+      </sb-menubar>`;
+      const [help, share] = [...document.querySelectorAll<HTMLElement>('[data-menubar-item]')];
+      const chosen = vi.fn();
+      help!.addEventListener('click', () => chosen('Help'));
+      share!.addEventListener('click', () => chosen('Share'));
+      help!.focus();
+      await userEvent.keyboard(key);
+      expect(chosen.mock.calls).toEqual([['Help']]);
+      await userEvent.keyboard(key);
+      expect(chosen).toHaveBeenCalledTimes(2);
+      // Held down, the key auto-repeats: still one activation.
+      await userEvent.keyboard(key === ' ' ? '[Space>3/]' : '{Enter>3/}');
+      expect(chosen).toHaveBeenCalledTimes(3);
+      await userEvent.keyboard('{ArrowRight}');
+      expect(document.activeElement).toBe(share);
+      await userEvent.keyboard(key);
+      expect(chosen).toHaveBeenCalledTimes(3);
+    }
+  );
+
   it('swaps the submenu arrows in right-to-left', async () => {
     const { file, item, focused } = mount('rtl');
     file.focus();

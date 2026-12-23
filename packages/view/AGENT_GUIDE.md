@@ -2,11 +2,40 @@
 
 This file ships inside the `@statebloom/view` package and matches the installed version. It is generated from the canonical StateBloom documentation.
 
-It covers authoring rules that TypeScript does not catch, verbatim, for quick reference while writing StateBloom code. For anything not covered here, see the canonical docs: https://docs.statebloom.dev/
+It covers authoring rules that TypeScript does not catch, for quick reference while writing StateBloom code. For anything not covered here, see the canonical docs: https://docs.statebloom.dev/
 
 Before guessing an export or a diagnostic, ask: `npx --no statebloom-help <export|code>` prints an export's signature and import path or a diagnostic code's rewrite (for example `SB201`), offline.
 
 The package also ships a StateBloom skill for coding agents, with a reading order, a planning step, a map of what the framework already handles and a closing checklist: `skills/statebloom/SKILL.md` in the installed package.
+
+---
+
+## Accessibility
+
+Type checks, lint and an axe scan cannot tell whether these hold. Check each one yourself, keyboard
+and focus in a real browser.
+
+- **Names.** Every control, composite widget and dialog has an accessible name. Use visible text or a
+  `<label>`; use `aria-label` or `aria-labelledby` where no `<label>` or own text names it. The name
+  of a control that shows text contains that text. A placeholder is not a label.
+- **Native elements.** Use `<button>`, `<a href>`, `<input>`, `<select>`, `<table>` and headings before
+  ARIA: `@click` on a `<div>` gives no focus and no keys. For a composite widget (menu, listbox,
+  tabs), use a shipped primitive. A hand-built one needs the whole keyboard model of its WAI-ARIA
+  Authoring Practices pattern.
+- **Keyboard.** Everything a pointer can do, the keyboard can do. Tab follows the reading order (no
+  positive `tabindex`). A composite widget is one Tab stop with the arrow keys moving inside it
+  (`RovingTabindexController`). Escape closes what the user opened. Focus stays visible.
+- **Focus return.** When something opens for the user to work in, move focus into it (in a
+  `defineView` component, after `await host.updateComplete`). When it closes, move focus back to the
+  control that opened it. When the focused element is removed, move focus to a logical neighbor,
+  so it never falls to `<body>`. `dialog()`, `drawer()` and `sb-menu` handle opening and closing.
+- **Announcements.** Report a change away from the focus (saved, result count, load failed) with
+  `announce(message)` from `@statebloom/view`; pass `{ politeness: 'assertive' }` only for what
+  cannot wait. Do not insert your own `aria-live` element together with its text: it is often not
+  read.
+- **Text alternatives.** Every `<img>` has `alt`: what it conveys, or `alt=""` for decoration. `icon()`
+  is hidden from screen readers unless you pass `ariaLabel`; an icon-only button needs a name. A
+  chart or canvas has a text equivalent, video has captions and audio a transcript.
 
 ---
 

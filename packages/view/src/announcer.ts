@@ -27,13 +27,21 @@
 //      same text after the window is a new announcement. `announcer.test.ts` covers both, including
 //      that a suppressed duplicate does not swallow the unrelated announcement that follows it.
 //
+// Different messages do not replace each other before they are spoken: one that arrives on a channel
+// while its write is still pending joins that write (a "Saved" toast and the spinner of the reload it
+// triggers), and the region then holds both.
+//
+// Mounting. A region that enters the page moments before its text can still be missed, so an app, or a
+// component that will speak later (`toaster-element.ts`), mounts the pair ahead with
+// `mountAnnouncer()`. Without that call the first `announce()` mounts it.
+//
 // Assertive is reserved. `politeness: 'assertive'` interrupts whatever the screen reader is reading;
 // use it only when missing the interruption would cause real harm (a session about to expire). Most
 // errors want a durable surface (an inline error, a field's `role="alert"` text) plus a `polite`
 // announcement, or none.
 //
-// No document, no throw: under `typeof document === 'undefined'`, `announce()` and
-// `teardownAnnouncer()` are no-ops (the same guard as `define-unregistered-element-check.ts`).
+// No document, no throw: under `typeof document === 'undefined'`, `announce()`, `mountAnnouncer()`
+// and `teardownAnnouncer()` are no-ops (the same guard as `define-unregistered-element-check.ts`).
 //
 // Rationale and trade-offs: packages/view/DESIGN.md, `announcer.ts`.
 
@@ -73,6 +81,8 @@ interface RegionState {
   home: { readonly next: ChildNode | null; readonly parent: ParentNode } | null;
   lastAcceptedAt: number;
   lastMessage: string | null;
+  /** The messages the pending write will put in the region, in the order they came; else empty. */
+  pending: string[];
   repeatTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -173,6 +183,7 @@ function createRegionState(politeness: AnnouncePoliteness): RegionState {
     home: null,
     lastMessage: null,
     lastAcceptedAt: -Infinity,
+    pending: [],
     repeatTimer: null,
   };
 }
@@ -195,20 +206,28 @@ function ensureRegions(): Regions | undefined {
   return regions;
 }
 
-/** Clears `state.el`'s text synchronously, then re-writes `message` after {@link ANNOUNCE_REPEAT_DELAY_MS}
- * (the clear-then-set step; see the module header). Cancels any repeat write already pending for
- * this region so a rapid new announcement never races a stale deferred write from a previous one.
- * */
+/** Clears `state.el`'s text synchronously, then writes `message` after {@link ANNOUNCE_REPEAT_DELAY_MS}
+ * (the clear-then-set step; see the module header). A write already pending for this region takes
+ * `message` along instead. */
 function writeMessage(state: RegionState, message: string): void {
-  if (state.repeatTimer !== null) {
-    clearTimeout(state.repeatTimer);
-    state.repeatTimer = null;
-  }
+  state.pending.push(message);
+  if (state.repeatTimer !== null) return;
   state.el.textContent = '';
   state.repeatTimer = setTimeout(() => {
     state.repeatTimer = null;
-    state.el.textContent = message;
+    state.el.textContent = state.pending.join(' ');
+    state.pending = [];
   }, ANNOUNCE_REPEAT_DELAY_MS);
+}
+
+/**
+ * Mount the shared live-region pair, empty, before there is anything to announce. A screen reader can
+ * miss text written into a region that has only just entered the page, so call this once when the app
+ * starts if its first announcement matters. `<sb-toaster>` calls it when it connects. Safe to call
+ * repeatedly; a no-op when there is no `document`.
+ */
+export function mountAnnouncer(): void {
+  ensureRegions();
 }
 
 /**
@@ -219,7 +238,8 @@ function writeMessage(state: RegionState, message: string): void {
  * De-duplicates: an identical message on the same {@link AnnouncePoliteness} channel within
  * {@link ANNOUNCE_DEDUPE_WINDOW_MS} of the previous one is suppressed. A repeat arriving after that
  * window re-announces via the clear-then-set step. See packages/view/DESIGN.md for why these are separate
- * problems that do not cancel each other out.
+ * problems that do not cancel each other out. Different messages on one channel within
+ * {@link ANNOUNCE_REPEAT_DELAY_MS} are spoken together, in order.
  */
 export function announce(message: string, options?: AnnounceOptions): void {
   if (message === '') return;
@@ -230,8 +250,10 @@ export function announce(message: string, options?: AnnounceOptions): void {
   const state = live[politeness];
   const now = Date.now();
 
+  // Same message from a second source, still waiting to be written or within the window: suppressed.
+  if (state.pending.includes(message)) return;
   if (state.lastMessage === message && now - state.lastAcceptedAt < ANNOUNCE_DEDUPE_WINDOW_MS) {
-    return; // Same message from a second source within the window: suppressed.
+    return;
   }
 
   state.lastMessage = message;
