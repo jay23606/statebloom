@@ -93,7 +93,7 @@ const SUBPATHS = {
     { entryRelative: 'src/virtual-list.ts', slug: 'virtual-list', summary: 'The `createVirtualList` renderer and its types, without the rest of the root barrel.' },
     { entryRelative: 'src/table-entry.ts', slug: 'table', summary: 'The headless `createTable` and its opt-in `applyTableQuery` row model.' },
     { entryRelative: 'src/context.ts', slug: 'context', summary: 'The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`.' },
-    { entryRelative: 'src/announcer.ts', slug: 'announcer', summary: 'The screen-reader announcer: `announce`, `teardownAnnouncer` and their options and timing constants.' },
+    { entryRelative: 'src/announcer.ts', slug: 'announcer', summary: 'The screen-reader announcer: `announce`, `mountAnnouncer`, `teardownAnnouncer` and their options and timing constants.' },
     { entryRelative: 'src/anchor-controller.ts', slug: 'anchor', summary: 'Anchored positioning on its own: `AnchorController`, its engine and options, and `Placement`.' },
     { entryRelative: 'src/overlays/index.ts', slug: 'overlays', summary: 'The headless overlay shells — `OverlayElement`, `PopoverElement`, `TooltipElement`, `MenuElement`, `ToasterElement`, `ComboboxElement`, `SelectElement`.' },
   ],

@@ -388,7 +388,8 @@ duration value.** A call such as `toast.error(message, { duration: Infinity })` 
 call site to know the primitive's internals to decode what `Infinity` means. `ToastOptions.persistent?: boolean`
 (plus the `toast.critical()` sugar for the common "error + persistent" pairing) says what it means without
 decoding a number, and defaults to auto-dismiss for a plain success toast. An `error` toast and a toast with an
-`action` stay until dismissed unless the call sets an explicit `duration`.
+`action` stay until dismissed unless the call sets an explicit `duration`. The toaster's own `duration`
+attribute follows the same rule: `duration="off"` turns the plain success toast's timer off.
 
 The same policy generalizes: a persistent notification must (1) never start whatever timer the
 transient case uses (not even one with an enormous value), (2) always keep an accessible
@@ -885,7 +886,8 @@ at most one toast renders at a time (`this.toasts[0]`), and additional toasts wa
 activating its timer/announcement only once it becomes the front toast, never while still queued. One
 exception: a front toast that stays until dismissed (persistent, an `error`, or one with an action, unless it has
 an explicit `duration`) never expires, so the first queued transient toast shows alongside it (at most one such
-toast + one transient) rather than starving behind it. This bounds the occludable
+toast + one transient) rather than starving behind it. With `duration="off"` on the toaster a plain success
+toast does not expire either, and still shows beside such a toast. This bounds the occludable
 footprint by construction rather than by a larger guessed number. No browser check in this
 repository fires toasts repeatedly and measures the rendered stack; `pnpm check:gallery` opens each
 gallery toast once, scans it with axe and measures its targets.

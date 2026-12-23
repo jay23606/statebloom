@@ -784,7 +784,14 @@
           "superclass": {
             "name": "HTMLElementBase"
           },
-          "attributes": [],
+          "attributes": [
+            {
+              "name": "duration",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
           "members": [],
           "events": [],
           "slots": [],

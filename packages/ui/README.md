@@ -1277,6 +1277,22 @@ and `description` take `string | TemplateResult`, as `emptyState`'s do: a string
 title line or a muted paragraph, and a `TemplateResult` carries your own heading at whatever level
 the outline needs.
 
+## Announcements from `spinner` and `emptyState`
+
+`spinner` speaks its `label` once, politely, when it appears and when the label changes. Several
+spinners with the same label that appear together are spoken once. A spinner inside
+`aria-hidden="true"`, `hidden` or `inert` is not announced, so wrap one in `aria-hidden="true"` when
+other text already says what is loading.
+
+`emptyState` is silent unless you pass `announce: true`. Pass it when the empty state answers
+something the user did, such as a filter that matches nothing: its title and description are then
+spoken once, politely, when it appears and when a render changes them. Leave it out for a list that is
+empty when the page opens.
+
+Both speak through the shared live regions of `announce()` from `@statebloom/view`, since a live region
+that enters the page together with its text is often not read. An application whose first announcement
+comes right after it starts calls `mountAnnouncer()` from `@statebloom/view` at startup.
+
 ## `rejectNotice` and `syncStatus`: telling the user where their changes are
 
 Both take plain data and callbacks, so they work with `@statebloom/local-first` without importing
@@ -1493,8 +1509,17 @@ markup.
   Popover API, which a `display` utility would override.
 
 The toaster (`<sb-toaster>` and `toast`) renders and classes every part of a toast itself, so there
-is no module for it. Its timing and keyboard behavior (F6 moves focus to the newest toast and back) are
-described under "Toasts" in the `@statebloom/view` README.
+is no module for it. Its timing (the `duration` attribute), announcements and keyboard behavior (F6 moves
+focus to the newest toast and back) are described under "Toasts" in the `@statebloom/view` README.
+
+The toast stack is fixed to the top of the window and can cover the control that has focus (WCAG 2.4.11,
+Focus Not Obscured). Reserve its height on your scroll container while a toast is up:
+
+```css
+:root:has([role='region'] > [data-toast-type]) {
+  scroll-padding-top: 7rem; /* one toast of up to three lines; with a sticky header, max() of both */
+}
+```
 
 ## Typed tags
 

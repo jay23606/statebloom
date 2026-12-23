@@ -1,6 +1,7 @@
 // Timer holds on a toast that need no layout: a hidden document stops the timers and they go on with
 // the time they had left, and a touch or pen press holds a toast until a grace period after the lift.
-// (Hover and keyboard-focus holds are in `toaster-element.a11y.test.ts`.)
+// (Hover and keyboard-focus holds are in `toaster-element.a11y.test.ts`.) Also the toaster's own
+// `duration` attribute.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToasterElement } from './toaster-element.js';
 import { toast } from './toast.js';
@@ -17,7 +18,8 @@ function mount(): ToasterElement {
   return el;
 }
 
-const statusOf = (el: ToasterElement): HTMLElement | null => el.querySelector('[role="status"]');
+const statusOf = (el: ToasterElement): HTMLElement | null =>
+  el.querySelector('[data-toast-type="success"]');
 
 let visibility: DocumentVisibilityState = 'visible';
 
@@ -135,5 +137,89 @@ describe('ToasterElement — touch and pen', () => {
     pointer(statusOf(el)!, 'pointerup', 'mouse');
     vi.advanceTimersByTime(5000);
     expect(statusOf(el)).toBeNull();
+  });
+});
+
+describe('ToasterElement — duration attribute', () => {
+  function mountWith(duration: string): ToasterElement {
+    const el = document.createElement('sb-toaster') as ToasterElement;
+    el.setAttribute('duration', duration);
+    document.body.append(el);
+    return el;
+  }
+
+  const texts = (el: ToasterElement): string[] =>
+    [...el.querySelectorAll('[data-testid="toast"] > span:first-child')].map(
+      (node) => node.textContent?.trim() ?? ''
+    );
+
+  it('sets how long a success toast stays, and the duration of a toast wins over it', () => {
+    const el = mountWith('12000');
+    toast.success('Saved');
+    vi.advanceTimersByTime(11_999);
+    expect(texts(el)).toEqual(['Saved']);
+    vi.advanceTimersByTime(1);
+    expect(texts(el)).toEqual([]);
+
+    toast.success('Quick', { duration: 1000 });
+    vi.advanceTimersByTime(1000);
+    expect(texts(el)).toEqual([]);
+  });
+
+  it('gives no timer to a toast that stays until dismissed', () => {
+    const el = mountWith('1000');
+    toast.error('Failed');
+    vi.advanceTimersByTime(60_000);
+    expect(texts(el)).toEqual(['Failed']);
+  });
+
+  it('`off` keeps a success toast, also after a hover, and the duration of a toast still wins', () => {
+    const el = mountWith('off');
+    toast.success('Quick', { duration: 1000 });
+    vi.advanceTimersByTime(1000);
+    expect(texts(el)).toEqual([]);
+
+    toast.success('Saved');
+    statusOf(el)!.dispatchEvent(new MouseEvent('mouseenter'));
+    statusOf(el)!.dispatchEvent(new MouseEvent('mouseleave'));
+    vi.advanceTimersByTime(600_000);
+    expect(texts(el)).toEqual(['Saved']);
+  });
+
+  it('`off` lets neither a success nor an error hold up the other', () => {
+    const el = mountWith('off');
+    toast.success('Saved');
+    toast.success('Saved again');
+    toast.error('Failed');
+    toast.error('Failed again');
+    expect(texts(el)).toEqual(['Saved', 'Failed']);
+    el.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click();
+    expect(texts(el)).toEqual(['Saved again', 'Failed']);
+  });
+
+  it('a change applies to the toast on screen', () => {
+    const el = mountWith('off');
+    toast.success('Saved');
+    vi.advanceTimersByTime(60_000);
+    el.setAttribute('duration', '2000');
+    vi.advanceTimersByTime(1999);
+    expect(texts(el)).toEqual(['Saved']);
+    vi.advanceTimersByTime(1);
+    expect(texts(el)).toEqual([]);
+
+    toast.success('Kept');
+    vi.advanceTimersByTime(1000);
+    el.setAttribute('duration', 'off');
+    vi.advanceTimersByTime(60_000);
+    expect(texts(el)).toEqual(['Kept']);
+  });
+
+  it.each(['', '0', '-1', 'soon', 'Infinity'])('falls back to 5 seconds for %j', (duration) => {
+    const el = mountWith(duration);
+    toast.success('Saved');
+    vi.advanceTimersByTime(4999);
+    expect(texts(el)).toEqual(['Saved']);
+    vi.advanceTimersByTime(1);
+    expect(texts(el)).toEqual([]);
   });
 });

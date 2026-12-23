@@ -1,8 +1,9 @@
-// a11y coverage for the generic Spinner primitive. A spinner's whole a11y contract is a
-// `role="status"` live region whose content is its label: a live region announces content, not an
-// `aria-label` on an empty node, so the label is hidden text inside the node (#49).
-import { afterEach, describe, expect, it } from 'vitest';
-import { render } from '@statebloom/view';
+// a11y coverage for the generic Spinner primitive. Its label is hidden text inside a `role="status"`
+// node (#49) and is spoken once, through the shared `announce()` regions: a live region inserted with
+// its text is often silent (#398).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { html, render } from '@statebloom/view';
+import { ANNOUNCE_DEDUPE_WINDOW_MS, teardownAnnouncer } from '@statebloom/view/announcer';
 import { spinner, spinnerClass } from './spinner.js';
 
 let container: HTMLDivElement;
@@ -39,6 +40,53 @@ describe('spinner — semantics', () => {
       'project.spinner'
     );
     expect(mount(spinner()).hasAttribute('data-testid')).toBe(false);
+  });
+});
+
+describe('spinner — announcement', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    teardownAnnouncer();
+  });
+  afterEach(() => {
+    teardownAnnouncer();
+    vi.useRealTimers();
+  });
+
+  /** What the polite region says once pending announcements are written, past the de-dupe window. */
+  async function spoken(): Promise<string> {
+    await vi.advanceTimersByTimeAsync(ANNOUNCE_DEDUPE_WINDOW_MS);
+    return document.querySelector('[data-sb-live-region="polite"]')?.textContent ?? '';
+  }
+
+  it('speaks the label when it appears, and is no live region itself', async () => {
+    const el = mount(spinner({ label: 'Loading messages' }));
+    expect(el.getAttribute('aria-live')).toBe('off');
+    expect(await spoken()).toBe('Loading messages');
+  });
+
+  it('is silent on a re-render and speaks a changed label', async () => {
+    mount(spinner({ label: 'Loading' }));
+    await spoken();
+    teardownAnnouncer();
+    render(spinner({ label: 'Loading' }), container);
+    expect(await spoken()).toBe('');
+    render(spinner({ label: 'Still loading' }), container);
+    expect(await spoken()).toBe('Still loading');
+  });
+
+  it('speaks one shared label once for several spinners', async () => {
+    mount(html`${spinner()}${spinner()}`);
+    expect(await spoken()).toBe('Loading');
+  });
+
+  it.each([
+    html`<div aria-hidden="true">${spinner()}</div>`,
+    html`<div hidden>${spinner()}</div>`,
+    html`<div inert>${spinner()}</div>`,
+  ])('is silent where a screen reader does not reach it (%#)', async (template) => {
+    mount(template);
+    expect(await spoken()).toBe('');
   });
 });
 

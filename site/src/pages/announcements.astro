@@ -34,7 +34,21 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     a moment later. A screen reader that groups changes made in one task can still merge the two.
     The opposite case is two parts of the page reacting to one event, such as an inline error and a
     toast for the same failed request: when both call <code>announce()</code> with the same text
-    within a short window, it is spoken once.
+    within a short window, it is spoken once. Different messages that arrive together are spoken
+    together, in order.
+  </p>
+
+  <p>
+    The first <code>announce()</code> adds the regions to the page. When something must be heard right
+    after the application starts, call <code>mountAnnouncer()</code> from
+    <code>@statebloom/view</code> at startup, so that the regions are there well before the text. A
+    connected <code>&lt;sb-toaster&gt;</code> has already done it.
+  </p>
+
+  <p>
+    <code>spinner()</code> from <code>@statebloom/ui</code> announces its label this way when it
+    appears. <code>emptyState()</code> announces its title and description when you pass
+    <code>announce: true</code>, for a filter or a search that matches nothing.
   </p>
 
   <p>
@@ -49,7 +63,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     <code>toast.success()</code> is for an acknowledgement such as "Saved": it closes after 5 seconds
-    whether or not the user saw it. <code>toast.error()</code> and any toast with an action stay
+    whether or not the user saw it. Set <code>duration="10000"</code> on
+    <code>&lt;sb-toaster&gt;</code> to give users longer, or <code>duration="off"</code> to keep such a
+    toast until it is closed, for example from a setting in your application.
+    <code>toast.error()</code> and any toast with an action stay
     until the user closes them, unless the call passes a <code>duration</code>. F6 moves focus to the
     newest toast, and F6 or Escape moves it back; closing a focused toast moves focus to the next
     toast, then back to where it was.
@@ -73,12 +90,10 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   </p>
 
   <p>
-    That pairing would announce one failure twice. A persistent toast keeps its
-    <code>role="alert"</code> or <code>role="status"</code>, so a screen reader that inspects the
-    notification region still knows what it is, but sets <code>aria-live="off"</code> and speaks
-    through <code>announce()</code>. When the surface on the page calls <code>announce()</code> with
-    the same text within the window, the two are spoken once, with no code to coordinate them. Toasts
-    that are not persistent announce through their role as before.
+    That pairing could announce one failure twice. Every toast is spoken through
+    <code>announce()</code>, an error assertively and a success politely, and is not a live region
+    itself. When the surface on the page calls <code>announce()</code> with the same text and
+    politeness within the window, the two are spoken once, with no code to coordinate them.
   </p>
 
   <h2 id="focus-not-obscured">Keeping focus visible</h2>
@@ -99,7 +114,9 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <p>
     The toast stack is fixed to the top of the window and can overlap a focused control. At level
-    AA a partial overlap conforms; only a control that is covered completely fails. No check in the
+    AA a partial overlap conforms; only a control that is covered completely fails. Reserve the
+    height of a toast as <code>scroll-padding-top</code> while one is showing; the "Toasts" section
+    of the <code>@statebloom/view</code> README has the rule. No check in the
     repository measures this, so measure it in your application: with a toast showing, at the
     narrowest and shortest viewports you support, sample
     <code>document.elementFromPoint()</code> over a grid of points on the focused control, not only

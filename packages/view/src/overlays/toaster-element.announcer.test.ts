@@ -1,11 +1,11 @@
-// The toaster stack container must not carry its own `aria-live` on top of each toast's implicit
-// live region (`role="alert"`/`role="status"`): two simultaneous regions risk a duplicate
-// announcement. See `toaster-element.ts`'s module header for why the per-toast role stays (it is
-// pinned by `toaster-element.a11y.test.ts`'s `alertOf`/`statusOf` selectors) and the container has
-// no live region. Adding that attribute back fails this test.
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+// How a toast is announced. A live region inserted together with its text is often silent, and Chromium
+// raises an alert event for an inserted `role="alert"` whatever its `aria-live` says. So no toast is a
+// live region: each is spoken once through the shared `announce()` regions, which are in the page
+// before any toast. A page cannot read what a screen reader says; the regions' text is the proxy.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToasterElement } from './toaster-element.js';
 import { toast } from './toast.js';
+import { ANNOUNCE_REPEAT_DELAY_MS, teardownAnnouncer } from '../announcer.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-toaster')) {
@@ -13,22 +13,78 @@ beforeAll(() => {
   }
 });
 
-afterEach(() => {
-  document.body.replaceChildren();
+beforeEach(() => {
+  vi.useFakeTimers();
+  teardownAnnouncer();
 });
 
-describe('ToasterElement — no redundant container-level aria-live', () => {
-  it('the stack container does not declare its own aria-live; each toast is its own live region via role', () => {
-    const el = document.createElement('sb-toaster') as ToasterElement;
-    document.body.append(el);
-    toast.error('Something went wrong');
+afterEach(() => {
+  document.body.replaceChildren();
+  teardownAnnouncer();
+  vi.useRealTimers();
+});
 
-    const container = el.querySelector('[role="region"]');
-    expect(container).not.toBeNull();
-    expect(container?.hasAttribute('aria-live')).toBe(false);
+function mount(): ToasterElement {
+  const el = document.createElement('sb-toaster') as ToasterElement;
+  document.body.append(el);
+  return el;
+}
 
-    const alert = el.querySelector('[role="alert"]');
-    expect(alert).not.toBeNull();
-    expect(alert?.textContent).toContain('Something went wrong');
+const spoken = (): { assertive: string | undefined; polite: string | undefined } => ({
+  assertive: document.querySelector('[data-sb-live-region="assertive"]')?.textContent,
+  polite: document.querySelector('[data-sb-live-region="polite"]')?.textContent,
+});
+
+describe('ToasterElement — announcements', () => {
+  it('mounts the empty live regions when it connects, before any toast', () => {
+    mount();
+    expect(spoken()).toEqual({ assertive: '', polite: '' });
+  });
+
+  it('speaks a success politely and an error assertively', () => {
+    mount();
+    toast.success('Saved');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(spoken()).toEqual({ assertive: '', polite: 'Saved' });
+    vi.advanceTimersByTime(5000);
+
+    toast.error('Could not save');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(spoken()).toEqual({ assertive: 'Could not save', polite: 'Saved' });
+  });
+
+  it('speaks a persistent toast assertively', () => {
+    mount();
+    toast.critical('Sync stopped');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(spoken().assertive).toBe('Sync stopped');
+  });
+
+  it("speaks an action's label after the message, so the user learns there is an action", () => {
+    mount();
+    toast.success('Message archived.', { action: { label: 'Undo', onClick: () => {} } });
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(spoken().polite).toBe('Message archived. Undo');
+  });
+
+  it('speaks both of two toasts that become visible at the same time', () => {
+    mount();
+    toast.error('Upload failed');
+    toast.error('Preview unavailable', { duration: 5000 });
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
+    expect(spoken().assertive).toBe('Upload failed Preview unavailable');
+  });
+
+  it('renders no toast and no container that would speak a second time', () => {
+    const el = mount();
+    toast.critical('Sync stopped');
+    toast.success('Saved');
+    const toasts = [...el.querySelectorAll('[data-testid="toast"]')];
+    expect(toasts).toHaveLength(2);
+    for (const node of toasts) {
+      expect(node.getAttribute('role')).not.toBe('alert');
+      expect(node.getAttribute('aria-live')).toBe('off');
+    }
+    expect(el.querySelector('[role="region"]')!.hasAttribute('aria-live')).toBe(false);
   });
 });

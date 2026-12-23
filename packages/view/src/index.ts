@@ -412,13 +412,13 @@ export { visuallyHiddenClass, type VisuallyHiddenOptions } from './visually-hidd
 // live-region pair created once per document, with cross-source de-duplication and an explicit
 // workaround so the same text can speak again. See packages/view/DESIGN.md for the design rationale.
 // Root-level (like `debounce`/`fromObject`), not under `overlays/`, because it is not
-// overlay-specific. `overlays/toaster-element.ts` uses it only for persistent toasts
-// (`toast.critical()`); an ordinary toast announces via its own `role="alert"`/`role="status"`. See
+// overlay-specific. `overlays/toaster-element.ts` speaks every toast through it. See
 // packages/view/DESIGN.md, `overlays/toaster-element.ts`, for the rationale.
 export {
   ANNOUNCE_DEDUPE_WINDOW_MS,
   ANNOUNCE_REPEAT_DELAY_MS,
   announce,
+  mountAnnouncer,
   teardownAnnouncer,
   type AnnouncePoliteness,
   type AnnounceOptions,

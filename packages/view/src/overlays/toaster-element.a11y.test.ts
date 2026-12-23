@@ -1,4 +1,4 @@
-// Behavior + a11y coverage for ToasterElement, with plain DOM assertions: aria-live roles,
+// Behavior + a11y coverage for ToasterElement, with plain DOM assertions:
 // pause-on-hover, the one-shot action slot, configurable duration, dismiss button. The dismiss
 // button's aria-label resolves through the package's English `OverlayMessages` default ('Dismiss').
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,8 +19,10 @@ function mount(): ToasterElement {
   return el;
 }
 
-const alertOf = (el: ToasterElement): HTMLElement | null => el.querySelector('[role="alert"]');
-const statusOf = (el: ToasterElement): HTMLElement | null => el.querySelector('[role="status"]');
+const alertOf = (el: ToasterElement): HTMLElement | null =>
+  el.querySelector('[data-toast-type="error"]');
+const statusOf = (el: ToasterElement): HTMLElement | null =>
+  el.querySelector('[data-toast-type="success"]');
 const undoButtonOf = (scope: HTMLElement): HTMLButtonElement | undefined =>
   Array.from(scope.querySelectorAll('button')).find(
     (button) => button.textContent?.trim() === 'Undo'
@@ -143,9 +145,8 @@ describe('ToasterElement (pause-on-hover / action slot / configurable duration)'
     expect(alertOf(el)).toBeNull();
   });
 
-  // Error/success differ via role (`alert` vs `status`), an a11y-tree-only signal; a sighted
-  // forced-colors user needs a visual one too, since both `-soft*` color families collapse to the same
-  // system colors. `border-style` survives; error and success must resolve to different values, and
+  // A sighted forced-colors user needs a signal other than color to tell error from success, since
+  // both `-soft*` color families collapse to the same system colors. `border-style` survives; error and success must resolve to different values, and
   // neither may opt out via `forced-color-adjust`.
   //
   // Only the front toast renders at a time, so the two classes are captured sequentially (error

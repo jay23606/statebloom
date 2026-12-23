@@ -1,8 +1,9 @@
 // a11y coverage for the generic EmptyState primitive. Contract: the title renders as a real heading
 // (h3 by default), optional description/action compose in, and the two `size`s produce two shapes
 // (icon+heading+body vs one compact line).
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { html, render } from '@statebloom/view';
+import { ANNOUNCE_DEDUPE_WINDOW_MS, teardownAnnouncer } from '@statebloom/view/announcer';
 import { emptyState, emptyStateClass } from './emptyState.js';
 
 let container: HTMLDivElement;
@@ -97,6 +98,54 @@ describe('emptyState — semantics', () => {
       mount(emptyState({ title: 'x', testId: 'member.empty' })).getAttribute('data-testid')
     ).toBe('member.empty');
     expect(mount(emptyState({ title: 'x' })).hasAttribute('data-testid')).toBe(false);
+  });
+});
+
+describe('emptyState — announcement', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    teardownAnnouncer();
+  });
+  afterEach(() => {
+    teardownAnnouncer();
+    vi.useRealTimers();
+  });
+
+  /** What the polite region says once pending announcements are written, past the de-dupe window. */
+  async function spoken(): Promise<string> {
+    await vi.advanceTimersByTimeAsync(ANNOUNCE_DEDUPE_WINDOW_MS);
+    return document.querySelector('[data-sb-live-region="polite"]')?.textContent ?? '';
+  }
+
+  const noMatch = (title: string) =>
+    emptyState({
+      action: html`<button>Clear filters</button>`,
+      announce: true,
+      description: html`Try <em>fewer</em> filters.`,
+      icon: html`<svg><title>Magnifier</title></svg>`,
+      title,
+    });
+
+  it('speaks the title and description, without the icon and action', async () => {
+    mount(noMatch('No matches.'));
+    expect(await spoken()).toBe('No matches. Try fewer filters.');
+  });
+
+  it('is silent on a re-render and speaks a changed text', async () => {
+    mount(noMatch('No matches.'));
+    await spoken();
+    teardownAnnouncer();
+    render(noMatch('No matches.'), container);
+    expect(await spoken()).toBe('');
+    render(noMatch('No matches for “ann”.'), container);
+    expect(await spoken()).toBe('No matches for “ann”. Try fewer filters.');
+  });
+
+  it('speaks when `announce` is turned on later, and not without it', async () => {
+    mount(emptyState({ title: 'No members' }));
+    expect(await spoken()).toBe('');
+    render(emptyState({ announce: true, title: 'No members' }), container);
+    expect(await spoken()).toBe('No members');
   });
 });
 

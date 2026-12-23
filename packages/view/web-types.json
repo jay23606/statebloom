@@ -314,7 +314,16 @@
         },
         {
           "name": "sb-toaster",
-          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it."
+          "description": "Default tag registered by `defineToaster()`. The tag is configurable — pass a different value to the factory to override it.",
+          "attributes": [
+            {
+              "name": "duration",
+              "value": {
+                "kind": "plain",
+                "type": "string"
+              }
+            }
+          ]
         },
         {
           "name": "sb-tooltip",

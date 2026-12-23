@@ -2,11 +2,11 @@
   "entries": {
     ".": 71750,
     "./view": 15850,
-    "./overlays": 36800,
+    "./overlays": 36950,
     "./virtual-list": 15650,
     "./table": 16900,
     "./context": 3000,
-    "./announcer": 1250,
+    "./announcer": 1300,
     "./anchor": 7700
   }
 }

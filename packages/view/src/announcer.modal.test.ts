@@ -159,6 +159,7 @@ describe('announce() — while a modal dialog is open', () => {
 
   it('puts the regions back in the document on the next announcement when the dialog element alone is removed', () => {
     announce('Hello');
+    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
     const { dialog } = openModal();
     expect(politeRegion()?.parentNode).toBe(dialog);
     dialog.remove();

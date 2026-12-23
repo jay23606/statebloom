@@ -3,7 +3,11 @@
 // `size`s: `lg` (icon + heading + body, for list views) and `sm` (a single compact line, for
 // settings-panel-style lists). No domain concepts: copy, icon and any action button are all
 // supplied by the caller (already translated at the call site), so this stays generic.
-import { html, nothing, type TemplateResult } from '@statebloom/view/view';
+//
+// `announce` speaks the text through the shared `announce()` regions. It is off by default: an empty
+// state that is part of the page as it loads is read in place.
+import { html, nothing, ref, type TemplateResult } from '@statebloom/view/view';
+import { announcesContent } from './announce-content.js';
 import { cn } from './cn.js';
 
 /** Size axis of `emptyState()`: two steps of the naming spine's `sm`/`md`/`lg` scale, with the same
@@ -20,6 +24,12 @@ export type EmptyStateHeadingLevel = 2 | 3 | 4 | 5 | 6;
 export interface EmptyStateOptions {
   /** An optional trailing control, e.g. `button({...}, 'Clear filters')`. */
   readonly action?: TemplateResult;
+  /**
+   * Announce the title and description to screen readers, politely, when the empty state appears and
+   * when a render changes their text. Pass `true` when it answers something the user did, such as a
+   * filter or a search that matches nothing. Default `false`. The action is not announced.
+   */
+  readonly announce?: boolean;
   /**
    * Escape-hatch extra classes, merged last through `cn`; once `@statebloom/ui/merge` is loaded, a
    * conflicting utility beats the primitive's own (§9).
@@ -58,6 +68,9 @@ export function emptyStateClass(options: EmptyStateOptions): string {
   return cn(emptyStateBase, emptyStateSizes[size], extra);
 }
 
+/** The title and the description: the icon and the action sit in a `<div>` of their own. */
+const ANNOUNCED_PARTS = ':scope > :not(div)';
+
 // lit-html cannot bind a tag name (`<h${level}>` is not a valid template), so each rank is its own
 // static template.
 function emptyStateHeading(
@@ -90,11 +103,20 @@ function emptyStateHeading(
  *   testId: 'member.empty',
  * });
  * emptyState({ size: 'sm', title: i18n.t('crews.empty'), testId: 'crews.empty' });
+ * emptyState({
+ *   announce: true, // the user filtered the list down to nothing
+ *   title: i18n.t('members.noMatch'),
+ *   action: button({ on: { click: clearFilters } }, i18n.t('filters.clear')),
+ * });
  * ```
  */
 export function emptyState(options: EmptyStateOptions): TemplateResult {
   const { icon, title, description, action, testId, size = 'lg', headingLevel = 3 } = options;
-  return html`<div class=${emptyStateClass(options)} data-testid=${testId ?? nothing}>
+  return html`<div
+    class=${emptyStateClass(options)}
+    data-testid=${testId ?? nothing}
+    ${ref(options.announce ? announcesContent(ANNOUNCED_PARTS) : undefined)}
+  >
     ${icon ? html`<div class="mb-4 opacity-40">${icon}</div>` : nothing}
     ${emptyStateHeading(headingLevel, titleClasses[size], title)}
     ${

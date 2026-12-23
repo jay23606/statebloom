@@ -35,7 +35,7 @@ independent halves that compose but do not depend on each other beyond the share
 | `@statebloom/view/virtual-list`   | `createVirtualList` and its types, without the rest of the root barrel. Its module graph is the list and lit-html: no `motion`, no `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/table`          | `createTable` and `applyTableQuery` with their types. Its module graph is the table, the virtual list and lit-html: no `motion`, no `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/context`        | The Context Protocol pair: `createContext`, `ContextProvider`, `ContextConsumer`, `ContextRequestEvent` and `consume`. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Stable; a tree-shakeable subset of the root export, graph-checked. |
-| `@statebloom/view/announcer`      | `announce` and `teardownAnnouncer`, the screen-reader announcer, with its options and timing constants. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Stable; a tree-shakeable subset of the root export, graph-checked. |
+| `@statebloom/view/announcer`      | `announce`, `mountAnnouncer` and `teardownAnnouncer`, the screen-reader announcer, with its options and timing constants. No third-party imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Stable; a tree-shakeable subset of the root export, graph-checked. |
 | `@statebloom/view/anchor`         | `AnchorController` and its engine, options and `Placement` types, for anchored positioning without `AnimationController`. Its only third-party import is `@floating-ui/dom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Stable; a tree-shakeable subset of the root export, graph-checked. |
 
 ### `/overlays`, `/forms` and `/latency-budget` are subpath-only
@@ -1137,15 +1137,39 @@ this repo's pnpm release-age cooldown, `pnpm-workspace.yaml`); a doc cannot rot 
 `toast.success()`, `toast.error()` and `toast.critical()` (from `@statebloom/view/overlays`) raise a
 notice that `<sb-toaster>` shows. Mount one `<sb-toaster>` per page.
 
-- **Timing.** A success toast without an action closes after 5 seconds. An `error` toast and a toast
-  with an `action` stay until the user dismisses them. An explicit `duration` applies to every kind;
-  `persistent: true` (or `toast.critical()`) never has a timer and is spoken through `announce()`.
+- **Timing.** A success toast without an action closes after 5 seconds. Set the `duration` attribute
+  of `<sb-toaster>` to change that for the page, in milliseconds (`duration="10000"`), or to
+  `duration="off"` to keep such a toast until the user dismisses it. It can change at any time, so it
+  can follow a user setting (WCAG 2.2.1). An `error` toast and a toast
+  with an `action` stay until the user dismisses them. The `duration` option of a toast wins over all
+  of this and applies to every kind; `persistent: true` (or `toast.critical()`) never has a timer.
   The timer pauses while the pointer or keyboard focus is on the toast, while a touch or pen is on it
   (and for 3 seconds after), and while the page is hidden; after a hide it goes on with the time left.
+- **Queue.** One toast shows at a time and the next waits for it, except that one more shows beside a
+  toast that has no timer.
+- **Announcements.** Each toast is spoken once, when it becomes visible, through the live regions of
+  `announce()`: an `error` toast assertively, a success politely, with an action's label after the
+  message. The toast itself is `role="status"` with `aria-live="off"`; select one by
+  `data-toast-type`.
 - **Keyboard.** F6 moves focus to the newest toast, and F6 or Escape inside the stack moves it back to
   the element that had focus. Dismissing or actioning a toast that has focus moves focus to the next
   toast, then back to that element (the `main` landmark when it is gone). While a modal dialog is
-  open the stack sits inside it, and focus stays in the dialog.
+  open the stack sits inside it, and focus stays in the dialog. Nothing on screen shows the F6 key, so
+  list it where your application explains its keyboard shortcuts.
+- **Focus not obscured (WCAG 2.4.11).** The stack is fixed to the top of the window and can cover the
+  control that has focus. Reserve its height on the page's scroll container while a toast is up, so
+  a control that Tab brings into view stops below it. The package does not do this for you, because
+  the scroll container is your layout's choice:
+
+  ```css
+  :root:has([role='region'] > [data-toast-type]) {
+    scroll-padding-top: 7rem; /* one toast of up to three lines */
+  }
+  ```
+
+  With a sticky header, use `max(<header height>, 7rem)`. The padding acts only when the page scrolls
+  a control into view: check in your application that a small control at the top of the page is not
+  covered completely.
 
 ## If `sb-*` collides with something else on the page
 

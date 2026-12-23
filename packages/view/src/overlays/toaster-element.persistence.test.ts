@@ -1,8 +1,6 @@
 // Fake-timer + accessibility coverage for persistent/critical toasts: dismissal, programmatic
-// retraction on condition resolution, and the `announce()`-routed live-region behavior that avoids
-// double-announcing a durable surface + supplemental toast pair. Kept separate from
-// `toaster-element.a11y.test.ts`, whose `alertOf`/`statusOf` role-based selectors pin the ordinary
-// toast semantics (see `toaster-element.ts`'s header).
+// retraction on condition resolution, and the de-duplication of a durable surface + supplemental toast
+// pair. How a toast is announced at all is in `toaster-element.announcer.test.ts`.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToasterElement } from './toaster-element.js';
 import { subscribeToastRetractions, toast } from './toast.js';
@@ -20,7 +18,8 @@ function mount(): ToasterElement {
   return el;
 }
 
-const alertOf = (el: ToasterElement): HTMLElement | null => el.querySelector('[role="alert"]');
+const alertOf = (el: ToasterElement): HTMLElement | null =>
+  el.querySelector('[data-toast-type="error"]');
 const dismissButtonOf = (scope: HTMLElement): HTMLButtonElement =>
   scope.querySelector('[aria-label="Dismiss"]')!;
 const assertiveRegion = (): HTMLElement | null =>
@@ -148,40 +147,6 @@ describe('ToasterElement — persistence / severity policy', () => {
     expect(alertOf(el)!.getAttribute('data-toast-persistent')).toBe('true');
     vi.advanceTimersByTime(120_000);
     expect(alertOf(el)!.textContent).toContain('I stay forever');
-  });
-
-  // Live-region behavior. A persistent toast marks itself `aria-live="off"` (suppressing its role's
-  // implicit announcement) and speaks through the shared `announce()` primitive instead, so it shares
-  // that primitive's cross-source de-dupe with any durable surface describing the same failure.
-  it('a persistent toast renders role for TYPE semantics but suppresses its implicit live announcement', () => {
-    const el = mount();
-    toast.critical('Suppressed-role-announcement case');
-    const toastEl = alertOf(el)!;
-    expect(toastEl.getAttribute('role')).toBe('alert');
-    expect(toastEl.getAttribute('aria-live')).toBe('off');
-  });
-
-  it('an ordinary toast does not carry an explicit aria-live override', () => {
-    const el = mount();
-    toast.error('Ordinary, unchanged');
-    const toastEl = alertOf(el)!;
-    expect(toastEl.hasAttribute('aria-live')).toBe(false);
-  });
-
-  it("a persistent toast's message is spoken via the shared assertive announce() live region", () => {
-    mount();
-    toast.critical('Spoken through announce()');
-    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
-    expect(assertiveRegion()!.textContent).toBe('Spoken through announce()');
-  });
-
-  it('does NOT route an ordinary (non-persistent) toast through announce() (would double-announce nothing new — stays role-only)', () => {
-    mount();
-    toast.error('Role-only, not announce()');
-    vi.advanceTimersByTime(ANNOUNCE_REPEAT_DELAY_MS);
-    // No announce() call happened for this ordinary toast, so the assertive region (if created at all
-    // by some unrelated call) never receives this text.
-    expect(assertiveRegion()?.textContent ?? '').not.toContain('Role-only, not announce()');
   });
 
   it('a durable surface announcing the same failure text collapses with the toast announcement (AC5 dedupe)', () => {
