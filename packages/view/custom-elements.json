@@ -1150,7 +1150,7 @@
               "type": {
                 "text": "'horizontal' | 'vertical'"
               },
-              "description": "`\"horizontal\"` (default) or `\"vertical\"`; mirrors the `orientation` attribute. It picks the arrow keys that move focus: Left/Right or Up/Down. The other pair is left to the page.",
+              "description": "`\"horizontal\"` (default) or `\"vertical\"`; mirrors the `orientation` attribute. It picks the arrow keys that move focus: Left/Right or Up/Down. The other pair is left to the page. A toolbar also exposes it as `aria-orientation`.",
               "readonly": true
             },
             {

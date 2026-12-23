@@ -747,13 +747,20 @@ An editable control nested inside a toggle keeps its own keys and clicks, groupe
 `orientation` (`horizontal` by default, or `vertical`) names the axis the arrows move on, as `sb-tabs`
 does: a horizontal group takes Left and Right and leaves Up and Down to page scrolling, a vertical
 group the reverse. A group that took both pairs would swallow the page's vertical scroll whenever focus
-sat on a segmented control. It does not write `aria-orientation`, because `role="group"` does not
-support it. As on the accordion, a held Enter or Space toggles once: auto-repeat `keydown`s are ignored.
+sat on a segmented control. As on the accordion, a held Enter or Space toggles once: auto-repeat
+`keydown`s are ignored.
+
+The Root defaults to `role="toolbar"` and writes the axis to `aria-orientation`. The group is one Tab
+stop, and `group` would not say that arrow keys move inside it. An author `role` wins, because a
+toggle group nested in another toolbar should not be a second toolbar; `role="group"` is the usual
+choice there. `aria-orientation` is written only while the role is `toolbar`, since `group` does not
+support it. The role is read when the group connects and when `orientation` changes; `role` is not
+observed.
 
 The Root is not form-associated because a toggle group provides toolbar-style controls (bold, italic,
 underline, alignment) without acting as a form field. `attachInternals()` carries no form-association
-requirement, so the Root still holds a handle through `ariaDefaults`, used only for the
-`role="group"` default.
+requirement, so the Root still holds a handle through `ariaDefaults`, used only for the role and
+orientation defaults.
 
 ## view.ts
 

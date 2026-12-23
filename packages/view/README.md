@@ -484,6 +484,20 @@ A `<div>` that keeps its lack of a role is an unnamed Tab stop, so give it a rol
 a control the element cannot see, inside a shadow root. To style an open trigger, select
 `data-context-menu-open`: `aria-expanded` is present only when the role allows it.
 
+### Toggle groups
+
+`sb-toggle-group` is a toolbar: it takes `role="toolbar"` and `aria-orientation` from its
+`orientation` attribute (`horizontal` by default), has one Tab stop, and its arrow keys move focus
+between the toggles. Give it a name with `aria-label` or `aria-labelledby`. A `role` you set wins.
+Set `role="group"` on a toggle group inside another toolbar; it then gets no `aria-orientation`.
+
+```html
+<sb-toggle-group aria-label="Text style" type="multiple">
+  <sb-toggle value="bold">Bold</sb-toggle>
+  <sb-toggle value="italic">Italic</sb-toggle>
+</sb-toggle-group>
+```
+
 ### Submenus
 
 `sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item owns

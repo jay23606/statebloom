@@ -26,8 +26,10 @@
 // after the toggle's) is answered then and switches to grouped. Parts and context follow ADR-0010
 // and design_system_authoring.md §5d.
 //
-// Pattern: WAI-ARIA APG "Toolbar", not a radiogroup. `role="group"` on the Root (the consumer
-// supplies `aria-label`), `role="button"` + `aria-pressed` on each toggle. Roving tabindex: exactly
+// Pattern: WAI-ARIA APG "Toolbar", not a radiogroup. `role="toolbar"` + `aria-orientation` on the
+// Root (the consumer supplies `aria-label`), `role="button"` + `aria-pressed` on each toggle. An
+// author `role` wins, such as `role="group"` for a group inside another toolbar; `aria-orientation`
+// is then not written, because `group` does not support it. Roving tabindex: exactly
 // one toggle has `tabindex="0"` (the pressed one, else the first enabled one); every other toggle
 // has `tabindex="-1"`. Arrows move focus only; they never toggle.
 //   ArrowRight / ArrowDown   focus the next enabled toggle (wraps)
@@ -51,7 +53,7 @@
 // pressed toggle clears it to `null`). `type="multiple"` tracks an independent pressed set.
 //
 // The keyboard model is hand-rolled here, as in `radio-group.ts`. The Root is not form-associated;
-// its `ElementInternals` handle only reflects the `role="group"` default. Imports only sibling
+// its `ElementInternals` handle only reflects the role and orientation defaults. Imports only sibling
 // `@statebloom/view` modules and ships no human text.
 // Rationale and trade-offs: packages/view/DESIGN.md, `toggle-group.ts`.
 import { CompoundHostElement } from './compound-host-element.js';
@@ -136,6 +138,10 @@ export interface ToggleGroupChangeDetail {
  * The ToggleGroup root. Owns state, provides {@link TOGGLE_GROUP_CONTEXT}, and owns keyboard (roving
  * tabindex; APG toolbar arrow/Home/End/Enter/Space model). Renders nothing itself; its light-DOM
  * children (the `toggle` parts) are the view.
+ *
+ * Defaults to `role="toolbar"` with `aria-orientation`. A `role` you set before the group connects
+ * wins; use `role="group"` for a toggle group inside another toolbar. Name the group with
+ * `aria-label` or `aria-labelledby`.
  */
 export class ToggleGroupElement extends CompoundHostElement {
   // Reactive state (all mutations happen from user events or item registration, never from inside
@@ -169,7 +175,8 @@ export class ToggleGroupElement extends CompoundHostElement {
   }
 
   /** `"horizontal"` (default) or `"vertical"`; mirrors the `orientation` attribute. It picks the arrow
-   * keys that move focus: Left/Right or Up/Down. The other pair is left to the page. */
+   * keys that move focus: Left/Right or Up/Down. The other pair is left to the page. A toolbar also
+   * exposes it as `aria-orientation`. */
   public get orientation(): 'horizontal' | 'vertical' {
     return this.getAttribute('orientation') === 'vertical' ? 'vertical' : 'horizontal';
   }
@@ -222,7 +229,8 @@ export class ToggleGroupElement extends CompoundHostElement {
       }
     }
     this.#disabledSig.set(this.hasAttribute('disabled'));
-    this.ariaDefaults.set('role', 'group');
+    this.ariaDefaults.set('role', 'toolbar');
+    this.#syncOrientation();
     // Provide the context before children connect (they dispatch `context-request` from their own
     // `connectedCallback`, which runs after this one in tree order; see context.ts's light-DOM note).
     if (!this.#contextProvider) {
@@ -267,7 +275,15 @@ export class ToggleGroupElement extends CompoundHostElement {
       this.#recomputeTabStop();
     } else if (name === 'disabled') {
       this.#disabledSig.set(value !== null);
+    } else if (name === 'orientation') {
+      this.#syncOrientation();
     }
+  }
+
+  /** Only a toolbar gets `aria-orientation`: an author role such as `group` does not support it. */
+  #syncOrientation(): void {
+    const toolbar = (this.getAttribute('role') ?? 'toolbar') === 'toolbar';
+    this.ariaDefaults.set('aria-orientation', toolbar ? this.orientation : null);
   }
 
   #applyValueAttribute(raw: string): void {
