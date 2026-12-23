@@ -203,6 +203,31 @@ describe('menubar with real input', () => {
     expect(document.activeElement).toBe(item('Inner'));
   });
 
+  // The nested trigger's keydown bubbles on to the menubar, which must not act on it a second time.
+  it.each([
+    ['{ArrowDown}', 'Inner'],
+    ['{ArrowUp}', 'Last'],
+    ['{Enter}', 'Inner'],
+    [' ', 'Inner'],
+  ])('%j on a nested menu trigger is that menu’s key alone', async (key, expected) => {
+    const { file, item, chosen, focused, open } = mount();
+    item('New').insertAdjacentHTML(
+      'afterend',
+      `<sb-menu><button type="button" data-menu-trigger>More</button><div data-menu-content>
+        <button type="button" data-menu-item>Inner</button>
+        <button type="button" data-menu-item>Last</button></div></sb-menu>`
+    );
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    await focused(item('New'));
+    document.querySelector<HTMLElement>('[data-menu-trigger]')!.focus();
+    await userEvent.keyboard(key);
+    await focused(item(expected));
+    await open(file, true);
+    expect(item('New').hasAttribute('data-highlighted')).toBe(true);
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
   it('is one tab stop, and Tab closes the open menu and moves on', async () => {
     const { file, edit, item, focused, open } = mount();
     const bar = file.parentElement!;
