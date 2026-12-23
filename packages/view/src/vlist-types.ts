@@ -227,8 +227,8 @@ export interface VirtualList<Row> {
   apply(delta: ProjectionDelta<Row>): void;
   /**
    * Begin editing a cell of the focused row: the editable column `columnKey`, else the active cell
-   * (the one Left/Right moved to), else the row's first editable column. A no-op when that column
-   * is not editable or the row is not rendered.
+   * (the one Left/Right moved to), else the row's first editable column that is shown. A no-op when
+   * that column is not editable or is hidden with CSS, or the row is not rendered.
    */
   beginEdit(columnKey?: string): void;
   /** Cancel the active inline edit without committing; returns focus to the grid. */

@@ -25,7 +25,12 @@ import {
   handleCellMutations,
   observeCells,
 } from './vlist-cells.js';
-import { beginEdit, cancelEdit, remapEditingByIdentity } from './vlist-editing.js';
+import {
+  beginEdit,
+  cancelEdit,
+  leaveHiddenColumn,
+  remapEditingByIdentity,
+} from './vlist-editing.js';
 import {
   createPointerInput,
   handleDoubleClick,
@@ -172,6 +177,7 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     container,
     columns,
     rowHeight,
+    header: scaffold.header,
     headerHeight: scaffold.headerHeight,
     overscan: options.overscan ?? 8,
     layer: scaffold.layer,
@@ -226,17 +232,23 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
   // the browser delivers right after `observe()` sees the height the list mounted at, so it never
   // emits the initial window, which the host owns. An explicit `viewportHeight` is fixed. Without
   // `ResizeObserver` the list re-slices on the next scroll.
+  //
+  // The header cells are observed too: one that CSS hides loses its box, which is how the list learns
+  // that the column it has focus in is gone.
   let observedHeight = container.clientHeight;
   const resizeObserver =
-    options.viewportHeight === undefined && typeof ResizeObserver === 'function'
+    typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
+          leaveHiddenColumn(s);
+          if (options.viewportHeight !== undefined) return;
           const height = container.clientHeight;
           if (height === observedHeight) return;
           observedHeight = height;
           followViewport(s);
         })
       : null;
-  resizeObserver?.observe(container);
+  if (options.viewportHeight === undefined) resizeObserver?.observe(container);
+  for (const cell of scaffold.header.children) resizeObserver?.observe(cell);
 
   return {
     apply(delta) {
