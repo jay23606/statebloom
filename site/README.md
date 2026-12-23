@@ -145,12 +145,12 @@ site dependencies; each locked version is past the 7-day release-age cooldown th
 ## Component gallery
 
 `/components/` (`src/pages/components.astro`) is the index of the component pages (see "Component
-pages" below) and embeds the whole component gallery in an iframe, with a theme switcher that reloads the iframe with `?theme=<id>`. The gallery is the workspace package
+pages" below) and links the whole gallery at `/gallery/`. The gallery is the workspace package
 `examples/gallery`; `scripts/sync-gallery.mjs` copies its build to `public/gallery/`, which Astro
-ships as `gallery/index.html`. The iframe points at `/gallery/`, the address the host serves that file
-from without a redirect. The page is at `/components/` because `/gallery/` is taken by the copied
-files. Each component page embeds `/gallery/?section=<id>` instead: the gallery with that one demo
-and none of its own page chrome (`examples/gallery/README.md`).
+ships as `gallery/index.html`. The index is at `/components/` because `/gallery/` is taken by the
+copied files. Each component page embeds `/gallery/?section=<id>`: the gallery with that one demo
+and none of its own page chrome (`examples/gallery/README.md`). `src/components/DemoControls.astro`
+adds theme and direction controls to that frame and grows it to fit the demo.
 
 ## Security headers
 

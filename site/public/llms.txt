@@ -58,7 +58,7 @@ today.
 
 ## Optional
 
-- [Component Gallery](https://docs.statebloom.dev/components/): the installable `@statebloom/ui` primitives rendered live in the gallery, in eight themes.
+- [Components](https://docs.statebloom.dev/components/): the installable `@statebloom/ui` primitives, one page each with a live demo in eight themes.
 - [Theming & Tokens](https://docs.statebloom.dev/theming/): human framing around the token reference above (the theme switcher as a live demo).
 - [Overriding & Extending Styles](https://docs.statebloom.dev/overrides/): human framing around the override contract above.
 - [llms-full.txt](https://docs.statebloom.dev/llms-full.txt): the text of every page listed above in one file, written by the site build, for readers who would rather read once than follow each link.
