@@ -279,6 +279,7 @@ describe.each([...engines, ['webkit', webkit] as const])(
   (_name, type) => {
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
+    let page: Page;
 
     beforeAll(async () => {
       browser = await type.launch();
@@ -290,8 +291,9 @@ describe.each([...engines, ['webkit', webkit] as const])(
       await browser?.close().catch(() => undefined);
     }, scaled(30_000));
 
-    it('passes axe with an open range grid and an invalid trigger, and arrows between gridcells', async () => {
-      const page = await context!.newPage();
+    // A fresh page with an invalid range picker, its calendar opened from the keyboard.
+    beforeEach(async () => {
+      page = await context!.newPage();
       const { port } = server.address() as AddressInfo;
       await page.goto(`http://127.0.0.1:${port}/`);
       await page.waitForFunction(() => (globalThis as { ready?: boolean }).ready === true);
@@ -313,15 +315,28 @@ describe.each([...engines, ['webkit', webkit] as const])(
       await page.waitForFunction(
         () => document.activeElement?.hasAttribute('data-dp-day') === true
       );
+    });
+
+    afterEach(async () => {
+      await page?.close().catch(() => undefined);
+    });
+
+    it('arrows between gridcells of a range', async () => {
       await page.keyboard.press('ArrowRight');
       expect(await where(page)).toBe('dialog:Sunday, June 21, 2026');
       expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe(
         'gridcell'
       );
-      // The fixture is a bare component page, so the page-level rules do not apply to it.
-      const { violations } = await new AxeBuilder({ page }).include('#picker').analyze();
+    });
+
+    it('passes axe with an open range grid and an invalid trigger', async () => {
+      // The fixture is a bare component page, so the page-level rules do not apply to it. It has no
+      // frames, so legacy mode finds the same without loading axe into a second, blank page.
+      const { violations } = await new AxeBuilder({ page })
+        .include('#picker')
+        .setLegacyMode()
+        .analyze();
       expect(violations.map((violation) => violation.id)).toEqual([]);
-      await page.close();
     });
   }
 );

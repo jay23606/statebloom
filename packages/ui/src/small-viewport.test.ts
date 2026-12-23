@@ -75,20 +75,36 @@ const rows = (count: number, name: string, attribute = 'data-menu-item'): string
       `<button type="button" ${attribute} class="${menuItemClass()}">${name} ${String(i + 1)}</button>`
   ).join('');
 
+/** An Arrow Down on the focused element, which the menu must claim or the page would scroll. */
+function pressArrowDown(): void {
+  const event = new KeyboardEvent('keydown', {
+    bubbles: true,
+    cancelable: true,
+    key: 'ArrowDown',
+  });
+  document.activeElement!.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}
+
 /** Puts `html` in the page with its first element `top` px down and `left` px in. */
 function mount<T extends HTMLElement>(html: string, top: number, left = 16): T {
   document.body.innerHTML = `<div style="position:absolute;top:${String(top)}px;left:${String(left)}px">${html}</div>`;
   return document.body.firstElementChild!.firstElementChild as T;
 }
 
-/** Walks from the focused first item to the last and back to the first, each fully on screen. */
+/**
+ * Walks from the focused first item to the last and back to the first, each fully on screen. The
+ * first and last presses are real. The ones between are dispatched in the page: a real press is a
+ * round trip through the test runner, and twenty of them on a loaded machine outlast the test.
+ */
 async function walk(popup: HTMLElement, items: readonly HTMLElement[]): Promise<void> {
   // An engine may scroll to a focused element a frame after `focus()`, so what is shown is polled.
   await expect.poll(() => document.activeElement).toBe(items[0]);
   await expect.poll(() => shown(items[0]!, popup)).toBe(true);
   expect(insideViewport(popup)).toBe(true);
-  for (const item of items.slice(1)) {
-    await userEvent.keyboard('{ArrowDown}');
+  for (const [index, item] of items.slice(1).entries()) {
+    if (index === 0) await userEvent.keyboard('{ArrowDown}');
+    else pressArrowDown();
     expect(document.activeElement).toBe(item);
     await expect.poll(() => shown(item, popup), { message: item.textContent }).toBe(true);
   }
@@ -144,7 +160,7 @@ describe('a menu longer than the screen', () => {
     await userEvent.keyboard('{Enter}');
     const popup = host.querySelector<HTMLElement>('[data-menu-content]')!;
     const owner = ownItems(popup)[5]!;
-    for (let i = 0; i < 5; i += 1) await userEvent.keyboard('{ArrowDown}');
+    for (let i = 0; i < 5; i += 1) pressArrowDown();
     expect(document.activeElement).toBe(owner);
     await userEvent.keyboard('{ArrowRight}');
     const nested = popup.querySelector<HTMLElement>('[data-menu-content]')!;
