@@ -76,7 +76,7 @@ const inputBase =
 const listboxBase =
   'z-overlay max-h-60 overflow-auto rounded-control border border-border bg-surface py-1 text-sm shadow-overlay';
 const optionBase =
-  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:text-[GrayText]';
+  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium forced-colors:data-[highlighted]:outline-solid forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:[outline-color:Highlight] aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:text-[GrayText]';
 
 // ── Scope compared with reference implementations ─────────────────────────────────────────────────
 // Compared against Base UI's, Zag.js's, and Ark UI's combobox implementations (all MIT-licensed;
