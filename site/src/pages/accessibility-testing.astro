@@ -73,17 +73,64 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   <p>
     happy-dom and jsdom have no layout engine, so axe marks color contrast as "incomplete" there
     instead of checking it, and nothing in them can measure reflow at 320 CSS pixels, a 24×24
-    target, a visible focus ring or forced-colors rendering. Those need a real browser. In this
-    repository, <code>pnpm check:gallery</code> runs axe (WCAG 2.0, 2.1 and 2.2 levels A and AA,
-    contrast included) on the component gallery in each of its eight themes and again with each
-    overlay open, and checks that the page does not scroll horizontally at 320 CSS pixels in the
-    light theme. With forced colors emulated, it presses Tab through the gallery and its overlays
-    and checks that every focused control draws a focus outline. It measures every interactive
-    element on the page and in each overlay against a 24×24 CSS pixel target, and it applies the
-    WCAG 1.4.12 text-spacing values and fails on text they cut off or make overlap. The
-    forced-colors rendering of states other than focus is covered only by unit tests of the class
-    names a primitive emits, such as "gives every tone a forced-colors border-style class, and no
-    two tones share the same combination" in <code>packages/ui/src/badge.a11y.test.ts</code>. For
-    your own components, run axe in a browser test, and check contrast with your real theme.
+    target, a visible focus ring or forced-colors rendering. Those need a real browser. For your own
+    components, run axe in a browser test, and check contrast with your real theme.
+  </p>
+
+  <h2 id="gallery">What StateBloom's gallery check covers</h2>
+
+  <p>
+    In this repository, <code>pnpm check:gallery</code> loads the component gallery in Chromium,
+    Firefox and WebKit. Its axe scan runs in each of the eight gallery themes and the
+    <code>system</code> setting. The other checks run in the light theme.
+  </p>
+
+  <ul>
+    <li>
+      <strong>axe:</strong> the WCAG 2.0, 2.1 and 2.2 level A and AA rules, contrast included, on the
+      page and again with each overlay open.
+    </li>
+    <li>
+      <strong>Keyboard:</strong> Tab through the page finds a visible focus indicator on each stop,
+      one stop per composite widget and no trap. Each overlay opens from the keyboard, takes focus
+      where its pattern does, and returns focus on Escape.
+    </li>
+    <li>
+      <strong>Reflow:</strong> at 320 by 256 CSS pixels, neither the page nor a demo is wider than its
+      frame, and each open overlay fits the screen.
+    </li>
+    <li>
+      <strong>Target size:</strong> each control on the page and in each overlay, or its label,
+      measures at least 24 by 24 CSS pixels. Checkboxes and breadcrumb links are smaller and pass by
+      WCAG 2.5.8's spacing exception, which the check measures.
+    </li>
+    <li>
+      <strong>Text spacing:</strong> with the WCAG 1.4.12 values applied to the page, no text is cut
+      off or overlaps other text. Grid and table cells may end in an ellipsis, and overlays are not
+      opened for this check.
+    </li>
+    <li>
+      <strong>Forced-colors focus:</strong> with forced colors emulated, each control Tab reaches, on
+      the page and in overlays, has a focus outline.
+    </li>
+    <li>
+      <strong>Forced-colors state:</strong> in Chromium and Firefox, screenshots show that the
+      states in the gallery (checked, pressed, selected, highlighted, current, invalid, today, a
+      slider or progress value) stay visible. Playwright's WebKit keeps author colors, so this is not
+      measured there.
+    </li>
+    <li>
+      <strong>Right to left:</strong> the reflow measurements, the skip link, switch thumbs, the toast
+      stack and directional icons.
+    </li>
+  </ul>
+
+  <p>
+    This is no claim of WCAG conformance: axe tests only part of WCAG, and only what the gallery
+    shows is measured. No screen reader testing is claimed. Forced colors are emulated, and Windows
+    High Contrast itself is not tested. The gallery check does not measure the disabled state or the
+    tones of badges, cards and toasts in forced colors; unit tests check the class names those
+    emit, such as "gives every tone a forced-colors border-style class, and no two tones share the
+    same combination" in <code>packages/ui/src/badge.a11y.test.ts</code>.
   </p>
 </DocsLayout>

@@ -301,7 +301,7 @@ and resolve. This package ships a **runnable starting-point theme**, `@statebloo
 ```
 
 `tokens.css` is **minimal**: it defines only the tokens the shipped factories reference, as the OKLCH
-equivalents of a calm-light palette (a coherent, accessible baseline), plus dark, high-contrast and
+equivalents of a calm-light palette (a coherent baseline), plus dark, high-contrast and
 dark high-contrast variants of the same token names. It is a **starting point**: it has no density
 or motion scales, no 12-step ramps and no named brand themes (a brand accent is a
 recipe, see "A brand accent" below). It does define the full layer
@@ -1627,7 +1627,7 @@ decides whether that matters to you.
 
 ## Maturity
 
-Pre-release. Version `0.1.0`. The package is exercised by comprehensive a11y and unit test suites.
+Pre-release. Version `0.1.0`. The package is exercised by a11y and unit test suites.
 
 `tokens.css` is a **starting-point** theme that offers no stable design-token API. There is no external
 adopter yet and the shape has not been through a public breaking-change cycle: treat every export as
