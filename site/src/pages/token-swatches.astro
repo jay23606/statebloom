@@ -71,7 +71,6 @@ const ratio = (value: number) => `${value.toFixed(2)}:1`;
   {THEME_NAMES.map((theme) => (
     <section>
       <h3>{theme}</h3>
-      <div class="swatch-scroll" role="region" aria-label={`Tone colours in the ${theme} theme`} tabindex="0">
       <table class="swatch-table">
         <caption>Tone colours in the {theme} theme</caption>
         <thead>
@@ -104,7 +103,6 @@ const ratio = (value: number) => `${value.toFixed(2)}:1`;
           ))}
         </tbody>
       </table>
-      </div>
     </section>
   ))}
 
@@ -118,7 +116,6 @@ const ratio = (value: number) => `${value.toFixed(2)}:1`;
   {otherGroups.map((group) => (
     <section>
       <h3>{group}</h3>
-      <div class="swatch-scroll" role="region" aria-label={`The ${group} tokens in each theme`} tabindex="0">
       <table class="swatch-table">
         <caption>The {group} tokens in each theme</caption>
         <thead>
@@ -141,7 +138,6 @@ const ratio = (value: number) => `${value.toFixed(2)}:1`;
           ))}
         </tbody>
       </table>
-      </div>
     </section>
   ))}
 </DocsLayout>
@@ -167,8 +163,5 @@ const ratio = (value: number) => `${value.toFixed(2)}:1`;
   .swatch-table td code {
     font-size: 0.75rem;
     overflow-wrap: anywhere;
-  }
-  .swatch-scroll {
-    overflow-x: auto;
   }
 </style>

@@ -23,100 +23,98 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <h2 id="mapping">The mapping</h2>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>React</th><th>StateBloom</th><th>Note</th></tr>
-      </thead>
-      <tbody>
-        <tr id="state">
-          <td><code>const [n, setN] = useState(0)</code></td>
-          <td><a href="/signals/#signals"><code>const n = signal(0)</code></a></td>
-          <td>Call <code>n()</code> to read and <code>n.set(v)</code> to write. There is no updater
-            form: write <code>n.set(n.peek() + 1)</code>.</td>
-        </tr>
-        <tr>
-          <td><code>useMemo(() =&gt; f(n), [n])</code></td>
-          <td><a href="/signals/#computed"><code>computed(() =&gt; f(n()))</code></a></td>
-          <td>No dependency array: a <a href="/glossary/#computed">computed</a> depends on what it
-            read.</td>
-        </tr>
-        <tr id="effects">
-          <td><code>useEffect(() =&gt; {'{'} …; return cleanup {'}'}, [n])</code></td>
-          <td><a href="/signals/#effects"><code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></a></td>
-          <td>The cleanup works as in React. An effect runs again inside the <code>set()</code> that
-            changed its input, once per write unless the writes are in <code>batch()</code>.</td>
-        </tr>
-        <tr>
-          <td><code>useEffect(fn, [])</code> in a component</td>
-          <td><a href="/controllers/#add-disposer"><code>host.addDisposer(effect(fn))</code></a></td>
-          <td>An effect is not tied to a component until you tie it.</td>
-        </tr>
-        <tr id="composition">
-          <td>A custom hook <code>useThing()</code></td>
-          <td><a href="/controllers/">A reactive controller</a></td>
-          <td>A class the element hosts; <code>hostConnected</code> and
-            <code>hostDisconnected</code> replace mount and cleanup.</td>
-        </tr>
-        <tr>
-          <td>A function component and JSX</td>
-          <td><a href="/defining-components/"><code>defineView({'{'} tag, state, template {'}'})</code></a>
-            and <code>html`…`</code></td>
-          <td>A tag, a <code>state</code> function that runs once, and a template. No compiler.</td>
-        </tr>
-        <tr id="inputs">
-          <td>One <code>props</code> object</td>
-          <td><a href="/defining-components/#inputs"><code>props</code> and <code>properties</code></a></td>
-          <td>Attributes (strings, numbers, booleans) in <code>props</code>; objects, arrays and
-            callbacks in <code>properties</code>.</td>
-        </tr>
-        <tr id="events">
-          <td><code>&lt;button onClick={'{'}fn{'}'}&gt;</code></td>
-          <td><a href="/templates/#events"><code>html`&lt;button @click=${'{'}fn{'}'}&gt;`</code></a></td>
-          <td>DOM event names (<code>dblclick</code>, not <code>onDoubleClick</code>). Factory
-            functions such as <code>button()</code> take <code>on: {'{'} click {'}'}</code>.</td>
-        </tr>
-        <tr id="lists">
-          <td><code>items.map((i) =&gt; &lt;Li key={'{'}i.id{'}'} /&gt;)</code></td>
-          <td><a href="/templates/#lists"><code>keyedRepeat(items, (i) =&gt; i.id, row)</code></a></td>
-          <td>A <code>key</code> attribute does nothing in a template; the lint preset reports it.</td>
-        </tr>
-        <tr>
-          <td><code>children</code></td>
-          <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
-          <td>Taken once, at first connect; content that changes goes in a property.</td>
-        </tr>
-        <tr>
-          <td><code>useContext(Ctx)</code></td>
-          <td><a href="/composition/#context"><code>consume(host, () =&gt; host, ctx)</code></a></td>
-          <td>The Web Components context protocol; <a href="/context/">Where's context?</a> maps
-            each call.</td>
-        </tr>
-        <tr id="forms">
-          <td>A controlled input and <code>onChange</code></td>
-          <td><a href="/forms/"><code>field()</code> and <code>FormAssociatedElement</code></a></td>
-          <td>Bind <code>.value</code> and write a signal on <code>@input</code>; the element takes
-            part in the native form.</td>
-        </tr>
-        <tr id="classes">
-          <td><code>className={'{'}clsx('btn', {'{'} active {'}'}){'}'}</code></td>
-          <td><a href="/templates/#classes"><code>class=${'{'}cx('btn', {'{'} active {'}'}){'}'}</code></a></td>
-          <td>The same arguments as <code>clsx</code>, with no dependency.</td>
-        </tr>
-        <tr id="styling">
-          <td>cva <code>variant="destructive"</code></td>
-          <td><code>button({'{'} variant: 'primary', tone: 'destructive' {'}'}, 'Delete')</code></td>
-          <td>Weight (<code>variant</code>) and intent (<code>tone</code>) are separate options;
-            <code>data-state</code> and <code>data-disabled</code> work as in Radix.</td>
-        </tr>
-        <tr>
-          <td>React DevTools</td>
-          <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
-          <td>Adds a slider over the data store's <a href="/glossary/#intent">intent</a> log.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>React</th><th>StateBloom</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      <tr id="state">
+        <td><code>const [n, setN] = useState(0)</code></td>
+        <td><a href="/signals/#signals"><code>const n = signal(0)</code></a></td>
+        <td>Call <code>n()</code> to read and <code>n.set(v)</code> to write. There is no updater
+          form: write <code>n.set(n.peek() + 1)</code>.</td>
+      </tr>
+      <tr>
+        <td><code>useMemo(() =&gt; f(n), [n])</code></td>
+        <td><a href="/signals/#computed"><code>computed(() =&gt; f(n()))</code></a></td>
+        <td>No dependency array: a <a href="/glossary/#computed">computed</a> depends on what it
+          read.</td>
+      </tr>
+      <tr id="effects">
+        <td><code>useEffect(() =&gt; {'{'} …; return cleanup {'}'}, [n])</code></td>
+        <td><a href="/signals/#effects"><code>effect(() =&gt; {'{'} …; return cleanup {'}'})</code></a></td>
+        <td>The cleanup works as in React. An effect runs again inside the <code>set()</code> that
+          changed its input, once per write unless the writes are in <code>batch()</code>.</td>
+      </tr>
+      <tr>
+        <td><code>useEffect(fn, [])</code> in a component</td>
+        <td><a href="/controllers/#add-disposer"><code>host.addDisposer(effect(fn))</code></a></td>
+        <td>An effect is not tied to a component until you tie it.</td>
+      </tr>
+      <tr id="composition">
+        <td>A custom hook <code>useThing()</code></td>
+        <td><a href="/controllers/">A reactive controller</a></td>
+        <td>A class the element hosts; <code>hostConnected</code> and
+          <code>hostDisconnected</code> replace mount and cleanup.</td>
+      </tr>
+      <tr>
+        <td>A function component and JSX</td>
+        <td><a href="/defining-components/"><code>defineView({'{'} tag, state, template {'}'})</code></a>
+          and <code>html`…`</code></td>
+        <td>A tag, a <code>state</code> function that runs once, and a template. No compiler.</td>
+      </tr>
+      <tr id="inputs">
+        <td>One <code>props</code> object</td>
+        <td><a href="/defining-components/#inputs"><code>props</code> and <code>properties</code></a></td>
+        <td>Attributes (strings, numbers, booleans) in <code>props</code>; objects, arrays and
+          callbacks in <code>properties</code>.</td>
+      </tr>
+      <tr id="events">
+        <td><code>&lt;button onClick={'{'}fn{'}'}&gt;</code></td>
+        <td><a href="/templates/#events"><code>html`&lt;button @click=${'{'}fn{'}'}&gt;`</code></a></td>
+        <td>DOM event names (<code>dblclick</code>, not <code>onDoubleClick</code>). Factory
+          functions such as <code>button()</code> take <code>on: {'{'} click {'}'}</code>.</td>
+      </tr>
+      <tr id="lists">
+        <td><code>items.map((i) =&gt; &lt;Li key={'{'}i.id{'}'} /&gt;)</code></td>
+        <td><a href="/templates/#lists"><code>keyedRepeat(items, (i) =&gt; i.id, row)</code></a></td>
+        <td>A <code>key</code> attribute does nothing in a template; the lint preset reports it.</td>
+      </tr>
+      <tr>
+        <td><code>children</code></td>
+        <td><a href="/defining-components/#content"><code>inputs.content</code></a></td>
+        <td>Taken once, at first connect; content that changes goes in a property.</td>
+      </tr>
+      <tr>
+        <td><code>useContext(Ctx)</code></td>
+        <td><a href="/composition/#context"><code>consume(host, () =&gt; host, ctx)</code></a></td>
+        <td>The Web Components context protocol; <a href="/context/">Where's context?</a> maps
+          each call.</td>
+      </tr>
+      <tr id="forms">
+        <td>A controlled input and <code>onChange</code></td>
+        <td><a href="/forms/"><code>field()</code> and <code>FormAssociatedElement</code></a></td>
+        <td>Bind <code>.value</code> and write a signal on <code>@input</code>; the element takes
+          part in the native form.</td>
+      </tr>
+      <tr id="classes">
+        <td><code>className={'{'}clsx('btn', {'{'} active {'}'}){'}'}</code></td>
+        <td><a href="/templates/#classes"><code>class=${'{'}cx('btn', {'{'} active {'}'}){'}'}</code></a></td>
+        <td>The same arguments as <code>clsx</code>, with no dependency.</td>
+      </tr>
+      <tr id="styling">
+        <td>cva <code>variant="destructive"</code></td>
+        <td><code>button({'{'} variant: 'primary', tone: 'destructive' {'}'}, 'Delete')</code></td>
+        <td>Weight (<code>variant</code>) and intent (<code>tone</code>) are separate options;
+          <code>data-state</code> and <code>data-disabled</code> work as in Radix.</td>
+      </tr>
+      <tr>
+        <td>React DevTools</td>
+        <td><a href="/tools/#devtools"><code>@statebloom/devtools</code></a></td>
+        <td>Adds a slider over the data store's <a href="/glossary/#intent">intent</a> log.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2 id="limits">What doesn't map</h2>
 
@@ -193,37 +191,35 @@ import DocsLayout from '../layouts/DocsLayout.astro';
     one-writer rule in ADR-0017</a>).
   </p>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Plain DOM (control)</td>
-          <td>n/a</td>
-          <td><code>el.config = value</code></td>
-        </tr>
-        <tr>
-          <td>React</td>
-          <td>19.2.7</td>
-          <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
-            callback prop</td>
-        </tr>
-        <tr>
-          <td>Vue</td>
-          <td>3.5.41</td>
-          <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
-        </tr>
-        <tr>
-          <td>Svelte</td>
-          <td>5.56.9</td>
-          <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
-            an <code>on*</code>-named callback prop</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>Host</th><th>Verified version</th><th>Rich object / callback input channel</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Plain DOM (control)</td>
+        <td>n/a</td>
+        <td><code>el.config = value</code></td>
+      </tr>
+      <tr>
+        <td>React</td>
+        <td>19.2.7</td>
+        <td>Ordinary props for data; a <code>ref</code> callback for an <code>on*</code>-named
+          callback prop</td>
+      </tr>
+      <tr>
+        <td>Vue</td>
+        <td>3.5.41</td>
+        <td>The <code>.</code> prop modifier: <code>.config</code>, <code>.onCountChange</code></td>
+      </tr>
+      <tr>
+        <td>Svelte</td>
+        <td>5.56.9</td>
+        <td>Ordinary attribute bindings for data; <code>bind:this</code> + <code>$effect</code> for
+          an <code>on*</code>-named callback prop</td>
+      </tr>
+    </tbody>
+  </table>
 
   <p>
     <strong>Listen for the element's event; don't pass a callback prop.</strong> StateBloom elements
@@ -263,9 +259,6 @@ import DocsLayout from '../layouts/DocsLayout.astro';
   <MovedSections page="/coming-from-react/" />
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;

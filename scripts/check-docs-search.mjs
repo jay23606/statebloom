@@ -32,11 +32,10 @@
 // Safari for the click cases.
 import { chromium, firefox, webkit } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { constants as osConstants } from 'node:os';
-import { dirname, extname, join, normalize, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startStaticServer, stopStaticServer } from './lib/static-server.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = join(repoRoot, 'site/dist');
@@ -60,19 +59,6 @@ const CLICK_ENGINES = [chromium, firefox, webkit];
 /** The query whose results the mouse-click checks click. */
 const CLICK_QUERY = 'defineView';
 
-const CONTENT_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.md': 'text/markdown; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-};
-
 class SetupError extends Error {}
 
 /** The Content-Security-Policy under the `/*` block of a Cloudflare Pages `_headers` file. */
@@ -90,40 +76,6 @@ function wildcardPolicy(headersText) {
     }
   }
   return undefined;
-}
-
-function startStaticServer(root, policy) {
-  const server = createServer(async (req, res) => {
-    try {
-      const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
-      const file = normalize(
-        join(root, pathname.endsWith('/') ? `${pathname}index.html` : pathname)
-      );
-      if (file !== root && !file.startsWith(root + sep)) {
-        res.writeHead(403).end('forbidden');
-        return;
-      }
-      const body = await readFile(file);
-      res.writeHead(200, {
-        'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
-        ...(policy === undefined ? {} : { 'content-security-policy': policy }),
-      });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end('not found');
-    }
-  });
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server));
-  });
-}
-
-function stopStaticServer(server) {
-  return new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
 }
 
 /** In-page helpers, serialized by Playwright. */

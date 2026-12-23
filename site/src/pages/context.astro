@@ -32,50 +32,48 @@ import DocsLayout from '../layouts/DocsLayout.astro';
 
   <h2>React → StateBloom, side by side</h2>
 
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr><th>React</th><th>StateBloom</th><th>Notes</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>const Ctx = createContext&lt;T&gt;()</code></td>
-          <td><code>const ctx = createContext&lt;T&gt;(Symbol('theme'))</code></td>
-          <td>Brands a unique key with the value type. The key is any value with a stable identity.</td>
-        </tr>
-        <tr>
-          <td><code>&lt;Ctx.Provider value={'{'}v{'}'}&gt;</code></td>
-          <td><code>new ContextProvider(host, getEl, ctx, v)</code></td>
-          <td>A reactive <a href="/glossary/#controller">controller</a> on the host. <code>v</code> may be a plain value <em>or</em> a
-            <code><a href="/glossary/#signal">Signal</a>&lt;T&gt;</code> — a signal propagates changes reactively.</td>
-        </tr>
-        <tr>
-          <td><code>const v = useContext(Ctx)</code></td>
-          <td><code>const v = consume(host, getEl, ctx)</code></td>
-          <td>Returns a <code>ReadonlySignal&lt;T | undefined&gt;</code>; read it in a template and the
-            view re-renders when the provided value changes.</td>
-        </tr>
-        <tr>
-          <td>(imperative read)</td>
-          <td><code>new ContextConsumer(host, getEl, ctx, cb, {'{'} subscribe {'}'})</code></td>
-          <td>The lower-level controller <code>consume()</code> is sugar over — use it when you want a
-            callback instead of a signal.</td>
-        </tr>
-        <tr>
-          <td>Nearest <code>Provider</code> wins</td>
-          <td>Nearest <code>ContextProvider</code> wins</td>
-          <td>The request event bubbles until a matching provider answers and calls
-            <code>stopPropagation()</code>.</td>
-        </tr>
-        <tr>
-          <td>One React tree per <code>ReactDOM.createRoot</code></td>
-          <td>One provider per DOM subtree</td>
-          <td>No module-level state — the provider lives on the DOM tree, so two app instances on one
-            page never collide.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <table>
+    <thead>
+      <tr><th>React</th><th>StateBloom</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>const Ctx = createContext&lt;T&gt;()</code></td>
+        <td><code>const ctx = createContext&lt;T&gt;(Symbol('theme'))</code></td>
+        <td>Brands a unique key with the value type. The key is any value with a stable identity.</td>
+      </tr>
+      <tr>
+        <td><code>&lt;Ctx.Provider value={'{'}v{'}'}&gt;</code></td>
+        <td><code>new ContextProvider(host, getEl, ctx, v)</code></td>
+        <td>A reactive <a href="/glossary/#controller">controller</a> on the host. <code>v</code> may be a plain value <em>or</em> a
+          <code><a href="/glossary/#signal">Signal</a>&lt;T&gt;</code> — a signal propagates changes reactively.</td>
+      </tr>
+      <tr>
+        <td><code>const v = useContext(Ctx)</code></td>
+        <td><code>const v = consume(host, getEl, ctx)</code></td>
+        <td>Returns a <code>ReadonlySignal&lt;T | undefined&gt;</code>; read it in a template and the
+          view re-renders when the provided value changes.</td>
+      </tr>
+      <tr>
+        <td>(imperative read)</td>
+        <td><code>new ContextConsumer(host, getEl, ctx, cb, {'{'} subscribe {'}'})</code></td>
+        <td>The lower-level controller <code>consume()</code> is sugar over — use it when you want a
+          callback instead of a signal.</td>
+      </tr>
+      <tr>
+        <td>Nearest <code>Provider</code> wins</td>
+        <td>Nearest <code>ContextProvider</code> wins</td>
+        <td>The request event bubbles until a matching provider answers and calls
+          <code>stopPropagation()</code>.</td>
+      </tr>
+      <tr>
+        <td>One React tree per <code>ReactDOM.createRoot</code></td>
+        <td>One provider per DOM subtree</td>
+        <td>No module-level state — the provider lives on the DOM tree, so two app instances on one
+          page never collide.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2>The <code>getElement</code> argument</h2>
 
@@ -135,9 +133,6 @@ defineView({
   </p>
 
   <style>
-    .tablewrap {
-      overflow-x: auto;
-    }
     table {
       width: 100%;
       border-collapse: collapse;
