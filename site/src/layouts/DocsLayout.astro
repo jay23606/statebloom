@@ -209,12 +209,12 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
             )}
             {(where.previous || where.next) && (
               <nav class="pager" aria-label="Previous and next pages">
-                {where.previous ? (
+                {where.previous && (
                   <a class="prev" rel="prev" href={where.previous.href}>
                     <span class="pager-label">Previous</span>
                     {where.previous.title}
                   </a>
-                ) : <span />}
+                )}
                 {where.next && (
                   <a class="next" rel="next" href={where.next.href}>
                     <span class="pager-label">Next</span>
@@ -438,13 +438,17 @@ const repositoryName = new URL(PUBLIC_REPO).pathname.slice(1);
         font-size: 0.875rem;
         color: var(--docs-muted);
       }
+      /* Two links that do not fit side by side stack, and a word wider than the line breaks, so no
+         title or font widens the page. */
       .pager {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         gap: 1rem;
       }
       .pager a {
         display: block;
+        overflow-wrap: anywhere;
         padding: 0.5rem 0.75rem;
         border: 1px solid var(--docs-border);
         border-radius: 6px;
