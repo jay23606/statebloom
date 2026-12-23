@@ -50,7 +50,7 @@ const INSPECTOR_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border, #55555c);
   border-radius: 8px;
   background: var(--surface-elevated, #1b1b1f);
   color: var(--text-primary, #eee);
@@ -60,7 +60,7 @@ const INSPECTOR_CSS = `
 .sb-inspector__tabs {
   display: flex;
   gap: 0;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border, #55555c);
 }
 .sb-inspector__tab {
   padding: 6px 12px;
@@ -116,7 +116,7 @@ const INSPECTOR_CSS = `
   font-weight: 600;
   font-size: 11px;
   opacity: 0.85;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border, #55555c);
 }
 `;
 
@@ -130,7 +130,7 @@ const RENDER_HUD_CSS = `
   max-height: min(24rem, calc(100dvh - 2rem));
   overflow: auto;
   padding: 8px 10px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border, #55555c);
   border-radius: 8px;
   background: var(--surface-elevated, #1b1b1f);
   color: var(--text-primary, #eee);
@@ -207,7 +207,7 @@ const TIME_TRAVEL_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border, #55555c);
   border-radius: 8px;
   background: var(--surface-elevated, #1b1b1f);
   color: var(--text-primary, #eee);
@@ -216,7 +216,7 @@ const TIME_TRAVEL_CSS = `
 }
 .sb-time-travel__header {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border, #55555c);
 }
 .sb-time-travel__title {
   font-weight: 600;
@@ -229,7 +229,6 @@ const TIME_TRAVEL_CSS = `
   border-radius: 4px;
   background: var(--surface-sunken, #2a2a30);
   outline-offset: 2px;
-  cursor: pointer;
   position: relative;
 }
 .sb-time-travel__thumb {
@@ -240,6 +239,16 @@ const TIME_TRAVEL_CSS = `
   border-radius: 3px;
   background: var(--text-primary, #eee);
   transform: translateX(-50%);
+}
+@media (forced-colors: active) {
+  /* Backgrounds are replaced: a border draws the track (the outline stays free for focus). */
+  .sb-time-travel__slider {
+    box-sizing: border-box;
+    border: 1px solid CanvasText;
+  }
+  .sb-time-travel__thumb {
+    background: Highlight;
+  }
 }
 .sb-time-travel__body {
   overflow: auto;
@@ -288,7 +297,7 @@ const SIGNAL_GRAPH_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border, #55555c);
   border-radius: 8px;
   background: var(--surface-elevated, #1b1b1f);
   color: var(--text-primary, #eee);
@@ -297,7 +306,7 @@ const SIGNAL_GRAPH_CSS = `
 }
 .sb-signal-graph__header {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border, #55555c);
 }
 .sb-signal-graph__title {
   font-weight: 600;

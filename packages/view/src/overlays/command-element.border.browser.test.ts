@@ -81,6 +81,34 @@ describe('command row borders without a CSS reset', () => {
   );
 });
 
+describe('active command row under forced colors', () => {
+  it(
+    'has a Highlight outline, and no other row does',
+    async () => {
+      await page.emulateMedia({ forcedColors: 'active' });
+      const outlined = await page.evaluate(() => {
+        for (const animation of document.getAnimations()) animation.finish();
+        const probe = document.createElement('span');
+        probe.style.color = 'Highlight';
+        document.body.append(probe);
+        const highlight = getComputedStyle(probe).color;
+        probe.remove();
+        return [...document.querySelectorAll('#palette [role="gridcell"]')].map((row) => {
+          const style = getComputedStyle(row);
+          return (
+            style.outlineStyle === 'solid' &&
+            style.outlineWidth === '2px' &&
+            style.outlineColor === highlight
+          );
+        });
+      });
+      await page.emulateMedia({ forcedColors: null });
+      expect(outlined).toEqual([true, false, false]);
+    },
+    scaled(30_000)
+  );
+});
+
 describe('disabled command rows', () => {
   it.each([
     'light',

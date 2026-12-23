@@ -281,8 +281,8 @@
     width: calc(var(--spacing) * 6);
     height: calc(var(--spacing) * 6);
   }
-  .h-0\.5 {
-    height: calc(var(--spacing) * 0.5);
+  .h-0 {
+    height: 0px;
   }
   .h-1 {
     height: var(--spacing);
@@ -777,6 +777,10 @@
     border-top-style: var(--tw-border-style);
     border-top-width: 1px;
   }
+  .border-t-2 {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 2px;
+  }
   .border-r-2 {
     border-right-style: var(--tw-border-style);
     border-right-width: 2px;
@@ -860,9 +864,6 @@
   }
   .border-t-transparent {
     border-top-color: transparent;
-  }
-  .bg-\[color\:var\(--accent-contrast\)\] {
-    background-color: var(--accent-contrast);
   }
   .bg-\[color\:var\(--accent-soft\)\] {
     background-color: var(--accent-soft);
@@ -2261,11 +2262,22 @@
       outline-style: var(--tw-outline-style);
       outline-width: 1px;
     }
+    .forced-colors\:outline-2 {
+      outline-style: var(--tw-outline-style);
+      outline-width: 2px;
+    }
+    .forced-colors\:-outline-offset-2 {
+      outline-offset: calc(2px * -1);
+    }
     .forced-colors\:\[outline-color\:CanvasText\] {
       outline-color: CanvasText;
     }
     .forced-colors\:\[outline-color\:Highlight\] {
       outline-color: Highlight;
+    }
+    .forced-colors\:outline-solid {
+      --tw-outline-style: solid;
+      outline-style: solid;
     }
     .forced-colors\:group-focus-within\:\[outline-color\:Highlight\]:is(
       :where(.group):focus-within *

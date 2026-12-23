@@ -118,8 +118,9 @@ const boxBase =
 // direction. The same holds for the `indeterminateMarkClass` bar below, which is symmetric anyway.
 const checkMarkClass =
   'block h-2.5 w-1.5 -translate-y-0.5 rotate-45 border-b-2 border-r-2 border-[color:var(--accent-contrast)]';
-// Short filled bar → indeterminate dash.
-const indeterminateMarkClass = 'block h-0.5 w-2.5 rounded-full bg-[color:var(--accent-contrast)]';
+// Short bar → indeterminate dash. Drawn as a border, like the check mark: forced colors replace a
+// background fill with the page colour, which would leave the box looking unchecked.
+const indeterminateMarkClass = 'block h-0 w-2.5 border-t-2 border-[color:var(--accent-contrast)]';
 
 // The card layout's outer `<label>` classes. Rules: the file header's card layout note;
 // reasoning: packages/ui/DESIGN.md (structure, focus, forced colors, disabled, no fixed height).

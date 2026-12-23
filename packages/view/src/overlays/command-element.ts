@@ -356,8 +356,10 @@ class CommandView {
   #renderRow(item: CommandItem, index: number): TemplateResult {
     const isActive = index === this.#activeIndex;
     const disabled = item.disabled === true;
+    // Forced colors override the active row's background and text colour: a `Highlight` outline marks
+    // it, as on the menu, select and combobox rows.
     const stateClass = isActive
-      ? 'bg-[color:var(--accent-soft)]'
+      ? 'bg-[color:var(--accent-soft)] forced-colors:outline-solid forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:[outline-color:Highlight]'
       : 'bg-transparent hover:bg-[color:var(--surface)]';
     // Muted text, never opacity; forced colors drop it, so GrayText plus a shape change there.
     const textClass = disabled
