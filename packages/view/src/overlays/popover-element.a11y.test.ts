@@ -271,6 +271,21 @@ describe('PopoverElement a11y', () => {
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
     });
 
+    it('closes on focus leaving in the task of the opening click', async () => {
+      const { content, trigger } = mount();
+      const outside = document.createElement('button');
+      document.body.append(outside);
+      const done = toggled(content);
+      trigger.focus();
+      trigger.click();
+      outside.focus();
+      await done;
+      expect(content.matches(':popover-open')).toBe(false);
+      expect(content.hidden).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(outside);
+    });
+
     it('leaves Escape unclaimed when the open is canceled', () => {
       const { content, trigger } = mount();
       content.addEventListener('beforetoggle', (event) => event.preventDefault());

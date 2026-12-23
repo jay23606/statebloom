@@ -775,8 +775,9 @@ const dialogBase =
 // whose content floor an explicit `min-*` could displace (see target-size.ts's header).
 // `bg-transparent` on every popup button below: without a CSS reset (the island stylesheet ships
 // none) a `<button>` keeps the browser's own button face, which is mid-grey under a dark
-// `color-scheme` and puts the muted text below 4.5:1.
-const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent p-0 text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
+// `color-scheme` and puts the muted text below 4.5:1. `border-0` is the same reset for the border:
+// the browser's default is a 2px outset frame that the island stylesheet does not remove.
+const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control border-0 bg-transparent p-0 text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
 // in every theme `catppuccin-contrast.node.test.ts` covers (light, dark, high-contrast,
 // dark-high-contrast and the four Catppuccin flavors). It is used via `var()`
