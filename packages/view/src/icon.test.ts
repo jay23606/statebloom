@@ -91,9 +91,10 @@ describe('registerIcons + icon — directional entries', () => {
     const group = el.firstElementChild;
     expect(group?.tagName.toLowerCase()).toBe('g');
     expect(group?.namespaceURI).toBe('http://www.w3.org/2000/svg');
-    // `:dir(rtl)` alone — never Tailwind's `rtl:`, whose `[dir=rtl] *` arm would also match inside
-    // an LTR island (see icon.ts's module header).
-    expect(group?.getAttribute('class')).toBe('origin-center [&:dir(rtl)]:-scale-x-100');
+    // Keyed on `dir` ancestors with the LTR island excluded (see icon.ts's module header).
+    expect(group?.getAttribute('class')).toBe(
+      'origin-center [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100'
+    );
     expect(group?.firstElementChild?.getAttribute('d')).toBe('m12 19-7-7 7-7');
     // The rest of the wrapper matches a bare-fragment entry: same sizing, viewBox, stroke and a11y.
     expect(el.getAttribute('class')).toBe('size-6 stroke-icon');

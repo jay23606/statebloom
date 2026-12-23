@@ -48,16 +48,14 @@ export const section: GallerySection = {
   group: 'Data display',
   module: '@statebloom/ui/sparkline',
   summary:
-    'A tiny inline trend line scaled to its own data. The drawing is hidden from assistive technology, so the caller supplies the description.',
+    'A tiny inline trend line scaled to its own data. Pass a `label` to expose it as an image with that name; without one the drawing is hidden from assistive technology.',
   render: () =>
     html`<div class="gallery-grid">
       ${SERIES.map(
         (series) =>
           html`<div class="gallery-stack">
             <h3 class="gallery-label">${series.title}</h3>
-            <div role="img" aria-label=${series.description}>
-              ${sparkline(series.data, series.color)}
-            </div>
+            ${sparkline(series.data, series.color, { label: series.description })}
             <p>${series.description}</p>
           </div>`
       )}

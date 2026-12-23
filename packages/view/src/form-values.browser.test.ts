@@ -31,10 +31,18 @@ const radioGroupPath = resolve(here, 'radio-group.ts');
 type Pairs = readonly (readonly [string, string])[];
 
 interface FormCase {
+  /** An item appended after the page is ready. */
+  readonly addLater?: string;
   /** A radio whose value the script clicks after the page is ready. */
   readonly click?: string;
   /** The root's own `disabled` attribute. */
   readonly disabled?: boolean;
+  /** Items authored `disabled`. */
+  readonly disabledItems?: readonly string[];
+  /** Items (first match per value) whose `disabled` attribute is set after the page is ready. */
+  readonly disableLater?: readonly string[];
+  /** Items (first match per value) whose `disabled` attribute is removed after the page is ready. */
+  readonly enableLater?: readonly string[];
   /** Every `[name, value]` pair the form must hold, in order. */
   readonly expected: Pairs;
   /** The root sits in a `<fieldset disabled>`. */
@@ -47,8 +55,12 @@ interface FormCase {
   readonly name?: string;
   /** The `name` attribute set after the page is ready; `null` removes it. */
   readonly nameLater?: string | null;
+  /** Items (first match per value) removed after the page is ready. */
+  readonly removeLater?: readonly string[];
   /** The `value` attribute in the markup (single select, radio group). */
   readonly value?: string;
+  /** The `value` property set after the page is ready (single select, radio group). */
+  readonly valueLater?: string;
   /** The `values` property set after the page is ready (multiple select). */
   readonly values?: readonly string[];
 }
@@ -199,6 +211,57 @@ const formCases: readonly FormCase[] = [
   },
 ];
 
+// Only a value that an enabled item carries is submitted, as with native options and radios.
+const singleItemCases = (['select', 'radio'] as const).flatMap((kind): FormCase[] => {
+  const base = { kind, name: 'host', value: 'b' };
+  const kept: Pairs = [['host', 'b']];
+  return [
+    { ...base, disabledItems: ['b'], expected: [], id: `${kind}-item-disabled` },
+    { ...base, disableLater: ['b'], expected: [], id: `${kind}-item-disabled-later` },
+    {
+      ...base,
+      disabledItems: ['b'],
+      enableLater: ['b'],
+      expected: kept,
+      id: `${kind}-item-enabled`,
+    },
+    { ...base, expected: [], id: `${kind}-unmatched`, value: 'nope' },
+    { ...base, expected: [], id: `${kind}-unmatched-property`, valueLater: 'nope' },
+    { ...base, expected: [], id: `${kind}-item-removed`, removeLater: ['b'] },
+    { ...base, addLater: 'd', expected: [['host', 'd']], id: `${kind}-item-added`, value: 'd' },
+    { ...base, addLater: 'b', disableLater: ['b'], expected: kept, id: `${kind}-duplicate` },
+  ];
+});
+
+const multipleItemCases: readonly FormCase[] = (
+  [
+    { disabledItems: ['c'], expected: [['host', 'a']], id: 'multi-item-disabled' },
+    { disableLater: ['a', 'c'], expected: [], id: 'multi-items-disabled-later' },
+    {
+      disabledItems: ['c'],
+      enableLater: ['c'],
+      expected: [
+        ['host', 'a'],
+        ['host', 'c'],
+      ],
+      id: 'multi-item-enabled',
+    },
+    { expected: [['host', 'a']], id: 'multi-unmatched', values: ['a', 'nope'] },
+    { expected: [['host', 'c']], id: 'multi-item-removed', removeLater: ['a'] },
+    {
+      addLater: 'd',
+      expected: [
+        ['host', 'a'],
+        ['host', 'd'],
+      ],
+      id: 'multi-item-added',
+      values: ['a', 'd'],
+    },
+  ] satisfies Omit<FormCase, 'kind'>[]
+).map((c) => ({ kind: 'select-multiple', name: 'host', values: ['a', 'c'], ...c }));
+
+const allCases: readonly FormCase[] = [...formCases, ...singleItemCases, ...multipleItemCases];
+
 const options = ['a', 'b', 'c'];
 
 const markup = (c: FormCase): string => {
@@ -211,12 +274,17 @@ const markup = (c: FormCase): string => {
   ]
     .filter((attr) => attr !== '')
     .join(' ');
+  const tag = c.kind === 'radio' ? 'sb-radio' : 'sb-select-item';
+  const items = options
+    .map((v) => {
+      const disabled = c.disabledItems?.includes(v) === true ? ' disabled' : '';
+      return `<${tag} value="${v}"${disabled}>${v}</${tag}>`;
+    })
+    .join('');
   const control =
     c.kind === 'radio'
-      ? `<sb-radio-group ${attrs}>${options.map((v) => `<sb-radio value="${v}">${v}</sb-radio>`).join('')}</sb-radio-group>`
-      : `<sb-select ${attrs}><sb-select-trigger>Choose</sb-select-trigger><sb-select-content>${options
-          .map((v) => `<sb-select-item value="${v}">${v}</sb-select-item>`)
-          .join('')}</sb-select-content></sb-select>`;
+      ? `<sb-radio-group ${attrs}>${items}</sb-radio-group>`
+      : `<sb-select ${attrs}><sb-select-trigger>Choose</sb-select-trigger><sb-select-content>${items}</sb-select-content></sb-select>`;
   const body = c.fieldset === true ? `<fieldset disabled>${control}</fieldset>` : control;
   return `<form id="form-${c.id}">${body}</form>`;
 };
@@ -226,21 +294,32 @@ import { defineSelect } from ${JSON.stringify(selectPath)};
 import { defineRadioGroup } from ${JSON.stringify(radioGroupPath)};
 defineSelect();
 defineRadioGroup();
-for (const c of ${JSON.stringify(formCases)}) {
+for (const c of ${JSON.stringify(allCases)}) {
   const el = document.getElementById(c.id);
+  const tag = c.kind === 'radio' ? 'sb-radio' : 'sb-select-item';
+  const item = (v) => el.querySelector(tag + '[value="' + v + '"]');
   if (c.values !== undefined) el.values = c.values;
   if (c.click !== undefined) el.querySelector('sb-radio[value="' + c.click + '"]').click();
   if (c.nameLater === null) el.removeAttribute('name');
   else if (c.nameLater !== undefined) el.setAttribute('name', c.nameLater);
   if (c.multipleLater === true) el.setAttribute('multiple', '');
   else if (c.multipleLater === false) el.removeAttribute('multiple');
+  if (c.valueLater !== undefined) el.value = c.valueLater;
+  if (c.addLater !== undefined) {
+    const added = document.createElement(tag);
+    added.setAttribute('value', c.addLater);
+    (c.kind === 'radio' ? el : el.querySelector('sb-select-content')).append(added);
+  }
+  for (const v of c.removeLater ?? []) item(v).remove();
+  for (const v of c.disableLater ?? []) item(v).setAttribute('disabled', '');
+  for (const v of c.enableLater ?? []) item(v).removeAttribute('disabled');
 }
 window.entries = (formId) => [...new FormData(document.getElementById(formId))].map(([k, v]) => [k, String(v)]);
 window.ready = true;
 `;
 
 const fixture = `<!doctype html><meta charset="utf-8"><title>form values fixture</title>
-${formCases.map(markup).join('\n')}
+${allCases.map(markup).join('\n')}
 <script type="module" src="/bundle.js"></script>`;
 
 async function bundle(): Promise<string> {
@@ -319,7 +398,7 @@ describe.each(engines)('sb-select and sb-radio-group FormData in %s', (_name, ty
   const entries = async (formId: string): Promise<Pairs> =>
     (await page.evaluate(`window.entries(${JSON.stringify(formId)})`)) as Pairs;
 
-  it.each(formCases)('submits the raw value under the host name: $id', async (c) => {
+  it.each(allCases)('submits what a native control would under the host name: $id', async (c) => {
     expect(await entries(`form-${c.id}`)).toEqual(c.expected);
   });
 });

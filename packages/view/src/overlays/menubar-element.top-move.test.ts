@@ -23,20 +23,18 @@ function mount(
 } {
   const el = document.createElement('sb-menubar');
   el.innerHTML = `
-    <div data-menubar-item>File
-      <div data-menu-content><button data-menu-item>New</button></div>
-    </div>
-    <div data-menubar-item ${editAttrs}>Edit${editMenu}</div>
-    <div data-menubar-item>View
-      <div data-menu-content><button data-menu-item>Zoom</button></div>
-    </div>`;
+    <button data-menubar-item>File</button>
+    <div data-menu-content><button data-menu-item>New</button></div>
+    <button data-menubar-item ${editAttrs}>Edit</button>${editMenu}
+    <button data-menubar-item>View</button>
+    <div data-menu-content><button data-menu-item>Zoom</button></div>`;
   document.body.append(el);
   const [file, edit] = Array.from(el.querySelectorAll<HTMLElement>(':scope > [data-menubar-item]'));
   return {
     edit: edit!,
     file: file!,
-    fileContent: file!.querySelector<HTMLElement>('[data-menu-content]')!,
-    newItem: file!.querySelector<HTMLElement>('[data-menu-item]')!,
+    fileContent: el.querySelector<HTMLElement>('[data-menu-content]')!,
+    newItem: el.querySelector<HTMLElement>('[data-menu-item]')!,
   };
 }
 

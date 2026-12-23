@@ -310,14 +310,15 @@ the exact defect the migration closes. Pre-release there are no published consum
 
 Migrated, all in `packages/view/src`:
 
-| Element                                         | Replaces                                  | Exposes                                |
-| ----------------------------------------------- | ----------------------------------------- | -------------------------------------- |
-| `RadioElement`                                  | `data-checked`, `data-disabled`           | `:state(checked)`, `:state(disabled)`  |
-| `ToggleElement` (both sync paths)               | `data-state="on"\|"off"`, `data-disabled` | `:state(on)`, `:state(disabled)`       |
-| `AccordionItemElement`, `AccordionPanelElement` | `data-state="open"\|"closed"`             | `:state(open)`                         |
-| `AccordionTriggerElement`                       | `data-state`, `data-disabled`             | `:state(open)`, `:state(disabled)`     |
-| `SelectTriggerElement`, `SelectContentElement`  | `data-state="open"\|"closed"`             | `:state(open)`                         |
-| `SelectItemElement`                             | `data-selected`, `data-disabled`          | `:state(selected)`, `:state(disabled)` |
+| Element                                         | Replaces                                  | Exposes                                                   |
+| ----------------------------------------------- | ----------------------------------------- | --------------------------------------------------------- |
+| `RadioElement`                                  | `data-checked`, `data-disabled`           | `:state(checked)`, `:state(disabled)`                     |
+| `ToggleElement` (both sync paths)               | `data-state="on"\|"off"`, `data-disabled` | `:state(on)`, `:state(disabled)`                          |
+| `AccordionItemElement`, `AccordionPanelElement` | `data-state="open"\|"closed"`             | `:state(open)`                                            |
+| `AccordionTriggerElement`                       | `data-state`, `data-disabled`             | `:state(open)`, `:state(disabled)`                        |
+| `SelectTriggerElement`                          | `data-state="open"\|"closed"`             | `:state(open)`, `:state(disabled)`, `:state(placeholder)` |
+| `SelectContentElement`                          | `data-state="open"\|"closed"`             | `:state(open)`                                            |
+| `SelectItemElement`                             | `data-selected`, `data-disabled`          | `:state(selected)`, `:state(disabled)`                    |
 
 ### §2's two shapes collapse to one
 

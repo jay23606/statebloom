@@ -81,7 +81,7 @@ describe('modal opened from a menu item restores focus to the menu trigger', () 
 
   it('menubar: focus returns to the top-level item after the modal closes', () => {
     const bar = document.createElement('sb-menubar');
-    bar.innerHTML = `<div data-menubar-item id="t">File<div data-menu-content><button data-menu-item id="edit">Edit</button></div></div>`;
+    bar.innerHTML = `<button data-menubar-item id="t">File</button><div data-menu-content><button data-menu-item id="edit">Edit</button></div>`;
     document.body.append(bar);
     const overlay = wireModal(bar);
     const trigger = bar.querySelector<HTMLElement>('#t')!;

@@ -261,7 +261,7 @@
               },
               {
                 "name": "formValue",
-                "description": "The value the element contributes to a form: the single value (or `null`), or a `FormData` of `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform submits nothing for it). Exposed for tests + introspection.",
+                "description": "The value the element contributes to a form: the single value (or `null`), or a `FormData` of `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform submits nothing for it). Only a value that a registered, enabled item carries is included. Exposed for tests + introspection.",
                 "type": "FormData | string | null",
                 "read-only": true
               }
@@ -357,7 +357,7 @@
               },
               {
                 "name": "formValue",
-                "description": "The value the element contributes to a form under its `name` attribute: the selected value, or `null` when nothing is selected. Exposed for tests and introspection (as Select's `formValue`).",
+                "description": "The value the element contributes to a form under its `name` attribute: the selected value, or `null` when nothing is selected or no registered, enabled radio carries it. Exposed for tests and introspection (as Select's `formValue`).",
                 "type": "string | null",
                 "read-only": true
               }
@@ -544,7 +544,7 @@
               },
               {
                 "name": "value",
-                "description": "Controlled pressed value for `type=\"single\"` (empty string ⇒ nothing pressed). For `type=\"multiple\"` use `values`.",
+                "description": "Controlled pressed value for `type=\"single\"` (empty string ⇒ nothing pressed). For `type=\"multiple\"` use `values`. As the initial state, a `type=\"multiple\"` group also reads a comma-separated `value` attribute: `<sb-toggle-group type=\"multiple\" value=\"bold,italic\">` presses `bold` and `italic`. Entries are trimmed and empty ones are dropped, so `\" bold , ,italic\"` presses the same two values. A `type=\"single\"` group takes the whole attribute as one value.",
                 "type": "string"
               },
               {

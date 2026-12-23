@@ -22,7 +22,7 @@ interface Mounted {
   content: CompoundHostElement;
   el: SelectElement;
   items: CompoundHostElement[];
-  trigger: HTMLElement;
+  trigger: CompoundHostElement;
 }
 
 interface MountOptions {
@@ -45,10 +45,10 @@ function mount(options: MountOptions = {}): Mounted {
   if (options.value !== undefined) el.setAttribute('value', options.value);
   if (options.name !== undefined) el.setAttribute('name', options.name);
 
-  const trigger = document.createElement('sb-select-trigger');
+  // `createElement` on a custom tag is typed `HTMLElement`; the tests read `hasCustomState` on the
+  // trigger and the content.
+  const trigger = document.createElement('sb-select-trigger') as CompoundHostElement;
   trigger.textContent = 'Choose…';
-  // `createElement` on a custom tag is typed `HTMLElement`; the tag is registered to a
-  // `SelectContentElement` here, and the test reads its `hasCustomState`.
   const content = document.createElement('sb-select-content') as CompoundHostElement;
   for (const option of opts) {
     const item = document.createElement('sb-select-item');
@@ -199,7 +199,7 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
   });
 
-  it('PageDown/PageUp skip disabled items and leave a closed select alone', () => {
+  it('PageDown/PageUp count disabled items and leave a closed select alone', () => {
     const many = Array.from({ length: 14 }, (_, i) => ({
       disabled: i === 10,
       label: `Item ${i}`,
@@ -216,8 +216,8 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     key(trigger, 'ArrowDown'); // open at item 0
-    key(trigger, 'PageDown'); // ten enabled steps on: item 10 is disabled, so 0 + 10 lands on item 11
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[11]!.id);
+    key(trigger, 'PageDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[10]!.id);
   });
 
   it('type-ahead highlights the matching option when open', () => {
@@ -228,17 +228,28 @@ describe('Select — keyboard navigation (aria-activedescendant on the trigger)'
     expect(items[2]!.hasAttribute('data-highlighted')).toBe(true);
   });
 
-  it('skips disabled items during navigation', () => {
+  it('highlights disabled items with arrows, Home, End and type-ahead', () => {
     const { trigger, items } = mount({
       options: [
-        { label: 'Alpha', value: 'a' },
-        { disabled: true, label: 'Beta', value: 'b' },
-        { label: 'Gamma', value: 'c' },
+        { disabled: true, label: 'Alpha', value: 'a' },
+        { label: 'Beta', value: 'b' },
+        { disabled: true, label: 'Gamma', value: 'c' },
       ],
     });
-    key(trigger, 'ArrowDown'); // open → item 0 (Alpha)
-    key(trigger, 'ArrowDown'); // skip disabled Beta → Gamma
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
+    const active = (): string | null => trigger.getAttribute('aria-activedescendant');
+    key(trigger, 'ArrowDown'); // open → first item, although disabled
+    expect(active()).toBe(items[0]!.id);
+    expect(items[0]!.hasAttribute('data-highlighted')).toBe(true);
+    key(trigger, 'End');
+    expect(active()).toBe(items[2]!.id);
+    key(trigger, 'ArrowUp');
+    key(trigger, 'ArrowUp');
+    expect(active()).toBe(items[0]!.id);
+    key(trigger, 'End');
+    key(trigger, 'Home');
+    expect(active()).toBe(items[0]!.id);
+    key(trigger, 'g');
+    expect(active()).toBe(items[2]!.id);
   });
 });
 
@@ -678,14 +689,11 @@ describe("Select — an item's own `disabled` attribute is reactive", () => {
     expect(items[1]!.hasCustomState('disabled')).toBe(true);
   });
 
-  it('a newly disabled item is skipped by keyboard navigation and a re-enabled one is reachable again', () => {
+  it('a newly disabled item stays reachable by keyboard', () => {
     const { trigger, items } = mount();
     items[1]!.setAttribute('disabled', '');
-    key(trigger, 'ArrowDown'); // open → Alpha
-    key(trigger, 'ArrowDown'); // skip newly-disabled Beta → Gamma
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
-    items[1]!.removeAttribute('disabled');
-    key(trigger, 'ArrowUp'); // Gamma → Beta (reachable again)
+    key(trigger, 'ArrowDown'); // open → item 0
+    key(trigger, 'ArrowDown');
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
   });
 
@@ -723,7 +731,7 @@ describe('Select — native form lifecycle', () => {
     if (options.name !== undefined) el.setAttribute('name', options.name);
     if (options.attrValue !== undefined) el.setAttribute('value', options.attrValue);
     if (options.values !== undefined) el.values = options.values;
-    const trigger = document.createElement('sb-select-trigger');
+    const trigger = document.createElement('sb-select-trigger') as CompoundHostElement;
     trigger.textContent = 'Choose…';
     const content = document.createElement('sb-select-content') as CompoundHostElement;
     for (const option of DEFAULT_OPTIONS) {
@@ -931,7 +939,7 @@ describe('Select — disabled item ARIA state and first-ArrowDown highlight', ()
     expect(items[1]!.getAttribute('aria-disabled')).toBe('false');
   });
 
-  it('opening with a selected-but-disabled value highlights the first enabled item instead', () => {
+  it('opening with a selected-but-disabled value highlights it', () => {
     const { trigger, items } = mount({
       options: [
         { label: 'Alpha', value: 'a' },
@@ -940,12 +948,10 @@ describe('Select — disabled item ARIA state and first-ArrowDown highlight', ()
       ],
       value: 'b',
     });
-    key(trigger, 'ArrowDown'); // open → highlight skips disabled Beta
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
     key(trigger, 'ArrowDown');
     expect(trigger.getAttribute('aria-activedescendant')).toBe(items[2]!.id);
-    key(trigger, 'ArrowUp');
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
   });
 });
 
@@ -979,13 +985,13 @@ describe('Select — a selected-but-disabled option is inert for the keyboard', 
     expect(changes).toEqual([]);
   });
 
-  it('multiple: opening seeds the highlight on the first enabled selected item', () => {
+  it('multiple: opening highlights the first selected item even when disabled', () => {
     const { trigger, el, items } = mount({ multiple: true, options: DISABLED_FIRST });
     el.values = ['a', 'b'];
     key(trigger, 'Enter');
-    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
-    key(trigger, 'Enter'); // toggles enabled Beta off, Alpha stays
-    expect(el.values).toEqual(['a']);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'Enter');
+    expect(el.values).toEqual(['a', 'b']);
   });
 
   it('single: re-picking the selected disabled item keeps the value and the listbox open', () => {
@@ -1022,10 +1028,207 @@ describe('Select — a selected-but-disabled option is inert for the keyboard', 
     expect(changes).toEqual([]);
   });
 
+  const toDisabled = (multiple = false): Mounted => {
+    const mounted = mount({ multiple, options: DISABLED_FIRST, value: 'b' });
+    key(mounted.trigger, 'ArrowDown'); // open at Beta
+    key(mounted.trigger, 'ArrowUp'); // disabled Alpha
+    return mounted;
+  };
+
+  it.each(['Enter', ' '])('single: "%s" on a disabled option keeps the list open', (k) => {
+    const { trigger, el, content, changes } = toDisabled();
+    key(trigger, k);
+    expect(content.hidden).toBe(false);
+    expect(el.value).toBe('b');
+    expect(changes).toEqual([]);
+  });
+
+  it.each([
+    ['Tab', false],
+    ['Tab', true],
+    ['ArrowUp', false],
+    ['ArrowUp', true],
+  ])('%s (multiple: %s) on a disabled option closes without selecting', (k, multiple) => {
+    const { trigger, el, content, changes } = toDisabled(multiple);
+    trigger.dispatchEvent(
+      new KeyboardEvent('keydown', { altKey: k === 'ArrowUp', bubbles: true, key: k })
+    );
+    expect(content.hidden).toBe(true);
+    expect(el.values).toEqual(['b']);
+    expect(changes).toEqual([]);
+  });
+
+  it('an all-disabled list can be walked and closed, and selects nothing', () => {
+    const { trigger, el, content, items, changes } = mount({
+      options: [
+        { disabled: true, label: 'Alpha', value: 'a' },
+        { disabled: true, label: 'Beta', value: 'b' },
+      ],
+    });
+    key(trigger, 'ArrowDown');
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
+    key(trigger, 'Enter');
+    expect(content.hidden).toBe(false);
+    key(trigger, 'Tab');
+    expect(content.hidden).toBe(true);
+    expect(el.value).toBe('');
+    expect(changes).toEqual([]);
+  });
+
   it('typeahead cannot select a disabled option in single mode', () => {
     const { trigger, el, changes } = mount({ options: DISABLED_FIRST });
     key(trigger, 'a'); // only disabled Alpha matches
     expect(el.value).toBe('');
     expect(changes).toEqual([]);
+  });
+});
+
+describe('Select — only an enabled item’s value is submitted', () => {
+  const entries = (el: SelectElement): string[] => {
+    const data = el.formValue;
+    return typeof data === 'string' || data === null ? [] : data.getAll('tags').map(String);
+  };
+
+  it('disabling the selected item withdraws the value only from the form, until re-enabled', () => {
+    const { changes, el, items, trigger } = mount();
+    key(trigger, 'b');
+
+    items[1]!.setAttribute('disabled', '');
+    expect(el.formValue).toBeNull();
+    expect(el.value).toBe('b');
+    expect(trigger.textContent).toBe('Beta');
+
+    items[1]!.removeAttribute('disabled');
+    expect(el.formValue).toBe('b');
+    expect(changes).toHaveLength(1);
+  });
+
+  it('multiple: a disabled or removed selected item drops only its own entry', async () => {
+    const { el, items } = mount({ multiple: true, name: 'tags' });
+    el.values = ['a', 'b', 'c'];
+
+    items[0]!.setAttribute('disabled', '');
+    expect(entries(el)).toEqual(['b', 'c']);
+    expect(el.values).toEqual(['a', 'b', 'c']);
+
+    items[1]!.remove();
+    expect(entries(el)).toEqual(['c']);
+    await Promise.resolve();
+    expect(el.values).toEqual(['a', 'c']);
+  });
+
+  it('a value written before its item exists is submitted once the item registers', () => {
+    const { content, el } = mount();
+    el.value = 'd';
+    expect(el.formValue).toBeNull();
+
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    content.append(late);
+
+    expect(el.formValue).toBe('d');
+  });
+});
+
+describe('Select — form state restore', () => {
+  it('stores the raw selection as state, including a disabled item’s value', () => {
+    const { el, items } = mount();
+    const states: unknown[] = [];
+    (
+      el as unknown as {
+        ariaDefaults: { internals: { setFormValue: (value: unknown, state: unknown) => void } };
+      }
+    ).ariaDefaults.internals.setFormValue = (_value, state) => void states.push(state);
+    items[0]!.setAttribute('disabled', '');
+    el.value = 'a';
+    expect(states.at(-1)).toBe('a');
+    el.multiple = true;
+    expect(states.at(-1)).toBe('["a"]');
+  });
+
+  it('single: restores the value without a change event; reset keeps the default', () => {
+    const { changes, el, trigger } = mount({ value: 'a' });
+    el.formStateRestoreCallback('b', 'restore');
+    expect(el.value).toBe('b');
+    expect(el.formValue).toBe('b');
+    expect(trigger.textContent).toBe('Beta');
+    el.formStateRestoreCallback(null, 'restore');
+    expect(el.value).toBe('b');
+    el.formStateRestoreCallback('', 'restore');
+    expect(el.value).toBe('');
+    el.formResetCallback();
+    expect(el.value).toBe('a');
+    expect(changes).toEqual([]);
+  });
+
+  it('multiple: restores disabled items’ values too, but does not submit them', () => {
+    const { el, items } = mount({ multiple: true, name: 'tags' });
+    items[0]!.setAttribute('disabled', '');
+    el.formStateRestoreCallback('["a","c"]', 'restore');
+    expect(el.values).toEqual(['a', 'c']);
+    expect((el.formValue as FormData).getAll('tags')).toEqual(['c']);
+  });
+
+  it.each(['b', '"b"', '[1]', '{}'])('multiple: ignores %s', (restored) => {
+    const { el } = mount({ multiple: true });
+    el.values = ['a'];
+    el.formStateRestoreCallback(restored, 'restore');
+    expect(el.values).toEqual(['a']);
+  });
+
+  it('applies a value restored before its item exists once it registers', () => {
+    const { content, el } = mount();
+    el.formStateRestoreCallback('d', 'restore');
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    content.append(late);
+    expect(el.formValue).toBe('d');
+  });
+});
+
+describe('Select — trigger :state(disabled) and :state(placeholder)', () => {
+  const states = (trigger: CompoundHostElement): boolean[] => [
+    trigger.hasCustomState('disabled'),
+    trigger.hasCustomState('placeholder'),
+  ];
+
+  it('disabled follows the root attribute and an ancestor fieldset', () => {
+    const { el, trigger } = mount({ value: 'b' });
+    expect(states(trigger)).toEqual([false, false]);
+    el.setAttribute('disabled', '');
+    expect(states(trigger)).toEqual([true, false]);
+    el.removeAttribute('disabled');
+    expect(states(trigger)).toEqual([false, false]);
+    const fieldset = document.createElement('fieldset');
+    document.body.append(fieldset);
+    fieldset.append(el);
+    fieldset.disabled = true;
+    expect(states(trigger)).toEqual([true, false]);
+    fieldset.disabled = false;
+    expect(states(trigger)).toEqual([false, false]);
+  });
+
+  it('placeholder is set while no selected value resolves to a label', () => {
+    const { content, el, trigger } = mount();
+    expect(states(trigger)).toEqual([false, true]);
+    el.value = 'd';
+    expect(states(trigger)).toEqual([false, true]);
+    const late = document.createElement('sb-select-item');
+    late.setAttribute('value', 'd');
+    late.textContent = 'Delta';
+    content.append(late);
+    expect(states(trigger)).toEqual([false, false]);
+    expect(trigger.textContent).toBe('Delta');
+    late.remove();
+    expect(states(trigger)).toEqual([false, true]);
+  });
+
+  it('multiple: placeholder clears with the first value and returns with the last', () => {
+    const { el, trigger } = mount({ multiple: true });
+    el.values = ['a', 'unknown'];
+    expect(states(trigger)).toEqual([false, false]);
+    el.values = [];
+    expect(states(trigger)).toEqual([false, true]);
   });
 });

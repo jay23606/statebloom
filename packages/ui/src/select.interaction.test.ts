@@ -29,7 +29,10 @@ const isOpen = (trigger: HTMLElement): boolean => trigger.getAttribute('aria-exp
 const waitOpen = (trigger: HTMLElement, open: boolean): Promise<void> =>
   vi.waitFor(() => expect(isOpen(trigger)).toBe(open));
 
+// The pointer stays where the last test left it, and a list that opens under it highlights the option
+// there; over the trigger, which the list never covers, it cannot take the highlight from the keys.
 async function openWithKeyboard(trigger: HTMLElement): Promise<void> {
+  await userEvent.hover(trigger);
   trigger.focus();
   await userEvent.keyboard('{Enter}');
   await waitOpen(trigger, true);
@@ -45,10 +48,14 @@ describe('select with real input', () => {
     expect(root.value).toBe('fr');
   });
 
-  it('arrows move and Enter chooses, skipping the disabled option', async () => {
-    const { root, trigger } = mount();
+  it('arrows reach the disabled option, which Enter does not choose', async () => {
+    const { root, trigger, option } = mount();
     await openWithKeyboard(trigger);
     await userEvent.keyboard('{End}{ArrowUp}{Enter}');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(option('es').id);
+    expect(isOpen(trigger)).toBe(true);
+    expect(root.value).toBe('');
+    await userEvent.keyboard('{ArrowUp}{Enter}');
     await waitOpen(trigger, false);
     expect(root.value).toBe('fr');
   });

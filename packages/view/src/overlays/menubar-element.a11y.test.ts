@@ -5,11 +5,13 @@
 // `data-menu-content` / `data-menu-item`) and design rationale.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MenubarElement } from './menubar-element.js';
+import { defineMenu } from './menu-element.js';
 
 beforeAll(() => {
   if (!customElements.get('sb-menubar')) {
     customElements.define('sb-menubar', MenubarElement);
   }
+  defineMenu();
 });
 
 afterEach(() => {
@@ -24,7 +26,8 @@ function key(target: HTMLElement, k: string, opts: KeyboardEventInit = {}): Keyb
 
 /**
  * Builds a two-level-deep menubar: File[New, Open Recent > [doc1, doc2], Print(disabled)], Edit[Cut, Copy].
- * Matches the shape `menubar-element.ts`'s module header documents as the light-DOM contract.
+ * Matches the shape `menubar-element.ts`'s module header documents as the light-DOM contract. File
+ * and Open Recent are real buttons, Edit a plain `<div>`: both can own a popup.
  */
 function mount(): {
   copy: HTMLButtonElement;
@@ -33,16 +36,16 @@ function mount(): {
   doc2: HTMLButtonElement;
   editItem: HTMLDivElement;
   el: MenubarElement;
-  fileItem: HTMLDivElement;
+  fileItem: HTMLButtonElement;
   newItem: HTMLButtonElement;
   onSelect: ReturnType<typeof vi.fn>;
-  openRecent: HTMLDivElement;
+  openRecent: HTMLButtonElement;
   print: HTMLButtonElement;
 } {
   const el = document.createElement('sb-menubar') as MenubarElement;
   const onSelect = vi.fn();
 
-  const fileItem = document.createElement('div');
+  const fileItem = document.createElement('button');
   fileItem.dataset.menubarItem = '';
   fileItem.textContent = 'File';
   const fileContent = document.createElement('div');
@@ -53,7 +56,7 @@ function mount(): {
   newItem.textContent = 'New';
   newItem.addEventListener('click', () => onSelect('New'));
 
-  const openRecent = document.createElement('div');
+  const openRecent = document.createElement('button');
   openRecent.dataset.menuItem = '';
   openRecent.textContent = 'Open Recent';
   const submenuContent = document.createElement('div');
@@ -67,7 +70,6 @@ function mount(): {
   doc2.textContent = 'doc2.txt';
   doc2.addEventListener('click', () => onSelect('doc2.txt'));
   submenuContent.append(doc1, doc2);
-  openRecent.append(submenuContent);
 
   const print = document.createElement('button');
   print.dataset.menuItem = '';
@@ -75,8 +77,7 @@ function mount(): {
   print.setAttribute('aria-disabled', 'true');
   print.addEventListener('click', () => onSelect('Print'));
 
-  fileContent.append(newItem, openRecent, print);
-  fileItem.append(fileContent);
+  fileContent.append(newItem, openRecent, submenuContent, print);
 
   const editItem = document.createElement('div');
   editItem.dataset.menubarItem = '';
@@ -92,9 +93,8 @@ function mount(): {
   copy.textContent = 'Copy';
   copy.addEventListener('click', () => onSelect('Copy'));
   editContent.append(cut, copy);
-  editItem.append(editContent);
 
-  el.append(fileItem, editItem);
+  el.append(fileItem, fileContent, editItem, editContent);
   document.body.append(el);
 
   return { copy, cut, doc1, doc2, editItem, el, fileItem, newItem, onSelect, openRecent, print };
@@ -120,9 +120,9 @@ describe('MenubarElement a11y — structure', () => {
     expect(editItem.hasAttribute('data-highlighted')).toBe(false);
   });
 
-  it('marks nested menu content role=menu, hidden, and closed', () => {
+  it('marks an owned menu content role=menu, hidden, and closed', () => {
     const { fileItem } = mount();
-    const content = fileItem.querySelector<HTMLElement>('[data-menu-content]')!;
+    const content = fileItem.nextElementSibling as HTMLElement;
     expect(content.getAttribute('role')).toBe('menu');
     expect(content.hidden).toBe(true);
     expect(content.getAttribute('data-state')).toBe('closed');
@@ -398,14 +398,13 @@ describe('MenubarElement a11y — reconnect resync', () => {
   });
 });
 
-// The dropdown is nested inside its top-level item, so a click on non-item content inside it (a
-// separator, a label, padding) resolves to the owning top item; it must not re-open its menu and
-// reset the highlight to the first item.
+// A click on non-item content inside a dropdown (a separator, a label, padding) is on no item: it must
+// not close the menu, or re-open it and reset the highlight to the first item.
 describe('MenubarElement — a click on non-item content inside an open dropdown', () => {
   it('keeps the menu open and the highlighted item highlighted', () => {
     const el = document.createElement('sb-menubar') as MenubarElement;
-    el.innerHTML = `<div data-menubar-item>File<div data-menu-content>
-      <button data-menu-item>New</button><hr data-sep><button data-menu-item>Open</button></div></div>`;
+    el.innerHTML = `<button data-menubar-item>File</button><div data-menu-content>
+      <button data-menu-item>New</button><hr data-sep><button data-menu-item>Open</button></div>`;
     document.body.append(el);
     const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
     const [newItem, openItem] = Array.from(el.querySelectorAll<HTMLElement>('[data-menu-item]'));
@@ -419,5 +418,111 @@ describe('MenubarElement — a click on non-item content inside an open dropdown
     expect(top.getAttribute('aria-expanded')).toBe('true');
     expect(openItem!.hasAttribute('data-highlighted')).toBe(true);
     expect(newItem!.hasAttribute('data-highlighted')).toBe(false);
+  });
+});
+
+describe('MenubarElement a11y — grouped items', () => {
+  const markup = `<button data-menubar-item>File</button><div data-menu-content>
+    <div role="group"><button data-menu-item>New</button><button data-menu-item>Open</button></div>
+    <hr>
+    <div role="group">
+      <button data-menu-item>Recent</button><div data-menu-content>
+        <div role="group"><button data-menu-item>a.txt</button></div>
+        <div role="group"><button data-menu-item>b.txt</button></div>
+      </div>
+    </div>
+    <sb-menu><button data-menu-trigger>More</button><div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
+  </div>`;
+
+  function mountGrouped(): (text: string) => HTMLElement {
+    const el = document.createElement('sb-menubar');
+    el.innerHTML = markup;
+    document.body.append(el);
+    const items = [...el.querySelectorAll<HTMLElement>('[data-menubar-item], [data-menu-item]')];
+    return (text) => items.find((item) => item.firstChild!.textContent!.trim() === text)!;
+  }
+
+  it('gives grouped items roles at every level', () => {
+    const $ = mountGrouped();
+    for (const text of ['New', 'Open', 'Recent', 'a.txt', 'b.txt']) {
+      expect($(text).getAttribute('role'), text).toBe('menuitem');
+      expect($(text).getAttribute('tabindex'), text).toBe('-1');
+    }
+  });
+
+  it('arrows across groups without leaking between levels', () => {
+    const $ = mountGrouped();
+    key($('File'), 'ArrowDown');
+    // The last press stays: the items of the `sb-menu` in the popup are not this level's.
+    for (const text of ['Open', 'Recent', 'Recent']) {
+      key(document.activeElement as HTMLElement, 'ArrowDown');
+      expect(document.activeElement).toBe($(text));
+    }
+    key($('Recent'), 'ArrowRight');
+    expect(document.activeElement).toBe($('a.txt'));
+    for (const text of ['b.txt', 'b.txt']) {
+      key(document.activeElement as HTMLElement, 'ArrowDown');
+      expect(document.activeElement).toBe($(text));
+    }
+  });
+});
+
+// Events of an `sb-menu` placed in a dropdown bubble through the menubar, whose selectors match too.
+describe('MenubarElement — a menu nested inside a dropdown', () => {
+  it('keeps the menubar open and its highlight when an item of the nested menu is used', () => {
+    const el = document.createElement('sb-menubar');
+    el.innerHTML = `<button data-menubar-item>File</button><div data-menu-content>
+      <button data-menu-item>New</button>
+      <sb-menu><button data-menu-trigger>More</button>
+        <div data-menu-content><button data-menu-item>Inner</button></div></sb-menu>
+    </div>`;
+    document.body.append(el);
+    const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
+    const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]')!;
+    const [newItem, inner] = Array.from(el.querySelectorAll<HTMLElement>('[data-menu-item]'));
+    const onSelect = vi.fn();
+    inner!.addEventListener('click', onSelect);
+    top.click();
+    trigger.click();
+
+    inner!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    inner!.click();
+
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(top.getAttribute('aria-expanded')).toBe('true');
+    expect(newItem!.hasAttribute('data-highlighted')).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('MenubarElement a11y — an owner and its popup wrapped for layout', () => {
+  it('works at both levels and gives a wrapper without a role role=none', () => {
+    const el = document.createElement('sb-menubar');
+    el.innerHTML = `
+      <li><button data-menubar-item>File</button>
+        <ul data-menu-content>
+          <li><button data-menu-item>Recent</button>
+            <div data-menu-content><button data-menu-item>a.txt</button></div></li>
+        </ul></li>
+      <div role="group"><button data-menubar-item>Edit</button>
+        <div data-menu-content><button data-menu-item>Cut</button></div></div>`;
+    document.body.append(el);
+    const [file, edit] = [...el.querySelectorAll<HTMLElement>('[data-menubar-item]')];
+    const [recent, doc, cut] = [...el.querySelectorAll<HTMLElement>('[data-menu-item]')];
+    expect(file!.parentElement!.getAttribute('role')).toBe('none');
+    expect(recent!.parentElement!.getAttribute('role')).toBe('none');
+    expect(edit!.parentElement!.getAttribute('role')).toBe('group');
+    expect(el.getAttribute('role')).toBe('menubar');
+
+    key(file!, 'ArrowRight');
+    expect(document.activeElement).toBe(edit);
+    key(edit!, 'ArrowDown');
+    expect(document.activeElement).toBe(cut);
+    key(cut!, 'ArrowRight');
+    expect(document.activeElement).toBe(recent);
+    key(recent!, 'ArrowRight');
+    expect(document.activeElement).toBe(doc);
+    key(doc!, 'ArrowLeft');
+    expect(document.activeElement).toBe(recent);
   });
 });

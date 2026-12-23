@@ -87,7 +87,7 @@ Every one is exported from `@statebloom/ui` and from its subpath, `@statebloom/u
 | `progress`          | template | `progress`, `progressClass`                                                                                                                                       | n/a              |
 | `reject-notice`     | template | `rejectNotice`, `rejectNoticeClass`, `rejectNoticeItemClass`                                                                                                      | n/a              |
 | `skeleton`          | template | `skeleton`, `skeletonClass`                                                                                                                                       | n/a              |
-| `sparkline`         | template | `sparkline`                                                                                                                                                       | n/a              |
+| `sparkline`         | template | `sparkline`, `SparklineOptions`                                                                                                                                   | n/a              |
 | `spinner`           | template | `spinner`, `spinnerClass`                                                                                                                                         | n/a              |
 | `sync-status`       | template | `syncStatus`, `syncStatusClass`, `syncStatusPhase`, `syncStatusState`                                                                                             | n/a              |
 | `accordion`         | class    | `accordionClass`, `accordionItemClass`, `accordionHeadingClass`, `accordionTriggerClass`, `accordionPanelClass`                                                   | n/a              |
@@ -117,7 +117,8 @@ choice of markup arrangement is `layout` and a choice of outline is `shape`. The
 | `badge`, `badgeClass`                     |                                             |                            | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
 | `card`, `cardClass`                       |                                             | `sm`, **`md`**, `lg`       | **`neutral`**, `info`, `success`, `warning`, `destructive` |                                        |
 | `input`, `textarea`, `selectTriggerClass` |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
-| `avatar`, `spinner`, `progress`           |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `avatar`, `spinner`                       |                                             | `sm`, **`md`**, `lg`       |                                                            |                                        |
+| `progress`                                |                                             | `sm`, **`md`**, `lg`       | `neutral`, `info`, `success`, `warning`, `destructive`     |                                        |
 | `dialog`, `drawer`                        |                                             | `sm`, **`md`**, `lg`, `xl` |                                                            |                                        |
 | `emptyState`                              |                                             | `sm`, **`lg`**             |                                                            |                                        |
 | `checkbox`, `checkboxGroup`               |                                             |                            |                                                            | `layout`: **`inline`**, `card`         |
@@ -126,6 +127,9 @@ choice of markup arrangement is `layout` and a choice of outline is `shape`. The
 
 The form controls share their heights: `input` and `selectTriggerClass` are 32px at `sm`, 40px at
 `md` and 48px at `lg`, and `textarea` takes the same padding and type size per step.
+
+`progress` has no default `tone`: omitted, its fill is the accent colour. Colour is not the only
+signal, so the `label` (or text beside the bar) must say what a toned bar means.
 
 Every `button` variant and tone changes its background on hover. A pressed button moves down 1px and
 takes its hover background, which is the only colour change a touch screen shows; the 1px move is
@@ -1010,7 +1014,9 @@ the native counterpart submits (`<input type="date">`, `<input type="range">`), 
 What each control submits. For `date-picker` and `slider`, `name` is resolved as above; `select` and
 `radio-group` have no configuration object, so it is the host's `name`; the text controls follow the
 same host-first rule (see below). A control disabled through `configuration.disabled`, its
-`disabled` attribute or a `<fieldset disabled>` submits nothing.
+`disabled` attribute or a `<fieldset disabled>` submits nothing. `select` and `radio-group` also
+submit a value only while an enabled item carries it, as native options and radios do; `value` and
+`values` keep what was written.
 
 | Control                                | Configuration           | Entries in `new FormData(form)`                                   |
 | -------------------------------------- | ----------------------- | ----------------------------------------------------------------- |
@@ -1035,6 +1041,13 @@ same host-first rule (see below). A control disabled through `configuration.disa
   committed value, any typed draft and its error, a pending range anchor and an open calendar. When
   that differs from the current value `onChange` is called with the restored value, so a controlled
   host stays in step.
+- **Restore.** When the browser restores a page's form state (Back/Forward, session restore),
+  `date-picker`, `slider` and `select` take back the value they held, including while disabled or
+  unnamed. `date-picker` and `slider` call `onChange` when it differs from the current value, and
+  `select` emits no `change`. A malformed value, one of the other mode, or a date outside `min`/`max`
+  is ignored; a slider value is clamped to them. A state restored before `configuration` is set is
+  applied once it is. Reset still returns the first configured value. A restored `select` value that
+  no enabled item carries is kept but not submitted.
 - **Disabled.** A `<fieldset disabled>` ancestor disables the control exactly like
   `configuration.disabled` (the calendar closes, a drag ends), and it submits nothing.
 
@@ -1401,19 +1414,19 @@ three.
   `contextMenuTriggerClass()` on the `[data-context-menu-trigger]` area of `<sb-context-menu>`, and
   `menubarClass()` on `<sb-menubar>` with `menubarTriggerClass()` on each `[data-menubar-item]`.
 - `menuContentClass()` on every popup (`[data-menu-content]`, `[data-context-menu-content]`) and
-  `menuItemClass()` on every item. Write items as `<button type="button">`, except a menubar item
-  that owns a submenu, which is a `<div>`; it gets its chevron from `aria-haspopup="menu"`, which the
-  menubar writes.
+  `menuItemClass()` on every item. Write items as `<button type="button">`. The popup of a menubar
+  item, and a submenu in any of the three, is the element right after the item that opens it:
+  `<button type="button" data-menu-item>Share</button><div data-menu-content>…</div>`
+  (`data-context-menu-item` and `data-context-menu-content` in a context menu). An item that owns a
+  submenu gets its chevron from `aria-haspopup="menu"`, which the element writes.
 - `<sb-menu>` names its popup after the trigger, and `<sb-menubar>` after the item that owns it. The
   trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
   area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
   `[data-context-menu-content]`.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
-- Between items, a `<div role="separator">` with `menuSeparatorClass()`. In `<sb-menu>` and
-  `<sb-context-menu>` you can wrap items in a `<div role="group" aria-labelledby="…">` whose first
-  child is the label, with `menuLabelClass()`. `<sb-menubar>` finds its items as direct children of
-  each popup, so it takes separators but not groups.
+- Between items, a `<div role="separator">` with `menuSeparatorClass()`. You can wrap items in a
+  `<div role="group" aria-labelledby="…">` whose first child is the label, with `menuLabelClass()`.
 
 For a checkbox or radio item, set `role="menuitemcheckbox"` or `role="menuitemradio"` on the item and
 keep its `aria-checked` current in your click handler. The elements keep that role (every other item

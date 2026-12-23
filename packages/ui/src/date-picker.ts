@@ -509,9 +509,9 @@ function outOfBounds(date: CalendarDate, bounds: DateBounds): boolean {
   return bounds.max !== null && compareDate(date, bounds.max) > 0;
 }
 
-/** True when a preset's range reaches outside the bounds at either end. An unparseable preset
- * (`null`) is not "out of bounds": it is inert either way. */
-function presetOutOfBounds(range: CivilRange | null, bounds: DateBounds): boolean {
+/** True when a range (a preset, a restored state) reaches outside the bounds at either end. An
+ * unparseable one (`null`) is not "out of bounds": it is inert either way. */
+function rangeOutOfBounds(range: CivilRange | null, bounds: DateBounds): boolean {
   return range !== null && (outOfBounds(range.start, bounds) || outOfBounds(range.end, bounds));
 }
 
@@ -776,7 +776,7 @@ const dialogBase =
 // `bg-transparent` on every popup button below: without a CSS reset (the island stylesheet ships
 // none) a `<button>` keeps the browser's own button face, which is mid-grey under a dark
 // `color-scheme` and puts the muted text below 4.5:1.
-const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
+const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center justify-center rounded-control bg-transparent p-0 text-text-muted transition-colors duration-fast ease-standard hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring`;
 // `accent-strong`/`accent-contrast` (the button primary pair) is the AA-verified filled-accent pairing
 // in every theme `catppuccin-contrast.node.test.ts` covers (light, dark, high-contrast,
 // dark-high-contrast and the four Catppuccin flavors). It is used via `var()`
@@ -908,6 +908,8 @@ export class DatePickerElement extends HTMLElementBase {
   readonly #hostName = new HostFormName(this);
   #initialValue: CalendarDate | null = null;
   #initialRange: CivilRange | null = null;
+  /** State the browser restored before the first `configuration`; applied once that is set. */
+  #pendingRestoredState: string | null = null;
 
   readonly #anchor = new AnchorController(null, {
     floating: () => this.querySelector<HTMLElement>('[data-dp-dialog]'),
@@ -955,6 +957,11 @@ export class DatePickerElement extends HTMLElementBase {
     // live behind a frozen field.
     if (this.#open && this.#isDisabled()) this.#closeDialog(false);
     else this.#renderView();
+    const pending = this.#pendingRestoredState;
+    if (pending !== null) {
+      this.#pendingRestoredState = null;
+      this.#restore(pending);
+    }
   }
 
   public get configuration(): DatePickerConfiguration | null {
@@ -1302,7 +1309,7 @@ export class DatePickerElement extends HTMLElementBase {
   #selectPreset(config: RangeDatePickerConfiguration, preset: DatePickerPreset): void {
     if (this.#isDisabled()) return;
     const range = parseRange(preset.range);
-    if (!range || presetOutOfBounds(range, resolveBounds(config))) return;
+    if (!range || rangeOutOfBounds(range, resolveBounds(config))) return;
     this.#commitRange(config, range.start, range.end);
     this.#closeDialog(true);
   }
@@ -1704,16 +1711,25 @@ export class DatePickerElement extends HTMLElementBase {
     const internals = this.#formInternals();
     if (typeof internals.setFormValue === 'function') {
       let value: FormData | string | null = null;
-      if (config && name !== '' && !this.#isDisabled()) {
+      // The restorable state is stored even while nothing is submitted (disabled or unnamed).
+      let state: string | null = null;
+      if (config) {
+        const submits = name !== '' && !this.#isDisabled();
         if (isRangeConfig(config)) {
-          value = new FormData();
-          value.set(`${name}-start`, this.#rangeValue ? toISO(this.#rangeValue.start) : '');
-          value.set(`${name}-end`, this.#rangeValue ? toISO(this.#rangeValue.end) : '');
+          const start = this.#rangeValue ? toISO(this.#rangeValue.start) : '';
+          const end = this.#rangeValue ? toISO(this.#rangeValue.end) : '';
+          state = JSON.stringify(this.#rangeValue ? [start, end] : []);
+          if (submits) {
+            value = new FormData();
+            value.set(`${name}-start`, start);
+            value.set(`${name}-end`, end);
+          }
         } else {
-          value = this.#value ? toISO(this.#value) : '';
+          state = this.#value ? toISO(this.#value) : '';
+          if (submits) value = state;
         }
       }
-      internals.setFormValue(value);
+      internals.setFormValue(value, state);
     }
     if (typeof internals.setValidity === 'function') {
       const message = this.#rejectionMessage();
@@ -1729,23 +1745,20 @@ export class DatePickerElement extends HTMLElementBase {
   }
 
   /**
-   * Form reset restores the value the picker was first configured with: the committed value,
-   * any typed draft and its error, a pending range anchor and an open calendar are all dropped. A
-   * native `form.reset()` has already blanked the light-DOM text fields by now, and lit would skip
-   * rewriting a field whose bound value did not change — so the text is written back explicitly.
-   * `onChange` is told when the restored value differs, so a controlled consumer stays in step.
+   * Replace the committed value outside a user gesture (reset, restore): typed drafts and their
+   * errors, a pending range anchor and an open calendar are all dropped. A native `form.reset()` has
+   * already blanked the light-DOM text fields by now, and lit would skip rewriting a field whose
+   * bound value did not change — so the text is written back explicitly. `onChange` is told when the
+   * value differs, so a controlled consumer stays in step.
    */
-  public formResetCallback(): void {
+  #replaceValue(value: CalendarDate | null, range: CivilRange | null): void {
     const config = this.#config;
     if (!config) return;
-    let changed: boolean;
-    if (isRangeConfig(config)) {
-      changed = !sameRange(this.#rangeValue, this.#initialRange);
-      this.#rangeValue = this.#initialRange;
-    } else {
-      changed = !sameOptionalDate(this.#value, this.#initialValue);
-      this.#value = this.#initialValue;
-    }
+    const changed = isRangeConfig(config)
+      ? !sameRange(this.#rangeValue, range)
+      : !sameOptionalDate(this.#value, value);
+    this.#value = value;
+    this.#rangeValue = range;
     this.#rangeAnchor = null;
     this.#entryDraft = null;
     this.#entryError = null;
@@ -1757,14 +1770,56 @@ export class DatePickerElement extends HTMLElementBase {
     this.#restoreEntryText();
     if (!changed) return;
     if (isRangeConfig(config)) {
-      config.onChange?.(
-        this.#rangeValue
-          ? { end: toISO(this.#rangeValue.end), start: toISO(this.#rangeValue.start) }
-          : null
-      );
+      config.onChange?.(range ? { end: toISO(range.end), start: toISO(range.start) } : null);
     } else {
-      config.onChange?.(this.#value ? toISO(this.#value) : '');
+      config.onChange?.(value ? toISO(value) : '');
     }
+  }
+
+  /** Apply a restored state: single mode takes a `YYYY-MM-DD` or `''`, range mode a JSON
+   * `[start, end]` or `[]`. Malformed, out-of-bounds or other-mode state is ignored. */
+  #restore(state: string): void {
+    const config = this.#config;
+    if (!config) return;
+    const bounds = resolveBounds(config);
+    if (!isRangeConfig(config)) {
+      const date = parseISO(state);
+      if (state !== '' && (!date || outOfBounds(date, bounds))) return;
+      this.#replaceValue(date, null);
+      return;
+    }
+    let pair: unknown;
+    try {
+      pair = JSON.parse(state);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(pair)) return;
+    let range: CivilRange | null = null;
+    if (pair.length !== 0) {
+      const [start, end] = pair as unknown[];
+      if (pair.length !== 2 || typeof start !== 'string' || typeof end !== 'string') return;
+      range = parseRange({ end, start });
+      if (!range || rangeOutOfBounds(range, bounds)) return;
+    }
+    this.#replaceValue(null, range);
+  }
+
+  /** Form reset restores the value the picker was first configured with (see `#replaceValue`). */
+  public formResetCallback(): void {
+    this.#replaceValue(this.#initialValue, this.#initialRange);
+  }
+
+  /** History/session restore and autofill hand back the value `setFormValue` stored as state. It is
+   * applied like a reset, with `onChange` told; before the first `configuration` it is held until
+   * that is set. */
+  public formStateRestoreCallback(
+    state: File | FormData | string | null,
+    _mode: 'autocomplete' | 'restore'
+  ): void {
+    if (typeof state !== 'string') return;
+    if (this.#config) this.#restore(state);
+    else this.#pendingRestoredState = state;
   }
 
   /** Form-level disabling (`<fieldset disabled>`): the same effect as `configuration.disabled`. */
@@ -2238,7 +2293,7 @@ export class DatePickerElement extends HTMLElementBase {
       <div class="mt-2 flex flex-col gap-1 border-t border-border pt-2" data-dp-presets>
         ${presets.map((preset) => {
           // A preset reaching outside `min`/`max` is inert, like an out-of-window day.
-          const isDisabled = presetOutOfBounds(parseRange(preset.range), bounds);
+          const isDisabled = rangeOutOfBounds(parseRange(preset.range), bounds);
           return html`<button
             aria-disabled=${ifDefined(isDisabled ? 'true' : undefined)}
             class="rounded-control bg-transparent px-2 py-1 text-start text-xs text-app-fg hover:bg-surface-muted focus:outline-hidden focus:ring-focus focus:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"

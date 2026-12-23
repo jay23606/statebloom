@@ -24,8 +24,9 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
     Every primitive StateBloom ships is built to one accessibility bar: keyboard operation, visible
     focus, reflow at 320 CSS pixels, 24×24 pointer targets, forced colors and text spacing. Unit
     tests check what a DOM without layout can show, and <code>pnpm check:gallery</code> runs an axe
-    scan of the component gallery in a real browser in eight themes and measures its forced-colors
-    focus outlines, target sizes and text spacing. This page is about the
+    scan of the component gallery in a real browser in eight themes, measures its forced-colors
+    focus outlines, target sizes and text spacing, and checks parts of its right-to-left layout. This
+    page is about the
     components <em>you</em> write with <code>defineView</code>: how to build them to the same bar,
     and how to test that they meet it. Each rule below names the test in this repository that
     proves StateBloom's own code follows it, or says that no automated check does.

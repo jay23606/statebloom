@@ -339,6 +339,91 @@ describe('resizable SC 2.5.7 single-pointer alternative', () => {
   });
 });
 
+describe('resizable step control order and bounds', () => {
+  /** Mounts with the given authored step buttons directly after the handle. */
+  function mountAuthored(...directions: readonly string[]): ResizableElement {
+    const el = document.createElement('sb-resizable') as ResizableElement;
+    el.setAttribute('aria-label', 'Split');
+    const primary = document.createElement('div');
+    primary.dataset.resizablePane = '';
+    const handle = document.createElement('div');
+    handle.dataset.resizableHandle = '';
+    const authored = directions.map((direction) => {
+      const button = document.createElement('button');
+      button.dataset.resizableStep = direction;
+      return button;
+    });
+    const secondary = document.createElement('div');
+    secondary.dataset.resizablePane = '';
+    el.append(primary, handle, ...authored, secondary);
+    document.body.append(el);
+    return el;
+  }
+
+  const disabled = (...controls: HTMLElement[]): (string | null)[] =>
+    controls.map((c) => c.getAttribute('aria-disabled'));
+
+  it.each([[[]], [['decrease']], [['increase']]])(
+    'keeps decrease before increase with authored %j, across reconnects',
+    (authored) => {
+      const el = mountAuthored(...authored);
+      for (let connects = 0; connects < 2; connects += 1) {
+        const order = [...el.querySelectorAll<HTMLElement>('[data-resizable-step]')].map(
+          (b) => b.dataset.resizableStep
+        );
+        expect(order).toEqual(['decrease', 'increase']);
+        el.remove();
+        document.body.append(el);
+      }
+    }
+  );
+
+  it('marks the control at its bound aria-disabled, without removing it from the tab order', () => {
+    const { decrease, el, handle, increase } = mount({ max: '60', min: '20', value: '20' });
+    expect(disabled(decrease, increase)).toEqual(['true', null]);
+    expect(decrease.disabled).toBe(false);
+    key(handle, 'End');
+    expect(disabled(decrease, increase)).toEqual([null, 'true']);
+    el.value = 40;
+    expect(disabled(decrease, increase)).toEqual([null, null]);
+    key(handle, 'Enter'); // collapse to min
+    expect(disabled(decrease, increase)).toEqual(['true', null]);
+  });
+
+  it('follows min and max changed at runtime, disabling both when the range is empty', () => {
+    const { decrease, el, increase } = mount({ value: '50' });
+    el.setAttribute('min', '50');
+    expect(disabled(decrease, increase)).toEqual(['true', null]);
+    el.setAttribute('max', '50');
+    expect(disabled(decrease, increase)).toEqual(['true', 'true']);
+    el.setAttribute('min', '10');
+    el.setAttribute('max', '90');
+    expect(disabled(decrease, increase)).toEqual([null, null]);
+  });
+
+  it('never overrides an aria-disabled the author wrote on their own button', () => {
+    const el = mountAuthored('decrease', 'increase');
+    const [decrease, increase] = [...el.querySelectorAll<HTMLElement>('button')];
+    if (!decrease || !increase) throw new Error('step controls missing');
+    decrease.setAttribute('aria-disabled', 'false');
+    increase.setAttribute('aria-disabled', 'true');
+    el.value = 10;
+    expect(disabled(decrease, increase)).toEqual(['false', 'true']);
+    el.value = 50;
+    expect(disabled(decrease, increase)).toEqual(['false', 'true']);
+  });
+
+  it('removes the aria-disabled it set on an authored button once off the bound', () => {
+    const el = mountAuthored('decrease', 'increase');
+    const decrease = el.querySelector<HTMLElement>('button');
+    if (!decrease) throw new Error('step control missing');
+    el.value = 10;
+    expect(decrease.getAttribute('aria-disabled')).toBe('true');
+    el.value = 50;
+    expect(decrease.hasAttribute('aria-disabled')).toBe(false);
+  });
+});
+
 describe('resizable pointer drag', () => {
   function pointer(target: HTMLElement, type: string, coord: number, axis: 'x' | 'y' = 'x'): void {
     target.dispatchEvent(

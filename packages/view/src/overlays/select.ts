@@ -20,7 +20,10 @@
 // one (every other Alt, Ctrl or Meta chord is left alone), Escape closes without selecting, and Tab
 // selects the highlighted option and lets focus move on (APG select-only combobox, and a native
 // `<select>` on Windows). In a multiple select, Tab and Alt+ArrowUp only close: toggling a value is
-// Enter/Space or a click, so leaving the control never changes the selection.
+// Enter/Space or a click, so leaving the control never changes the selection. A disabled option can be
+// highlighted by the keyboard, and by type-ahead in an open list, but nothing selects it: Enter and
+// Space leave the list open, Tab and Alt+ArrowUp close it, and type-ahead on a closed single select
+// (which selects) matches enabled options only (APG, "Focusability of disabled controls").
 //
 // Invariants:
 //   - The root (`SelectElement`) owns all state and provides it through one `ContextProvider` over
@@ -32,7 +35,8 @@
 //     `AnchorController` only.
 //   - Form-associated: a single select submits its value under `name`; a multiple select appends one
 //     `FormData` entry per selected value (requires a non-empty `name`). Renaming or removing `name`,
-//     or toggling `multiple`, updates the submitted entries at once.
+//     or toggling `multiple`, updates the submitted entries at once. As a native `<select>`, the form
+//     gets only values that a registered, enabled item carries; `value`/`values` stay as written.
 //   - A disabled root is inert (no typeahead, keys, pointer selection or highlight); disabling an
 //     open select closes it; the trigger gets `aria-disabled` and leaves the tab order, and
 //     re-enabling restores the authored tabindex.
@@ -88,6 +92,9 @@ export interface SelectContext {
   /** Whether `value` is currently selected (untracked point read; pair with `selectedValues` in an
    * effect for reactivity). */
   isSelected(value: string): boolean;
+  /** A registered item's own `disabled` attribute changed; the root recomputes what it submits.
+   * Call from an attribute callback, never from inside an effect. */
+  itemDisabledChanged(): void;
   /** Bumped whenever the registered item set changes, so a part deriving from labels/membership
    * (e.g. the trigger's displayed label) re-runs once late-registering items arrive. */
   readonly itemsVersion: ReadonlySignal<number>;
@@ -223,6 +230,7 @@ export class SelectElement extends CompoundHostElement {
       disabled: readonly(this.#disabledSig),
       optionId: (value) => this.#optionId(value),
       isSelected: (value) => this.#selectedSet.peek().has(value),
+      itemDisabledChanged: () => this.#syncFormValue(),
       labelOf: (value) => this.#itemOf(value)?.label(),
       registerItem: (handle) => this.#registerItem(handle),
       registerTrigger: (element) => this.#registerTrigger(element),
@@ -272,7 +280,8 @@ export class SelectElement extends CompoundHostElement {
 
   /** The value the element contributes to a form: the single value (or `null`), or a `FormData` of
    * `name=value` entries in multiple mode (`null` when the `name` is absent or empty, as the platform
-   * submits nothing for it). Exposed for tests + introspection. */
+   * submits nothing for it). Only a value that a registered, enabled item carries is included.
+   * Exposed for tests + introspection. */
   public get formValue(): FormData | string | null {
     return this.#computeFormValue();
   }
@@ -353,6 +362,27 @@ export class SelectElement extends CompoundHostElement {
     this.#syncFormValue();
   }
 
+  /** Native form lifecycle: history/session restore and autofill hand back the state
+   * `setFormValue` last stored: the selected value (`''` for none), or in multiple mode the selection
+   * as a JSON array. Values no enabled item carries are kept but not submitted. No `change` event. */
+  public formStateRestoreCallback(
+    state: File | FormData | string | null,
+    _mode: 'autocomplete' | 'restore'
+  ): void {
+    if (typeof state !== 'string') return;
+    let next: unknown = state === '' ? [] : [state];
+    if (this.#multiple) {
+      try {
+        next = JSON.parse(state);
+      } catch {
+        return;
+      }
+    }
+    if (!Array.isArray(next) || !next.every((value) => typeof value === 'string')) return;
+    this.#selectedSig.set(next);
+    this.#syncFormValue();
+  }
+
   /** Recompute the effective disabled state (own attribute or inherited form-disabled). Becoming
    * disabled while open makes the root inert at once: the listbox closes and its open-state resources
    * (outside listener, anchor, highlight, typeahead buffer) are released without moving focus; the
@@ -397,10 +427,6 @@ export class SelectElement extends CompoundHostElement {
     );
   }
 
-  #enabledItems(): SelectItemHandle[] {
-    return this.#orderedItems().filter((item) => !item.disabled());
-  }
-
   #registerItem(handle: SelectItemHandle): () => void {
     this.#items.add(handle);
     // An item re-registers when its value changes, so the key it was added under is fixed here.
@@ -411,12 +437,15 @@ export class SelectElement extends CompoundHostElement {
     // Bump so a part deriving from the item set (the trigger's label) re-syncs. Safe: registration
     // runs in the item's `connectedCallback` (its one-shot context callback), never inside an effect.
     this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+    // Only an item carrying a selected value can change what is submitted.
+    if (this.#selectedSet.peek().has(value)) this.#syncFormValue();
     return () => {
       this.#items.delete(handle);
       const remaining = this.#itemsByValue.get(value)?.filter((item) => item !== handle) ?? [];
       if (remaining.length > 0) this.#itemsByValue.set(value, remaining);
       else this.#itemsByValue.delete(value);
       this.#itemsVersionSig.set(this.#itemsVersionSig.peek() + 1);
+      if (this.#selectedSet.peek().has(value)) this.#syncFormValue();
       this.#scheduleReconcile();
     };
   }
@@ -470,12 +499,9 @@ export class SelectElement extends CompoundHostElement {
     // element; `ComboboxElement.#openList` uses the same render-then-anchor order.
     this.#openSig.set(next);
     if (next) {
-      // Highlight the first enabled selected item (or the first enabled item) so the keyboard has a
-      // start point; a disabled value is never highlighted.
-      const selected = this.#selectedSig
-        .peek()
-        .find((value) => this.#itemOf(value)?.disabled() === false);
-      const start = selected ?? this.#enabledItems()[0]?.value() ?? null;
+      // Highlight the first selected item, else the first item, disabled or not.
+      const selected = this.#selectedSig.peek().find((value) => this.#itemsByValue.has(value));
+      const start = selected ?? this.#orderedItems()[0]?.value() ?? null;
       this.#highlightedSig.set(start);
       this.#disposeOutside ??= listenOutsidePointer(
         (target) => this.contains(target),
@@ -538,12 +564,12 @@ export class SelectElement extends CompoundHostElement {
   }
 
   #moveHighlight(delta: number): void {
-    const items = this.#enabledItems();
+    const items = this.#orderedItems();
     if (items.length === 0) return;
     const current = this.#highlightedSig.peek();
     const index = items.findIndex((item) => item.value() === current);
-    // A highlight that is not an enabled item (e.g. a selected-but-disabled value) has no position:
-    // ArrowDown starts from before the first enabled item so it lands on it.
+    // A highlight no item carries (e.g. the item was removed) has no position: ArrowDown starts from
+    // before the first item so it lands on it.
     const from = index < 0 ? (delta > 0 ? -1 : 0) : index;
     const nextIndex = Math.max(0, Math.min(from + delta, items.length - 1));
     this.#highlightedSig.set(items[nextIndex]?.value() ?? null);
@@ -551,7 +577,7 @@ export class SelectElement extends CompoundHostElement {
   }
 
   #highlightEdge(edge: 'first' | 'last'): void {
-    const items = this.#enabledItems();
+    const items = this.#orderedItems();
     if (items.length === 0) return;
     const item = edge === 'first' ? items[0] : items.at(-1);
     this.#highlightedSig.set(item?.value() ?? null);
@@ -565,8 +591,11 @@ export class SelectElement extends CompoundHostElement {
     this.#typeaheadTimer = setTimeout(() => {
       this.#typeahead = '';
     }, 500);
-    const match = this.#enabledItems().find((item) =>
-      item.label().toLowerCase().startsWith(this.#typeahead)
+    // On a closed single select a match is selected, so a disabled item cannot be one.
+    const selects = !this.#multiple && !this.#openSig.peek();
+    const match = this.#orderedItems().find(
+      (item) =>
+        !(selects && item.disabled()) && item.label().toLowerCase().startsWith(this.#typeahead)
     );
     if (!match) return;
     if (this.#openSig.peek()) {
@@ -585,7 +614,8 @@ export class SelectElement extends CompoundHostElement {
   #commitAndClose(): void {
     const highlighted = this.#highlightedSig.peek();
     if (!this.#multiple && highlighted !== null) this.#select(highlighted);
-    else this.#setOpen(false);
+    // `#select` refuses a disabled item without closing; already closed, this does nothing.
+    this.#setOpen(false);
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
@@ -673,6 +703,11 @@ export class SelectElement extends CompoundHostElement {
     if (this.#openSig.peek()) this.#setOpen(false);
   };
 
+  /** Whether a registered, enabled item carries `value`, the condition for submitting it. */
+  #isSubmittable(value: string): boolean {
+    return this.#itemsByValue.get(value)?.some((item) => !item.disabled()) ?? false;
+  }
+
   /** A single select hands the platform its value, which it submits under the host `name` (none for
    * an absent or empty `name`). A multiple select names its own entries, so it reads `name` here and,
    * like the platform, submits nothing under an absent or empty one. */
@@ -680,12 +715,15 @@ export class SelectElement extends CompoundHostElement {
     const selected = this.#selectedSig.peek();
     if (this.#multiple) {
       const name = this.getAttribute('name');
-      if (name === null || name === '' || selected.length === 0) return null;
+      if (name === null || name === '') return null;
+      const submitted = selected.filter((value) => this.#isSubmittable(value));
+      if (submitted.length === 0) return null;
       const data = new FormData();
-      for (const value of selected) data.append(name, value);
+      for (const value of submitted) data.append(name, value);
       return data;
     }
-    return selected[0] ?? null;
+    const value = selected[0];
+    return value !== undefined && this.#isSubmittable(value) ? value : null;
   }
 
   #syncFormValue(): void {
@@ -695,7 +733,12 @@ export class SelectElement extends CompoundHostElement {
     // jsdom exposes the handle but not always `setFormValue`; guard both so unit tests don't throw.
     const internals = this.ariaDefaults.internals;
     if (internals !== null && typeof internals.setFormValue === 'function') {
-      internals.setFormValue(this.#computeFormValue());
+      // The restorable state is the raw selection, kept while it is not submitted.
+      const selected = this.#selectedSig.peek();
+      internals.setFormValue(
+        this.#computeFormValue(),
+        this.#multiple ? JSON.stringify(selected) : (selected[0] ?? '')
+      );
     }
   }
 }
@@ -759,7 +802,8 @@ abstract class SelectPartElement extends CompoundHostElement {
 /**
  * The trigger button. Opens/closes the listbox, shows the current selection's label (falling back to
  * its authored light-DOM text as the placeholder), and carries the APG select-only-combobox aria
- * wiring. DOM focus lives here the whole time.
+ * wiring. DOM focus lives here the whole time. Exposes `:state(open)`, `:state(disabled)` (the root
+ * is disabled) and `:state(placeholder)` (no selected value resolves to a label).
  */
 export class SelectTriggerElement extends SelectPartElement {
   // Captured once: `sync` overwrites the label text node with the selected label, so re-reading it
@@ -770,7 +814,7 @@ export class SelectTriggerElement extends SelectPartElement {
   #labelNode: Text | null = null;
   // The author's own `tabindex` (or `null`), restored when the root is re-enabled.
   #authoredTabindex: string | null = null;
-  #labelText: Computed<string> | undefined = undefined;
+  #labelText: Computed<string | null> | undefined = undefined;
 
   protected override onContext(context: SelectContext): () => void {
     if (this.#placeholder === null) {
@@ -813,7 +857,7 @@ export class SelectTriggerElement extends SelectPartElement {
         const label = context.labelOf(value);
         if (label !== undefined) labels.push(label);
       }
-      return labels.length > 0 ? labels.join(', ') : (this.#placeholder ?? '');
+      return labels.length > 0 ? labels.join(', ') : null;
     });
     this.#labelText = labelText;
     return () => {
@@ -843,7 +887,11 @@ export class SelectTriggerElement extends SelectPartElement {
     } else {
       this.removeAttribute('aria-activedescendant');
     }
-    const text = this.#labelText?.() ?? '';
+    const label = this.#labelText?.() ?? null;
+    // `aria-disabled` is not a styling seam (ADR-0008), so both get a custom state.
+    this.customStates.set('disabled', disabled);
+    this.customStates.set('placeholder', label === null);
+    const text = label ?? this.#placeholder ?? '';
     // Skip the write (and its text-node churn) when the label is unchanged.
     const node = this.#labelNode;
     if (node && node.data !== text) node.data = text;
@@ -920,6 +968,7 @@ export class SelectItemElement extends SelectPartElement {
   public attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
     if (name === 'disabled') {
       this.#ownDisabledSig.set(value !== null);
+      this.context?.itemDisabledChanged();
     } else if (name === 'value') {
       this.#valueSig.set(value ?? '');
       // The root resolves labels by registered value: re-register so its label/selection view follows.

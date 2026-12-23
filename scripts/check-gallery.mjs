@@ -37,6 +37,10 @@
 //     trigger for one that takes no focus), Tab must cycle inside a modal one
 //     (`expectFocusContained`), Escape must return focus to the trigger, and a non-modal one must
 //     close once Tab moves focus out of it. See `checkKeyboard`.
+//   - rtl: at `?theme=light&dir=rtl` it measures geometry (`getBoundingClientRect`): no horizontal
+//     scroll at 320 CSS px; the skip link on screen when focused; every switch thumb inside its
+//     track with "on" left of "off", and the reverse inside a `dir="ltr"` island; the toast stack
+//     at the inline end (the left); directional icons mirrored. See `checkRtl`.
 // The two Tab walks import the helpers from packages/testing/dist, which the build step builds.
 //
 // scripts/gallery-axe-exceptions.json lists violations that are accepted for now, as
@@ -103,7 +107,7 @@ const SECTIONS_DIR = join(GALLERY_DIR, 'src/sections');
 const EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-axe-exceptions.json');
 const CHECK_EXCEPTIONS_FILE = join(repoRoot, 'scripts/gallery-check-exceptions.json');
 /** The checks besides axe, by the name scripts/gallery-check-exceptions.json uses. */
-const CHECKS = ['forced-colors-focus', 'target-size', 'text-spacing', 'keyboard'];
+const CHECKS = ['forced-colors-focus', 'target-size', 'text-spacing', 'keyboard', 'rtl'];
 /**
  * SC 2.5.8's exceptions a target-size entry may name instead of an issue. `spacing` is verified:
  * the entry covers only an undersized target whose 24 CSS px circle meets no other target.
@@ -368,6 +372,62 @@ const inPage = {
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }),
+  /**
+   * Every visible `sb-switch` control in a gallery section: whether its thumb lies inside its
+   * track, and how far the thumb's centre is right of the track's (negative: left of it).
+   */
+  switchThumbs: () =>
+    [...document.querySelectorAll('section[data-testid^="gallery.section."] sb-switch button')]
+      .filter((track) => track.checkVisibility())
+      .map((track) => {
+        const outer = track.getBoundingClientRect();
+        const thumb = track.firstElementChild.getBoundingClientRect();
+        const { section, label } = window.__galleryDescribe(track);
+        return {
+          section,
+          label,
+          on: track.getAttribute('aria-checked') === 'true',
+          inside:
+            thumb.left >= outer.left - 0.5 &&
+            thumb.right <= outer.right + 0.5 &&
+            thumb.top >= outer.top - 0.5 &&
+            thumb.bottom <= outer.bottom + 0.5,
+          offset: thumb.left + thumb.width / 2 - (outer.left + outer.width / 2),
+        };
+      }),
+  /**
+   * Every visible directional icon. `mirrored` is true when each shape that sits off the viewBox's
+   * vertical centre line is drawn on the other side of the icon's box.
+   */
+  directionalIcons: () =>
+    [...document.querySelectorAll('svg[data-icon-directional]')]
+      .filter((icon) => icon.checkVisibility())
+      .map((icon) => {
+        const box = icon.getBoundingClientRect();
+        const view = icon.viewBox.baseVal;
+        const sides = [...icon.querySelectorAll('g > *')].flatMap((shape) => {
+          const drawn = shape.getBBox();
+          const authored = drawn.x + drawn.width / 2 - (view.x + view.width / 2);
+          if (Math.abs(authored) < 0.5) return [];
+          const rect = shape.getBoundingClientRect();
+          return [authored * (rect.left + rect.width / 2 - (box.left + box.width / 2))];
+        });
+        const { section, label } = window.__galleryDescribe(icon.closest('button, a') ?? icon);
+        return { section, label, mirrored: sides.length > 0 && sides.every((side) => side < 0) };
+      }),
+  /** The toast stack's gaps to the viewport's left and right edges, or null with no toast shown. */
+  toastStack: () => {
+    const stack = document.querySelector('sb-toaster [role="region"]');
+    if (!stack?.querySelector('[data-testid="toast"]')) return null;
+    const rect = stack.getBoundingClientRect();
+    return { left: rect.left, right: document.documentElement.clientWidth - rect.right };
+  },
+  /** The rectangle of the focused element and the viewport's size. */
+  focusedRect: () => {
+    const { left, top, right, bottom } = document.activeElement.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    return { left, top, right, bottom, clientWidth, clientHeight };
+  },
   /**
    * Installs `window.__galleryDescribe(el)`, which returns `{ section, label, path }`: the id of
    * the gallery section around `el` (null outside one), a readable label (`tag#id[role=…] "name"`)
@@ -950,10 +1010,13 @@ async function loadKeyboardHelpers() {
   return import(pathToFileURL(TESTING_DIST).href);
 }
 
-/** Loads a fresh light-theme page of the gallery in `context`; returns the page. */
-async function openGalleryPage(context, baseUrl) {
+/**
+ * Loads a fresh light-theme page of the gallery in `context`, with `query` added to its address;
+ * returns the page.
+ */
+async function openGalleryPage(context, baseUrl, query = '') {
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/index.html?theme=light`, { waitUntil: 'load' });
+  await page.goto(`${baseUrl}/index.html?theme=light${query}`, { waitUntil: 'load' });
   await page.waitForSelector('section[data-testid^="gallery.section."]', { timeout: 10_000 });
   await page.evaluate(inPage.installDescribe);
   return page;
@@ -1125,6 +1188,151 @@ async function checkLayout(browser, baseUrl, checked) {
         problems: textProblems,
         summary: `${after.runs} text run(s) with WCAG 1.4.12 spacing`,
       },
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Right to left, on one light-theme page at `?dir=rtl`, by geometry:
+ *   - no horizontal scroll at 320 CSS px;
+ *   - the skip link is inside the viewport when focused, at 1280 and 320 CSS px;
+ *   - every switch thumb is inside its track, "on" left of "off"; then each demo with a switch gets
+ *     `dir="ltr"` (an LTR island in the RTL page) and "on" must be right of "off";
+ *   - the toast stack is nearer the left edge, the inline end, than the right one;
+ *   - every directional icon, on the page and in each open overlay, is drawn mirrored.
+ * A run that includes the section showing a switch, a toast or a directional icon fails when it
+ * found none to measure.
+ */
+async function checkRtl(browser, baseUrl, checked) {
+  const context = await browser.newContext({
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await openGalleryPage(context, baseUrl, '&dir=rtl');
+    const errors = [];
+    const problems = [];
+    const report = (section, target, message) => {
+      if (checked(section)) {
+        problems.push({
+          section: section ?? PAGE_SECTION,
+          target,
+          message: `${target} ${message}`,
+        });
+      }
+    };
+
+    const skipLink = async (width) => {
+      await page.locator('.gallery-skip').focus({ timeout: 3000 });
+      const rect = await page.evaluate(inPage.focusedRect);
+      if (
+        rect.left < 0 ||
+        rect.top < 0 ||
+        rect.right > rect.clientWidth ||
+        rect.bottom > rect.clientHeight
+      ) {
+        const { left, top, right, bottom, clientWidth, clientHeight } = rect;
+        report(
+          null,
+          'skip link',
+          `is off screen when focused at ${width} CSS px (left ${left}, top ${top}, right ${right}, bottom ${bottom} in a ${clientWidth}x${clientHeight} viewport)`
+        );
+      }
+      // oxlint-disable-next-line no-undef -- runs inside the page
+      await page.evaluate(() => document.activeElement.blur());
+    };
+    await skipLink(1280);
+
+    let switches = 0;
+    const measureSwitches = async (dir, where) => {
+      for (const found of await page.evaluate(inPage.switchThumbs)) {
+        if (!checked(found.section)) continue;
+        switches += 1;
+        const target = `${where}${found.label} (${found.on ? 'on' : 'off'})`;
+        if (!found.inside) report(found.section, target, 'has its thumb outside the track');
+        // "on" sits at the inline end: left of the track's centre in RTL, right of it in LTR.
+        const side = found.on === (dir === 'rtl') ? -1 : 1;
+        if (found.offset * side <= 0) {
+          report(
+            found.section,
+            target,
+            `has its thumb on the ${side < 0 ? 'right' : 'left'} of the track in ${dir}`
+          );
+        }
+      }
+    };
+    await measureSwitches('rtl', '');
+    const setIsland = (on) =>
+      page.evaluate((ltr) => {
+        // oxlint-disable-next-line no-undef -- runs inside the page
+        for (const demo of document.querySelectorAll('.gallery-demo:has(sb-switch)')) {
+          if (ltr) demo.setAttribute('dir', 'ltr');
+          else demo.removeAttribute('dir');
+        }
+      }, on);
+    await setIsland(true);
+    await measureSwitches('ltr', 'dir="ltr" island: ');
+    await setIsland(false);
+
+    let icons = 0;
+    let toasts = 0;
+    const measureIcons = async (section, where) => {
+      for (const found of await page.evaluate(inPage.directionalIcons)) {
+        const inSection = section ?? found.section;
+        if (!checked(inSection)) continue;
+        icons += 1;
+        if (!found.mirrored) report(inSection, `${where}icon in ${found.label}`, 'is not mirrored');
+      }
+    };
+    await measureIcons(null, '');
+    const sections = (await page.evaluate(inPage.sections)).map((section) => section.id);
+    for (const { id, trigger, label } of await galleryTriggers(page, sections.filter(checked))) {
+      try {
+        const overlay = await openOverlay(page, trigger, OPEN_ACTIONS);
+        await measureIcons(id, `${label} overlay: `);
+        const stack = await page.evaluate(inPage.toastStack);
+        if (stack !== null) {
+          toasts += 1;
+          if (stack.left >= stack.right) {
+            report(
+              id,
+              `${label}: toast stack`,
+              `is not at the inline end: ${Math.round(stack.left)}px from the left, ${Math.round(stack.right)}px from the right`
+            );
+          }
+        }
+        await closeOverlay(page, trigger, overlay);
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+    for (const [section, count, what] of [
+      ['switch', switches, 'switch'],
+      ['toast', toasts, 'toast stack'],
+      ['date-picker', icons, 'directional icon'],
+    ]) {
+      if (checked(section) && count === 0) errors.push(`found no ${what} to measure`);
+    }
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    const { scrollWidth, clientWidth } = await page.evaluate(inPage.overflow);
+    if (scrollWidth > clientWidth) {
+      report(
+        null,
+        'document',
+        `scrolls horizontally at 320 CSS px (scrollWidth ${scrollWidth} > ${clientWidth})`
+      );
+    }
+    await skipLink(320);
+
+    return {
+      errors,
+      problems,
+      summary: `${switches} switch measurement(s), ${toasts} toast stack(s) and ${icons} directional icon(s) right to left`,
     };
   } finally {
     await context.close();
@@ -1349,6 +1557,7 @@ async function checkEngine(browser, engine, baseUrl, options) {
       'forced-colors-focus': await checkForcedColorsFocus(browser, baseUrl, checked, keyboard),
       ...(await checkLayout(browser, baseUrl, checked)),
       keyboard: await checkKeyboard(browser, baseUrl, checked, keyboard, condition),
+      rtl: await checkRtl(browser, baseUrl, checked),
     };
     for (const [check, result] of Object.entries(results)) {
       const { failing, excepted } = applyCheckExceptions(

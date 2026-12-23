@@ -17,7 +17,6 @@ import {
   ref,
   signal,
   type LazyComponent,
-  type Renderable,
 } from '@statebloom/view';
 
 /**
@@ -42,18 +41,6 @@ const sharedHeavyPanel: LazyComponent<CustomElementConstructor> =
 
 export const LAZY_PANEL_LOADER_TAG = 'sb-lazy-panel-loader';
 
-/** What the host renders once `lazy` has succeeded. Defaults to mounting the real, literal
- * `<sb-heavy-panel>` tag (lit-html templates cannot interpolate a dynamic tag name). The function
- * exists so a test swapping in a `lazy` whose resolved value is not the real heavy panel can also
- * swap in a different success renderer, instead of creating undefined `<sb-heavy-panel>` element
- * instances before the real tag is registered; see `lazy-panel-loader.test.ts`'s module header for
- * why that matters under happy-dom. */
-function defaultRenderLoaded(): Renderable {
-  // Must match `heavy-panel.ts`'s `HEAVY_PANEL_TAG` constant exactly. Kept in sync by convention,
-  // not by import, since a tag name here can only be a compile-time literal.
-  return html`<sb-heavy-panel></sb-heavy-panel>`;
-}
-
 /**
  * Build the host element's class against an explicit `lazy`: the seam this module's own tests use to
  * drive the pending/error/retry UI deterministically (a `LazyComponent` whose loader the test
@@ -62,8 +49,7 @@ function defaultRenderLoaded(): Renderable {
  */
 export function createLazyPanelLoaderElement(
   elementTag: `${string}-${string}`,
-  lazy: LazyComponent<CustomElementConstructor>,
-  renderLoaded: () => Renderable = defaultRenderLoaded
+  lazy: LazyComponent<CustomElementConstructor>
 ): CustomElementConstructor {
   return defineView({
     tag: elementTag,
@@ -110,7 +96,7 @@ export function createLazyPanelLoaderElement(
       // container a valid, non-tab-stop focus target for that one-time, script-driven move.
       return html`
         <div data-testid="heavy-panel-host" tabindex="-1" ${ref(panelHostRef)}>
-          ${renderLoaded()}
+          <sb-heavy-panel></sb-heavy-panel>
         </div>
       `;
     },

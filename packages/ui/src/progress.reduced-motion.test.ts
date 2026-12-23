@@ -1,5 +1,6 @@
 // The indeterminate `progress()` bar under reduced motion, with the checked-in stylesheet. With no
 // animation left, its painted pixels are the only thing telling it apart from a determinate value.
+// The fill colour each `tone` paints, solid and striped, is read from the same stylesheet.
 // Chromium only: the media features are emulated over CDP.
 import './test-setup.js';
 import type {} from '@vitest/browser-playwright';
@@ -54,5 +55,40 @@ describe.skipIf(server.browser !== 'chromium')('indeterminate progress, reduced 
     const indeterminate = await shot({ indeterminate: true });
     expect(indeterminate).not.toBe(await shot({ value: 40 }));
     expect(indeterminate).not.toBe(await shot({ value: 100 }));
+  });
+
+  const resolveColor = (token: string): string => {
+    const probe = document.createElement('div');
+    probe.style.color = `var(${token})`;
+    document.body.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  };
+
+  const fillStyle = (options: Omit<ProgressOptions, 'label'>): CSSStyleDeclaration => {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    render(progress({ label: 'Upload', ...options }), host);
+    return getComputedStyle(host.querySelector('[role="progressbar"] > div')!);
+  };
+
+  it.each([
+    [undefined, '--accent-strong'],
+    ['neutral', '--neutral-strong'],
+    ['info', '--info-strong'],
+    ['success', '--success-strong'],
+    ['warning', '--warning-soft-text'],
+    ['destructive', '--danger-strong'],
+  ] as const)('tone %s paints %s, solid and striped', async (tone, token) => {
+    const toned = tone === undefined ? {} : { tone };
+    await emulate({ 'prefers-reduced-motion': 'no-preference' });
+    const color = resolveColor(token);
+    expect(fillStyle({ ...toned, value: 40 }).backgroundColor).toBe(color);
+    expect(fillStyle({ ...toned, indeterminate: true }).backgroundColor).toBe(color);
+    await emulate({ 'prefers-reduced-motion': 'reduce' });
+    const striped = fillStyle({ ...toned, indeterminate: true });
+    expect(striped.backgroundImage).toContain('repeating-linear-gradient');
+    expect(striped.backgroundImage).toContain(color);
   });
 });

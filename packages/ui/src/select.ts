@@ -8,13 +8,11 @@
 //   - Look: the trigger follows `input.ts`'s field (border-control border, `rounded-control`,
 //     surface, `text-sm`, the focus ring), the content follows the other popups (`date-picker.ts`'s
 //     panel, the combobox listbox): surface, border, `rounded-control`, `shadow-overlay`.
-//   - State selectors: `state-open:` (trigger, content), `state-selected:` and `state-disabled:`
-//     (item), declared in packages/ui/variants.css; without that import these strings compile to
-//     nothing. The highlighted item is the root's roving highlight, which the item mirrors as the
-//     ADR-0008 `data-highlighted` attribute, so it is styled `data-[highlighted]:`.
-//   - Disabled select: the trigger sets no custom state for it, only `aria-disabled`, which is not a
-//     styling seam (ADR-0008). The hook is the `disabled` attribute on the Root or on an ancestor
-//     `<fieldset>`, the two inputs the Root reads, selected as `in-[[disabled]]:`.
+//   - State selectors: `state-open:` (trigger, content), `state-placeholder:` (trigger),
+//     `state-disabled:` (trigger, item) and `state-selected:` (item), declared in
+//     packages/ui/variants.css; without that import these strings compile to nothing. The
+//     highlighted item is the root's roving highlight, which the item mirrors as the ADR-0008
+//     `data-highlighted` attribute, so it is styled `data-[highlighted]:`.
 //   - Indicators: the trigger's chevron and the selected item's check mark are drawn by the part's
 //     own `::after` / `::before` from two borders, with empty content, so assistive technology reads
 //     only the part's text and ARIA. Rotation and border width are shape changes and survive forced
@@ -91,9 +89,8 @@ export function selectClass(options: SelectClassOptions = {}): string {
 
 /**
  * Field classes for the `<sb-select-trigger>`, matching `<sb-input>`'s field. Purely visual: it
- * selects off the trigger's `:state(open)` and the Root's (or an ancestor fieldset's) `disabled`
- * attribute, and adds no attribute, listener or element. The open/closed chevron is the trigger's own
- * `::after`. A `min-h-*` floor rather than `<sb-input>`'s fixed `h-*`: in multiple mode the trigger
+ * selects off the trigger's `:state(open)`, `:state(placeholder)` and `:state(disabled)`, and
+ * adds no attribute, listener or element. The open/closed chevron is the trigger's own `::after`. A `min-h-*` floor rather than `<sb-input>`'s fixed `h-*`: in multiple mode the trigger
  * shows every selected label and may wrap. `size` picks the same steps as `<sb-input>`'s `size`.
  *
  * ```ts
@@ -111,7 +108,7 @@ export function selectClass(options: SelectClassOptions = {}): string {
  */
 export function selectTriggerClass(options: SelectTriggerClassOptions = {}): string {
   return cn(
-    "flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-control border border-border-control bg-surface text-start text-app-fg focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-focus state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] in-[[disabled]]:cursor-not-allowed in-[[disabled]]:text-text-muted forced-colors:in-[[disabled]]:border-dashed forced-colors:in-[[disabled]]:[color:GrayText]",
+    "flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-control border border-border-control bg-surface text-start text-app-fg focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring after:block after:size-2 after:shrink-0 after:-translate-y-0.5 after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:content-[''] after:transition-[rotate,translate] after:duration-fast after:ease-standard motion-reduce:after:transition-none state-open:ring-focus state-open:ring-focus-ring state-open:after:translate-y-0.5 state-open:after:rotate-[225deg] state-placeholder:text-text-soft state-disabled:cursor-not-allowed state-disabled:text-text-muted forced-colors:state-disabled:border-dashed forced-colors:state-disabled:[color:GrayText]",
     selectTriggerSizes[options.size ?? 'md'],
     options.class
   );

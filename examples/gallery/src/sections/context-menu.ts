@@ -15,7 +15,7 @@ export const section: GallerySection = {
   group: 'Overlays',
   module: '@statebloom/ui/menu',
   summary:
-    'Class strings for the headless sb-context-menu: a target area that opens a menu of actions on right-click or from the keyboard.',
+    'Class strings for the headless sb-context-menu: a target area that opens a menu of actions, with submenus, on right-click or from the keyboard.',
   keys: [
     { keys: 'Enter or Space', action: 'Open the menu from the focused target.' },
     { keys: 'Shift+F10 or the Menu key', action: 'Open the menu from the keyboard.' },
@@ -29,8 +29,13 @@ export const section: GallerySection = {
       action: 'Run the item and close the menu; a disabled item does nothing.',
     },
     { keys: 'Type', action: 'Move to the next item whose label starts with the letter.' },
-    { keys: 'Escape', action: 'Close the menu and return focus to the target.' },
-    { keys: 'Tab', action: 'Close the menu and move on from the target.' },
+    {
+      keys: 'Arrow Right, Enter or Space (on a submenu item)',
+      action: 'Open its submenu. The arrows are swapped in right-to-left.',
+    },
+    { keys: 'Arrow Left (in a submenu)', action: 'Close it and return to its item.' },
+    { keys: 'Escape', action: 'Close the submenu, or the menu and return focus to the target.' },
+    { keys: 'Tab', action: 'Close the menus and move on from the target.' },
   ],
   render: () => {
     defineContextMenu(); // registers <sb-context-menu>
@@ -60,6 +65,10 @@ export const section: GallerySection = {
         </div>
         <div data-context-menu-content aria-label="File actions" class=${menuContentClass()}>
           ${item('Open')} ${item('Rename')} ${item('Download')}
+          <button type="button" data-context-menu-item class=${menuItemClass()}>Share</button>
+          <div data-context-menu-content class=${menuContentClass()}>
+            ${item('Copy link')} ${item('Email')}
+          </div>
           <div role="separator" class=${menuSeparatorClass()}></div>
           <button
             type="button"

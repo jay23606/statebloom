@@ -36,10 +36,10 @@ describe('selectTriggerClass', () => {
     expect(cls).not.toContain('aria-expanded:');
   });
 
-  it('styles disabled off the disabled attribute the Root reads, never aria-disabled or opacity', () => {
+  it("styles disabled off the trigger's :state(disabled), never aria-disabled or opacity", () => {
     const cls = selectTriggerClass();
-    expect(cls).toContain('in-[[disabled]]:text-text-muted');
-    expect(cls).toContain('forced-colors:in-[[disabled]]:border-dashed');
+    expect(cls).toContain('state-disabled:text-text-muted');
+    expect(cls).toContain('forced-colors:state-disabled:border-dashed');
     expect(cls).not.toContain('aria-disabled:');
     expect(cls).not.toContain('opacity-');
   });

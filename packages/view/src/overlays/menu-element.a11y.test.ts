@@ -252,3 +252,203 @@ describe('MenuElement a11y', () => {
     expect(disabledItem.getAttribute('tabindex')).toBe('0');
   });
 });
+
+// The submenu cases of `menubar-element.a11y.test.ts` and `menubar-element.rtl.test.ts`, on a
+// dropdown: the behavior is shared (`menu-tree.ts`), the root is a trigger button.
+describe('MenuElement submenus', () => {
+  afterEach(() => document.documentElement.removeAttribute('dir'));
+
+  const markup = `<button data-menu-trigger>Actions</button>
+    <div data-menu-content>
+      <button data-menu-item>Rename</button>
+      <button data-menu-item>Share</button>
+      <div data-menu-content>
+        <button data-menu-item>Email</button>
+        <li><div data-menu-item>Social</div>
+          <div data-menu-content><button data-menu-item>Mastodon</button></div></li>
+        <button data-menu-item role="menuitemcheckbox" aria-checked="false">Public</button>
+      </div>
+      <button data-menu-item aria-disabled="true">Export</button>
+      <div data-menu-content><button data-menu-item>PDF</button></div>
+      <div role="group" aria-label="More"><button data-menu-item>Delete</button></div>
+    </div>`;
+
+  function key(k: string, target = document.activeElement as HTMLElement): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  function mountTree() {
+    const el = document.createElement('sb-menu');
+    el.innerHTML = markup;
+    document.body.append(el);
+    const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]')!;
+    const root = el.querySelector<HTMLElement>('[data-menu-content]')!;
+    const $ = (label: string): HTMLElement =>
+      [...el.querySelectorAll<HTMLElement>('[data-menu-item]')].find(
+        (item) => item.textContent === label
+      )!;
+    const sub = (label: string): HTMLElement => $(label).nextElementSibling as HTMLElement;
+    /** Open the menu and the Share submenu from the keyboard. */
+    const openShare = (): void => {
+      trigger.click();
+      key('ArrowDown');
+      key('ArrowRight');
+    };
+    return { $, el, openShare, root, sub, trigger };
+  }
+
+  it('wires owners and closed submenus, grouped items included', () => {
+    const { $, sub } = mountTree();
+    expect($('Share').getAttribute('aria-haspopup')).toBe('menu');
+    expect($('Share').getAttribute('aria-expanded')).toBe('false');
+    expect($('Share').getAttribute('aria-controls')).toBe(sub('Share').id);
+    expect(sub('Share').getAttribute('role')).toBe('menu');
+    expect(sub('Share').hidden).toBe(true);
+    expect($('Rename').hasAttribute('aria-haspopup')).toBe(false);
+    for (const label of ['Email', 'Social', 'Mastodon', 'Delete']) {
+      expect($(label).getAttribute('role'), label).toBe('menuitem');
+      expect($(label).getAttribute('tabindex'), label).toBe('-1');
+    }
+    expect($('Social').parentElement!.getAttribute('role')).toBe('none');
+  });
+
+  it('arrows stay within a level, open a submenu and step back out one level at a time', () => {
+    const { $, openShare, trigger } = mountTree();
+    trigger.click();
+    for (const label of ['Share', 'Export', 'Delete', 'Delete']) {
+      key('ArrowDown');
+      expect(document.activeElement).toBe($(label));
+    }
+    key('Escape');
+
+    openShare();
+    expect(document.activeElement).toBe($('Email'));
+    key('ArrowDown');
+    key('ArrowRight');
+    expect(document.activeElement).toBe($('Mastodon'));
+    key('ArrowLeft');
+    expect(document.activeElement).toBe($('Social'));
+    expect($('Social').getAttribute('aria-expanded')).toBe('false');
+    expect($('Share').getAttribute('aria-expanded')).toBe('true');
+    key('Escape');
+    expect(document.activeElement).toBe($('Share'));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    key('Escape');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('leaves the arrows that have no submenu to act on alone at the root', () => {
+    const { $, trigger } = mountTree();
+    trigger.click();
+    expect(key('ArrowRight').defaultPrevented).toBe(false);
+    expect(key('ArrowLeft').defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe($('Rename'));
+  });
+
+  it.each(['Enter', ' ', 'click'])('%j on an owner opens its submenu', (how) => {
+    const { $, sub, trigger } = mountTree();
+    trigger.click();
+    key('ArrowDown');
+    if (how === 'click') $('Share').click();
+    else key(how);
+    expect(sub('Share').hidden).toBe(false);
+    expect(document.activeElement).toBe($('Email'));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('activating a deep leaf focuses the trigger, runs it and closes every level', () => {
+    const { $, openShare, root, sub, trigger } = mountTree();
+    let focusedDuringHandler: Element | null = null;
+    $('Mastodon').addEventListener('click', () => (focusedDuringHandler = document.activeElement));
+    openShare();
+    key('ArrowDown');
+    key('ArrowRight');
+    key('Enter');
+    expect(focusedDuringHandler).toBe(trigger);
+    expect(document.activeElement).toBe(trigger);
+    for (const content of [root, sub('Share'), sub('Social')]) expect(content.hidden).toBe(true);
+    expect($('Share').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a checkable item in a submenu keeps every level open', () => {
+    const { $, openShare, sub } = mountTree();
+    openShare();
+    key('End');
+    key(' ');
+    $('Public').click();
+    expect(sub('Share').hidden).toBe(false);
+    expect(document.activeElement).toBe($('Public'));
+  });
+
+  it('a disabled owner is highlightable and never opens', () => {
+    const { $, root, sub, trigger } = mountTree();
+    trigger.click();
+    key('End');
+    key('ArrowUp');
+    expect(document.activeElement).toBe($('Export'));
+    key('ArrowRight');
+    key('Enter');
+    $('Export').click();
+    expect(sub('Export').hidden).toBe(true);
+    expect(root.hidden).toBe(false);
+  });
+
+  it('Tab and an outside press close every level; a press inside a submenu does not', () => {
+    const { $, openShare, root, sub, trigger } = mountTree();
+    openShare();
+    const tab = key('Tab');
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(sub('Share').hidden).toBe(true);
+
+    openShare();
+    $('Email').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(sub('Share').hidden).toBe(false);
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(sub('Share').hidden).toBe(true);
+    expect(root.hidden).toBe(true);
+  });
+
+  it('the pointer moves the highlight within a level and never opens a submenu', () => {
+    const { $, sub, trigger } = mountTree();
+    trigger.click();
+    $('Share').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    expect(document.activeElement).toBe($('Share'));
+    expect(sub('Share').hidden).toBe(true);
+  });
+
+  it('wires a submenu rendered after connect when the menu opens', () => {
+    const { $, root, trigger } = mountTree();
+    root.insertAdjacentHTML(
+      'afterbegin',
+      `<button data-menu-item>Move</button><div data-menu-content><button data-menu-item>Archive</button></div>`
+    );
+    trigger.click();
+    expect($('Move').getAttribute('aria-haspopup')).toBe('menu');
+    expect(($('Move').nextElementSibling as HTMLElement).hidden).toBe(true);
+    key('ArrowRight');
+    expect(document.activeElement).toBe($('Archive'));
+  });
+
+  it('swaps only the inline arrows under rtl, read on each key', () => {
+    const { $, sub, trigger } = mountTree();
+    trigger.click();
+    key('ArrowDown');
+    document.documentElement.setAttribute('dir', 'rtl');
+    key('ArrowRight');
+    expect(sub('Share').hidden).toBe(true);
+    key('ArrowLeft');
+    expect(document.activeElement).toBe($('Email'));
+    key('ArrowDown');
+    expect(document.activeElement).toBe($('Social'));
+    key('ArrowRight');
+    expect(document.activeElement).toBe($('Share'));
+    expect(sub('Share').hidden).toBe(true);
+    document.documentElement.removeAttribute('dir');
+    key('ArrowRight');
+    expect(sub('Share').hidden).toBe(false);
+  });
+});

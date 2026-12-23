@@ -401,3 +401,150 @@ describe('ContextMenuElement — Enter/Space open the menu', () => {
     });
   });
 });
+
+describe('ContextMenuElement show() and close()', () => {
+  it('opens at the trigger or at a point, repositions, and returns focus to the trigger', async () => {
+    const { content, items, trigger } = mount();
+    const el = trigger.closest('sb-context-menu')!;
+    // Clear of the viewport edges, so collision padding does not move the menu. Unstyled, the menu
+    // is as wide as the fonts make it and could be shifted back from a point further right.
+    trigger.style.margin = '40px';
+    content.style.width = '120px';
+    // The anchor leaves a 4px gap below its reference.
+    const at = (x: number, y: number): Promise<void> =>
+      vi.waitFor(() => {
+        const rect = content.getBoundingClientRect();
+        expect([rect.left, rect.top].map(Math.round)).toEqual([x, y + 4].map(Math.round));
+      });
+
+    el.show();
+    expect(content.hidden).toBe(false);
+    expect(content.getAttribute('data-state')).toBe('open');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(items[0]);
+    const box = trigger.getBoundingClientRect();
+    await at(box.left, box.bottom);
+
+    el.show({ x: 40, y: 60 });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(items[0]);
+    await at(40, 60);
+    el.show({ x: 50, y: 120 });
+    await at(50, 120);
+
+    el.close();
+    el.close();
+    expect(content.hidden).toBe(true);
+    expect(content.getAttribute('data-state')).toBe('closed');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('close(false) leaves focus alone, and a closed menu does not take it', () => {
+    const { trigger } = mount();
+    const el = trigger.closest('sb-context-menu')!;
+    const outside = document.createElement('input');
+    document.body.append(outside);
+    el.show();
+    el.close(false);
+    expect(document.activeElement).not.toBe(trigger);
+    outside.focus();
+    el.close();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('does nothing before connect or without a trigger', () => {
+    const detached = new ContextMenuElement();
+    detached.innerHTML =
+      '<div data-context-menu-trigger></div><div data-context-menu-content></div>';
+    detached.show();
+    detached.close();
+    expect(detached.querySelector('[aria-expanded], [data-state]')).toBeNull();
+
+    const partial = new ContextMenuElement();
+    partial.innerHTML = '<div data-context-menu-content></div>';
+    document.body.append(partial);
+    partial.show();
+    partial.close();
+    expect(partial.querySelector('[data-state]')).toBeNull();
+  });
+});
+
+// Submenus: the shared behavior is covered in `menu-element.a11y.test.ts`; this covers the
+// `data-context-menu-*` selector family and the ways a context menu opens and closes.
+describe('ContextMenuElement submenus', () => {
+  afterEach(() => document.documentElement.removeAttribute('dir'));
+
+  function mountTree() {
+    const el = document.createElement('sb-context-menu');
+    el.innerHTML = `<div data-context-menu-trigger>report.pdf</div>
+      <div data-context-menu-content>
+        <button data-context-menu-item>Open</button>
+        <button data-context-menu-item>Share</button>
+        <div data-context-menu-content><button data-context-menu-item>Email</button></div>
+      </div>`;
+    document.body.append(el);
+    const [open, share, email] = [
+      ...el.querySelectorAll<HTMLElement>('[data-context-menu-item]'),
+    ] as [HTMLElement, HTMLElement, HTMLElement];
+    const submenu = share.nextElementSibling as HTMLElement;
+    const trigger = el.querySelector<HTMLElement>('[data-context-menu-trigger]')!;
+    return { el, email, open, share, submenu, trigger };
+  }
+
+  it('opens a submenu from the keyboard, steps out, and closes to the trigger', () => {
+    const { el, email, open, share, submenu, trigger } = mountTree();
+    el.show();
+    keydown(open, 'ArrowDown');
+    keydown(share, 'ArrowRight');
+    expect(document.activeElement).toBe(email);
+    expect(submenu.getAttribute('role')).toBe('menu');
+    expect(submenu.getAttribute('aria-labelledby')).toBe(share.id);
+    keydown(email, 'ArrowLeft');
+    expect(document.activeElement).toBe(share);
+    expect(submenu.hidden).toBe(true);
+    keydown(share, 'Escape');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('show(point), close() and a right click start again with submenus closed', () => {
+    const { el, open, share, submenu, trigger } = mountTree();
+    el.show({ x: 20, y: 20 });
+    share.click();
+    expect(submenu.hidden).toBe(false);
+    el.show({ x: 60, y: 60 });
+    expect(submenu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+    share.click();
+    el.close();
+    expect(submenu.hidden).toBe(true);
+    expect(share.getAttribute('aria-expanded')).toBe('false');
+    trigger.dispatchEvent(contextMenuEvent(30, 30));
+    expect(submenu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('activating a submenu item runs it and closes every level', () => {
+    const { el, email, share, submenu, trigger } = mountTree();
+    let ran = 0;
+    email.addEventListener('click', () => (ran += 1));
+    el.show();
+    share.click();
+    email.click();
+    expect(ran).toBe(1);
+    expect(submenu.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('swaps the submenu arrows under rtl', () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    const { el, email, open, share } = mountTree();
+    el.show();
+    keydown(open, 'ArrowDown');
+    keydown(share, 'ArrowLeft');
+    expect(document.activeElement).toBe(email);
+    keydown(email, 'ArrowRight');
+    expect(document.activeElement).toBe(share);
+  });
+});

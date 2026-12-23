@@ -47,6 +47,11 @@ latency-budget gate (`measureBudget`, `setBudgetMode`, …) are exported only fr
 `@statebloom/view/overlays`, `@statebloom/view/forms` and `@statebloom/view/latency-budget`.
 The root barrel does not re-export them.
 
+`PopoverElement` and `ContextMenuElement` have `show()` and `close()`, to open and dismiss them from
+code. `ContextMenuElement`'s `show(point)` takes viewport coordinates; without one it opens at its
+trigger. Whichever control called, focus returns to
+the element's trigger.
+
 `/virtual-list`, `/table`, `/context`, `/announcer` and `/anchor` are the opposite: each re-exports
 one concern of the root barrel under the same names, so a page loading it with no bundler (an import
 map, a CDN) fetches that concern's module graph instead of the whole barrel, whose graph includes
@@ -416,32 +421,56 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 
 <!-- generated:view-element-hooks -->
 
-| Tag                    | `:state()`                            | Events          | `data-*`                                                                                                                                               | Custom properties read                                                                                                               |
-| ---------------------- | ------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `sb-accordion`         | none                                  | `change`        | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                 | none                                                                                                                                 |
-| `sb-accordion-item`    | `:state(open)`                        | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                 | none                                                                                                                                 |
-| `sb-accordion-panel`   | `:state(open)`                        | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                 | none                                                                                                                                 |
-| `sb-accordion-trigger` | `:state(open)` `:state(disabled)`     | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                 | none                                                                                                                                 |
-| `sb-combobox`          | none                                  | none            | `data-combobox-listbox` `data-combobox-input` `data-highlighted` `data-index` `data-combobox-status` `data-state` `data-selected` `data-combobox-more` | none                                                                                                                                 |
-| `sb-command`           | none                                  | none            | `data-index` `data-command-more`                                                                                                                       | `--border` `--surface-muted` `--surface` `--app-fg` `--focus-ring` `--text-soft` `--text-muted` `--accent-soft` `--accent-soft-text` |
-| `sb-context-menu`      | none                                  | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item`                                                                       | none                                                                                                                                 |
-| `sb-menu`              | none                                  | none            | `data-menu-trigger` `data-menu-content` `data-menu-item`                                                                                               | none                                                                                                                                 |
-| `sb-menubar`           | none                                  | none            | `data-menubar-item` `data-menu-item` `data-menu-content` `data-highlighted`                                                                            | none                                                                                                                                 |
-| `sb-overlay`           | none                                  | `overlay-close` | `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                                 | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
-| `sb-popover`           | none                                  | none            | `data-popover-trigger` `data-popover-content` `data-state`                                                                                             | none                                                                                                                                 |
-| `sb-radio`             | `:state(checked)` `:state(disabled)`  | none            | `data-radio`                                                                                                                                           | none                                                                                                                                 |
-| `sb-radio-group`       | none                                  | `change`        | `data-radio`                                                                                                                                           | none                                                                                                                                 |
-| `sb-resizable`         | none                                  | `change`        | `data-resizable-pane` `data-resizable-handle` `data-resizable-step` `data-collapsed` `data-orientation` `data-dragging`                                | none                                                                                                                                 |
-| `sb-select`            | none                                  | `change`        | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                      | none                                                                                                                                 |
-| `sb-select-content`    | `:state(open)`                        | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                      | none                                                                                                                                 |
-| `sb-select-item`       | `:state(selected)` `:state(disabled)` | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                      | none                                                                                                                                 |
-| `sb-select-trigger`    | `:state(open)`                        | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                      | none                                                                                                                                 |
-| `sb-toaster`           | none                                  | none            | `data-toast-id` `data-toast-persistent` `data-toast-type`                                                                                              | none                                                                                                                                 |
-| `sb-toggle`            | `:state(on)` `:state(disabled)`       | `change`        | `data-toggle-item`                                                                                                                                     | none                                                                                                                                 |
-| `sb-toggle-group`      | none                                  | `change`        | `data-toggle-item`                                                                                                                                     | none                                                                                                                                 |
-| `sb-tooltip`           | none                                  | none            | `data-tooltip-trigger` `data-tooltip-content`                                                                                                          | none                                                                                                                                 |
+| Tag                    | `:state()`                                              | Events          | `data-*`                                                                                                                                                               | Custom properties read                                                                                                               |
+| ---------------------- | ------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `sb-accordion`         | none                                                    | `change`        | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
+| `sb-accordion-item`    | `:state(open)`                                          | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
+| `sb-accordion-panel`   | `:state(open)`                                          | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
+| `sb-accordion-trigger` | `:state(open)` `:state(disabled)`                       | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
+| `sb-combobox`          | none                                                    | none            | `data-combobox-listbox` `data-combobox-input` `data-highlighted` `data-index` `data-combobox-status` `data-state` `data-disabled` `data-selected` `data-combobox-more` | none                                                                                                                                 |
+| `sb-command`           | none                                                    | none            | `data-index` `data-command-more`                                                                                                                                       | `--border` `--surface-muted` `--surface` `--app-fg` `--focus-ring` `--text-soft` `--text-muted` `--accent-soft` `--accent-soft-text` |
+| `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item`                                                                                       | none                                                                                                                                 |
+| `sb-menu`              | none                                                    | none            | `data-menu-trigger` `data-menu-content` `data-menu-item`                                                                                                               | none                                                                                                                                 |
+| `sb-menubar`           | none                                                    | none            | `data-menubar-item` `data-menu-content` `data-menu-item` `data-highlighted`                                                                                            | none                                                                                                                                 |
+| `sb-overlay`           | none                                                    | `overlay-close` | `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                                                 | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
+| `sb-popover`           | none                                                    | none            | `data-popover-trigger` `data-popover-content` `data-state`                                                                                                             | none                                                                                                                                 |
+| `sb-radio`             | `:state(checked)` `:state(disabled)`                    | none            | `data-radio`                                                                                                                                                           | none                                                                                                                                 |
+| `sb-radio-group`       | none                                                    | `change`        | `data-radio`                                                                                                                                                           | none                                                                                                                                 |
+| `sb-resizable`         | none                                                    | `change`        | `data-resizable-pane` `data-resizable-handle` `data-resizable-step` `data-collapsed` `data-orientation` `data-dragging`                                                | none                                                                                                                                 |
+| `sb-select`            | none                                                    | `change`        | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                                      | none                                                                                                                                 |
+| `sb-select-content`    | `:state(open)`                                          | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                                      | none                                                                                                                                 |
+| `sb-select-item`       | `:state(selected)` `:state(disabled)`                   | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                                      | none                                                                                                                                 |
+| `sb-select-trigger`    | `:state(open)` `:state(disabled)` `:state(placeholder)` | none            | `data-select-trigger` `data-select-content` `data-select-item` `data-highlighted`                                                                                      | none                                                                                                                                 |
+| `sb-toaster`           | none                                                    | none            | `data-toast-id` `data-toast-persistent` `data-toast-type`                                                                                                              | none                                                                                                                                 |
+| `sb-toggle`            | `:state(on)` `:state(disabled)`                         | `change`        | `data-toggle-item`                                                                                                                                                     | none                                                                                                                                 |
+| `sb-toggle-group`      | none                                                    | `change`        | `data-toggle-item`                                                                                                                                                     | none                                                                                                                                 |
+| `sb-tooltip`           | none                                                    | none            | `data-tooltip-trigger` `data-tooltip-content`                                                                                                                          | none                                                                                                                                 |
 
 <!-- /generated:view-element-hooks -->
+
+`sb-resizable` also marks the step buttons it generates with `data-resizable-generated`, so it labels
+those and leaves an authored button's own label alone. It is the element's to write: do not set it on
+your buttons.
+
+### Submenus
+
+`sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item owns
+the popup that is its next element sibling. Use `data-context-menu-item` and
+`data-context-menu-content` in a context menu, and `data-menu-item` and `data-menu-content` in the
+other two. A `data-menubar-item` owns its dropdown the same way.
+
+```html
+<button type="button" data-menu-item>Share</button>
+<div data-menu-content><button type="button" data-menu-item>Email</button></div>
+```
+
+You can wrap an item and its popup in one element for layout, such as a `<div>`, or an `<li>` when the
+popup around it is a `<ul>`. The wrapper gets `role="none"` unless it has a role.
+
+ArrowRight, Enter, Space or a click open a submenu; ArrowLeft and Escape step out one level, Escape at
+the top closes and returns focus, and Tab closes every level. Under right-to-left the two arrows and
+the side the submenu opens on swap. Hovering moves the highlight and never opens a submenu. A
+disabled owner can be highlighted and never opens.
 
 ## Icons: directional entries under right-to-left
 
@@ -457,15 +486,15 @@ registerIcons({
 });
 ```
 
-`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS
-`:dir(rtl)`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
+`icon('ArrowLeft')` then carries `data-icon-directional` on its `<svg>` and mirrors with CSS under
+`dir="rtl"`, so it follows `<html dir>`, any RTL ancestor, a nested `dir="ltr"` island and a live `dir`
 change with no call-site code and no re-render. A bare-fragment entry renders unmirrored. The
-mirror is the Tailwind utility `[&:dir(rtl)]:-scale-x-100`: a Tailwind host `@source`s this package as
+mirror is the Tailwind utility `[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)]:-scale-x-100`: a Tailwind host `@source`s this package as
 for every other runtime utility (`@source '../node_modules/@statebloom/view/dist';`, relative to your CSS
 entry; Tailwind v4 does not scan `node_modules`), and `@statebloom/ui/styles.css` already carries it. `@statebloom/ui`'s
 date-picker relies on `ArrowLeft`/`ArrowRight` being registered directional. Why CSS rather than paired
-glyphs, which glyphs qualify, and the limits (a direction set only through the CSS `direction` property
-is not seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
+glyphs, which glyphs qualify, and the limits (`dir="auto"` and the CSS `direction` property are not
+seen) are in `guides/design_system_authoring.md` §5j, "Directional icons".
 
 ## Lazy loading and code-splitting
 
@@ -961,8 +990,8 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 | Combobox | Alt + Arrow Down | Open a closed list.                                                                                          |
 | Combobox | Home, End        | Left to the text field: they move the caret, because the list is open whenever the user is typing.           |
 | Select   | Arrow Up/Down    | Open the list, then move the highlight.                                                                      |
-| Select   | Page Up/Down     | Move the highlight ten items, stopping at the first or last enabled item.                                    |
-| Select   | Home, End        | Highlight the first or last enabled item.                                                                    |
+| Select   | Page Up/Down     | Move the highlight ten items, stopping at the first or last item.                                            |
+| Select   | Home, End        | Highlight the first or last item.                                                                            |
 | Select   | Enter, Space     | Open the list, then select the highlighted option. Space is a search character while type-ahead is active.   |
 | Select   | Tab              | Select the highlighted option, close the list and let focus move on, as a native `<select>` does on Windows. |
 | Select   | Alt + Arrow Up   | Select the highlighted option and close the list; focus stays on the trigger. Opens a closed list.           |
@@ -973,6 +1002,10 @@ options: the command palette's result buttons carry `tabindex="-1"` and stay cli
 
 A `multiple` select keeps the list open on Enter and Space, and Tab and Alt + Arrow Up only close it:
 leaving the control never adds or removes a value.
+
+A disabled option can be highlighted by these keys, and by type-ahead while the list is open, but
+cannot be selected: Enter and Space leave the list open, and Tab and Alt + Arrow Up close it.
+Type-ahead on a closed single select, which selects, matches enabled options only.
 
 Alt, Ctrl and Cmd chords not listed here (Alt or Cmd + Arrow Left goes back in the browser's history)
 are left to the browser and the system. The same holds for the arrow-key widgets: the accordion,

@@ -52,6 +52,13 @@ describe('resizableStepClass', () => {
     expect(cls).toContain('focus-visible:ring-focus');
   });
 
+  it('mutes an aria-disabled button, with GrayText under forced colors', () => {
+    const cls = resizableStepClass();
+    expect(cls).toContain('aria-disabled:text-text-muted');
+    expect(cls).toContain('aria-disabled:hover:text-text-muted');
+    expect(cls).toContain('forced-colors:aria-disabled:[color:GrayText]');
+  });
+
   it('merges a caller class last', () => {
     expect(resizableStepClass({ class: 'size-8' })).not.toContain('size-6');
   });

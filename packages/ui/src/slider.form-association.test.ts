@@ -10,7 +10,12 @@ import {
   type SingleSliderConfiguration,
 } from './slider.js';
 
-const recorded = new WeakMap<HTMLElement, { value: File | FormData | string | null }>();
+interface RecordedInternals {
+  state?: File | FormData | string | null | undefined;
+  value: File | FormData | string | null;
+}
+
+const recorded = new WeakMap<HTMLElement, RecordedInternals>();
 
 beforeAll(() => {
   if (!customElements.get('sb-slider-form')) {
@@ -22,12 +27,16 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'attachInternals').mockImplementation(function (
     this: HTMLElement
   ) {
-    const state: { value: File | FormData | string | null } = { value: null };
+    const state: RecordedInternals = { value: null };
     recorded.set(this, state);
     return {
       form: this.closest('form'),
-      setFormValue: (value: File | FormData | string | null): void => {
+      setFormValue: (
+        value: File | FormData | string | null,
+        restorable?: File | FormData | string | null
+      ): void => {
         state.value = value;
+        state.state = restorable;
       },
       setValidity: (): void => {},
     } as unknown as ElementInternals;
@@ -140,6 +149,62 @@ describe('Slider form association', () => {
     el.formDisabledCallback(false);
     key(thumb(el), 'ArrowRight');
     expect(onChange).toHaveBeenCalledWith(25);
+  });
+});
+
+describe('Slider form state restore', () => {
+  const single = { label: 'P', max: 80, min: 10, name: 'progress', value: 20 };
+  const range = { label: 'W', name: 'w', value: [20, 60] as [number, number] };
+
+  it('stores the value as state, also while disabled or unnamed', () => {
+    expect(recorded.get(mountSlider({ ...single, disabled: true }))?.state).toBe('20');
+    expect(recorded.get(mountSlider({ label: 'W', value: [20, 60] }))?.state).toBe('[20,60]');
+  });
+
+  it('restores a clamped value, tells onChange, and keeps reset', () => {
+    const onChange = vi.fn();
+    const el = mountSlider({ ...single, onChange });
+    el.formStateRestoreCallback('55', 'restore');
+    expect(formValue(el)).toBe('55');
+    expect(thumb(el).getAttribute('aria-valuenow')).toBe('55');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(55);
+    el.formStateRestoreCallback('500', 'restore');
+    expect(formValue(el)).toBe('80');
+    el.formResetCallback();
+    expect(formValue(el)).toBe('20');
+  });
+
+  it('restores a range into a disabled slider', () => {
+    const onChange = vi.fn();
+    const el = mountSlider({ ...range, disabled: true, onChange });
+    el.formStateRestoreCallback('[30,70]', 'restore');
+    expect(recorded.get(el)?.state).toBe('[30,70]');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([30, 70]);
+  });
+
+  it.each([null, '', ' ', 'nope', 'Infinity', '[30,70]'])('single mode ignores %j', (restored) => {
+    const el = mountSlider(single);
+    el.formStateRestoreCallback(restored, 'restore');
+    expect(formValue(el)).toBe('20');
+  });
+
+  it.each(['30', '[30]', '[70,30]', '["30","70"]', '[30,null]', 'nope'])(
+    'range mode ignores %s',
+    (restored) => {
+      const el = mountSlider(range);
+      el.formStateRestoreCallback(restored, 'restore');
+      expect(recorded.get(el)?.state).toBe('[20,60]');
+    }
+  );
+
+  it('applies a state restored before the configuration once it is set', () => {
+    const el = document.createElement('sb-slider-form') as SliderElement;
+    document.body.append(el);
+    el.formStateRestoreCallback('55', 'restore');
+    const onChange = vi.fn();
+    el.configuration = { ...single, onChange };
+    expect(formValue(el)).toBe('55');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(55);
   });
 });
 

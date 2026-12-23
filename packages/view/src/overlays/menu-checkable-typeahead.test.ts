@@ -92,11 +92,10 @@ describe('checkbox and radio items', () => {
   it('keep their role and stay open in a menubar', () => {
     const el = document.createElement('sb-menubar');
     el.innerHTML = `
-      <div data-menubar-item>View
-        <div data-menu-content>
-          <button data-menu-item role="menuitemcheckbox" aria-checked="false">Grid</button>
-          <button data-menu-item>Reset</button>
-        </div>
+      <button data-menubar-item>View</button>
+      <div data-menu-content>
+        <button data-menu-item role="menuitemcheckbox" aria-checked="false">Grid</button>
+        <button data-menu-item>Reset</button>
       </div>`;
     document.body.append(el);
     const top = el.querySelector<HTMLElement>('[data-menubar-item]')!;
@@ -172,14 +171,12 @@ describe('type-ahead', () => {
       </div>`;
     const bar = document.createElement('sb-menubar');
     bar.innerHTML = `
-      <div data-menubar-item>File
-        <div data-menu-content>
-          <button data-menu-item>New</button>
-          <div data-menu-item>Open Recent
-            <div data-menu-content><button data-menu-item>zeta.txt</button></div>
-          </div>
-          <button data-menu-item>Print</button>
-        </div>
+      <button data-menubar-item>File</button>
+      <div data-menu-content>
+        <button data-menu-item>New</button>
+        <button data-menu-item>Open Recent</button>
+        <div data-menu-content><button data-menu-item>zeta.txt</button></div>
+        <button data-menu-item>Print</button>
       </div>`;
     document.body.append(ctx, bar);
 
@@ -191,12 +188,12 @@ describe('type-ahead', () => {
     key(bar.querySelector<HTMLElement>('[data-menubar-item]')!, 'Enter');
     const first = bar.querySelector<HTMLElement>('[data-menu-item]')!;
     key(first, 'p');
-    // "Open Recent" owns a submenu whose "zeta.txt" must not count towards its label; "Print" matches.
     expect(document.activeElement?.textContent?.trim()).toBe('Print');
+    // "zeta.txt" is in the closed submenu, not in this level.
     key(document.activeElement as HTMLElement, 'z');
     expect(document.activeElement?.textContent?.trim()).toBe('Print');
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 5000);
     key(document.activeElement as HTMLElement, 'o');
-    expect(document.activeElement?.firstChild?.textContent?.trim()).toBe('Open Recent');
+    expect(document.activeElement?.textContent?.trim()).toBe('Open Recent');
   });
 });

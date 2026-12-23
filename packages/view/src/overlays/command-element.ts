@@ -355,10 +355,16 @@ class CommandView {
   // reachable/announceable and axe still measures its contrast.
   #renderRow(item: CommandItem, index: number): TemplateResult {
     const isActive = index === this.#activeIndex;
+    const disabled = item.disabled === true;
     const stateClass = isActive
-      ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent-soft-text)]'
-      : 'bg-transparent text-[color:var(--app-fg)] hover:bg-[color:var(--surface)]';
-    const disabledClass = item.disabled === true ? 'cursor-not-allowed opacity-60' : '';
+      ? 'bg-[color:var(--accent-soft)]'
+      : 'bg-transparent hover:bg-[color:var(--surface)]';
+    // Muted text, never opacity; forced colors drop it, so GrayText plus a shape change there.
+    const textClass = disabled
+      ? 'cursor-not-allowed text-[color:var(--text-muted)] forced-colors:text-[GrayText] forced-colors:line-through'
+      : isActive
+        ? 'text-[color:var(--accent-soft-text)]'
+        : 'text-[color:var(--app-fg)]';
     return html`
       <div
         aria-rowindex=${index + 1}
@@ -366,9 +372,9 @@ class CommandView {
         role="row"
       >
         <button
-          aria-disabled=${item.disabled === true}
+          aria-disabled=${disabled}
           aria-selected=${isActive}
-          class="flex w-full items-center justify-between gap-3 border-none px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${disabledClass}"
+          class="flex w-full items-center justify-between gap-3 border-none px-4 py-2.5 text-left text-sm transition-colors ${stateClass} ${textClass}"
           data-index=${index}
           id=${this.#cellId(index)}
           role="gridcell"
@@ -376,7 +382,9 @@ class CommandView {
           type="button"
         >
           <span>${item.label}</span>
-          <span class="flex items-center gap-2 text-xs text-[color:var(--text-soft)]">
+          <span
+            class="flex items-center gap-2 text-xs ${disabled ? '' : 'text-[color:var(--text-soft)]'}"
+          >
             ${
               item.shortcut
                 ? html`<kbd

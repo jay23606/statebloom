@@ -73,7 +73,7 @@ const fixtures: Record<string, string> = {
     '<sb-select><sb-select-trigger aria-label="Country">Choose</sb-select-trigger><sb-select-content aria-label="Country"><sb-select-item value="de">Germany</sb-select-item></sb-select-content></sb-select>',
   menu: '<sb-menu><button type="button" data-menu-trigger>Actions</button><div data-menu-content><button type="button" data-menu-item>Rename</button></div></sb-menu>',
   menubar:
-    '<sb-menubar aria-label="Document"><div data-menubar-item>File<div data-menu-content><button type="button" data-menu-item>New</button></div></div></sb-menubar>',
+    '<sb-menubar aria-label="Document"><button type="button" data-menubar-item>File</button><div data-menu-content><button type="button" data-menu-item>New</button></div></sb-menubar>',
   context:
     '<sb-context-menu><div data-context-menu-trigger style="width:200px;height:60px">report.pdf</div><div data-context-menu-content><button type="button" data-context-menu-item>Open</button></div></sb-context-menu>',
   resizable:

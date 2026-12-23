@@ -1,6 +1,6 @@
 // Headless Combobox / searchable-select shell. Like a form input it is stateful (query + open +
 // active option), so, per D2, it is a real custom element rather than a template function. It carries
-// no domain concept: it takes a flat `{ value, label }[]` and commits a selected `value` string.
+// no domain concept: it takes a flat `{ value, label, disabled? }[]` and commits a selected `value` string.
 // Registration is the caller-invoked {@link defineCombobox} helper, never a module-load side-effect
 // (which would defeat tree-shaking).
 //
@@ -10,7 +10,8 @@
 // the input, which is what lets the user keep typing). Keyboard: ArrowDown/Up move the active option
 // (opening the list if closed), Enter selects the active option, Escape closes. Home and End are not
 // handled: in a text field they move the caret, and the list is open whenever the user is typing
-// (APG "Editable Combobox With List Autocomplete"). Positioning is delegated to the owned
+// (APG "Editable Combobox With List Autocomplete"). A disabled option can be highlighted and is never
+// selected: Enter and a click leave the list open, Tab and Alt+ArrowUp close it. Positioning is delegated to the owned
 // AnchorController (D6, flip/shift/scroll-reposition); state is exposed via the ADR-0008 seams
 // (`data-state` on the listbox, `data-highlighted` / `data-selected` on options) so the appearance
 // is entirely the consumer's.
@@ -29,6 +30,8 @@ import { visuallyHiddenClass } from '../visually-hidden.js';
 
 /** One selectable option: the value committed on selection, and the label shown/matched against the query. */
 export interface ComboboxOption {
+  /** The arrow keys still highlight a disabled option, but nothing selects it. */
+  readonly disabled?: boolean;
   readonly label: string;
   readonly value: string;
 }
@@ -73,7 +76,7 @@ const inputBase =
 const listboxBase =
   'z-overlay max-h-60 overflow-auto rounded-control border border-border bg-surface py-1 text-sm shadow-overlay';
 const optionBase =
-  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium';
+  'cursor-pointer px-3 py-2 text-app-fg transition-colors duration-fast ease-standard data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent-soft-text data-[selected]:font-medium aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:data-[highlighted]:bg-surface-muted aria-disabled:data-[highlighted]:text-text-muted forced-colors:aria-disabled:text-[GrayText]';
 
 // ── Scope compared with reference implementations ─────────────────────────────────────────────────
 // Compared against Base UI's, Zag.js's, and Ark UI's combobox implementations (all MIT-licensed;
@@ -289,6 +292,7 @@ export class ComboboxElement extends HTMLElementBase {
 
   #selectOption(option: ComboboxOption): void {
     if (this.#config?.disabled === true) return;
+    if (option.disabled === true) return;
     this.#value = option.value;
     this.#query = option.label;
     this.#closeList();
@@ -371,7 +375,8 @@ export class ComboboxElement extends HTMLElementBase {
           this.#openList(count - 1);
         } else if (event.altKey) {
           if (active) this.#selectOption(active);
-          else this.#closeList();
+          // A disabled option is refused above, and this key closes regardless.
+          this.#closeList();
         } else {
           this.#openList(clampedStep(this.#activeIndex, -1, count));
         }
@@ -471,11 +476,13 @@ export class ComboboxElement extends HTMLElementBase {
                       const isActive = index === this.#activeIndex;
                       const isSelected = option.value === this.#value;
                       return html`<li
+                        aria-disabled=${ifDefined(option.disabled ? 'true' : undefined)}
                         aria-posinset=${capped ? index + 1 : nothing}
                         aria-selected=${isSelected ? 'true' : 'false'}
                         aria-setsize=${capped ? filtered.length : nothing}
                         class=${optionBase}
                         data-index=${index}
+                        ?data-disabled=${option.disabled}
                         ?data-highlighted=${isActive}
                         ?data-selected=${isSelected}
                         id=${`${this.#baseId}-opt-${index}`}
