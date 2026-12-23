@@ -1424,6 +1424,9 @@ three.
   trigger of `<sb-context-menu>` is an area whose text can be long, so its popup takes only the
   area's `aria-label` or `aria-labelledby`; without one, put an `aria-label` on
   `[data-context-menu-content]`.
+- Give a `<sb-context-menu>` area that holds links or buttons, or that is a row or a list item, a
+  visible menu button that calls `show()` on the element: such an area keeps its own role, and nothing
+  else announces its menu. See "Context menu triggers" in the `@statebloom/view` README.
 - Mark a disabled item with `aria-disabled="true"` and omit `disabled`: the elements read the ARIA attribute to refuse
   activation, and `menuItemClass()` styles it.
 - Between items, a `<div role="separator">` with `menuSeparatorClass()`. You can wrap items in a

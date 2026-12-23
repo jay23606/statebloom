@@ -1,6 +1,6 @@
 // Documented interactions of the context menu, driven with real input in each engine.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { defineContextMenu } from './context-menu-element.js';
 
 beforeAll(() => defineContextMenu());
@@ -65,6 +65,42 @@ describe('context menu with real input', () => {
       await focused(first);
     }
   );
+
+  it('a row with a link keeps its semantics; keyboard, click and its menu button open the menu', async () => {
+    document.body.innerHTML = `<sb-context-menu><table><tbody>
+      <tr data-context-menu-trigger>
+        <td style="padding:20px">report.pdf</td>
+        <td><a href="#report">Preview</a> <button type="button" aria-haspopup="menu">Actions</button></td>
+      </tr></tbody></table>
+      <div data-context-menu-content><button type="button" data-context-menu-item>Open</button></div>
+    </sb-context-menu>`;
+    const row = page.getByRole('row', { name: 'report.pdf Preview Actions' });
+    const menu = page.getByRole('menu');
+    const actions = row.getByRole('button', { name: 'Actions' });
+    actions.element().addEventListener('click', () => {
+      document.querySelector('sb-context-menu')!.show();
+    });
+    await expect.element(row.getByRole('link', { name: 'Preview' })).toBeVisible();
+
+    const openers = [
+      () => userEvent.keyboard('{Enter}'),
+      () => userEvent.keyboard(' '),
+      () => userEvent.keyboard('{Shift>}{F10}{/Shift}'),
+      () => userEvent.keyboard('{ContextMenu}'),
+      () => userEvent.click(row.getByText('report.pdf')),
+      () => userEvent.click(row.getByText('report.pdf'), { button: 'right' }),
+      () => userEvent.click(actions),
+    ];
+    (row.element() as HTMLElement).focus();
+    for (const openMenu of openers) {
+      await openMenu();
+      await expect.element(menu).toBeVisible();
+      await expect.element(page.getByRole('menuitem', { name: 'Open' })).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(menu).not.toBeInTheDocument();
+      await expect.element(row).toHaveFocus();
+    }
+  });
 
   it('arrows, Home, End and typing move; Escape returns focus to the target', async () => {
     const { target, first, second, last, open, focused } = mount();

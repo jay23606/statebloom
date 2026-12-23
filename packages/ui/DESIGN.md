@@ -506,8 +506,8 @@ each for the popup, the item, the separator and the group label. Three modules w
 the popup and item strings three times and let them drift apart.
 
 Consumers author the parts as ordinary nodes, so the hooks are attributes (ADR-0008):
-`aria-expanded` on a trigger, a menubar item and a submenu-owning item, `data-highlighted` on the
-roving item, and `aria-haspopup="menu"`, which the three elements write on an item only when it
+`aria-expanded` on a dropdown trigger, a menubar item and a submenu-owning item,
+`data-context-menu-open` on a context-menu target, `data-highlighted` on the roving item, and `aria-haspopup="menu"`, which the three elements write on an item only when it
 owns a submenu. Disabled is `aria-disabled="true"`. That attribute is written by the consumer, but it is
 also the attribute the elements read to refuse activation, so the look cannot disagree with the
 behaviour; there is no other disabled hook on these nodes. The menubar item does not use
@@ -522,7 +522,9 @@ text, a neutral tint when highlighted, and `GrayText` plus `line-through` under 
 `segmented-control.ts`. The dropdown trigger is `button.ts`'s small outline button with a chevron
 drawn by `::after`, as in `accordion.ts`, rotated from down to up while open; a submenu-owning item
 gets a chevron pointing to the inline end, mirrored under `rtl`. The context-menu target is a dashed
-area whose border turns solid while the menu is open, which also survives forced colors.
+area whose border turns solid while the menu is open, which also survives forced colors. Its hook is
+`data-context-menu-open` because a target that keeps its own role, such as a row, may not carry
+`aria-expanded`.
 
 The popup sets no `display`. The elements show and hide it through the Popover API and the `hidden`
 attribute, and a `display` utility would override both and leave a closed menu visible. Its `m-0`

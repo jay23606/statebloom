@@ -1832,13 +1832,6 @@
   .aria-disabled\:active\:text-text-muted[aria-disabled='true']:active {
     color: var(--text-muted);
   }
-  .aria-expanded\:border-solid[aria-expanded='true'] {
-    --tw-border-style: solid;
-    border-style: solid;
-  }
-  .aria-expanded\:border-\[color\:var\(--accent-strong\)\][aria-expanded='true'] {
-    border-color: var(--accent-strong);
-  }
   .aria-expanded\:bg-surface-muted[aria-expanded='true'] {
     background-color: var(--surface-muted);
   }
@@ -1943,6 +1936,13 @@
     content: var(--tw-content);
     border-inline-start-style: var(--tw-border-style);
     border-inline-start-width: 2px;
+  }
+  .data-\[context-menu-open\]\:border-solid[data-context-menu-open] {
+    --tw-border-style: solid;
+    border-style: solid;
+  }
+  .data-\[context-menu-open\]\:border-\[color\:var\(--accent-strong\)\][data-context-menu-open] {
+    border-color: var(--accent-strong);
   }
   .data-\[disabled\]\:cursor-not-allowed[data-disabled] {
     cursor: not-allowed;
@@ -2289,13 +2289,6 @@
     .forced-colors\:aria-disabled\:line-through[aria-disabled='true'] {
       text-decoration-line: line-through;
     }
-    .forced-colors\:aria-expanded\:border-2[aria-expanded='true'] {
-      border-style: var(--tw-border-style);
-      border-width: 2px;
-    }
-    .forced-colors\:aria-expanded\:\[border-color\:Highlight\][aria-expanded='true'] {
-      border-color: Highlight;
-    }
     .forced-colors\:aria-expanded\:outline-2[aria-expanded='true'] {
       outline-style: var(--tw-outline-style);
       outline-width: 2px;
@@ -2309,6 +2302,13 @@
     .forced-colors\:aria-expanded\:outline-solid[aria-expanded='true'] {
       --tw-outline-style: solid;
       outline-style: solid;
+    }
+    .forced-colors\:data-\[context-menu-open\]\:border-2[data-context-menu-open] {
+      border-style: var(--tw-border-style);
+      border-width: 2px;
+    }
+    .forced-colors\:data-\[context-menu-open\]\:\[border-color\:Highlight\][data-context-menu-open] {
+      border-color: Highlight;
     }
     .forced-colors\:data-\[disabled\]\:line-through[data-disabled] {
       text-decoration-line: line-through;

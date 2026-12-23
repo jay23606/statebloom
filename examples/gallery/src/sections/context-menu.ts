@@ -1,10 +1,11 @@
+import { buttonClass } from '@statebloom/ui/button';
 import {
   contextMenuTriggerClass,
   menuContentClass,
   menuItemClass,
   menuSeparatorClass,
 } from '@statebloom/ui/menu';
-import { defineContextMenu } from '@statebloom/view/overlays';
+import { defineContextMenu, type ContextMenuElement } from '@statebloom/view/overlays';
 import { html, signal, type TemplateResult } from '@statebloom/view/view';
 import { readout } from '../readout.js';
 import type { GallerySection } from '../section.js';
@@ -50,8 +51,11 @@ export const section: GallerySection = {
         ${label}
       </button>`;
 
-    // The menu opens on right-click (`contextmenu`), Shift+F10, the ContextMenu key, Enter or Space,
-    // never on a plain click, so the browser check opens it with a right-click
+    // The second area holds controls, so it keeps its own role and has a visible menu button.
+    const showMenu = (event: Event): void =>
+      (event.currentTarget as Element).closest<ContextMenuElement>('sb-context-menu')?.show();
+
+    // The browser check opens each menu from its area with a right-click
     // (`data-gallery-open="contextmenu"`).
     return html`<div class="gallery-stack gallery-narrow">
       <h3 class="gallery-label">Right-click the area, or focus it and press Enter or Shift+F10</h3>
@@ -78,6 +82,29 @@ export const section: GallerySection = {
           >
             Delete (read-only file)
           </button>
+        </div>
+      </sb-context-menu>
+      <h3 class="gallery-label">An area with its own controls and a menu button</h3>
+      <sb-context-menu>
+        <div
+          data-context-menu-trigger
+          data-gallery-open="contextmenu"
+          role="group"
+          aria-label="Budget.xlsx"
+          class=${contextMenuTriggerClass({ class: 'flex-wrap justify-between gap-3' })}
+        >
+          <span>Budget.xlsx</span>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            class=${buttonClass({ size: 'sm', variant: 'outline' })}
+            @click=${showMenu}
+          >
+            Actions
+          </button>
+        </div>
+        <div data-context-menu-content class=${menuContentClass()}>
+          ${item('Open')} ${item('Rename')} ${item('Download')}
         </div>
       </sb-context-menu>
       ${readout('Last action', () => last())}

@@ -429,7 +429,7 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 | `sb-accordion-trigger` | `:state(open)` `:state(disabled)`                       | none            | `data-accordion` `data-accordion-item` `data-accordion-trigger` `data-accordion-panel`                                                                                 | none                                                                                                                                 |
 | `sb-combobox`          | none                                                    | none            | `data-combobox-listbox` `data-combobox-input` `data-highlighted` `data-index` `data-combobox-status` `data-state` `data-disabled` `data-selected` `data-combobox-more` | none                                                                                                                                 |
 | `sb-command`           | none                                                    | none            | `data-index` `data-command-more`                                                                                                                                       | `--border` `--surface-muted` `--surface` `--app-fg` `--focus-ring` `--text-soft` `--text-muted` `--accent-soft` `--accent-soft-text` |
-| `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item`                                                                                       | none                                                                                                                                 |
+| `sb-context-menu`      | none                                                    | none            | `data-context-menu-trigger` `data-context-menu-content` `data-context-menu-item` `data-context-menu-open`                                                              | none                                                                                                                                 |
 | `sb-menu`              | none                                                    | none            | `data-menu-trigger` `data-menu-content` `data-menu-item`                                                                                                               | none                                                                                                                                 |
 | `sb-menubar`           | none                                                    | none            | `data-menubar-item` `data-menu-content` `data-menu-item` `data-highlighted`                                                                                            | none                                                                                                                                 |
 | `sb-overlay`           | none                                                    | `overlay-close` | `data-overlay-content` `data-overlay-close` `data-overlay-description`                                                                                                 | `--border` `--surface` `--app-fg` `--text-muted` `--surface-muted`                                                                   |
@@ -451,6 +451,38 @@ tags, `:state()` names, events and `data-*` names in the table follow the stabil
 `sb-resizable` also marks the step buttons it generates with `data-resizable-generated`, so it labels
 those and leaves an authored button's own label alone. It is the element's to write: do not set it on
 your buttons.
+
+### Context menu triggers
+
+`sb-context-menu` makes its `[data-context-menu-trigger]` focusable. A plain trigger (a `<div>` or
+`<span>` with no `role` and no control inside) also becomes a `role="button"` that announces its menu.
+Any other trigger, such as a `<tr>`, an `<li>` or a card with links or buttons in it, keeps its role,
+so its contents stay available to assistive technology. A right-click, a long press, a click, Enter,
+Space, Shift+F10 and the ContextMenu key open the menu on both kinds.
+
+Nothing announces the menu of a trigger that keeps its role, and nothing on screen shows it. Give such
+a trigger a visible menu button that calls `show()`:
+
+```html
+<sb-context-menu id="report-menu">
+  <div data-context-menu-trigger role="group" aria-label="Quarterly report">
+    <a href="/reports/q3">Quarterly report</a>
+    <button type="button" id="report-actions" aria-haspopup="menu">Actions</button>
+  </div>
+  <div data-context-menu-content>
+    <button type="button" data-context-menu-item>Rename</button>
+  </div>
+</sb-context-menu>
+<script type="module">
+  const menu = document.getElementById('report-menu');
+  document.getElementById('report-actions').addEventListener('click', () => menu.show());
+</script>
+```
+
+A `<div>` that keeps its lack of a role is an unnamed Tab stop, so give it a role and a name, as
+`role="group"` and `aria-label` do here. A role you set always wins. Set one also when the trigger holds
+a control the element cannot see, inside a shadow root. To style an open trigger, select
+`data-context-menu-open`: `aria-expanded` is present only when the role allows it.
 
 ### Submenus
 

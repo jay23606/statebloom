@@ -320,6 +320,81 @@ describe('ContextMenuElement — trigger role supports its ARIA attributes', () 
     expect(trigger.hasAttribute('role')).toBe(false);
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
   });
+
+  const CONTENT = `<div data-context-menu-content><button data-context-menu-item>Rename</button></div>`;
+  /** `markup` holds the trigger, marked `data-context-menu-trigger`. */
+  function mountTrigger(markup: string) {
+    document.body.innerHTML = `<sb-context-menu>${markup}${CONTENT}</sb-context-menu>`;
+    const el = document.querySelector<ContextMenuElement>('sb-context-menu')!;
+    return { el, trigger: el.querySelector<HTMLElement>('[data-context-menu-trigger]')! };
+  }
+  const popupState = (trigger: Element): (string | null)[] =>
+    ['role', 'aria-haspopup', 'aria-expanded'].map((name) => trigger.getAttribute(name));
+
+  it.each([
+    ['a table row', '<table><tbody><tr data-context-menu-trigger><td>A</td></tr></tbody></table>'],
+    ['a list item', '<ul><li data-context-menu-trigger>A</li></ul>'],
+    ['a card with a link', '<div data-context-menu-trigger><a href="#a">A</a></div>'],
+    ['a card with a button', '<div data-context-menu-trigger>A <button>More</button></div>'],
+    ['a card with a focusable', '<div data-context-menu-trigger><i tabindex="0">A</i></div>'],
+    ['a custom element', '<x-card data-context-menu-trigger>A</x-card>'],
+  ])('%s keeps its role, is focusable, and never gets popup ARIA', (_name, markup) => {
+    const { el, trigger } = mountTrigger(markup);
+    expect(popupState(trigger)).toEqual([null, null, null]);
+    expect(trigger.tabIndex).toBe(0);
+    el.show();
+    expect(popupState(trigger)).toEqual([null, null, null]);
+    expect(trigger.hasAttribute('data-context-menu-open')).toBe(true);
+    el.close();
+    expect(popupState(trigger)).toEqual([null, null, null]);
+    expect(trigger.hasAttribute('data-context-menu-open')).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('leaves the aria-expanded of a treegrid row, which describes its child rows, alone', () => {
+    const { el, trigger } = mountTrigger(
+      '<div role="treegrid"><div role="row" aria-expanded="true" data-context-menu-trigger><span role="gridcell">A</span></div></div>'
+    );
+    expect(popupState(trigger)).toEqual(['row', null, 'true']);
+    el.show();
+    el.close();
+    expect(popupState(trigger)).toEqual(['row', null, 'true']);
+  });
+
+  it('writes the popup state on an authored role that supports it', () => {
+    const { el, trigger } = mountTrigger('<div role="gridcell" data-context-menu-trigger>A</div>');
+    expect(popupState(trigger)).toEqual(['gridcell', 'menu', 'false']);
+    el.show();
+    expect(popupState(trigger)).toEqual(['gridcell', 'menu', 'true']);
+  });
+
+  it('follows controls that come and go in a plain trigger, also across a reconnect', async () => {
+    const { el, trigger } = mountTrigger('<div data-context-menu-trigger>A <span>B</span></div>');
+    const plain = ['button', 'menu', 'false'];
+    expect(popupState(trigger)).toEqual(plain);
+    const button = document.createElement('button');
+    trigger.append(button);
+    await vi.waitFor(() => expect(popupState(trigger)).toEqual([null, null, null]));
+    button.remove();
+    await vi.waitFor(() => expect(popupState(trigger)).toEqual(plain));
+    // A nested custom element that becomes focusable when it upgrades.
+    trigger.querySelector('span')!.setAttribute('tabindex', '0');
+    await vi.waitFor(() => expect(popupState(trigger)).toEqual([null, null, null]));
+    trigger.querySelector('span')!.removeAttribute('tabindex');
+    await vi.waitFor(() => expect(popupState(trigger)).toEqual(plain));
+
+    el.remove();
+    trigger.append(button);
+    document.body.append(el);
+    expect(popupState(trigger)).toEqual([null, null, null]);
+  });
+
+  it('keeps a role="button" the author set, whatever the trigger holds', () => {
+    const { trigger } = mountTrigger(
+      '<div role="button" data-context-menu-trigger>A <button>More</button></div>'
+    );
+    expect(popupState(trigger)).toEqual(['button', 'menu', 'false']);
+  });
 });
 
 // Taking `role="button"` obliges button behavior. It is also the substance of WCAG 2.1.1 here:
@@ -357,35 +432,36 @@ describe('ContextMenuElement — Enter/Space open the menu', () => {
   describe('keys originating from controls nested in the trigger', () => {
     function mountNested(): {
       button: HTMLButtonElement;
+      content: HTMLElement;
       input: HTMLInputElement;
       trigger: HTMLElement;
     } {
-      const { trigger } = mount();
+      const { content, trigger } = mount();
       const input = document.createElement('input');
       const button = document.createElement('button');
       trigger.append(input, button);
-      return { button, input, trigger };
+      return { button, content, input, trigger };
     }
     const key = (k: string, init: KeyboardEventInit = {}): KeyboardEvent =>
       new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
 
     it('does not swallow Space/Enter from a nested input/button nor open the menu', () => {
-      const { button, input, trigger } = mountNested();
+      const { button, content, input } = mountNested();
       const space = key(' ');
       input.dispatchEvent(space);
       expect(space.defaultPrevented).toBe(false);
       const enter = key('Enter');
       button.dispatchEvent(enter);
       expect(enter.defaultPrevented).toBe(false);
-      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(content.hidden).toBe(true);
     });
 
     it('Enter/Space on the trigger itself still opens the menu', () => {
-      const { trigger } = mountNested();
+      const { content, trigger } = mountNested();
       const enter = key('Enter');
       trigger.dispatchEvent(enter);
       expect(enter.defaultPrevented).toBe(true);
-      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(content.hidden).toBe(false);
     });
 
     it('ContextMenu key and Shift+F10 still open it from a focused descendant', () => {
@@ -393,11 +469,11 @@ describe('ContextMenuElement — Enter/Space open the menu', () => {
       const ctxKey = key('ContextMenu');
       first.input.dispatchEvent(ctxKey);
       expect(ctxKey.defaultPrevented).toBe(true);
-      expect(first.trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(first.content.hidden).toBe(false);
       document.body.replaceChildren();
       const second = mountNested();
       second.button.dispatchEvent(key('F10', { shiftKey: true }));
-      expect(second.trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(second.content.hidden).toBe(false);
     });
   });
 });

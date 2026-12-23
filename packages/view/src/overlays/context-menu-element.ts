@@ -28,10 +28,16 @@
 // <div data-context-menu-content><button data-context-menu-item>Email</button></div>
 // ```
 //
-// Pointer and touch access. The trigger is announced as a button, so a click on it opens the menu too
-// (a second click closes it). Touch has no right-click, and iOS Safari sends no `contextmenu` on a
-// long press, so a touch or pen contact held for `LONG_PRESS_MS` without moving more than
-// `LONG_PRESS_SLOP_PX` opens it at the contact point; the click that follows that press is swallowed.
+// Trigger role. A plain trigger with no controls inside becomes a `role="button"`. Any other trigger (a
+// `<tr>`, an `<li>`, a card with a link or button in it) keeps its role, because the children of a
+// button are presentational: assistive technology may not expose the controls. `aria-haspopup` and
+// `aria-expanded` are written only where the role allows them, so nothing announces such a trigger's
+// menu: give it a visible button that calls `show()`. `data-context-menu-open` marks any open trigger.
+//
+// Pointer and touch access. A click on the trigger opens the menu too (a second click closes it).
+// Touch has no right-click, and iOS Safari sends no `contextmenu` on a long press, so a touch or pen
+// contact held for `LONG_PRESS_MS` without moving more than `LONG_PRESS_SLOP_PX` opens it at the
+// contact point; the click that follows that press is swallowed.
 //
 // From code. `show(point?)` opens at a viewport point, else at the trigger's box; `close()` dismisses.
 //
@@ -44,7 +50,7 @@
 // trigger's own box.
 //
 // Trigger focusability. `connectedCallback` adds `tabindex="0"` only when the trigger's `.tabIndex`
-// is `< 0`. `aria-haspopup`/`aria-expanded` go on that same element, never a wrapper.
+// is `< 0`. The ARIA state goes on that same element, never a wrapper.
 //
 // Menu name. The trigger is an area whose text can be a whole row or card, so the menu takes only the
 // trigger's own `aria-label` or `aria-labelledby`. Without one the author names the content with
@@ -68,8 +74,32 @@ import {
 const LONG_PRESS_MS = 500;
 /** How far (CSS px) the contact may move during that time and still count as a long press. */
 const LONG_PRESS_SLOP_PX = 10;
-/** Controls inside the trigger that keep their own click and press (a row with a button in it). */
-const NESTED_CONTROL = 'a[href], button, input, select, textarea, summary, [role="button"]';
+/** Controls inside the trigger (a row with a button in it). They keep their own click and press, and
+ * a trigger that has one never becomes a button. */
+const NESTED_CONTROL =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable="false"]), [role="button"], [tabindex]:not([tabindex^="-"])';
+/** The elements HTML-AAM gives no role, or `generic`. A custom element may set its own role through
+ * `ElementInternals`, which cannot be read from outside, so it does not count as plain. */
+const PLAIN_ELEMENT =
+  'a:not([href]), b, bdi, bdo, canvas, data, div, i, pre, q, samp, small, span, u';
+/** Triggers that may carry `aria-haspopup` and `aria-expanded`: ARIA supports neither on other roles.
+ * It also supports them on `combobox` and `treeitem`, and `aria-expanded` on `row`, but there the state
+ * describes the list or the child rows, so it stays the author's. */
+const POPUP_OWNER = [
+  ':is(button, a[href], input[type="button"]):not([role])',
+  ...[
+    'application',
+    'button',
+    'columnheader',
+    'gridcell',
+    'link',
+    'menuitem',
+    'rowheader',
+    'tab',
+  ].map((role) => `[role="${role}"]`),
+].join();
+/** Triggers whose `role="button"` this module wrote, to tell it from one the author set. */
+const ownRole = new WeakSet<HTMLElement>();
 
 /** A floating-ui virtual element pinned at a fixed viewport point: the right-click anchor. `x`/`y`
  * are `MouseEvent.clientX`/`clientY` (already viewport-relative, matching `AnchorController`'s default
@@ -89,6 +119,10 @@ function pointerReference(x: number, y: number, contextElement?: Element): Virtu
  * `[data-context-menu-content]` that is its next element sibling as a submenu, to any depth. An
  * `<sb-menu>` inside a popup is not supported: use a submenu. Development builds warn about it
  * (SB404).
+ *
+ * A plain trigger with no controls inside becomes a `role="button"`. Any other trigger, such as a table
+ * row or a card with links in it, keeps its role and is only made focusable. Nothing announces the
+ * menu there, so give it a visible button that calls {@link show}.
  *
  * {@link show} and {@link close} open and dismiss it from code. Focus returns to this element's
  * `[data-context-menu-trigger]`, never to whatever control called them.
@@ -115,6 +149,7 @@ export class ContextMenuElement extends HTMLElementBase {
   // own `pointerdown` handler reads this to know that click must not open the menu again.
   private outsidePress: Node | null = null;
   private pressClosedMenu = false;
+  private controlsObserver: MutationObserver | null = null;
 
   private readonly anchor = new AnchorController(null, {
     floating: () => this.content,
@@ -145,30 +180,18 @@ export class ContextMenuElement extends HTMLElementBase {
     if (this.trigger.tabIndex < 0) {
       this.trigger.setAttribute('tabindex', '0');
     }
-    // A role that supports `aria-haspopup`/`aria-expanded` is required. A bare `<div>` has the
-    // implicit role `generic`, and neither `aria-expanded` nor `aria-haspopup` is a global ARIA
-    // attribute, so neither is permitted there: axe reports `aria-allowed-attr` (impact critical,
-    // "ARIA attribute is not allowed: aria-expanded=true"), and to a screen reader the state is
-    // invalid markup to be ignored.
-    //
-    // `button` is the right role, not merely the one that satisfies the linter: this element is an
-    // affordance whose purpose is "activate me and a menu appears", which is what `button` +
-    // `aria-haspopup="menu"` means. It is the same pairing `MenuElement`'s real `<button>` trigger
-    // uses, and the APG Menu Button pattern this primitive follows.
-    //
-    // Applied only when the trigger has no role of its own, so a caller who supplies a real
-    // `<button>` (implicit role `button`) or picks another supporting role keeps it; the same
-    // "don't clobber what the caller chose" posture as the `tabindex` line above.
-    //
-    // Taking the `button` role means honoring button semantics, so Enter/Space open the menu too (see
-    // `onTriggerKeydown`). Shift+F10 / the ContextMenu key are real but obscure; Enter/Space is what a
-    // keyboard user will try first on something announced as a button.
-    if (!this.trigger.hasAttribute('role') && this.trigger.tagName !== 'BUTTON') {
-      this.trigger.setAttribute('role', 'button');
-    }
-    this.trigger.setAttribute('aria-haspopup', 'menu');
     this.trigger.setAttribute('aria-controls', id);
-    this.trigger.setAttribute('aria-expanded', 'false');
+    this.syncTrigger();
+    // Controls can arrive after connect: a nested custom element renders or becomes focusable when it
+    // upgrades, and a view re-renders. Only a plain trigger's role depends on them.
+    if (this.trigger.matches(PLAIN_ELEMENT)) {
+      this.controlsObserver = new MutationObserver(this.syncTrigger);
+      this.controlsObserver.observe(this.trigger, {
+        attributeFilter: ['href', 'tabindex'],
+        childList: true,
+        subtree: true,
+      });
+    }
 
     this.trigger.addEventListener('contextmenu', this.onContextMenu);
     this.trigger.addEventListener('keydown', this.onTriggerKeydown);
@@ -197,6 +220,8 @@ export class ContextMenuElement extends HTMLElementBase {
     this.trigger?.removeEventListener('pointermove', this.onPointerMove);
     this.trigger?.removeEventListener('pointerup', this.cancelPress);
     this.trigger?.removeEventListener('pointercancel', this.cancelPress);
+    this.controlsObserver?.disconnect();
+    this.controlsObserver = null;
     this.cancelPress();
     this.swallowClick = false;
     this.tree?.dispose();
@@ -205,6 +230,28 @@ export class ContextMenuElement extends HTMLElementBase {
     this.disposeOutside = null;
     this.anchor.stop();
   }
+
+  /** Write the trigger's role and open state (module header "Trigger role"). */
+  private readonly syncTrigger = (): void => {
+    const { open, trigger } = this;
+    if (!trigger) return;
+    trigger.toggleAttribute('data-context-menu-open', open);
+    const own = ownRole.has(trigger) && trigger.getAttribute('role') === 'button';
+    if (own || !trigger.hasAttribute('role')) {
+      if (trigger.matches(PLAIN_ELEMENT) && !trigger.querySelector(NESTED_CONTROL)) {
+        ownRole.add(trigger);
+        trigger.setAttribute('role', 'button');
+      } else if (own) {
+        ownRole.delete(trigger);
+        for (const name of ['role', 'aria-haspopup', 'aria-expanded'])
+          trigger.removeAttribute(name);
+      }
+    }
+    if (trigger.matches(POPUP_OWNER)) {
+      trigger.setAttribute('aria-haspopup', 'menu');
+      trigger.setAttribute('aria-expanded', String(open));
+    }
+  };
 
   /**
    * Open the menu and focus its first item, at `point` (viewport coordinates, as `clientX`/`clientY`)
@@ -302,10 +349,11 @@ export class ContextMenuElement extends HTMLElementBase {
     // The two platform context-menu affordances: the dedicated ContextMenu key (Windows/Linux) and
     // Shift+F10 (near-universal). Plain F10 must not open: it is the browser's own menu-bar key.
     const isContextMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
-    // Enter/Space, because the trigger takes `role="button"` (see `connectedCallback`) and a control
-    // announced as a button must behave like one. Right-click alone is a WCAG 2.1.1 keyboard failure,
-    // and while Shift+F10 and the ContextMenu key are the correct platform gestures, they are obscure
-    // and absent from most laptop keyboards; Enter/Space is what a keyboard user tries first.
+    // Enter/Space, because a plain trigger takes `role="button"` (see `syncTrigger`) and a control
+    // announced as a button must behave like one; a trigger that keeps its role gets the same keys.
+    // Right-click alone is a WCAG 2.1.1 keyboard failure, and while Shift+F10 and the ContextMenu key
+    // are the correct platform gestures, they are obscure and absent from most laptop keyboards;
+    // Enter/Space is what a keyboard user tries first.
     // `event.key === ' '` is the space bar; guard modifiers so Shift+Enter etc. stay untouched.
     const isButtonActivation =
       (event.key === 'Enter' || event.key === ' ') &&
@@ -333,7 +381,7 @@ export class ContextMenuElement extends HTMLElementBase {
     if (!content || !trigger || this.open) return;
     this.open = true;
     nameFromOwner(content, trigger);
-    trigger.setAttribute('aria-expanded', 'true');
+    this.syncTrigger();
     setPopoverVisible(content, true);
     this.anchor.start();
     this.disposeOutside ??= listenOutsidePointer(
@@ -356,7 +404,7 @@ export class ContextMenuElement extends HTMLElementBase {
     if (!content || !trigger || !this.open) return;
     this.open = false;
     this.tree?.closeFrom(0);
-    trigger.setAttribute('aria-expanded', 'false');
+    this.syncTrigger();
     setPopoverVisible(content, false);
     this.anchor.stop();
     this.disposeOutside?.();
