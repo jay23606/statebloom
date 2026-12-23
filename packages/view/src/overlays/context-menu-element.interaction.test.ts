@@ -102,6 +102,50 @@ describe('context menu with real input', () => {
     }
   });
 
+  it('a link trigger follows the link on Enter and click; the menu keys and right click open it', async () => {
+    document.body.innerHTML = `<sb-context-menu><a href="#followed" data-context-menu-trigger>report.pdf</a>
+      <div data-context-menu-content><button type="button" data-context-menu-item>Open</button></div>
+    </sb-context-menu>`;
+    const link = document.querySelector<HTMLAnchorElement>('a')!;
+    const menu = page.getByRole('menu');
+    const before = location.href;
+    try {
+      for (const follow of [() => userEvent.keyboard('{Enter}'), () => userEvent.click(link)]) {
+        history.replaceState(null, '', before);
+        link.focus();
+        await follow();
+        await vi.waitFor(() => expect(location.hash).toBe('#followed'));
+        await expect.element(menu).not.toBeInTheDocument();
+      }
+      for (const openMenu of [
+        () => userEvent.keyboard('{Shift>}{F10}{/Shift}'),
+        () => userEvent.keyboard('{ContextMenu}'),
+        () => userEvent.click(link, { button: 'right' }),
+      ]) {
+        link.focus();
+        await openMenu();
+        await expect.element(menu).toBeVisible();
+        await userEvent.keyboard('{Escape}');
+        await expect.element(menu).not.toBeInTheDocument();
+      }
+    } finally {
+      history.replaceState(null, '', before);
+    }
+  });
+
+  it('a click on a label inside the target acts on its control only', async () => {
+    document.body.innerHTML = `<sb-context-menu><div data-context-menu-trigger>
+      report.pdf <label for="pin">Pin</label> <input type="checkbox" id="pin">
+      <label><input type="checkbox"> <span>Star</span></label></div>
+      <div data-context-menu-content><button type="button" data-context-menu-item>Open</button></div>
+    </sb-context-menu>`;
+    for (const name of ['Pin', 'Star']) {
+      await userEvent.click(page.getByText(name, { exact: true }));
+      await expect.element(page.getByRole('checkbox', { name })).toBeChecked();
+      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    }
+  });
+
   it('arrows, Home, End and typing move; Escape returns focus to the target', async () => {
     const { target, first, second, last, open, focused } = mount();
     target.focus();

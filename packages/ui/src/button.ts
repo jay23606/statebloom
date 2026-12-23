@@ -120,7 +120,11 @@ export interface ButtonOptions {
 // nothing for `prefers-reduced-motion` to remove. `aria-disabled:active:translate-y-0` keeps a busy
 // (`loading`) or `aria-disabled` button still when Space presses it from the keyboard. Each tone
 // recipe below adds the colour half of the pressed state.
-const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-control font-medium transition-colors duration-fast ease-standard active:translate-y-px aria-disabled:active:translate-y-0 focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
+//
+// Toggled on: `aria-pressed="true"` draws a 2px `currentColor` frame 2px inside the button, so a
+// filled button keeps its fill around it. It is a real border on `::after`, so forced-colors mode
+// keeps it, the button does not change size, and the focus ring outside the button is untouched.
+const buttonBase = `relative inline-flex ${TARGET_SIZE_MIN_BLOCK_CLASS} items-center justify-center gap-2 rounded-control font-medium transition-colors duration-fast ease-standard active:translate-y-px aria-disabled:active:translate-y-0 aria-pressed:after:pointer-events-none aria-pressed:after:absolute aria-pressed:after:inset-0.5 aria-pressed:after:rounded-[inherit] aria-pressed:after:border-2 aria-pressed:after:border-current focus-visible:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 disabled:border-transparent`;
 
 // The loading-state overlay's spinner: not `./spinner` (its `border-accent-strong` would be invisible
 // on a `primary` button's accent-colored fill) and not a new inline SVG element (banned by the

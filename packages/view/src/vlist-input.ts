@@ -62,20 +62,31 @@ try {
   keypressReport = reportKeypressOverrun;
 }
 
-/** Editable controls a cell may render (`Column.cell` returns any lit-html result), plus the
- * grid's own inline `<select>` editor. */
-const ROW_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** What a press belongs to instead of its row: the controls a cell may render (`Column.cell` returns
+ * any lit-html result) and the grid's own inline `<select>` editor. `[tabindex]` covers custom
+ * controls, including those the grid took out of the Tab order. */
+const ROW_CONTROL =
+  'a[href], area[href], button, input, textarea, select, label, summary, audio[controls], ' +
+  'video[controls], [contenteditable]:not([contenteditable="false"]), [tabindex], ' +
+  '[role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], ' +
+  '[role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], ' +
+  '[role="combobox"], [role="option"], [role="tab"], [role="menuitem"], ' +
+  '[role="menuitemcheckbox"], [role="menuitemradio"]';
 
 /**
- * True when a pointer press lands on a field inside a row host. The container-level handler would
- * otherwise treat it as a grid gesture: a click on the open editor would open the row's detail.
+ * True when a pointer press lands on a control inside a row host. The container-level handler would
+ * otherwise treat it as a grid gesture: a click on a button would also open the row's detail. Walks
+ * the composed path, so a control in a cell component's open shadow root counts too.
  */
-function fromRowField(e: Event): boolean {
-  const target = e.target as Element | null;
-  if (target === null || target.nodeType !== Node.ELEMENT_NODE) return false;
-  const host = target.closest('[data-rowindex]');
-  const control = target.closest(ROW_FIELD);
-  return host !== null && control !== null && host.contains(control);
+function pressesRowControl(e: Event): boolean {
+  let control = false;
+  for (const node of e.composedPath()) {
+    const el = node as Element;
+    if (el.nodeType !== Node.ELEMENT_NODE) continue;
+    if (el.hasAttribute('data-rowindex')) return control;
+    control ||= el.matches(ROW_CONTROL);
+  }
+  return false;
 }
 
 /**
@@ -374,11 +385,11 @@ function editableCellAt<Row>(
 /**
  * A double-click on an editable cell opens its editor (the mouse counterpart of F2): the click's
  * `pointerdown` already moved the cursor to the row, and this makes the cell the active one and edits
- * it. A click with a modifier, or on the open editor or another field in a cell, is not this gesture.
+ * it. A click with a modifier, or on the open editor or another control in a cell, is not this gesture.
  */
 export function handleDoubleClick<Row>(s: VListState<Row>, e: MouseEvent): void {
   if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (s.editing.peek() !== null || fromRowField(e)) return;
+  if (s.editing.peek() !== null || pressesRowControl(e)) return;
   const hit = editableCellAt(s, e.target);
   if (hit === null) return;
   if (hit.rank !== s.selected.peek()) selectIndex(s, hit.rank);
@@ -452,8 +463,8 @@ export function createPointerInput<Row>(s: VListState<Row>, container: HTMLEleme
     // Right/middle-click and non-primary pointer buttons must not move the cursor or activate a
     // row; only the primary button (0) does.
     if (e.button !== 0) return;
-    // A press on a cell's field or the open inline editor belongs to that control.
-    if (fromRowField(e)) return;
+    // A press on a cell's control or the open inline editor belongs to that control.
+    if (pressesRowControl(e)) return;
     // A click must land on an actual pooled data row host to select/activate. `[data-rowindex]`
     // (not `[role="row"]`, which the header also carries) excludes the header and empty space below
     // the last row (or, on platforms with overlay-less scrollbars, the scrollbar itself), which

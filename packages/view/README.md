@@ -460,6 +460,11 @@ Any other trigger, such as a `<tr>`, an `<li>` or a card with links or buttons i
 so its contents stay available to assistive technology. A right-click, a long press, a click, Enter,
 Space, Shift+F10 and the ContextMenu key open the menu on both kinds.
 
+A trigger that is itself a link (`<a href>`, or `role="link"`) stays a link: a click and Enter follow
+it, and Space keeps its native behavior. A right-click, a long press, Shift+F10, the ContextMenu key
+and `show()` open its menu. A click on a control or a `<label>` inside any trigger acts on that control
+only.
+
 Nothing announces the menu of a trigger that keeps its role, and nothing on screen shows it. Give such
 a trigger a visible menu button that calls `show()`:
 
@@ -925,6 +930,11 @@ so on `pointerup` instead, and only when the contact moved at most 10 CSS px, th
 scroll and no `pointercancel` arrived, so scrolling the list by touch never opens the row the
 finger started on. A non-primary touch is not a tap and cancels a pending one.
 
+A press or tap on a control in a cell runs only that control: it does not select or activate the row.
+A control here is a link, button, field, `<label>`, `<summary>`, media element with `controls`,
+element with a `tabindex` or a widget `role` (such as `button`, `checkbox` or `switch`), including
+one in a custom element's open shadow root. Give a custom clickable element one of these.
+
 ## Grid keyboard
 
 `createVirtualList` and `createTable` are one Tab stop. They keep focus on the grid container and name
@@ -972,7 +982,7 @@ or an open shadow root that holds one) is not a Tab stop of its own: the grid se
 it and restores its own `tabindex` while focus is in that cell. Enter or F2 goes to the first control.
 Keys then belong to the control, except Escape and F2, which come back to the grid. An Escape that the
 control calls `preventDefault()` on, or that closes an open popover, does not leave the cell. A click
-on a control works as before. A control you render with `tabindex="-1"` yourself is left out, so
+on a control reaches only the control. A control you render with `tabindex="-1"` yourself is left out, so
 give the keyboard another way to do what it does.
 
 Row elements are reused as the list scrolls and changes. A focused control stays with its row: when

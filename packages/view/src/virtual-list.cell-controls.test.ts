@@ -23,6 +23,15 @@ class ShadowControl extends HTMLElement {
 }
 customElements.define('x-cell-shadow-control', ShadowControl);
 
+/** A custom element whose only control is a button in its shadow root. */
+class ShadowButton extends HTMLElement {
+  connectedCallback(): void {
+    if (this.shadowRoot) return;
+    this.attachShadow({ mode: 'open' }).innerHTML = '<button>Shadow</button>';
+  }
+}
+customElements.define('x-cell-shadow-button', ShadowButton);
+
 const clicked = vi.fn<(id: string) => void>();
 
 const columns: Column<Row>[] = [
@@ -276,6 +285,63 @@ describe('VirtualList cell controls: entering and leaving a cell', () => {
     await userEvent.keyboard('{ArrowRight}{Enter}');
     expect(document.activeElement).toBe(container);
     expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('VirtualList cell controls: a mouse press belongs to the control', () => {
+  const controlColumns: Column<Row>[] = [
+    { key: 'id', cell: (r) => r.id },
+    {
+      key: 'title',
+      cell: (r) =>
+        html`<button @click=${() => clicked(r.id)}><span>Done</span></button>
+          <a href="#x">Open</a>
+          <label><input type="checkbox" /> Keep</label>
+          <details><summary>More</summary></details>
+          <span role="button" @click=${() => clicked(r.id)}>Custom</span>
+          <x-cell-shadow-button></x-cell-shadow-button>
+          <span role="img" aria-label="Flag">!</span>`,
+    },
+  ];
+
+  it.each(['button', 'button span', 'a', 'label', 'summary', '[role="button"]', 'shadow'])(
+    'a click on %s neither selects nor activates the row',
+    async (selector) => {
+      const onActivate = vi.fn();
+      const grid = mount(mkRows(3), { columns: controlColumns, onActivate });
+      const target =
+        selector === 'shadow'
+          ? at(2, 'x-cell-shadow-button').shadowRoot!.querySelector('button')!
+          : at(2, selector);
+      await userEvent.click(target);
+      expect(onActivate).not.toHaveBeenCalled();
+      expect(grid.selectedRank).toBe(0);
+    }
+  );
+
+  it('the control still runs, and text beside it still opens the row', async () => {
+    const onActivate = vi.fn();
+    const grid = mount(mkRows(3), { columns: controlColumns, onActivate });
+    await userEvent.click(at(1, 'button'));
+    expect(clicked).toHaveBeenCalledExactlyOnceWith('t1');
+    await userEvent.click(at(2, '[role="img"]'));
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith(2, expect.anything());
+    expect(grid.selectedRank).toBe(2);
+  });
+
+  it('a double-click on a control in an editable cell does not open the editor', async () => {
+    const grid = mount(mkRows(3), {
+      columns: [
+        {
+          key: 'title',
+          cell: () => html`<button>Copy</button>`,
+          edit: { options: [{ label: 'A', value: 'a' }], value: () => 'a' },
+        },
+      ],
+    });
+    await userEvent.dblClick(at(1, 'button'));
+    expect(grid.editing).toBeNull();
+    expect(grid.selectedRank).toBe(0);
   });
 });
 

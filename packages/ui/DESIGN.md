@@ -100,6 +100,13 @@ Under ADR-0008 Button emits no `data-*` state. Its one state, `disabled`, has a 
 `disabled` attribute and the `:disabled` variant), and a redundant `data-disabled` would duplicate
 it.
 
+A toggle button is a `button()` with `aria-pressed` passed through `attrs`, and the look follows the
+attribute. The pressed signal is a 2px `currentColor` frame on `::after` rather than a background
+change: the same rule then works on all four variants and every tone, a border survives forced
+colors (a background or an inset shadow does not), nothing changes size, and the focus ring keeps
+its own place outside the button. The frame is inset 2px so that on `primary` the fill surrounds it;
+at the edge, the contrast-coloured frame would blend into the page.
+
 `loading` deliberately avoids the native `disabled` attribute. `buttonBase` dims a disabled button
 with `disabled:opacity-50`, which reads as inert, and a loading button is busy rather than inert:
 dimmed, it looks broken. Loading therefore pairs `aria-busy="true"` with `aria-disabled="true"` and
