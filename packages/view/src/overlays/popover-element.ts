@@ -170,8 +170,8 @@ export class PopoverElement extends HTMLElementBase {
     this.setOpen(!this.open);
   };
 
-  // `toggle` fires in a later task, so a press or Escape made right after the opening activation
-  // would be missed if dismissal waited for it. `beforetoggle` fires synchronously.
+  // `toggle` fires in a later task, so a press, Escape or focus move made right after the opening
+  // activation would be missed if dismissal waited for it. `beforetoggle` fires synchronously.
   private readonly onContentBeforeToggle = (event: ToggleEvent): void => {
     if (event.newState === 'open') this.listenDismiss();
     else this.unlistenDismiss();
@@ -268,7 +268,10 @@ export class PopoverElement extends HTMLElementBase {
   private readonly onFocusout = (event: FocusEvent): void => {
     const { content, trigger } = this;
     const next = event.relatedTarget as Node | null;
-    if (!this.open || !content || !trigger || next === null || next.contains(this)) return;
+    // The outside listener is installed from `beforetoggle` on, so it also covers the time before
+    // `toggle` sets `open`.
+    if (!this.disposeOutside || !content || !trigger || next === null || next.contains(this))
+      return;
     if (content.contains(next) || trigger.contains(next)) return;
     this.setOpen(false);
   };
