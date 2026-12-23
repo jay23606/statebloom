@@ -503,8 +503,13 @@
   .basis-full {
     flex-basis: 100%;
   }
-  .border-collapse {
-    border-collapse: collapse;
+  .border-separate {
+    border-collapse: separate;
+  }
+  .border-spacing-0 {
+    --tw-border-spacing-x: 0px;
+    --tw-border-spacing-y: 0px;
+    border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
   }
   .origin-center {
     transform-origin: center;
@@ -2977,6 +2982,16 @@
     box-sizing: border-box;
   }
 }
+@property --tw-border-spacing-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-border-spacing-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
 @property --tw-translate-x {
   syntax: '*';
   inherits: false;
@@ -3235,6 +3250,8 @@
     ::before,
     ::after,
     ::backdrop {
+      --tw-border-spacing-x: 0;
+      --tw-border-spacing-y: 0;
       --tw-translate-x: 0;
       --tw-translate-y: 0;
       --tw-translate-z: 0;

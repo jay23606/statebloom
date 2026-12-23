@@ -5,9 +5,11 @@
 //
 // Pattern: WAI-ARIA APG "Date Picker Dialog"
 // (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/datepicker-dialog/). A trigger
-// button opens a `role="dialog"` holding a `role="grid"` month. Each day is a `role="button"` span,
-// not a native `<button>`, so activation happens only in the grid keydown handler and `onChange`
-// fires once. One day is `tabindex="0"` (roving tabindex).
+// button opens a `role="dialog"` holding a `role="grid"` month. Each day is a focusable
+// `role="gridcell"` `<td>`, as in the current APG example, so the focused element is the one that
+// carries `aria-selected`, `aria-current="date"` (today) and `aria-disabled`. One day is
+// `tabindex="0"` (roving tabindex). A range grid is `aria-multiselectable` and selects every day from
+// start to end.
 //
 // Keyboard (stated for LTR). The APG grid keys; the same interaction shape as the MIT-licensed
 // Base UI, Zag.js and Ark UI calendars, with no source taken from them:
@@ -122,11 +124,10 @@ interface DatePickerSharedConfiguration {
   readonly describedBy?: string;
   readonly disabled?: boolean;
   /**
-   * Inline message shown (and wired into the entry field's `aria-describedby`) when `invalid` is
-   * true: the static, consumer-owned counterpart of the picker's own parse/bounds messages. Text-
-   * entry mode only (`textEntry: true`); a picker-only config has no place to render it and uses
-   * `describedBy` to point at an external error node instead. In range mode it renders in the
-   * pair-level slot and describes both endpoints.
+   * Inline message shown when `invalid` is true: the static, consumer-owned counterpart of the
+   * picker's own parse/bounds messages. It is wired into the `aria-describedby` of the entry
+   * field(s), or of the trigger button without `textEntry`. In range text-entry mode it renders in
+   * the pair-level slot and describes both endpoints.
    */
   readonly errorMessage?: string;
   /**
@@ -145,17 +146,23 @@ interface DatePickerSharedConfiguration {
    * `formErrorSummary()` anchor (`<a href="#id">`) can focus this control, like the `id` `field()`
    * assigns a native input. In text-entry mode it lands on the (start) entry field instead. */
   readonly id?: string; // parse-once-exempt: DOM element id (aria/anchor target), not a domain identifier.
-  /** Marks the control invalid. Emits both channels from one derivation so they cannot drift:
-   * `aria-invalid="true"` for the accessibility tree, and the bare-presence `data-invalid`
-   * attribute (ADR-0008's single authored styling seam) on the state-bearing node (the trigger, or
-   * the entry field in text-entry mode), mirrored onto the host. The destructive/dashed border keys
-   * off `data-invalid` only. Pair with `describedBy` pointing at the error message's id. */
+  /** Marks the control invalid: the bare-presence `data-invalid` attribute (ADR-0008's single
+   * authored styling seam) on the state-bearing node (the trigger, or the entry field in text-entry
+   * mode), mirrored onto the host. The destructive/dashed border keys off `data-invalid` only.
+   * For assistive technology an entry field gets `aria-invalid="true"`. The picker-only trigger is a
+   * button, which does not take `aria-invalid`: its description carries {@link errorMessage}, or
+   * {@link invalidLabel} when there is none. */
   readonly invalid?: boolean;
   /**
    * Override for the inline message shown when typed text is not a valid `YYYY-MM-DD` date. Default
    * `'Enter a date in the format YYYY-MM-DD.'`. Ignored unless `textEntry` is true.
    */
   readonly invalidFormatMessage?: string;
+  /**
+   * The visually hidden description that says an `invalid` picker-only trigger is invalid when no
+   * {@link errorMessage} is configured. Default `'Invalid'`. Ignored when `textEntry` is true.
+   */
+  readonly invalidLabel?: string;
   /** Required accessible label — rendered as an associated `<label>` and folded into the trigger's
    * accessible name alongside the current value. In range text-entry mode it labels the `role="group"`
    * wrapping the two endpoint fields (each of which carries its own `startLabel`/`endLabel`). */
@@ -778,7 +785,7 @@ const dialogBase =
 // So the fixed size stays and a spacing-independent px floor is added underneath it, which leaves
 // the default size at 28px. An `h-8 w-8`/`min-h-8 min-w-8` bump would also survive a rescale, but only
 // by enlarging the default from 28px to 32px, a visible change for every consumer. `dayBase` below
-// and `entryTriggerBase` above use `min-h-*`/`min-w-*` spacing steps because their default sizes
+// and `entryTriggerBase` above use spacing steps because their default sizes
 // (32px, 40px) are large enough to survive a 0.8 rescale on their own; this one is not.
 // Both axes here: the chevrons are square icon-only shells, so neither dimension has a text label
 // whose content floor an explicit `min-*` could displace (see target-size.ts's header).
@@ -826,13 +833,10 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // `data-[in-range]` gets `underline`, a third independent channel, since a run of in-range days
 // between two `Highlight`-outlined endpoints needs its own signal.
 //
-// `min-h-8 min-w-8`, not `h-8 w-8`: the cell holds text (a 1-2 digit day number), so SC 1.4.12 Text
-// Spacing applies. A floor keeps the 32px (≥24px, SC 2.5.8) target size and never shrinks below it,
-// while letting the cell grow if 0.12em letter-spacing/0.16em word-spacing widens a two-digit number
-// past 32px. The 42 cells sit in a `<table>`'s `<td>`s, not a manual grid, so growth in one cell does
-// not desync the others' width. At 320/667/1024px no digit wraps or clips
-// (checked by hand when this was written), so the floor is a guard rather than a fix
-// for an observed clip.
+// `h-8 w-8` on a table cell: the cell is the day itself (it takes focus), and CSS table layout
+// treats a cell's `height` and `width` as floors, so the 32px (≥24px, SC 2.5.8) target size holds and
+// the cell still grows when SC 1.4.12 text spacing widens a two-digit number. The grid uses
+// `border-separate border-spacing-0`, so today's border and the rounded corners stay per cell.
 //
 // `data-[disabled]`: a day outside an optional `min`/`max` window. It renders `text-text-muted` rather
 // than an `opacity-50` fade: an opacity-faded disabled control is a real contrast problem that
@@ -844,9 +848,10 @@ const navButtonBase = `inline-flex h-7 w-7 ${TARGET_SIZE_MIN_CLASS} items-center
 // unused by every other day state here (`data-[in-range]`'s `underline` is the only other decoration,
 // and an in-range day is inside the window by definition, so the two never co-occur).
 const dayBase =
-  'flex min-h-8 min-w-8 items-center justify-center rounded-control text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[outside]:text-text-soft data-[today]:font-semibold data-[today]:border data-[today]:border-border-control data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[in-range]:bg-accent-soft data-[in-range]:text-accent-soft-text data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:hover:bg-transparent forced-colors:data-[selected]:outline forced-colors:data-[selected]:outline-2 forced-colors:data-[selected]:[outline-color:Highlight] forced-colors:data-[in-range]:underline forced-colors:data-[disabled]:line-through';
+  'h-8 w-8 rounded-control p-0 text-center text-app-fg transition-colors duration-fast ease-standard hover:bg-accent-soft hover:text-accent-soft-text focus:outline-hidden focus-visible:ring-focus focus-visible:ring-focus-ring data-[outside]:text-text-soft data-[today]:font-semibold data-[today]:border data-[today]:border-border-control data-[selected]:bg-[color:var(--accent-strong)] data-[selected]:text-[color:var(--accent-contrast)] data-[in-range]:bg-accent-soft data-[in-range]:text-accent-soft-text data-[disabled]:cursor-not-allowed data-[disabled]:text-text-muted data-[disabled]:hover:bg-transparent forced-colors:data-[selected]:outline forced-colors:data-[selected]:outline-2 forced-colors:data-[selected]:[outline-color:Highlight] forced-colors:data-[in-range]:underline forced-colors:data-[disabled]:line-through';
 
 /** Default English copy for the typed-entry hint/messages; each has a config override. */
+const DEFAULT_INVALID_LABEL = 'Invalid';
 const DEFAULT_FORMAT_HINT = 'Use the format YYYY-MM-DD (for example 2026-06-20).';
 const DEFAULT_INVALID_FORMAT_MESSAGE = 'Enter a date in the format YYYY-MM-DD.';
 /** Default English copy for the range-only typed-entry states; each has a config override. Both are
@@ -2081,6 +2086,9 @@ export class DatePickerElement extends HTMLElementBase {
     const openLabel = config.openLabel ?? 'Choose date';
     const invalid = config.invalid === true;
     this.#syncHostInvalid(invalid);
+    // A button does not take `aria-invalid` (ARIA 1.2), so the description carries the verdict.
+    const errorId = `${this.#baseId}-error`;
+    const describedBy = composeDescribedBy(config.describedBy, invalid ? errorId : undefined);
     const isRange = isRangeConfig(config);
     const hasValue = isRange ? this.#rangeValue !== null : this.#value !== null;
     const display = isRange
@@ -2102,10 +2110,9 @@ export class DatePickerElement extends HTMLElementBase {
       </label>
       <button
         aria-controls=${this.#open ? dialogId : nothing}
-        aria-describedby=${config.describedBy ?? nothing}
+        aria-describedby=${describedBy ?? nothing}
         aria-expanded=${this.#open ? 'true' : 'false'}
         aria-haspopup="dialog"
-        aria-invalid=${ifDefined(invalid ? 'true' : undefined)}
         aria-labelledby=${`${labelId} ${valueId}`}
         class=${cn(triggerBase, triggerSizes[config.size ?? 'md'], config.class)}
         data-dp-trigger
@@ -2120,6 +2127,22 @@ export class DatePickerElement extends HTMLElementBase {
         <span class=${hasValue ? '' : 'text-text-soft'} id=${valueId}>${display}</span>
         ${icon('Calendar', { size: 'sm' })}
       </button>
+      ${
+        !invalid
+          ? nothing
+          : config.errorMessage
+            ? html`<p
+                class="mt-1 text-xs font-medium text-destructive-soft-text"
+                data-dp-error
+                id=${errorId}
+                role="alert"
+              >
+                ${config.errorMessage}
+              </p>`
+            : html`<span class=${visuallyHiddenClass()} id=${errorId}
+                >${config.invalidLabel ?? DEFAULT_INVALID_LABEL}</span
+              >`
+      }
     `;
   }
 
@@ -2135,9 +2158,9 @@ export class DatePickerElement extends HTMLElementBase {
     const cells = monthGrid(focused.year, focused.month, firstDay);
     const today = todayCivil();
     const isRange = isRangeConfig(config);
-    // Range mode: an endpoint is `aria-selected` like single mode's chosen day; a strictly-between
-    // day gets the distinct `data-in-range` hook instead (never both; see `dayBase`'s comment). The
-    // in-progress anchor (first pick, awaiting the second) is shown as selected too, so the user sees
+    // Range mode: every day from start to end is `aria-selected`. Visually an endpoint carries
+    // `data-selected` like single mode's chosen day, and a strictly-between day the distinct
+    // `data-in-range` hook instead (never both; see `dayBase`'s comment). The in-progress anchor (first pick, awaiting the second) is shown as selected too, so the user sees
     // which day they have already picked.
     const pendingAnchor = isRange ? this.#rangeAnchor : null;
     // While a first pick is pending, the range it is replacing is not drawn as selected.
@@ -2189,7 +2212,12 @@ export class DatePickerElement extends HTMLElementBase {
             ${icon('ArrowRight', { size: 'sm' })}
           </button>
         </div>
-        <table aria-labelledby=${captionId} class="w-full border-collapse" role="grid">
+        <table
+          aria-labelledby=${captionId}
+          aria-multiselectable=${ifDefined(isRange ? 'true' : undefined)}
+          class="w-full border-separate border-spacing-0"
+          role="grid"
+        >
           <thead>
             <tr role="row">
               ${headers.map(
@@ -2230,27 +2258,23 @@ export class DatePickerElement extends HTMLElementBase {
                     // window ends where it does); they refuse to commit, in `#selectDay`.
                     const isDisabled = outOfBounds(date, bounds);
                     return html`<td
-                      aria-selected=${isSelected ? 'true' : 'false'}
-                      class="p-0 text-center"
+                      aria-current=${ifDefined(isToday ? 'date' : undefined)}
+                      aria-disabled=${ifDefined(isDisabled ? 'true' : undefined)}
+                      aria-label=${formatFull(date, locale)}
+                      aria-selected=${isSelected || isInRange ? 'true' : 'false'}
+                      class=${dayBase}
+                      data-date=${toISO(date)}
+                      data-dp-day
+                      ?data-disabled=${isDisabled}
+                      ?data-in-range=${isInRange}
+                      ?data-outside=${isOutside}
+                      ?data-selected=${isSelected}
+                      ?data-today=${isToday}
                       role="gridcell"
+                      tabindex=${isFocusable ? '0' : '-1'}
+                      @click=${(): void => this.#selectDay(date)}
                     >
-                      <span
-                        aria-disabled=${ifDefined(isDisabled ? 'true' : undefined)}
-                        aria-label=${formatFull(date, locale)}
-                        class=${dayBase}
-                        data-date=${toISO(date)}
-                        data-dp-day
-                        ?data-disabled=${isDisabled}
-                        ?data-in-range=${isInRange}
-                        ?data-outside=${isOutside}
-                        ?data-selected=${isSelected}
-                        ?data-today=${isToday}
-                        role="button"
-                        tabindex=${isFocusable ? '0' : '-1'}
-                        @click=${(): void => this.#selectDay(date)}
-                      >
-                        ${date.day}
-                      </span>
+                      ${date.day}
                     </td>`;
                   })}
                 </tr>`
@@ -2282,7 +2306,7 @@ export class DatePickerElement extends HTMLElementBase {
   }
 
   /** A visually hidden `aria-live="polite"` announcement of the committed range: screen readers get
-   * an explicit "Selected range: X to Y" statement rather than having to infer it from two separately
+   * an explicit "Selected range: X to Y" statement rather than having to infer it from the run of
    * `aria-selected` gridcells. Renders nothing until both endpoints are chosen. */
   #rangeAnnouncementTemplate(): TemplateResult {
     const range = this.#rangeAnchor ? null : this.#rangeValue;

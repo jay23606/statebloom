@@ -69,8 +69,7 @@ describe('DatePickerElement a11y', () => {
     // The configurable id is the anchor a `formErrorSummary()` `<a href="#id">` focuses; the aria
     // wiring lets the styled picker stand in for a native `<input>` inside a validated form.
     expect(trigger.id).toBe('due');
-    expect(trigger).toHaveAttribute('aria-invalid', 'true');
-    expect(trigger).toHaveAttribute('aria-describedby', 'due-error');
+    expect(trigger.getAttribute('aria-describedby')?.split(' ')[0]).toBe('due-error');
   });
 
   it('carries no invalid/describedby wiring by default and keeps a generated fallback id', () => {
@@ -80,15 +79,34 @@ describe('DatePickerElement a11y', () => {
     expect(trigger.id).not.toBe('');
   });
 
-  // ADR-0008's single authored validity seam. `aria-invalid` is the accessibility-tree channel and
-  // is asserted above; `data-invalid` (bare presence, absent when valid) is the one attribute a
-  // consumer, and this file's own Tailwind utilities, style against. Both are emitted from the same
-  // derivation on the same element so they cannot drift, as in `input.ts`/`textarea.ts`. The split
-  // exists because validity reflected through `internals.ariaInvalid` writes no `aria-invalid` DOM
-  // attribute, so an `aria-[invalid=true]:` styling variant would silently stop matching.
-  it('exposes validity on BOTH channels: aria-invalid (a11y) and data-invalid (styling seam, ADR-0008)', () => {
+  // A button does not take `aria-invalid` (ARIA 1.2), so the description carries the verdict.
+  const description = (el: DatePickerElement, trigger: HTMLElement): string =>
+    (trigger.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => el.querySelector(`#${id}`)?.textContent?.trim())
+      .filter(Boolean)
+      .join(' ');
+
+  it('describes an invalid picker-only trigger with the error message, shown under it', () => {
+    const { el, trigger } = mount({ errorMessage: 'Pick a later date.', invalid: true });
+    expect(trigger).not.toHaveAttribute('aria-invalid');
+    expect(description(el, trigger)).toBe('Pick a later date.');
+    expect(el.querySelector('[data-dp-error]')).toHaveAttribute('role', 'alert');
+  });
+
+  it('says an invalid trigger is invalid in its description when there is no error message', () => {
+    const byDefault = mount({ invalid: true });
+    expect(description(byDefault.el, byDefault.trigger)).toBe('Invalid');
+    expect(byDefault.el.querySelector('[data-dp-error]')).toBeNull();
+
+    const translated = mount({ invalid: true, invalidLabel: 'Ungültig' });
+    expect(description(translated.el, translated.trigger)).toBe('Ungültig');
+  });
+
+  // ADR-0008's single authored validity seam: `data-invalid` (bare presence, absent when valid) is
+  // the one attribute a consumer, and this file's own Tailwind utilities, style against.
+  it('exposes validity on the data-invalid styling seam (ADR-0008)', () => {
     const { el, trigger } = mount({ invalid: true });
-    expect(trigger).toHaveAttribute('aria-invalid', 'true');
     expect(trigger.hasAttribute('data-invalid')).toBe(true);
     // Bare presence, never `="true"`: ADR-0008 §2 (a stringly `"false"` would still match
     // `[data-invalid]`).
@@ -149,6 +167,28 @@ describe('DatePickerElement a11y', () => {
     expect(focused).toHaveAttribute('data-date', '2026-06-20');
     const cell = focused?.closest('[role="gridcell"]');
     expect(cell).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('focuses the gridcell itself, which carries the selected state', () => {
+    const { el, trigger } = mount({ value: '2026-06-20' });
+    trigger.click();
+    expect(document.activeElement).toHaveAttribute('role', 'gridcell');
+    expect(document.activeElement).toHaveAttribute('aria-selected', 'true');
+    gridKey(el, 'ArrowRight');
+    expect(document.activeElement).toHaveAttribute('role', 'gridcell');
+    expect(document.activeElement).toHaveAttribute('aria-selected', 'false');
+    expect(el.querySelector('[role="grid"] [role="button"]')).toBeNull();
+    expect(el.querySelector('[role="grid"]')).not.toHaveAttribute('aria-multiselectable');
+  });
+
+  it('marks today, and only today, with aria-current="date"', () => {
+    const { el, trigger } = mount();
+    trigger.click();
+    const current = el.querySelectorAll('[aria-current]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute('aria-current', 'date');
+    // With no value, the calendar opens on today.
+    expect(current[0]).toBe(document.activeElement);
   });
 
   it('moves the roving focus by day / week with arrow keys', () => {
@@ -433,7 +473,7 @@ describe('DatePickerElement range mode', () => {
     expect(dialog(el)).toBeNull();
   });
 
-  it('aria-selects both endpoints and marks strictly-between days with data-in-range', () => {
+  it('aria-selects every day of the range in a multiselectable grid', () => {
     const { el, trigger } = mountRange({
       value: { end: '2026-06-24', start: '2026-06-20' },
     });
@@ -453,7 +493,9 @@ describe('DatePickerElement range mode', () => {
 
     expect(midCell).toHaveAttribute('data-in-range', '');
     expect(midCell).not.toHaveAttribute('data-selected');
-    expect(midCell.closest('[role="gridcell"]')).toHaveAttribute('aria-selected', 'false');
+    expect(el.querySelector('[role="grid"]')).toHaveAttribute('aria-multiselectable', 'true');
+    expect(midCell).toHaveAttribute('aria-selected', 'true');
+    expect(outsideCell).toHaveAttribute('aria-selected', 'false');
 
     expect(outsideCell).not.toHaveAttribute('data-in-range');
     expect(outsideCell).not.toHaveAttribute('data-selected');

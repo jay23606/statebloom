@@ -845,6 +845,15 @@ Dialog pattern. Keyboard focus stays inside it while it is open:
 
 The page behind the dialog is not made `inert`.
 
+Each day is a focusable `gridcell` (`[data-dp-day]`), as in the APG example. Today has
+`aria-current="date"`, a day outside `min`/`max` has `aria-disabled="true"`, and the selected day is
+`aria-selected`. A range grid is `aria-multiselectable` and every day from start to end is
+`aria-selected`; `data-selected` marks the two ends and `data-in-range` the days between.
+
+An `invalid` picker-only trigger is a button, so it takes no `aria-invalid`. It renders
+`errorMessage` under itself (`[data-dp-error]`) and is described by it, after any `describedBy`.
+With no `errorMessage` it is described by the visually hidden `invalidLabel` (default `'Invalid'`).
+
 ## `date-picker`: sizes
 
 `size: 'sm' | 'md' | 'lg'` (default `'md'`) sets the height, inline padding and type size of the
@@ -927,8 +936,7 @@ both endpoints must be in the window.
 **Opt-in.** `textEntry` is opt-in and every related field is optional; without it only the calendar
 trigger renders. Two things differ _only_ inside `textEntry: true`, because the trigger is not
 the value-bearing control there: `config.id` lands on the `<input>` (the control an error-summary anchor
-should focus) rather than on the trigger button, and `config.errorMessage` is rendered. Picker-only
-mode points at an external error node via `describedBy`.
+should focus) rather than on the trigger button, and `aria-invalid` is set on the field.
 
 ## `date-picker`: typed entry in range mode
 
