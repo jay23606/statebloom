@@ -64,6 +64,12 @@ function sameDraftValue(a: DraftValue | undefined, b: DraftValue | undefined): b
 type NestedControl = InputElement | TextareaElement;
 
 interface FieldBase {
+  /**
+   * Persistent help for the person filling in the field, such as a format rule: shown with the field,
+   * also while its error is showing, and added to the control's `aria-describedby` (to every
+   * option's for `checkboxes`).
+   */
+  hint?: string;
   label: string;
   name: string;
   /**
@@ -599,6 +605,48 @@ export class DeclarativeFormElement extends FormAssociatedElement<
   protected override requestRender(): void {
     super.requestRender();
     this.#syncNestedBusy();
+    this.#syncHints();
+  }
+
+  /** Whether any configuration has had a hint, so a control may carry a hint token to remove. */
+  #hadHints = false;
+
+  /**
+   * Add each hinted field's hint to its control's `aria-describedby`, and take it away when the hint
+   * goes. Like the error token the base writes, this edits single tokens on the rendered control
+   * (see Rule 3 above {@link fieldTemplate}). A template binding, or the nested primitive's own
+   * `hint`, rewrites the whole attribute when a hint appears or goes, which drops the error token.
+   */
+  #syncHints(): void {
+    const controls = this.querySelectorAll<HTMLElement>('form [name]');
+    if (controls.length === 0) {
+      return;
+    }
+    const hinted = new Set<string>();
+    for (const field of this.currentConfiguration.fields) {
+      if (field.hint) {
+        hinted.add(field.name);
+      }
+    }
+    this.#hadHints ||= hinted.size > 0;
+    if (!this.#hadHints) {
+      return;
+    }
+    for (const control of controls) {
+      const name = control.getAttribute('name')!;
+      const hintId = this.#fieldHintId(name);
+      const tokens = (control.getAttribute('aria-describedby') ?? '').split(/\s+/u).filter(Boolean);
+      const wanted = hinted.has(name);
+      if (tokens.includes(hintId) === wanted) {
+        continue;
+      }
+      const next = wanted ? [...tokens, hintId] : tokens.filter((token) => token !== hintId);
+      if (next.length === 0) {
+        control.removeAttribute('aria-describedby');
+      } else {
+        control.setAttribute('aria-describedby', next.join(' '));
+      }
+    }
   }
 
   #syncNestedBusy(): void {
@@ -691,6 +739,24 @@ export class DeclarativeFormElement extends FormAssociatedElement<
    * control id equal any field's error-slot id. */
   private fieldControlId(field: string): string {
     return `declarative-form-control-${this.instanceSeq}-${encodeURIComponent(field)}`;
+  }
+
+  /** The id of a field's hint, distinct from its control's and its error slot's. */
+  #fieldHintId(field: string): string {
+    return `declarative-form-${this.instanceSeq}-${encodeURIComponent(field)}-hint`;
+  }
+
+  private fieldHintTemplate(field: DeclarativeField) {
+    if (!field.hint) {
+      return nothing;
+    }
+    return html`<p
+      class="text-xs text-text-muted"
+      data-testid=${field.testId === undefined ? nothing : `${field.testId}.hint`}
+      id=${this.#fieldHintId(field.name)}
+    >
+      ${field.hint}
+    </p>`;
   }
 
   /** The stable id of this field's inline error slot (see `fieldErrorTemplate`). Returned
@@ -859,7 +925,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           />
           <span>${field.label}${requiredMarker(field.required)}</span>
         </label>
-        ${this.fieldErrorTemplate(field)}
+        ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
       `;
     }
     if (field.kind === 'checkboxes') {
@@ -901,7 +967,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               `
             )}
           </div>
-          ${this.fieldErrorTemplate(field)}
+          ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
         </fieldset>
       `;
     }
@@ -927,7 +993,9 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
-      return html`<div class="space-y-2">${control}${this.fieldErrorTemplate(field)}</div>`;
+      return html`<div class="space-y-2">
+        ${control}${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
+      </div>`;
     }
 
     if (field.kind === 'textarea') {
@@ -947,7 +1015,9 @@ export class DeclarativeFormElement extends FormAssociatedElement<
         ...(field.testId === undefined ? {} : { testId: field.testId }),
       };
       this.#configureNested(control, configuration);
-      return html`<div class="space-y-2">${control}${this.fieldErrorTemplate(field)}</div>`;
+      return html`<div class="space-y-2">
+        ${control}${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
+      </div>`;
     }
 
     const id = this.fieldControlId(field.name);
@@ -993,7 +1063,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
               `
             )}
           </select>
-          ${this.fieldErrorTemplate(field)}
+          ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
         </div>
       `;
     }
@@ -1021,7 +1091,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
           .value=${live(typeof value === 'string' ? value : '')}
           @input=${(event: Event) => this.updateDraft({ [field.name]: inputValue(event) })}
         />
-        ${this.fieldErrorTemplate(field)}
+        ${this.fieldHintTemplate(field)}${this.fieldErrorTemplate(field)}
       </div>
     `;
   }

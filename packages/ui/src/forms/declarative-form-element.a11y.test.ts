@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defineDeclarativeForm,
   DeclarativeFormElement,
+  type DeclarativeField,
   type DeclarativeFormConfiguration,
 } from './declarative-form-element.js';
 import { type FormSchemaResult } from '@statebloom/view/forms';
@@ -553,5 +554,76 @@ describe.each([
       expect([...control.labels!].map((label) => label.textContent?.trim())).toEqual([field.label]);
       expect(document.getElementById(control.id)).toBe(control);
     }
+  });
+});
+
+describe('DeclarativeFormElement — field hints', () => {
+  const fields: readonly DeclarativeField[] = [
+    { hint: 'About input', kind: 'input', label: 'Input', name: 'input' },
+    { hint: 'About textarea', kind: 'textarea', label: 'Textarea', name: 'textarea' },
+    { hint: 'About number', kind: 'number', label: 'Number', name: 'number' },
+    { hint: 'About select', kind: 'select', label: 'Select', name: 'select', options: [] },
+    { hint: 'About checkbox', kind: 'checkbox', label: 'Checkbox', name: 'checkbox' },
+    {
+      hint: 'About checkboxes',
+      kind: 'checkboxes',
+      label: 'Checkboxes',
+      name: 'checkboxes',
+      options: [{ label: 'One', value: 'one' }],
+    },
+  ];
+
+  function mountHinted(configured: readonly DeclarativeField[]): {
+    configuration: DeclarativeFormConfiguration;
+    element: DeclarativeFormElement;
+  } {
+    const element = document.createElement(
+      'sb-declarative-form-field-error-id-test'
+    ) as ExposedFieldErrorIdForm;
+    const configuration: DeclarativeFormConfiguration = {
+      cancelLabel: 'Cancel',
+      fields: configured,
+      initialValues: {},
+      onCancel: vi.fn(),
+      onCommit: vi.fn(),
+      parse: () => ({
+        error: { issues: configured.map(({ name }) => ({ message: 'Wrong.', path: [name] })) },
+        success: false,
+      }),
+      submitLabel: 'Save',
+    };
+    element.configuration = configuration;
+    document.body.append(element);
+    return { configuration, element };
+  }
+
+  it('describes every kind of control by its hint, with and without an error', () => {
+    const { element } = mountHinted(fields);
+    for (const { hint, name } of fields) {
+      expect(describedByText(element, name)).toBe(hint);
+    }
+
+    submit(element);
+
+    for (const { hint, name } of fields) {
+      expect(describedByText(element, name)).toBe(`Wrong. | ${hint}`);
+    }
+  });
+
+  it('keeps the error described when a hint is added or removed while it shows', () => {
+    const plain: DeclarativeField = { kind: 'input', label: 'Email', name: 'email' };
+    const { configuration, element } = mountHinted([plain]);
+    submit(element);
+
+    element.configuration = { ...configuration, fields: [{ ...plain, hint: 'Work address' }] };
+    submit(element);
+    expect(describedByText(element, 'email')).toBe('Wrong. | Work address');
+
+    element.configuration = { ...configuration, fields: [{ ...plain, hint: 'Home address' }] };
+    expect(describedByText(element, 'email')).toContain('Home address');
+
+    element.configuration = { ...configuration, fields: [plain] };
+    submit(element);
+    expect(describedByText(element, 'email')).toBe('Wrong.');
   });
 });

@@ -21,12 +21,16 @@ export interface FieldOptions {
   /** The control's `id` — also the root for the generated help/error ids (`${id}-help` / `${id}-error`). */
   readonly id: string;
   readonly label: string;
+  /** Appends a visible ` *` to the label and sets the binding's `ariaRequired`. It states the rule
+   * and does not enforce it. */
   readonly required?: boolean | undefined;
 }
 
 /** The ids/aria values a wrapped control must apply to stay in sync with the field() markup around it. */
 export interface FieldControlBinding {
   readonly ariaInvalid: 'true' | 'false';
+  /** Apply as `aria-required`: the label's ` *` is hidden from assistive tech. */
+  readonly ariaRequired: 'true' | 'false';
   readonly describedBy: string | undefined;
   readonly id: string;
 }
@@ -34,9 +38,9 @@ export interface FieldControlBinding {
 /** Compute the control-side aria wiring for a field (exported for tests and for the rare control that
  * can't take the render-callback shape below). */
 export function fieldA11y(
-  options: Pick<FieldOptions, 'error' | 'help' | 'id'>
+  options: Pick<FieldOptions, 'error' | 'help' | 'id' | 'required'>
 ): FieldControlBinding {
-  const { error, help, id } = options;
+  const { error, help, id, required } = options;
   const helpId = help ? `${id}-help` : undefined;
   const errorId = error ? `${id}-error` : undefined;
   const describedByIds: string[] = [];
@@ -48,6 +52,7 @@ export function fieldA11y(
   }
   return {
     ariaInvalid: error ? 'true' : 'false',
+    ariaRequired: required ? 'true' : 'false',
     describedBy: describedByIds.length > 0 ? describedByIds.join(' ') : undefined,
     id,
   };
@@ -56,16 +61,17 @@ export function fieldA11y(
 /**
  * The generic Field primitive: label + control + help/error, options-first, content-last (§3) — the
  * "content" is a render callback receiving the computed {@link FieldControlBinding} so the control it
- * returns can wire `id`/`aria-describedby`/`aria-invalid` and never drift from the label/help/error
- * markup field() renders around it.
+ * returns can wire `id`/`aria-describedby`/`aria-invalid`/`aria-required` and never drift from the
+ * label/help/error markup field() renders around it.
  *
  * ```ts
  * field(
- *   { id: 'task-form-title', label: 'Title', error: titleError },
- *   ({ id, describedBy, ariaInvalid }) => html`<input
+ *   { id: 'task-form-title', label: 'Title', required: true, error: titleError },
+ *   ({ id, describedBy, ariaInvalid, ariaRequired }) => html`<input
  *     id=${id}
  *     aria-describedby=${describedBy ?? nothing}
  *     aria-invalid=${ariaInvalid}
+ *     aria-required=${ariaRequired}
  *   />`
  * );
  * ```
@@ -75,7 +81,7 @@ export function field(
   renderControl: (binding: FieldControlBinding) => TemplateResult
 ): TemplateResult {
   const { class: extra, error, help, id, label, required } = options;
-  const binding = fieldA11y({ error, help, id });
+  const binding = fieldA11y({ error, help, id, required });
   const helpId = help ? `${id}-help` : undefined;
   const errorId = error ? `${id}-error` : undefined;
 

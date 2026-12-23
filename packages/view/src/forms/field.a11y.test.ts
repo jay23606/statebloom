@@ -38,6 +38,18 @@ describe('field — label association', () => {
   });
 });
 
+describe('field — required state', () => {
+  it.each([true, false])('is announced on a control bound as documented: %s', (required) => {
+    const el = mount(
+      field(
+        { id: 'f-state', label: 'Title', required },
+        ({ id, ariaRequired }) => html`<input id=${id} aria-required=${ariaRequired} />`
+      )
+    );
+    expect(el.querySelector('input')!.getAttribute('aria-required')).toBe(String(required));
+  });
+});
+
 describe('field — aria-describedby chaining', () => {
   it('has no describedby when neither help nor error is set', () => {
     const el = mount(
@@ -115,6 +127,7 @@ describe('fieldA11y — pure id computation', () => {
     const binding = fieldA11y({ error: 'bad', help: 'hint', id: 'f-pure' });
     expect(binding).toEqual({
       ariaInvalid: 'true',
+      ariaRequired: 'false',
       describedBy: 'f-pure-help f-pure-error',
       id: 'f-pure',
     });

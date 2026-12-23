@@ -34,7 +34,8 @@ const fieldSample = exampleFromText(samplesSource, SAMPLES, 'field');
     <code>field(options, control)</code> renders a label, your control, a help text and an error,
     and connects them: the label's <code>for</code> matches the control's <code>id</code>, the help
     and error ids go into <code>aria-describedby</code>, and <code>aria-invalid</code> follows the
-    error. It keeps no state. The second argument is a function that receives the ids and ARIA values
+    error. <code>required: true</code> marks the label with a <code>*</code> and sets
+    <code>ariaRequired</code>, which the control applies as <code>aria-required</code>. It keeps no state. The second argument is a function that receives the ids and ARIA values
     and returns the control, so the control cannot get out of step with the text around it. The
     error is rendered with <code>role="alert"</code> when it is set.
   </p>

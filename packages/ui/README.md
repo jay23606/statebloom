@@ -1244,6 +1244,16 @@ state to assistive tech: from the control, or for `checkboxes` from the group's 
 `requiredLabel` (default `'required'`; pass a translated word). It states the rule and does not enforce
 it, so `parse` still has to reject the empty value.
 
+## `DeclarativeFormElement`: hints
+
+`hint` on a field of any `kind` shows help text with the field, such as a format rule, and adds it to
+the control's `aria-describedby` (to every option's for `checkboxes`). It stays while the field's
+error is showing, and a screen reader hears the error first.
+
+```ts
+{ kind: 'input', label: 'Date', name: 'date', hint: 'Use the format YYYY-MM-DD.' }
+```
+
 ## `DeclarativeFormElement`: errors, submitting and focus
 
 A field is validated on submit. An `input` field with `type: 'email'`, or with

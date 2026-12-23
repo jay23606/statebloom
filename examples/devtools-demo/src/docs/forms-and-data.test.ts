@@ -20,6 +20,7 @@ describe('the Forms page sample', () => {
     const input = () => form.querySelector('input')!;
     expect(form.querySelector('label')?.getAttribute('for')).toBe('docs-title');
     expect(input().getAttribute('aria-invalid')).toBe('false');
+    expect(input().getAttribute('aria-required')).toBe('true');
     expect(form.querySelector('[role="alert"]')).toBeNull();
 
     form.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
