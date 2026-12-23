@@ -363,6 +363,16 @@ const STATUS_LABEL: Readonly<Record<RungStatus, string>> = {
   skipped: 'skip',
 };
 
+/** The accessibility checks no rung makes, each with the check to do by hand. Printed on every run,
+ * so `ok` is never read as covering them. */
+const UNEXERCISED_A11Y: readonly string[] = [
+  'a11y: keyboard operation beyond what your own tests drive. By hand: use every control with Tab, Shift+Tab, Enter, Space, Escape and the arrow keys, and no mouse.',
+  'a11y: focus order and visible focus. By hand: Tab through the page; focus must show on every stop, follow the reading order and never get stuck.',
+  'a11y: dialogs, menus and other content that opens on interaction. By hand: open each, check that focus moves in, Escape closes it and focus returns, and scan it while open.',
+  'a11y: routes, views and states other than the one index.html boots into. By hand: visit each and scan it with an accessibility checker.',
+  'a11y: whether alt text and accessible names say the right thing. By hand: compare each with what the image shows or the control does.',
+];
+
 /** The printed report: one line per rung, each finding with its fix under the failing rung, then
  * what was not exercised, then a one-line verdict. */
 export function formatReport(results: readonly RungResult[]): string[] {
@@ -384,11 +394,11 @@ export function formatReport(results: readonly RungResult[]): string[] {
     }
     for (const note of result.notes) lines.push(`        note: ${note}`);
   }
-  const notExercised = results.flatMap((result) => result.notExercised);
-  if (notExercised.length > 0) {
-    lines.push('', 'Not exercised:');
-    for (const item of notExercised) lines.push(`  - ${item}`);
+  lines.push('', 'Not exercised:');
+  for (const result of results) {
+    for (const item of result.notExercised) lines.push(`  - ${item}`);
   }
+  for (const item of UNEXERCISED_A11Y) lines.push(`  - ${item}`);
   lines.push(
     '',
     failed === undefined ? 'statebloom-verify: ok' : `statebloom-verify: failed at ${failed.name}`
