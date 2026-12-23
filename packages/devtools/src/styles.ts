@@ -73,6 +73,14 @@ const INSPECTOR_CSS = `
   background: var(--surface-sunken, #2a2a30);
   font-weight: 600;
 }
+@media (forced-colors: active) {
+  /* Backgrounds are replaced, so the selected tab needs a border. Its padding gives up the 1px the
+     border takes, so the tab keeps its size. The outline stays free for the focus indicator. */
+  .sb-inspector__tab[aria-selected='true'] {
+    border: 1px solid CanvasText;
+    padding: 5px 11px;
+  }
+}
 .sb-inspector__body {
   overflow: auto;
   padding: 8px;
