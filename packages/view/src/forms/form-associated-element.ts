@@ -998,35 +998,16 @@ export abstract class FormAssociatedElement<
     return this.validationIssuesByField.has(field);
   }
 
-  /** Per-field message for a `field()` primitive's `error` option. `undefined` when that field is
-   * valid. Every invalid field is reported (not just the first), so a multi-error form shows all of
-   * them simultaneously. */
+  /** Per-field message to render under the control, or as a `field()` primitive's `error` option.
+   * `undefined` when that field is valid. Every invalid field is reported (not just the first), and
+   * a single one too, although the summary then carries the same text: every error sits next to its
+   * field. */
   protected fieldError(field: string): string | undefined {
     return this.validationIssuesByField.get(field);
   }
 
   /**
-   * The per-field message a subclass should render inline, under the control itself; `undefined`
-   * when it should render nothing there.
-   *
-   * This is `fieldError(field)` minus the one case where an inline slot would be duplication: when
-   * exactly one field is invalid, `applyValidityFromIssues` puts that field's specific text in the
-   * form-level summary, adjacent to the control and pointed at by its `aria-describedby`. Printing
-   * the identical sentence twice, once in the summary's `role="alert"` and once underneath, would
-   * announce it twice. So the inline slot appears only when the summary shows something else (the
-   * generic "Review the highlighted fields." for 2+ invalid fields, or a form-level issue's text)
-   * and the per-field text would otherwise be discarded.
-   *
-   * Consequence: a single-field form (e.g. `/login`) shows its field error in the summary only,
-   * unless a form-level issue is also present.
-   */
-  protected inlineFieldError(field: string): string | undefined {
-    const message = this.validationIssuesByField.get(field);
-    return message === undefined || message === this.validationMessage ? undefined : message;
-  }
-
-  /**
-   * The stable id a subclass gives the element it renders {@link inlineFieldError}'s text into, or
+   * The stable id a subclass gives the element it renders {@link fieldError}'s text into, or
    * `undefined` when it has no inline slot at all (the default: such a subclass describes every
    * invalid control by the shared summary).
    *
@@ -1034,7 +1015,7 @@ export abstract class FormAssociatedElement<
    * instance and stays one `aria-describedby` token; this class recognizes only its own tokens.
    *
    * Independent of the field's current validity: this names the slot, it does not decide whether
-   * the slot exists. The base points `aria-describedby` at it only when `inlineFieldError` yields
+   * the slot exists. The base points `aria-describedby` at it only when `fieldError` yields
    * text, which is the condition the subclass must render the slot on, so the two cannot disagree and
    * the attribute cannot dangle. Returning the id unconditionally also lets
    * {@link syncFieldDescribedBy} recognize and remove a stale token after the field recovers, which
@@ -1219,9 +1200,11 @@ export abstract class FormAssociatedElement<
       if (name && this.validationIssuesByField.has(name)) {
         // Per-field id when the subclass renders an inline slot for this field, shared summary id
         // otherwise; see `fieldErrorId`'s merge policy.
-        const inlineId =
-          this.inlineFieldError(name) === undefined ? undefined : this.fieldErrorId(name);
-        this.syncFieldDescribedBy(element, name, inlineId ?? this.validationSummaryId);
+        this.syncFieldDescribedBy(
+          element,
+          name,
+          this.fieldErrorId(name) ?? this.validationSummaryId
+        );
         element.setAttribute('aria-invalid', 'true');
         this.baseInvalidElements.add(element);
         // Mirror the same per-field message onto the control's native Constraint Validation API,

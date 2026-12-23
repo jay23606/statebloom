@@ -695,7 +695,7 @@ export class DeclarativeFormElement extends FormAssociatedElement<
 
   /** The stable id of this field's inline error slot (see `fieldErrorTemplate`). Returned
    * unconditionally by contract: the base decides when to point `aria-describedby` here (exactly when
-   * `inlineFieldError` has text, which is exactly when the slot renders) and needs a stable name to
+   * `fieldError` has text, which is exactly when the slot renders) and needs a stable name to
    * strip the token again once the field recovers. Distinct from every control id (see
    * `fieldControlId`), and distinct per field name for the same encoding reason. */
   protected override fieldErrorId(field: string): string {
@@ -711,17 +711,13 @@ export class DeclarativeFormElement extends FormAssociatedElement<
    * and by assistive tech through the `aria-describedby` the base points at it when the user reaches
    * the control.
    *
-   * It renders only when `inlineFieldError` returns text, i.e. only when the summary has fallen back
-   * to its generic copy. See that method for why: on a single-invalid-field form the summary already
-   * carries this exact sentence, so a slot here would print it twice.
-   *
    * §5k Rule 3 (one announcer) makes this the sole error-text renderer for the delegated
    * `input`/`textarea` kinds too: `errorMessage` is not passed into the nested primitive, which would
    * render a second `<p role="alert">` (`input.ts`'s error slot) for the same failure. The nested
    * primitive is given `invalid` only.
    */
   private fieldErrorTemplate(field: DeclarativeField) {
-    const message = this.inlineFieldError(field.name);
+    const message = this.fieldError(field.name);
     if (message === undefined) {
       return nothing;
     }

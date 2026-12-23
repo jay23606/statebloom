@@ -8,8 +8,8 @@
 // point at that one generic string, and a screen-reader user landing on a highlighted control would
 // learn only that something, somewhere, is wrong.
 //
-// With a single invalid field the summary carries the specific text, adjacent and correctly
-// associated, so no inline slot renders. These tests pin both halves.
+// With a single invalid field the summary carries that field's text, and the slot under the field
+// still shows it: every error sits next to its field. These tests pin both.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defineDeclarativeForm,
@@ -144,17 +144,19 @@ describe('DeclarativeFormElement — per-field validation messages', () => {
     expect(element.querySelectorAll('[aria-live]')).toHaveLength(0);
   });
 
-  it('does not duplicate the message when a single invalid field already fills the summary', () => {
-    // The single-field case (login): the summary carries the specific text, is adjacent to the
-    // field, and is what `aria-describedby` points at. An inline slot here would print the same
-    // sentence twice.
+  it('shows the message under a single invalid field too, described by that slot only', () => {
     const element = mountForm({ email: '', fullName: 'Ada', reason: 'ok' });
 
     submit(element);
 
-    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
-    expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
+    expect(element.querySelector(idSelector(summaryId(element)))?.textContent?.trim()).toBe(
+      'Email is not valid.'
+    );
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
     expect(describedByText(element, 'email')).toBe('Email is not valid.');
+    expect(element.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 
   it('drops the per-field slot and its describedby token once the field becomes valid', () => {
@@ -198,9 +200,9 @@ describe('DeclarativeFormElement — aria-describedby merge policy', () => {
     expect(email.getAttribute('aria-describedby')).toBe('consumer-help');
   });
 
-  it('does not leave a stale error token behind when the summary id takes over', () => {
-    // Two invalid fields (per-field ids), then one invalid field (summary id). The token that no
-    // longer applies must be gone, not merely joined by the new one.
+  it('keeps one error token when a single invalid field remains', () => {
+    // Two invalid fields, then one: the summary takes over that field's text, but the control stays
+    // described by its own slot alone, so its description is not read twice.
     const element = mountForm({ email: '', fullName: '', reason: 'ok' });
     submit(element);
     expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
@@ -212,7 +214,9 @@ describe('DeclarativeFormElement — aria-describedby merge policy', () => {
     fullName.dispatchEvent(new Event('input', { bubbles: true }));
     submit(element);
 
-    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(summaryId(element));
+    expect(control(element, 'email').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'email')
+    );
   });
 });
 
@@ -263,9 +267,6 @@ describe('DeclarativeFormElement — fieldErrorId stays validity-independent', (
   });
 
   it('pristine field with an invalid initial value shows no inline error; the field shows one after blur', () => {
-    // Two fields so the inline slot renders at all (`inlineFieldError`'s doc: a single invalid
-    // field renders its text in the shared summary only), as in this file's multi-field pattern
-    // above.
     const element = document.createElement(
       'sb-declarative-form-field-error-id-test'
     ) as ExposedFieldErrorIdForm;
@@ -340,10 +341,11 @@ describe('DeclarativeFormElement — no dangling describedby after editing an in
 
     expect(element.querySelector(idSelector(errorId(element, 'email')))).toBeNull();
     expect(email.getAttribute('aria-describedby')).toBeNull();
-    // `fullName` stays invalid. As the only invalid field its message moves into the summary, so its
-    // inline slot stops rendering and its token is swapped for the summary's.
-    expect(element.querySelector(idSelector(errorId(element, 'fullName')))).toBeNull();
-    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(summaryId(element));
+    // `fullName` stays invalid, described by its own slot.
+    expect(control(element, 'fullName').getAttribute('aria-describedby')).toBe(
+      errorId(element, 'fullName')
+    );
+    expect(describedByText(element, 'fullName')).toBe('Full name is not valid.');
   });
 
   it('preserves a foreign describedby token through the same edit', () => {

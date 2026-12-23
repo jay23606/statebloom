@@ -49,7 +49,7 @@ class MessagesProbeFormElement extends FormAssociatedElement<
       <form @submit=${this.handleSubmit}>
         ${this.validationSummary()}
         <input name="x" />
-        <span class="field-error">${this.inlineFieldError('x')}</span>
+        <span class="field-error">${this.fieldError('x')}</span>
         <span class="external">${externalLabel}</span>
         <button type="submit">Save</button>
       </form>

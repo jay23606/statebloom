@@ -13,3 +13,7 @@ Migration: check that your schema messages are written for users, or set `invali
 `configureDefaultFormMessages` to translate or replace them; a provider that builds text from
 `field` returns `''` for `field === ''` to keep the generic summary. Code that calls
 `messages().invalid(label)` passes an issue, such as `{ message: '', path: [] }`.
+
+**Breaking:** `FormAssociatedElement.inlineFieldError` is removed, and a form with one invalid field
+now shows its message under that field too, not only above the fields; the control is described by
+that message. Migration: render `fieldError(field)` where `inlineFieldError(field)` was used.
