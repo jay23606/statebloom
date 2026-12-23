@@ -5,7 +5,8 @@
 // enabled trigger), single (+collapsible) vs multiple modes, disabled-item skipping, `change`
 // emission, and the motion-neutral toggle (the primitive never applies a layout/height style). Plain
 // DOM assertions, no @testing-library.
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { renderSnapshot } from '@statebloom/testing';
 import { AccordionElement, defineAccordion, type AccordionChangeDetail } from './accordion.js';
 import type { CompoundHostElement } from './compound-host-element.js';
@@ -567,23 +568,92 @@ describe('Accordion — find-in-page (hidden="until-found")', () => {
     expect(panels[0]!.getAttribute('hidden')).toBe('until-found'); // a, collapsed
   });
 
-  it('graceful degradation: the collapsed hidden value is pinned to the literal "until-found" string (not just the boolean), and trigger click still expands/collapses normally with no beforematch support', () => {
-    const { panels, triggers, el } = mount();
-    // Pin the literal attribute value: an environment that cannot honour "until-found" (or an
-    // implementation that sets plain `this.hidden = true`) still hides the element, so only the
-    // attribute value distinguishes the two. A behavioural assertion alone could not tell them apart.
-    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
-    expect(panels[0]!.getAttribute('hidden')).toBe('until-found'); // boolean IDL getter is unaffected by the attribute's string value
+  // A fragment navigation runs the same reveal steps in the engine as a find-in-page match, which a
+  // test cannot trigger.
+  it('the engine revealing content inside a collapsed panel opens it', async () => {
+    const { changes, panels, triggers } = mount({ value: 'a' });
+    const target = document.createElement('p');
+    target.id = 'accordion-reveal-target';
+    target.textContent = 'Match';
+    panels[1]!.append(target);
+    const url = location.href;
+    try {
+      location.hash = target.id;
+      await vi.waitFor(() => expect(changes).toHaveLength(1));
+    } finally {
+      history.replaceState(history.state, '', url);
+    }
+    expect(changes).toEqual([{ type: 'single', value: 'b', values: ['b'] }]);
+    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('true');
+    expect(target.checkVisibility()).toBe(true);
+    expect(panels[1]!.hasAttribute('hidden')).toBe(false);
+  });
+});
+
+// Every engine here supports `until-found`, so these tests remove the property the primitive probes
+// and neutralise `content-visibility`: any `hidden` value then means only the UA's `display: none`,
+// as in Safari before 26.2.
+describe('Accordion — an engine without hidden="until-found"', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'onbeforematch')!;
+  let style: HTMLStyleElement;
+
+  beforeEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'onbeforematch');
+    style = document.createElement('style');
+    style.textContent = `
+      [hidden] { content-visibility: visible !important; }
+      .author-display { display: flex; }
+    `;
+    document.head.append(style);
+  });
+  afterEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'onbeforematch', descriptor);
+    style.remove();
+  });
+
+  function mountWithButtons(): Mounted & { buttons: HTMLButtonElement[] } {
+    const mounted = mount({ collapsible: true });
+    const buttons = mounted.panels.map((panel, i) => {
+      const button = document.createElement('button');
+      button.textContent = `Inside ${i}`;
+      panel.classList.add('author-display');
+      panel.append(button);
+      return button;
+    });
+    return { ...mounted, buttons };
+  }
+
+  it('a collapsed panel is not painted', () => {
+    const { buttons, panels } = mountWithButtons();
+    expect(buttons[0]!.checkVisibility()).toBe(false);
+    expect(panels[0]!.getClientRects()).toHaveLength(0);
+    expect(panels[0]!.getAttribute('hidden')).toBe('');
+  });
+
+  it('a collapsed panel is not in the accessibility tree', () => {
+    mountWithButtons();
+    expect(page.getByRole('button', { name: 'Section A' }).query()).not.toBeNull();
+    expect(page.getByRole('button', { name: 'Inside 0' }).query()).toBeNull();
+  });
+
+  it('content of a collapsed panel is not focusable', async () => {
+    const { buttons, triggers } = mountWithButtons();
+    buttons[0]!.focus();
+    expect(document.activeElement).not.toBe(buttons[0]);
+    triggers[0]!.focus();
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).toBe(triggers[1]);
+  });
+
+  it('a trigger still shows and hides its panel', () => {
+    const { buttons, panels, triggers } = mountWithButtons();
+    triggers[0]!.click();
+    expect(panels[0]!.hasAttribute('hidden')).toBe(false);
+    expect(buttons[0]!.checkVisibility()).toBe(true);
 
     triggers[0]!.click();
-    expect(el.value).toBe('a');
-    expect(panels[0]!.hidden).toBe(false);
-    expect(panels[0]!.getAttribute('hidden')).toBeNull();
-
-    triggers[1]!.click(); // single mode: opening b closes a
-    expect(el.value).toBe('b');
-    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
-    expect(panels[0]!.getAttribute('hidden')).toBe('until-found');
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(buttons[0]!.checkVisibility()).toBe(false);
   });
 });
 

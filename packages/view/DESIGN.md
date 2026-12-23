@@ -70,19 +70,36 @@ find-in-page search; `until-found` keeps it out of assistive-technology exposure
 searchable. The browser fires `beforematch` just before revealing the panel, and the panel turns that
 into `context.toggle(value)`, the call the trigger's click handler makes. A find-in-page reveal
 therefore goes through the ordinary Root state path: single-mode exclusivity, `collapsible`,
-controlled `value`/`values` and the `change` event behave as for a click. Chrome and Edge 102+ and
-Firefox 148+ support it. Safari treats any non-empty `hidden` value as a plain boolean hide, so no
-feature detection is needed. The IDL boolean setter (`this.hidden = !expanded`) can only write an
-empty-string attribute, so using it would stop find-in-page from reaching collapsed panels while
-`.hidden` assertions kept passing, because the boolean getter reflects attribute presence.
+controlled `value`/`values` and the `change` event behave as for a click. Writing a boolean
+(`this.hidden = !expanded`) sets an empty-string attribute, so it would stop find-in-page from
+reaching collapsed panels.
+
+Chrome and Edge 102+, Firefox 139+ and Safari 26.2+ have `until-found`. An older engine treats the
+value as a plain `hidden`, whose user-agent `display: none` loses to an inline `display: block`: the
+collapsed content would stay painted, exposed to assistive technology and in the Tab order. The panel
+therefore checks for `onbeforematch`, which shipped with the value in every engine, and without it
+collapses with a plain `hidden` and an inline `display: none`. The `none` is inline because a
+`display` in the consumer's CSS would override the user-agent rule too. Find-in-page does not reach a
+collapsed panel in such an engine.
+
+The fallback has no row in `scripts/statebloom-guards/baseline-fallback-expiries.tsv`: Baseline lists
+`hidden-until-found` as `limited` (`api.webstatus.dev`, checked 2026-12-22), so there is no low date
+to compute an expiry from. Safari counts as partial there, because find-in-page reveals a match
+without scrolling to it ([WebKit bug 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)). Add
+the row when the feature becomes `newly`.
+
+In Safari 26.2 and later releases without the fix for
+[WebKit bug 310623](https://bugs.webkit.org/show_bug.cgi?id=310623) (landed in WebKit on 2026-06-27),
+VoiceOver may not reach content after a script removes `until-found`, which is what expanding a panel
+does. The panel has no workaround for it.
 
 `content-visibility: hidden` does not reproduce the layout behavior of `display: none`, and the
 difference does not show in devtools (computed style reads `content-visibility: hidden`) but does in a
 screenshot. It only takes effect on an element with an atomic principal box; on a custom element's
-default `display: inline` it is a no-op and the collapsed content stays painted, so the panel keeps
-`display: block` unconditionally. Even then, size containment collapses only the auto-sized content
-height; a consumer's own padding sits outside the containment and still renders as blank space, so
-`sync()` zeroes the panel's padding while it is collapsed.
+default `display: inline` it is a no-op and the collapsed content stays painted, so a panel collapsed
+with `until-found` keeps `display: block`. Even then, size containment collapses only the auto-sized
+content height; a consumer's own padding sits outside the containment and still renders as blank
+space, so `sync()` zeroes the panel's padding while it is collapsed.
 
 ## announcer.ts
 
