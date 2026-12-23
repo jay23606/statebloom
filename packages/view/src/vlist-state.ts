@@ -64,6 +64,8 @@ export interface VListState<Row> {
   readonly editing: Signal<EditingCell | null>;
   /** The cell whose own control has focus, or null (vlist-cells.ts). Not the open editor's cell. */
   entered: HTMLElement | null;
+  /** The header row. */
+  readonly header: HTMLElement;
   /** A single row's worth of vertical space reserved for the sticky header. */
   readonly headerHeight: number;
   /**
@@ -130,6 +132,12 @@ export function rowAt<Row>(s: VListState<Row>, rank: number): Row | null {
 export function isRendered<Row>(s: VListState<Row>, rank: number): boolean {
   const entry = s.pool[rank % s.pool.length];
   return entry !== undefined && entry.pos.peek() === rank && entry.data.peek() !== null;
+}
+
+/** The cells of the row at `rank` in column order; the header's while that row is not rendered. */
+export function rowCells<Row>(s: VListState<Row>, rank: number): HTMLCollection {
+  const host = isRendered(s, rank) ? s.pool[rank % s.pool.length]?.host : undefined;
+  return (host ?? s.header).children;
 }
 
 export function viewportHeight<Row>(s: VListState<Row>): number {

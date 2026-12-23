@@ -7,6 +7,7 @@
 //
 // Row hosts are recycled, so a control that has focus must never end up in another row: `renderRows`
 // calls `releaseCell`, which gives focus back to the grid, before it puts another row in that host.
+import { isShown } from './vlist-shown.js';
 import type { VListState } from './vlist-state.js';
 
 /** The `tabindex` attribute each control had before the grid took it out of the Tab order. */
@@ -45,12 +46,12 @@ function cellOf<Row>(s: VListState<Row>, node: Node | null): HTMLElement | null 
 }
 
 /** The focused element in the tree the grid is in. */
-function focusedElement<Row>(s: VListState<Row>): Element | null {
+export function focusedElement<Row>(s: VListState<Row>): Element | null {
   return (s.container.getRootNode() as Document | ShadowRoot).activeElement ?? null;
 }
 
 /** Whether the page has no focused element: the one that had focus was removed. */
-function focusIsNowhere<Row>(s: VListState<Row>): boolean {
+export function focusIsNowhere<Row>(s: VListState<Row>): boolean {
   const { activeElement, body } = s.container.ownerDocument;
   return activeElement === null || activeElement === body;
 }
@@ -165,11 +166,12 @@ export function handleCellBlur<Row>(s: VListState<Row>, e: FocusEvent): void {
   // The window lost focus, not the control: it is focused again when the user comes back.
   if (entered.contains(focusedElement(s))) return;
   closeCell(s);
-  // Chromium also fires blur when a focused element is removed; `handleCellMutations` covers the
-  // engines that do not.
+  // Chromium also fires blur when a focused element is removed, or hidden with its column;
+  // `handleCellMutations` and `leaveHiddenColumn` cover the engines that do not.
   const target = e.target as Element;
   queueMicrotask(() => {
-    if (!target.isConnected && s.layer.isConnected && focusIsNowhere(s)) focusGrid(s);
+    const gone = !target.isConnected || !isShown(entered);
+    if (gone && s.layer.isConnected && focusIsNowhere(s)) focusGrid(s);
   });
 }
 

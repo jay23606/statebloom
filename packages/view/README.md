@@ -977,6 +977,12 @@ While a cell is active, `aria-activedescendant` names that cell, which carries a
 sighted keyboard user cannot see which cell is active. `beginEdit(columnKey)` on the handle opens a
 given column's editor.
 
+The keyboard passes over a column you hide with CSS (`display: none` or `visibility: hidden` on its
+`.cell`, below a breakpoint for example), in the rows and in the header row, and `beginEdit` does not
+open an editor in it. When the column that has focus becomes hidden, focus moves to the nearest shown
+column, or to the row when none is left; an open editor commits its value. Hide the header cell and
+the body cells of a column together: both carry the class `.cell` and the column's key.
+
 A control that a `Column.cell` renders (a button, link or field, or a custom element with a `tabindex`
 or an open shadow root that holds one) is not a Tab stop of its own: the grid sets `tabindex="-1"` on
 it and restores its own `tabindex` while focus is in that cell. Enter or F2 goes to the first control.
