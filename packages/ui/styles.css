@@ -1109,6 +1109,9 @@
   .break-words {
     overflow-wrap: break-word;
   }
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
+  }
   .whitespace-nowrap {
     white-space: nowrap;
   }
@@ -2008,6 +2011,15 @@
   }
   .data-\[outside\]\:text-text-soft[data-outside] {
     color: var(--text-soft);
+  }
+  .data-\[overlay-stacked\]\:flex-none[data-overlay-stacked] {
+    flex: none;
+  }
+  .data-\[overlay-stacked\]\:overflow-auto[data-overlay-stacked] {
+    overflow: auto;
+  }
+  .data-\[overlay-stacked\]\:overflow-visible[data-overlay-stacked] {
+    overflow: visible;
   }
   .data-\[selected\]\:bg-\[color\:var\(--accent-strong\)\][data-selected] {
     background-color: var(--accent-strong);

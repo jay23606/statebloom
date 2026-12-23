@@ -179,6 +179,37 @@ describe('AnchorController', () => {
     expect(floating.getAttribute('data-placement')).toBeNull();
   });
 
+  it.each([
+    ['none', 'border-box'],
+    ['none', 'content-box'],
+    ['60px', 'content-box'],
+  ])(
+    'limits the height to the space available and restores it on stop() (max-height %s, %s)',
+    async (maxHeight, boxSizing) => {
+      scaffold();
+      reference.style.cssText = 'position:fixed;top:0;left:0;height:20px';
+      floating.style.cssText = `position:fixed;margin:0;padding:10px;border:1px solid;box-sizing:${boxSizing};max-height:${maxHeight}`;
+      const inner = document.createElement('div');
+      inner.style.height = '5000px';
+      floating.append(inner);
+      const authored = floating.style.maxHeight;
+      const controller = new AnchorController(null, {
+        floating: () => floating,
+        reference: () => reference,
+      });
+      controller.start();
+      // 20px of reference, the 4px gap and 8px of padding.
+      const available = document.documentElement.clientHeight - 32;
+      await expect
+        .poll(() => floating.offsetHeight)
+        .toBe(maxHeight === 'none' ? available : 60 + 22);
+      expect(floating.style.overflowY).toBe(maxHeight === 'none' ? 'auto' : '');
+      controller.stop();
+      expect(floating.style.maxHeight).toBe(authored);
+      expect(floating.style.overflowY).toBe('');
+    }
+  );
+
   it('marks every positioned surface print:hidden so it is not repeated on printed pages', async () => {
     scaffold();
     const { engine } = fakeEngine();

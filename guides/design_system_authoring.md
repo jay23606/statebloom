@@ -460,7 +460,8 @@ correctness-pitched library.
 releases the scroll/resize subscription automatically; or use it standalone (`host: null`) from a plain
 behavioral element and drive `start()`/`stop()` yourself. It gives every floating primitive collision-aware
 anchoring: `flip` (move to the opposite side on viewport overflow), `shift` (slide along the cross-axis
-to stay visible), and `autoUpdate` (reposition on scroll/resize).
+to stay visible), a height limit (an element taller than the space beside its anchor scrolls), and
+`autoUpdate` (reposition on scroll/resize).
 
 The shipped primitives (all headless-first, styled by the consumer off the §4 `data-*` seams). The
 Tag column is each primitive's StateBloom **default** (`*_DEFAULT_TAG`, ADR-0006 §2). An application
@@ -965,7 +966,8 @@ anyway, since both are valid at parse time.
 **Scrolling is a dedicated region of the dialog.** The dialog is a fixed-max-height column
 (`header` pinned via `shrink-0`, then `[data-overlay-content]` as the one `flex-1 min-h-0
 overflow-y-auto` scroll surface); the title and close control never scroll out of reach, only the
-body does. The content region also carries `tabindex="0"` so it is keyboard-scrollable even when it
+body does. The exception is a header so long, or a viewport so short, that the content region would
+get less than 96px: the dialog then has `data-overlay-stacked` and scrolls as a whole. The content region also carries `tabindex="0"` so it is keyboard-scrollable even when it
 has no focusable descendants of its own (the SCR29 "make the scrolling container itself a tab stop"
 technique); this is picked up automatically by the `FOCUSABLE` selector and the Tab-wrap boundary,
 which both re-derive their focusable set live rather than caching it.

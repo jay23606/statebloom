@@ -17,6 +17,8 @@
 // Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
 // typing the same character again cycles through the matches, and a quick run of different characters
 // matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
+import { scrollActiveIntoView } from './list-active-index.js';
+
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
 export type MenuKeyIntent =
   | { readonly kind: 'activate' }
@@ -149,5 +151,9 @@ export function applyRovingHighlight(items: readonly HTMLElement[], index: numbe
     item.setAttribute('tabindex', active ? '0' : '-1');
     item.toggleAttribute('data-highlighted', active);
   });
-  items[next]?.focus();
+  const item = items[next];
+  if (!item) return;
+  item.focus();
+  // Firefox does not scroll to a focused item that is already partly in view.
+  scrollActiveIntoView(item);
 }

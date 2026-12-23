@@ -101,6 +101,26 @@ with `until-found` keeps `display: block`. Even then, size containment collapses
 content height; a consumer's own padding sits outside the containment and still renders as blank
 space, so `sync()` zeroes the panel's padding while it is collapsed.
 
+## anchor-controller.ts
+
+The height limit. On a 320x256 viewport (400% zoom) a menu is often taller than the space on either
+side of its trigger, and `flip` and `shift` alone leave the rest off screen with no way to scroll to
+it. So the controller also writes an inline `max-height`: the space beside the reference, or the
+element's own computed `max-height` when that is smaller, read once at `start()` and put back at
+`stop()`. It is written by the controller rather than by a class so that every anchored surface gets
+it, a consumer's own styles included. The Popover API's user agent style makes the content scroll; a
+surface without the `popover` attribute gets `overflow-y: auto` when it is cut.
+
+Two layouts leave no usable space beside the reference. When it nearly fills the viewport's height (a
+context menu opened by keyboard on a large target), the surface may cover it: focus is in the menu by
+then. A `left` or `right` placement too wide for both sides (a submenu at 320 px) goes to `bottom`,
+keeping its alignment, so the owning item stays visible.
+
+The primitives place focus or the highlight before the asynchronous first positioning, when the
+element still has its full height. So whenever the limit makes the element shorter, the controller
+scrolls the focused or `[data-highlighted]` descendant back into view. It sets the element's own
+`scrollTop`, since `scrollIntoView()` could move the page too.
+
 ## announcer.ts
 
 The live regions hide themselves with declarations written through the CSSOM
@@ -896,6 +916,8 @@ The cap is an inline `max-height` written through the CSSOM (never a `style` att
 
 The content region owns scrolling while the `<dialog>` stays fixed. The dialog is a fixed-max-height flex column whose header (title and close, `shrink-0`) never scrolls out of reach, followed by the content region, the one scroll surface. `min-h-0` is required because a flex child's default `min-height: auto` refuses to shrink below its content's natural height, which would push the dialog past its own `max-height` instead of scrolling internally.
 
+A header that leaves little room scrolls too. A long title or description on a short viewport (400% zoom) would fill the capped dialog and leave the content region no height, with the end of the header cut off. When the region would get less than 96px, `data-overlay-stacked` goes on the dialog and the region: the dialog becomes the only scroller, and the header scrolls with the body. The region stays the Tab stop, and its arrow keys scroll the dialog, because `<dialog>` itself must not have a `tabindex`. The test compares the header with the height cap, which is the same in both layouts, so the two cannot alternate. A `ResizeObserver` on the dialog and its header repeats it while the dialog is open. A media query cannot replace it, since it does not know the height of the header.
+
 The content region is a tab stop so it is reachable and scrollable by keyboard (arrow keys, Page Down, Space) even when none of its descendants are focusable: a scrollable region with no focusable content is a keyboard dead end in some browsers, and making the scrolling container itself a tab stop is the SCR29-style technique. It is a Tab stop, so it is one of the stops the focus trap moves through. A focusable element needs a role and a name to announce, so it is a `role="group"` labelled by the dialog title; `region` would add a landmark inside the dialog. The initial-focus lookup searches only the region's descendants, excluding the region itself, so it does not change which element receives initial focus.
 
 Finding actual Tab stops. The focus trap's stops and the initial focus come from `tabbable.ts`, shared with `popover-element.ts`: a broad candidate selector (links, buttons, form controls, `summary`, `[contenteditable]`, `[tabindex]` and the rest), filtered by a test of each element: `tabIndex` of 0 or more (an editing host without a `tabindex` counts as 0), enabled, outside `inert`, and passing `checkVisibility()`. Hidden inputs are excluded. `checkVisibility()` is false inside `hidden`, `display: none`, a closed `<details>` and `visibility: hidden`. A selector cannot see any of those, and a stop that is not a real Tab stop (a combobox's hidden input) would be focused by the trap or, as an end, never reached. `tabOrder` puts them in the browser's sequential order: positive `tabindex` values first, ascending, and a named radio group as one stop (its checked button, or its first going forward and its last going back).
@@ -915,6 +937,10 @@ The close button's 32×32 CSS px hit area is above the WCAG 2.2 SC 2.5.8 24×24 
 Open modal dialogs. A dialog opened with `showModal()` is recorded in `open-modals.ts` after focus is placed in it, and dropped on every close route (its own close, a native close, `dispose()`, removal while open) before `overlay-close`, `onClose` and focus restore. The toast stack and the announcer regions follow the topmost entry; see `overlays/toaster-element.ts`. A native close that lands while a `beforeClose` hook is pending drops the entry at once, since the surface is already hidden, and the hook still completes the close.
 
 Exit-animation seam. With the `[open]` gating, a synchronous close leaves no paint window in which a closing overlay could animate its exit (the `AnimatePresence`-equivalent contract in design_system_authoring.md §5c). `beforeClose` is opaque because of layering: this package sits below `@statebloom/ui`, so a placement-aware exit animation cannot live here; `drawer()` owns its keyframes and its `AnimationController` in its own layer and hands this element only a promise. The no-hook branch is explicit rather than an unconditional `await` so overlays that do not opt in keep their synchronous close.
+
+## overlays/popover-element.ts
+
+Scrolling by keyboard. Popover content may hold only text, or text after its last control, so while it scrolls the content is a Tab stop. It already has the `dialog` role and a name, so the stop is announced. The `tabindex` is absent while nothing scrolls, where it would be an extra stop that does nothing, and an author's own `tabindex` is left alone. Content with a `menu`, `listbox`, `grid` or `tree` role gets none: its items take focus and scroll it.
 
 ## overlays/select.ts
 
