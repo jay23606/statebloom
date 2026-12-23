@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from '@statebloom/view/view';
 import { button, type ButtonVariant } from './button.js';
+import { tab } from './tab.test.support.js';
 
 beforeAll(async () => {
   const sheet = document.createElement('link');
@@ -68,7 +69,7 @@ describe('toggle button', () => {
     document.body.append(host);
     render(button({ attrs: { 'aria-pressed': true } }, 'Offline'), host);
     const element = host.querySelector('button')!;
-    await userEvent.tab();
+    await tab();
     expect(document.activeElement).toBe(element);
     await expect.poll(() => getComputedStyle(element).boxShadow).not.toBe('none');
     expect(frame(element)).toBe('solid 2px');
