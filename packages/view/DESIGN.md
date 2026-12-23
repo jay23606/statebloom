@@ -82,11 +82,11 @@ collapses with a plain `hidden` and an inline `display: none`. The `none` is inl
 `display` in the consumer's CSS would override the user-agent rule too. Find-in-page does not reach a
 collapsed panel in such an engine.
 
-The fallback has no row in `scripts/statebloom-guards/baseline-fallback-expiries.tsv`: Baseline lists
-`hidden-until-found` as `limited` (`api.webstatus.dev`, checked 2026-12-22), so there is no low date
-to compute an expiry from. Safari counts as partial there, because find-in-page reveals a match
-without scrolling to it ([WebKit bug 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)). Add
-the row when the feature becomes `newly`.
+Baseline lists `hidden-until-found` as `limited`, because Safari's find-in-page reveals a match without
+scrolling to it ([WebKit bug 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)). The panel uses
+it under a named exception to ADR-0011 §6 (the 2026-12-22 amendment in
+`adrs/0011-baseline-support-floor.md`), which explains why the fallback has no expiry row and when to
+check the status again.
 
 In Safari 26.2 and later releases without the fix for
 [WebKit bug 310623](https://bugs.webkit.org/show_bug.cgi?id=310623) (landed in WebKit on 2026-06-27),
