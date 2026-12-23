@@ -499,9 +499,10 @@ The colours come from the Catppuccin palette v1.8.0. Base, mantle and crust are 
 subtext1 and subtext0 the text; surface0, surface1 and overlay0 the borders; blue, green, yellow, red
 and sapphire the accent, success, warning, danger and info tones; the surface, subtext and overlay
 greys the neutral tone. Where a published colour misses WCAG 2 AA on these surfaces (4.5:1 for
-text, 3:1 for control borders, the focus ring and the accent and danger fills), only its lightness
+text, 3:1 for control borders, the focus ring, the accent and danger fills and every tone fill
+against `surface-muted`), only its lightness
 changes. Latte changes most: its accents are published too light for text on its light surfaces,
-so its tone text and its blue, green and sapphire fills are darker. The header of
+so its tone text and its blue, green, yellow and sapphire fills are darker. The header of
 `themes/catppuccin.css` lists the mapping and marks every adjusted value.
 
 Catppuccin is MIT licensed, Copyright (c) 2021 Catppuccin. This package's `NOTICE` carries the

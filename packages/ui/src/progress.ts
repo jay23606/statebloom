@@ -34,9 +34,7 @@
 // in diagonal stripes, which no determinate value paints.
 //
 // Tone: omitted, the fill is the accent; a named tone paints it with that family's strong colour, in
-// all three fills (determinate, indeterminate, stripes). `warning` uses `--warning-soft-text`, because
-// `--warning-strong` is under 3:1 against `--surface-muted` in the light and latte themes (checked in
-// catppuccin-contrast.node.test.ts).
+// all three fills (determinate, indeterminate, stripes).
 import { html, nothing, styleProperties, type TemplateResult } from '@statebloom/view/view';
 import { cn } from './cn.js';
 
@@ -113,9 +111,9 @@ const toneFills: Record<ProgressTone, FillColor> = {
       'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--success-strong)_0_4px,transparent_4px_8px)]',
   },
   warning: {
-    solid: 'bg-[color:var(--warning-soft-text)]',
+    solid: 'bg-[color:var(--warning-strong)]',
     stripes:
-      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--warning-soft-text)_0_4px,transparent_4px_8px)]',
+      'motion-reduce:bg-[repeating-linear-gradient(135deg,var(--warning-strong)_0_4px,transparent_4px_8px)]',
   },
   destructive: {
     solid: 'bg-[color:var(--danger-strong)]',

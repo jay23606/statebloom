@@ -78,7 +78,7 @@ describe.skipIf(server.browser !== 'chromium')('indeterminate progress, reduced 
     ['neutral', '--neutral-strong'],
     ['info', '--info-strong'],
     ['success', '--success-strong'],
-    ['warning', '--warning-soft-text'],
+    ['warning', '--warning-strong'],
     ['destructive', '--danger-strong'],
   ] as const)('tone %s paints %s, solid and striped', async (tone, token) => {
     const toned = tone === undefined ? {} : { tone };

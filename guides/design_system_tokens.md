@@ -93,7 +93,9 @@ ladder on near-black surfaces (`app-bg` 0.19, `surface` 0.16, `surface-muted` 0.
 with each chroma capped to stay inside sRGB, and borders at 0.6, 0.7 and 0.78. Its text pairs
 measure 12:1 or more. `packages/ui/tokens.node.test.ts` fails when a tone's `-soft` fill stops being a
 tint of `surface` (above 1.5:1 against it) or its `-strong` fill drops below 3:1 against `surface`,
-in any of the four themes.
+in any of the four themes. Every `-strong` fill also reaches 3:1 against `surface-muted` (the track
+of a toned `progress()` bar), in the four themes and in each Catppuccin flavor;
+`packages/ui/src/catppuccin-contrast.node.test.ts` fails under it.
 
 **Contrast of the pairs `button()` and `badge()` use.** WCAG 2 contrast ratios, computed from
 `tokens.json` (OKLCH to linear sRGB to relative luminance, the model axe-core's `color-contrast`
@@ -110,7 +112,7 @@ outline or ghost button is `-soft-text` on `surface`, except `neutral`, which us
 | `light`              | `neutral`     | 7.16:1              | 8.86:1                       | 7.48:1                           | 6.53:1                       | 17.78:1                                    |
 | `light`              | `info`        | 5.28:1              | 6.72:1                       | 5.51:1                           | 6.58:1                       | 7.71:1                                     |
 | `light`              | `success`     | 5.03:1              | 5.47:1                       | 5.03:1                           | 6.54:1                       | 7.61:1                                     |
-| `light`              | `warning`     | 5.77:1              | 4.82:1                       | 3.27:1                           | 6.41:1                       | 7.31:1                                     |
+| `light`              | `warning`     | 5.22:1              | 4.53:1                       | 3.61:1                           | 6.41:1                       | 7.31:1                                     |
 | `light`              | `destructive` | 6.14:1              | 8.33:1                       | 6.58:1                           | 7.21:1                       | 8.28:1                                     |
 | `dark`               | `neutral`     | 9.14:1              | 10.84:1                      | 8.67:1                           | 7.66:1                       | 13.71:1                                    |
 | `dark`               | `info`        | 7.55:1              | 8.99:1                       | 8.12:1                           | 7.71:1                       | 8.74:1                                     |
