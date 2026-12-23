@@ -50,9 +50,10 @@ body {
   border-radius: 2px;
 }
 
-/* Off-screen until focused, then shown at the top left. */
+/* Off-screen until focused, then shown at the inline start of the viewport's top edge. `fixed`, so a
+   link focused on a scrolled page is on screen without the browser scrolling to it. */
 .gallery-skip {
-  position: absolute;
+  position: fixed;
   inset-inline-start: 0.5rem;
   top: -100vh;
   z-index: 1;

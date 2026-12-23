@@ -1234,7 +1234,12 @@ async function checkRtl(browser, baseUrl, checked) {
         rect.right > rect.clientWidth ||
         rect.bottom > rect.clientHeight
       ) {
-        report(null, 'skip link', `is off screen when focused at ${width} CSS px`);
+        const { left, top, right, bottom, clientWidth, clientHeight } = rect;
+        report(
+          null,
+          'skip link',
+          `is off screen when focused at ${width} CSS px (left ${left}, top ${top}, right ${right}, bottom ${bottom} in a ${clientWidth}x${clientHeight} viewport)`
+        );
       }
       // oxlint-disable-next-line no-undef -- runs inside the page
       await page.evaluate(() => document.activeElement.blur());
