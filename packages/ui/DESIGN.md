@@ -662,7 +662,9 @@ element writes inline, so it holds whatever happens to the inline style.
 The step buttons the element generates when the consumer writes none are native buttons with no
 class passthrough, and they keep the user agent's look; `resizableStepClass()` styles buttons the
 consumer writes. Panes scroll (`overflow-auto`) rather than clip, so content larger than a pane at its
-current size stays reachable. Stacked panes size as a percentage of the host's height, so
+current size stays reachable. The element makes a pane a Tab stop while it scrolls, so
+`resizablePaneClass()` has a focus ring, inset because the host's edge and the gutter sit against the
+pane. Stacked panes size as a percentage of the host's height, so
 `resizableClass()` gives the host `h-64` in that orientation only; side-by-side panes size from its
 width and need no height.
 

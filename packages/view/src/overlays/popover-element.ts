@@ -5,6 +5,7 @@
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
+import { watchScrollStop } from '../scroll-stop.js';
 import type { Dispose } from '../signals.js';
 import {
   initPopoverContent,
@@ -79,10 +80,8 @@ export class PopoverElement extends HTMLElementBase {
   private content: HTMLElement | null = null;
   private open = false;
   private disposeOutside: Dispose | null = null;
-  /** Watches the open content's size, which changes whenever it starts or stops scrolling. */
-  private resizeObserver: ResizeObserver | null = null;
-  /** Whether this element wrote the content's `tabindex`. */
-  private scrollStop = false;
+  /** Ends the watch that makes the open content a Tab stop while it scrolls. */
+  private disposeScrollStop: Dispose | null = null;
   // Collision-aware anchoring (flip/shift/scroll-reposition) via the owned engine. `host: null`:
   // PopoverElement is a plain element, so it drives start/stop itself (open → `start()`,
   // close/disconnect → `stop()`).
@@ -149,7 +148,7 @@ export class PopoverElement extends HTMLElementBase {
     this.unlistenDismiss();
     // Release the scroll/resize listeners `autoUpdate` installs if we're torn down while open.
     this.anchor.stop();
-    this.unwatchScroll();
+    this.disposeScrollStop?.();
   }
 
   /**
@@ -168,36 +167,6 @@ export class PopoverElement extends HTMLElementBase {
     const focused = this.content?.contains(document.activeElement);
     this.setOpen(false);
     if (focused) this.trigger?.focus();
-  }
-
-  private watchScroll(content: HTMLElement): void {
-    if (typeof ResizeObserver === 'undefined') return;
-    // In a menu, listbox, grid or tree the items take focus and scroll it.
-    const popup = HASPOPUP_BY_ROLE[content.getAttribute('role') ?? ''];
-    if (popup && popup !== 'dialog') return;
-    this.resizeObserver = new ResizeObserver(() => {
-      const scrolls =
-        content.scrollHeight > content.clientHeight &&
-        /^(?:auto|scroll)$/.test(getComputedStyle(content).overflowY);
-      if (scrolls && !content.hasAttribute('tabindex')) {
-        content.setAttribute('tabindex', '0');
-        this.scrollStop = true;
-      } else if (!scrolls && document.activeElement !== content) {
-        this.removeScrollStop();
-      }
-    });
-    this.resizeObserver.observe(content);
-  }
-
-  private unwatchScroll(): void {
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.removeScrollStop();
-  }
-
-  private removeScrollStop(): void {
-    if (this.scrollStop) this.content?.removeAttribute('tabindex');
-    this.scrollStop = false;
   }
 
   private nameDialog(content: HTMLElement, trigger: HTMLElement): void {
@@ -281,7 +250,9 @@ export class PopoverElement extends HTMLElementBase {
       content.hidden = false;
       // Collision-aware anchoring; tracks the trigger on scroll/resize until closed.
       this.anchor.start();
-      this.watchScroll(content);
+      // In a menu, listbox, grid or tree the items take focus and scroll it.
+      const popup = HASPOPUP_BY_ROLE[content.getAttribute('role') ?? ''];
+      if (!popup || popup === 'dialog') this.disposeScrollStop = watchScrollStop(content);
       this.listenDismiss();
       // Move focus to the first Tab stop inside the content on open (the same test OverlayElement
       // uses, `tabbable.ts`), so keyboard users land somewhere useful. Non-modal, so unlike
@@ -292,7 +263,7 @@ export class PopoverElement extends HTMLElementBase {
     } else {
       content.hidden = true;
       this.anchor.stop();
-      this.unwatchScroll();
+      this.disposeScrollStop?.();
       this.unlistenDismiss();
     }
   }

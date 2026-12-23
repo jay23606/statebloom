@@ -502,6 +502,10 @@ Name the separator with `aria-label` or `aria-labelledby` on `<sb-resizable>`. A
 of its own takes the element's and follows later changes, such as a locale switch. Development builds
 warn about an unnamed separator (SB405).
 
+A pane that scrolls (`overflow: auto` or `scroll`) is a Tab stop while its content does not fit, so the
+arrow keys can scroll it, and takes `role="group"` when it has no role. Set `role="group"` and an
+`aria-label` on such a pane yourself to name the stop. A `tabindex` you set is left alone.
+
 ### Submenus
 
 `sb-menu`, `sb-context-menu` and `sb-menubar` share one submenu contract, to any depth: an item owns

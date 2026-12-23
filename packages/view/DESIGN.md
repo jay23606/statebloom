@@ -642,6 +642,13 @@ stack at narrow widths flips the observed `orientation` attribute; the element d
 breakpoint. The step-button labels are handled the way `overlays/overlay-messages.ts` handles the
 overlay shells: an English default the host overrides.
 
+A pane scrolls whenever the separator, the viewport or the font makes it smaller than its content, so
+whether it needs a Tab stop cannot be known when the page is written. Chromium and Firefox let Tab reach
+a scroller by themselves; WebKit does not. The element therefore gives a pane `tabindex="0"` while it
+scrolls, with the `watchScrollStop` helper the popover uses, and `role="group"` when it has no role,
+because a stop without one is not announced. Naming the pane is left to the author, since the host's
+name describes the whole split.
+
 ## skip-link.ts
 
 WCAG 2.2 SC 2.4.1 lists ARIA landmarks as a sufficient technique on their own: a screen-reader user

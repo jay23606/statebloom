@@ -31,6 +31,8 @@
 //     `-now` (percent), `aria-valuetext` and `aria-controls`; without a name of its own it takes the
 //     host's `aria-labelledby` or `aria-label` and follows later changes. A separator left unnamed
 //     is reported in development (SB405).
+//   - A pane that scrolls is a Tab stop while it does (`scroll-stop.ts`): moving the separator can
+//     make any pane scroll, and WebKit gives a scroller no Tab stop of its own.
 //   - No classes: only structural inline style (pane sizing, flex, a ≥24×24 CSS-px handle target);
 //     colour, including forced-colors, belongs to the caller. Percent sizing, no media queries.
 //
@@ -45,6 +47,8 @@ import { defineElement, tag as resolveTag } from './define-element.js';
 import { HTMLElementBase } from './html-element-base.js';
 import { hasCommandModifier } from './modifier-keys.js';
 import { checkResizableName } from './resizable-name-check.js';
+import { watchScrollStop } from './scroll-stop.js';
+import type { Dispose } from './signals.js';
 import { resolveTextDirection } from './text-direction.js';
 import { upgradeProperties } from './upgrade-properties.js';
 
@@ -97,6 +101,8 @@ export class ResizableElement extends HTMLElementBase {
     readonly value: string;
   } | null = null;
   #steps: HTMLElement[] = [];
+  /** End the watch that makes each pane a Tab stop while it scrolls; empty while disconnected. */
+  #scrollStops: Dispose[] = [];
   /** Step controls whose `aria-disabled` this element wrote. */
   readonly #boundSteps = new WeakSet<HTMLElement>();
   #value = DEFAULT_VALUE;
@@ -276,6 +282,7 @@ export class ResizableElement extends HTMLElementBase {
     handle.addEventListener('pointercancel', this.#onPointerCancel);
     handle.addEventListener('lostpointercapture', this.#onLostPointerCapture);
     for (const control of this.#steps) control.addEventListener('click', this.#onStepClick);
+    this.#scrollStops = panes.slice(0, 2).map((pane) => watchScrollStop(pane));
     return true;
   }
 
@@ -287,6 +294,7 @@ export class ResizableElement extends HTMLElementBase {
     this.#handle?.removeEventListener('pointercancel', this.#onPointerCancel);
     this.#handle?.removeEventListener('lostpointercapture', this.#onLostPointerCapture);
     for (const control of this.#steps) control.removeEventListener('click', this.#onStepClick);
+    for (const dispose of this.#scrollStops.splice(0)) dispose();
   }
 
   /** The host connected before its panes/handle existed (the HTML parser runs `connectedCallback`
