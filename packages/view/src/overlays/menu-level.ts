@@ -1,6 +1,6 @@
 // The single-level menu behavior `MenuElement`, `ContextMenuElement` and `MenubarElement` share
-// through `menu-tree.ts`: the in-level keyboard model, the roving highlight, type-ahead and the
-// `aria-disabled` and checkable-item checks.
+// through `menu-tree.ts`: the in-level keyboard model, the roving highlight and the `aria-disabled`
+// and checkable-item checks. Type-ahead is `../type-ahead.ts`.
 // Internal: not re-exported from `overlays/index.ts` or the package barrel.
 //
 // Disabled items use `aria-disabled`, never the native `disabled` attribute: these are role-based,
@@ -13,10 +13,6 @@
 // without closing the menu or moving focus, so a "Show grid" toggle or a "Sort by" radio set can be
 // changed more than once per opening (APG Menu: checkable items do not dismiss). `aria-checked` is
 // the caller's to keep current, the same way a disabled item's `aria-disabled` is.
-//
-// Type-ahead. A printable character moves the highlight to the next item whose label starts with it;
-// typing the same character again cycles through the matches, and a quick run of different characters
-// matches as a prefix. The buffer clears after `TYPE_AHEAD_RESET_MS` without a key.
 import { scrollActiveIntoView } from './list-active-index.js';
 
 /** What a key press inside an open menu level asks for. `null`: not a menu key (or no items). */
@@ -64,74 +60,6 @@ export function isCheckableMenuItem(item: HTMLElement): boolean {
 /** Give `item` its `menuitem` role, unless the caller already made it a checkbox or radio item. */
 export function ensureMenuItemRole(item: HTMLElement): void {
   if (!isCheckableMenuItem(item)) item.setAttribute('role', 'menuitem');
-}
-
-/** How long a pause ends a type-ahead run. */
-const TYPE_AHEAD_RESET_MS = 700;
-
-/** An item's label: `aria-label` when it has one, otherwise its text without `aria-hidden` children or
- * comments (a rendered template leaves markers), with whitespace collapsed. */
-function menuItemLabel(item: HTMLElement): string {
-  let text = item.getAttribute('aria-label') ?? '';
-  if (!text) {
-    for (const node of item.childNodes) {
-      if (node.nodeType === Node.COMMENT_NODE) continue;
-      if (
-        node.nodeType === Node.ELEMENT_NODE &&
-        (node as Element).getAttribute('aria-hidden') === 'true'
-      ) {
-        continue;
-      }
-      text += node.textContent ?? '';
-    }
-  }
-  return text.replaceAll(/\s+/g, ' ').trim();
-}
-
-/** True for a key press that types a character: one printable character other than Space (which
- * activates). The menus' keydown handler has already returned on Ctrl, Meta and Alt chords. */
-function isTypeAheadKey(event: KeyboardEvent): boolean {
-  return event.key.length === 1 && event.key !== ' ' && !event.isComposing;
-}
-
-/**
- * The type-ahead buffer of one menu. `match` returns the index of the item to highlight for a
- * printable key press, or null when the key is not a typing key or no label matches. A single new
- * character, or the same character repeated, searches from the item after `current` and wraps, so
- * repeating it cycles through the matches; a longer run of different characters is a prefix that may
- * keep the current item.
- */
-export class MenuTypeAhead {
-  #buffer = '';
-  #at = 0;
-
-  public match(
-    event: KeyboardEvent,
-    items: readonly HTMLElement[],
-    current: number
-  ): number | null {
-    if (!isTypeAheadKey(event)) return null;
-    const now = performance.now();
-    const char = event.key.toLocaleLowerCase();
-    this.#buffer = now - this.#at > TYPE_AHEAD_RESET_MS ? char : this.#buffer + char;
-    this.#at = now;
-    const repeated = Array.from(this.#buffer).every((c) => c === char);
-    const needle = repeated ? char : this.#buffer;
-    const start = repeated ? current + 1 : Math.max(current, 0);
-    const count = items.length;
-    for (let i = 0; i < count; i += 1) {
-      const index = (start + i) % count;
-      const item = items[index];
-      if (item && menuItemLabel(item).toLocaleLowerCase().startsWith(needle)) return index;
-    }
-    return null;
-  }
-
-  /** Forget the typed characters, e.g. when another menu level opens. */
-  public reset(): void {
-    this.#buffer = '';
-    this.#at = 0;
-  }
 }
 
 /** True when the item is flagged `aria-disabled="true"`; see the module header on disabled items. */

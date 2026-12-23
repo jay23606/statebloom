@@ -102,7 +102,8 @@ const scaffoldTest = `${repo}/packages/create-statebloom/template/src/rename-tit
   </ul>
 
   <p>
-    Without options, <code>RovingTabindexController</code> builds a vertical listbox, and its roles
+    Without options, <code>RovingTabindexController</code> builds a vertical listbox, which also
+    moves to an item when its first characters are typed (type-ahead). Its roles
     are wrong for anything else. Pass <code>role: 'toolbar'</code> for a toolbar, or
     <code>role: null</code> for a native list of links or buttons; see
     <a href="/controllers/">the controllers page</a> for the other options.

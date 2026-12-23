@@ -15,7 +15,9 @@
 //     of adding Tab stops: the grid stays one Tab stop, focus stays on the container, ArrowUp from
 //     the first row moves to the header row, Left/Right/Home/End move between sortable headers
 //     (`aria-activedescendant` names the header cell, which carries `data-active-cell`), and
-//     ArrowDown returns to the rows (the APG grid and sortable-table patterns).
+//     ArrowDown returns to the rows (the APG grid and sortable-table patterns). The header cell is
+//     the control, so what says it can be activated is its description (`sortDescription`), not a
+//     `button` nested in it, which would be a second element for the grid's focus to name.
 //     Headless: Table never re-sorts the data; it emits the hook, and the consumer re-sorts and
 //     feeds the new row order back through `apply()`. Single-sort: sorting one column resets every
 //     other.
@@ -150,6 +152,11 @@ export interface TableOptions<Row> {
   rowTestId?: (row: Row) => string | undefined;
   /** Controlled initial sort reflected as `aria-sort` at mount; user clicks + `setSort` move it after. */
   sort?: TableSortState | null;
+  /**
+   * The accessible description of every sortable header, which tells a screen reader user that the
+   * header can be activated. Default `'Activate to sort'`; set it to translate it.
+   */
+  sortDescription?: string;
   viewportHeight?: number;
 }
 
@@ -458,6 +465,17 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
       cell.addEventListener('click', onClick);
       sortableCells.push({ cell, key: col.key });
       disposers.push(() => cell.removeEventListener('click', onClick));
+    }
+    if (sortableCells.length > 0) {
+      // One hidden element describes every sortable header. It sits outside the header row, so it
+      // is in no header's name or text, and `hidden` keeps it out of the grid's children too.
+      const hint = document.createElement('span');
+      hint.id = `${headerIdPrefix}hint`;
+      hint.hidden = true;
+      hint.textContent = options.sortDescription ?? 'Activate to sort';
+      container.append(hint);
+      for (const { cell } of sortableCells) cell.setAttribute('aria-describedby', hint.id);
+      disposers.push(() => hint.remove());
     }
     applySortAttrs(); // reflect any controlled initial sort
     applyFilterAttrs(); // …and any controlled initial filters/globalFilter

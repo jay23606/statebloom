@@ -116,6 +116,22 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     expect(headerCell(1).textContent).toBe('ID');
   });
 
+  it('describes each sortable header as activatable, without changing its name or text', async () => {
+    mount();
+    await expect.element(headerCell(1)).toHaveAccessibleDescription('Activate to sort');
+    await expect.element(headerCell(2)).toHaveAccessibleDescription('Activate to sort');
+    await expect.element(headerCell(3)).not.toHaveAccessibleDescription();
+    await expect.element(headerCell(1)).toHaveAccessibleName('ID');
+  });
+
+  it('takes the sort description from the options and removes it on destroy', async () => {
+    const table = mount({ sortDescription: 'Sortieren' });
+    await expect.element(headerCell(1)).toHaveAccessibleDescription('Sortieren');
+    table.destroy();
+    current = undefined;
+    expect(container.textContent).not.toContain('Sortieren');
+  });
+
   it('non-sortable headers have no aria-sort and cannot take the header focus', () => {
     mount();
     expect(headerCell(3).hasAttribute('aria-sort')).toBe(false);

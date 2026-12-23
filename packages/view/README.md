@@ -960,7 +960,9 @@ on the handle opens a given column's editor.
 A `createTable` with sortable columns is still one Tab stop. Its sortable headers are not focusable
 elements: Arrow Up from the first row moves to the header row, and `aria-activedescendant` names
 the focused header cell, which carries `data-active-cell`. Arrow Left/Right move to the previous or
-next sortable header, and Home/End to the first or last. Enter or Space sorts the focused header
+next sortable header, and Home/End to the first or last. Each sortable header has the accessible
+description "Activate to sort", so a screen reader says it can be activated; `sortDescription`
+replaces the text, for another language. Enter or Space sorts the focused header
 (`aria-sort` and `onSort` update, and the header stays focused), and Arrow Down returns to the
 cursor row without changing the selection. Arrow Up in the header row, and the other keys the grid
 maps (Page Up/Down, F2, Ctrl/Cmd + A), do nothing there. A click on a header also sorts it. Focus
@@ -1059,6 +1061,13 @@ Type-ahead on a closed single select, which selects, matches enabled options onl
 Alt, Ctrl and Cmd chords not listed here (Alt or Cmd + Arrow Left goes back in the browser's history)
 are left to the browser and the system. The same holds for the arrow-key widgets: the accordion,
 radio group, toggle group, resizable, menus, menubar and `RovingTabindexController`.
+
+A `RovingTabindexController` listbox has type-ahead: a typed character moves to the next item whose
+label (`aria-label`, else its text) starts with it, characters typed within 700 ms of each other
+form a prefix, and a repeated character cycles through the matches. Space is part of the prefix
+while such a search is running and activates the item otherwise. Keys from a text field or another
+control inside the listbox, and keys an earlier handler called `preventDefault()` on, are left
+alone. Toolbars, tab lists and the other roles have no type-ahead.
 
 The combobox and the command palette each have a visually hidden `role="status"` region that speaks
 the match count, and the combobox's listbox is named by its `label`. The combobox waits 400 ms after
