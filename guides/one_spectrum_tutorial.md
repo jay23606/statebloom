@@ -73,24 +73,32 @@ import { filterMembers, MEMBERS } from './member-data';
 
 export const MEMBER_PICKER_STAGE1_TAG = 'sb-member-picker-stage1';
 
+let pickerCount = 0;
+
 export function defineMemberPickerStage1(
   tag: string = MEMBER_PICKER_STAGE1_TAG
 ): CustomElementConstructor {
   return defineView({
     tag,
-    state: () => ({ query: signal('') }),
-    template: ({ query }) => {
+    state: () => ({
+      query: signal(''),
+      membersId: `${MEMBER_PICKER_STAGE1_TAG}-members-${++pickerCount}`,
+    }),
+    template: ({ query, membersId }) => {
       const filtered = filterMembers(MEMBERS, query());
       return html`
         <div data-testid="member-picker">
-          <input
-            data-testid="member-picker-input"
-            placeholder="Filter members…"
-            type="text"
-            .value=${query()}
-            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
-          />
-          <ul data-testid="member-picker-list">
+          <label>
+            Filter members
+            <input
+              data-testid="member-picker-input"
+              type="text"
+              .value=${query()}
+              @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
+            />
+          </label>
+          <p id=${membersId}>Members</p>
+          <ul aria-labelledby=${membersId} data-testid="member-picker-list">
             ${filtered.map(
               (member) => html`<li data-testid="member-picker-option">${member.name}</li>`
             )}
@@ -102,12 +110,18 @@ export function defineMemberPickerStage1(
 }
 ```
 
-`query` is the **only** piece of state. The template reads it, re-derives the filtered list with the
+`query` is the **only** piece of state that changes. The template reads it, re-derives the filtered
+list with the
 shared pure `filterMembers()` helper, and writes it back inline from the `<input>`'s `@input` handler —
 the Solid-style colocation `defineView` is built around (the signal **is** the write API; no separate
 `dispatch`/`api` object to thread through). One file, one call: no custom-element class body, no
 `connectedCallback`/`disconnectedCallback`, no `render()` call, no `customElements.define` guard, no
 `mount*` function.
+
+Every control has a visible name. The `<label>` around the `<input>` names the filter field; a
+`placeholder` alone would disappear as soon as the user types. The "Members" text names the list
+through `aria-labelledby`, which needs an id, so each instance takes its own from `membersId`: the
+component renders into light DOM, where two pickers on one page share one id space.
 
 **Test** (`member-picker.test.ts`, "stage 1" describe block): mounts the element, asserts all five
 members render, types `"ada"` into the input, and asserts the list narrows to `Ada Lovelace`. A second
@@ -122,7 +136,7 @@ from nothing already in this template.
 ```diff
 --- member-picker-stage1.ts
 +++ member-picker-stage2.ts
-@@ -1,22 +1,40 @@
+@@ -1,28 +1,43 @@
 -// Stage 1 of the "one spectrum" tutorial ...
 -import { defineView, html, signal } from '@statebloom/view';
 +// Stage 2 of the "one spectrum" tutorial ...
@@ -132,6 +146,8 @@ from nothing already in this template.
 -export const MEMBER_PICKER_STAGE1_TAG = 'sb-member-picker-stage1';
 +export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
 
+ let pickerCount = 0;
+
 -export function defineMemberPickerStage1(
 -  tag: string = MEMBER_PICKER_STAGE1_TAG
 +export function defineMemberPickerStage2(
@@ -139,24 +155,28 @@ from nothing already in this template.
  ): CustomElementConstructor {
    return defineView({
      tag,
--    state: () => ({ query: signal('') }),
+-    state: () => ({
+-      query: signal(''),
+-      membersId: `${MEMBER_PICKER_STAGE1_TAG}-members-${++pickerCount}`,
+-    }),
 +    state: (_props, host) => {
 +      const query = signal('');
++      const membersId = `${MEMBER_PICKER_STAGE2_TAG}-members-${++pickerCount}`;
 +      new RovingTabindexController(host, {
 +        container: () => host.querySelector('[data-list]'),
 +        items: () => [...host.querySelectorAll<HTMLElement>('[data-option]')],
 +      });
-+      return { query };
++      return { query, membersId };
 +    },
-     template: ({ query }) => {
+     template: ({ query, membersId }) => {
        const filtered = filterMembers(MEMBERS, query());
        return html`
-@@ -28,9 +46,10 @@
-             .value=${query()}
-             @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
-           />
--          <ul data-testid="member-picker-list">
-+          <ul data-list data-testid="member-picker-list">
+@@ -37,9 +52,10 @@
+             />
+           </label>
+           <p id=${membersId}>Members</p>
+-          <ul aria-labelledby=${membersId} data-testid="member-picker-list">
++          <ul data-list aria-labelledby=${membersId} data-testid="member-picker-list">
              ${filtered.map(
 -              (member) => html`<li data-testid="member-picker-option">${member.name}</li>`
 +              (member) =>
@@ -197,7 +217,7 @@ through a real consumer.
 ```diff
 --- member-picker-stage2.ts
 +++ member-picker-stage3.ts
-@@ -1,59 +1,135 @@
+@@ -1,65 +1,141 @@
 -// Stage 2 of the "one spectrum" tutorial ...
 -import { defineView, html, RovingTabindexController, signal } from '@statebloom/view';
 -import { filterMembers, MEMBERS } from './member-data';
@@ -215,6 +235,8 @@ through a real consumer.
 -export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
 +export const MEMBER_PICKER_STAGE3_TAG = 'app-member-picker';
 
+ let pickerCount = 0;
+
 -export function defineMemberPickerStage2(
 -  tag: string = MEMBER_PICKER_STAGE2_TAG
 -): CustomElementConstructor {
@@ -222,13 +244,14 @@ through a real consumer.
 -    tag,
 -    state: (_props, host) => {
 -      const query = signal('');
+-      const membersId = `${MEMBER_PICKER_STAGE2_TAG}-members-${++pickerCount}`;
 -      new RovingTabindexController(host, {
 -        container: () => host.querySelector('[data-list]'),
 -        items: () => [...host.querySelectorAll<HTMLElement>('[data-option]')],
 -      });
--      return { query };
+-      return { query, membersId };
 -    },
--    template: ({ query }) => {
+-    template: ({ query, membersId }) => {
 -      const filtered = filterMembers(MEMBERS, query());
 -      return html`
 +export interface MemberPickerConfig {
@@ -239,6 +262,7 @@ through a real consumer.
 +// The explicit custom-element class.
 +export class MemberPickerElement extends HTMLElement {
 +  private readonly query = signal(''); // SAME primitive as stages 1-2
++  private readonly membersId = `${MEMBER_PICKER_STAGE3_TAG}-members-${++pickerCount}`;
 +  private config: MemberPickerConfig | undefined;
 +  private dispose: Dispose | undefined;
 +  private readonly host = new MountHost(() => {});
@@ -278,16 +302,21 @@ through a real consumer.
 +    render(
 +      html`
          <div data-testid="member-picker">
-           <input
-             data-testid="member-picker-input"
-             placeholder="Filter members…"
-             type="text"
--            .value=${query()}
--            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
-+            .value=${this.query()}
-+            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
-           />
-           <ul data-list data-testid="member-picker-list">
+           <label>
+             Filter members
+             <input
+               data-testid="member-picker-input"
+               type="text"
+-              .value=${query()}
+-              @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
++              .value=${this.query()}
++              @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+             />
+           </label>
+-          <p id=${membersId}>Members</p>
+-          <ul data-list aria-labelledby=${membersId} data-testid="member-picker-list">
++          <p id=${this.membersId}>Members</p>
++          <ul data-list aria-labelledby=${this.membersId} data-testid="member-picker-list">
              ${filtered.map(
 -              (member) =>
 -                html`<li data-option data-testid="member-picker-option">${member.name}</li>`
@@ -332,6 +361,8 @@ through a real consumer.
 Full file, `examples/devtools-demo/src/member-picker-stage3.ts`:
 
 ```ts
+let pickerCount = 0;
+
 export interface MemberPickerConfig {
   readonly members: readonly Member[];
   readonly onSelect: (member: Member) => void;
@@ -340,6 +371,7 @@ export interface MemberPickerConfig {
 // The explicit custom-element class.
 export class MemberPickerElement extends HTMLElement {
   private readonly query = signal(''); // SAME primitive as stages 1-2
+  private readonly membersId = `${MEMBER_PICKER_STAGE3_TAG}-members-${++pickerCount}`;
   private config: MemberPickerConfig | undefined;
   private dispose: Dispose | undefined;
   private readonly host = new MountHost(() => {});
@@ -380,14 +412,17 @@ export class MemberPickerElement extends HTMLElement {
     render(
       html`
         <div data-testid="member-picker">
-          <input
-            data-testid="member-picker-input"
-            placeholder="Filter members…"
-            type="text"
-            .value=${this.query()}
-            @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
-          />
-          <ul data-list data-testid="member-picker-list">
+          <label>
+            Filter members
+            <input
+              data-testid="member-picker-input"
+              type="text"
+              .value=${this.query()}
+              @input=${(event: Event) => this.query.set((event.target as HTMLInputElement).value)}
+            />
+          </label>
+          <p id=${this.membersId}>Members</p>
+          <ul data-list aria-labelledby=${this.membersId} data-testid="member-picker-list">
             ${filtered.map(
               (member, index) =>
                 html`<li
@@ -425,8 +460,9 @@ export function mountMemberPicker(container: HTMLElement, config: MemberPickerCo
 ### What carries over from stage 2 unchanged
 
 - `signal('')` — the exact same reactive primitive, still the write API for the query text.
-- The `` html`...` `` template body: the `<input>`/`<ul>`/`<li>` markup and its `.value`/`@input`
-  bindings are unchanged from stage 2 (only `query()` becomes `this.query()`, and each option gains an
+- The `` html`...` `` template body: the `<label>`/`<input>`/`<ul>`/`<li>` markup, the visible names
+  and the `.value`/`@input` bindings are unchanged from stage 2 (only `query()` becomes
+  `this.query()`, `membersId` becomes `this.membersId`, and each option gains an
   `@click` for the audited `onSelect` and a static `role="option"`; see "What stage 3 adds").
 - `render(...)` targeting `this` — the light-DOM, no-shadow-root rendering model is identical.
 - `effect(() => this.requestRender())` — the same "read a signal inside a re-render callback"
@@ -557,14 +593,14 @@ stages.
 | ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | File                                 | `member-picker-stage1.ts`                    | `member-picker-stage2.ts`                                                                                                      | `member-picker-stage3.ts`                                                                                                                                       |
 | Files / units                        | 1                                            | 1                                                                                                                              | 3 (element class, `customElements.define` guard, `mount*` façade) — 1 file                                                                                      |
-| Authoring LOC                        | ~32                                          | ~42 (+10 over stage 1)                                                                                                         | ~108                                                                                                                                                            |
+| Authoring LOC                        | ~39                                          | ~45 (+6 over stage 1)                                                                                                          | ~92                                                                                                                                                             |
 | Lifecycle wiring written by hand     | none                                         | none (controller self-attaches via `host`)                                                                                     | connect/disconnect, `MountHost` composition, render-effect wiring, `customElements.define` guard                                                                |
 | New concepts vs. the prior stage     | `defineView`, `signal`, `html` (3, baseline) | `host` param + controller self-attach (2 new: "controller hosting," `RovingTabindexController`'s own container/items contract) | `ReactiveControllerHost` requirement + `MountHost` composition, `connectedCallback`/`disconnectedCallback`, `configuration` setter, `mount*` convention (4 new) |
 | Controller identical to prior stage? | n/a (none attached)                          | n/a (first attach)                                                                                                             | **yes** — same constructor call shape, same `container`/`items` accessors                                                                                       |
 
-The stage 1 → 2 delta is the smallest possible: **+10 LOC**, zero new lifecycle concepts, because
+The stage 1 → 2 delta is the smallest possible: **+6 LOC**, zero new lifecycle concepts, because
 `defineView` absorbs the controller-hosting machinery. The stage 2 → 3 delta is the real cost of
-ejecting: LOC roughly **2.6×**, and the author needs the full custom-element lifecycle plus
+ejecting: LOC roughly **2×**, and the author needs the full custom-element lifecycle plus
 `ReactiveControllerHost`/`MountHost`, while the state primitive, the template, the event wiring, and
 the controller usage are unchanged. That is the concrete shape of "one spectrum":
 the cost that changes is lifecycle ceremony, while the mental model of state/rendering/behavior stays the same.

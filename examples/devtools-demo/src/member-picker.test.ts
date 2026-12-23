@@ -28,6 +28,46 @@ function typeQuery(el: Element, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+describe('member picker — visible names at every stage', () => {
+  const mountStage: Record<string, () => Element> = {
+    'stage 1': () => {
+      defineMemberPickerStage1();
+      const el = document.createElement(MEMBER_PICKER_STAGE1_TAG);
+      document.body.append(el);
+      return el;
+    },
+    'stage 2': () => {
+      defineMemberPickerStage2();
+      const el = document.createElement(MEMBER_PICKER_STAGE2_TAG);
+      document.body.append(el);
+      return el;
+    },
+    'stage 3': () => {
+      const container = document.createElement('div');
+      document.body.append(container);
+      mountMemberPicker(container, { members: MEMBERS, onSelect: () => {} });
+      return container.firstElementChild!;
+    },
+  };
+
+  it.each(Object.keys(mountStage))(
+    '%s labels the filter input and names each list by its own visible text',
+    (stage) => {
+      const pickers = [mountStage[stage]!(), mountStage[stage]!()];
+
+      for (const el of pickers) {
+        const input = el.querySelector<HTMLInputElement>('[data-testid="member-picker-input"]')!;
+        expect(input.closest('label')?.textContent?.trim()).toBe('Filter members');
+
+        const list = el.querySelector('[data-testid="member-picker-list"]')!;
+        const name = document.getElementById(list.getAttribute('aria-labelledby')!);
+        expect(name?.textContent).toBe('Members');
+        expect(el.contains(name)).toBe(true);
+      }
+    }
+  );
+});
+
 describe('member picker — stage 1 (defineView, no controller)', () => {
   it('renders every member and narrows by name as the query changes', () => {
     defineMemberPickerStage1();

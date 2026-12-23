@@ -325,7 +325,7 @@ const ColorField = defineView({
   props: { value: '' },
   events: { 'value-change': eventType<{ value: string }>() },
   state: () => ({}),
-  template: (_state, { value }) => html`<input .value=${value()} />`,
+  template: (_state, { value }) => html`<label>Color <input .value=${value()} /></label>`,
 });
 
 /**

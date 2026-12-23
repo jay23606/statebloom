@@ -7,9 +7,8 @@
 // component mirrors).
 //
 // Diff against stage 1, in full:
-//   - `state: () => ({ query: signal('') })` becomes `state: (_props, host) => { ...; return { query
-//     signal('') }; }`: the same state shape (still just `{ query }`), plus the controller
-//     construction line.
+//   - `state: () => ({ query, membersId })` becomes `state: (_props, host) => { ...; return { query,
+//     membersId }; }`: the same state shape, plus the controller construction line.
 //   - The template gains two attribute hooks, `data-list` on the `<ul>` and `data-option` on each
 //     `<li>`, for the controller's injected `container`/`items` accessors to find. The controller
 //     then applies `role="listbox"`/`role="option"` and manages `tabindex`/`aria-selected` itself;
@@ -19,6 +18,9 @@ import { defineView, html, RovingTabindexController, signal } from '@statebloom/
 import { filterMembers, MEMBERS } from './member-data';
 
 export const MEMBER_PICKER_STAGE2_TAG = 'sb-member-picker-stage2';
+
+// Numbers the pickers, so each one's list can point at its own visible name.
+let pickerCount = 0;
 
 export function defineMemberPickerStage2(
   tag: `${string}-${string}` = MEMBER_PICKER_STAGE2_TAG
@@ -35,24 +37,28 @@ export function defineMemberPickerStage2(
     // hosting mechanism: the element itself, typed `ReactiveControllerHost & HTMLElement`.
     state: (_props, host) => {
       const query = signal('');
+      const membersId = `${MEMBER_PICKER_STAGE2_TAG}-members-${++pickerCount}`;
       new RovingTabindexController(host, {
         container: () => host.querySelector('[data-list]'),
         items: () => [...host.querySelectorAll<HTMLElement>('[data-option]')],
       });
-      return { query };
+      return { query, membersId };
     },
-    template: ({ query }) => {
+    template: ({ query, membersId }) => {
       const filtered = filterMembers(MEMBERS, query());
       return html`
         <div data-testid="member-picker">
-          <input
-            data-testid="member-picker-input"
-            placeholder="Filter members…"
-            type="text"
-            .value=${query()}
-            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
-          />
-          <ul data-list data-testid="member-picker-list">
+          <label>
+            Filter members
+            <input
+              data-testid="member-picker-input"
+              type="text"
+              .value=${query()}
+              @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
+            />
+          </label>
+          <p id=${membersId}>Members</p>
+          <ul data-list aria-labelledby=${membersId} data-testid="member-picker-list">
             ${filtered.map(
               (member) =>
                 html`<li data-option data-testid="member-picker-option">${member.name}</li>`

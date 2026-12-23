@@ -11,6 +11,9 @@ import { filterMembers, MEMBERS } from './member-data';
 
 export const MEMBER_PICKER_STAGE1_TAG = 'sb-member-picker-stage1';
 
+// Numbers the pickers, so each one's list can point at its own visible name.
+let pickerCount = 0;
+
 export function defineMemberPickerStage1(
   tag: `${string}-${string}` = MEMBER_PICKER_STAGE1_TAG
 ): CustomElementConstructor {
@@ -22,19 +25,25 @@ export function defineMemberPickerStage1(
   if (existing) return existing;
   return defineView({
     tag,
-    state: () => ({ query: signal('') }),
-    template: ({ query }) => {
+    state: () => ({
+      query: signal(''),
+      membersId: `${MEMBER_PICKER_STAGE1_TAG}-members-${++pickerCount}`,
+    }),
+    template: ({ query, membersId }) => {
       const filtered = filterMembers(MEMBERS, query());
       return html`
         <div data-testid="member-picker">
-          <input
-            data-testid="member-picker-input"
-            placeholder="Filter members…"
-            type="text"
-            .value=${query()}
-            @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
-          />
-          <ul data-testid="member-picker-list">
+          <label>
+            Filter members
+            <input
+              data-testid="member-picker-input"
+              type="text"
+              .value=${query()}
+              @input=${(event: Event) => query.set((event.target as HTMLInputElement).value)}
+            />
+          </label>
+          <p id=${membersId}>Members</p>
+          <ul aria-labelledby=${membersId} data-testid="member-picker-list">
             ${filtered.map(
               (member) => html`<li data-testid="member-picker-option">${member.name}</li>`
             )}
