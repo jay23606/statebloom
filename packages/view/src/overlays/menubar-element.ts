@@ -215,9 +215,16 @@ export class MenubarElement extends HTMLElementBase {
         event.preventDefault();
         this.#moveTopTo(items.length - 1, false);
         break;
-      case 'ArrowDown':
       case 'Enter':
       case ' ':
+        event.preventDefault();
+        this.#setActiveTop(index);
+        // A top item with no menu is a command: run it as a click does, once per press. The tree's
+        // capture listener refuses a disabled one.
+        if (this.#tree?.ownedContent(item)) this.#openTopMenu(index, 'first');
+        else if (!event.repeat) item.click();
+        break;
+      case 'ArrowDown':
         event.preventDefault();
         this.#setActiveTop(index);
         this.#openTopMenu(index, 'first');
