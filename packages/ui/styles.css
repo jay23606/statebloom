@@ -1856,6 +1856,31 @@
     content: var(--tw-content);
     rotate: 225deg;
   }
+  .aria-pressed\:after\:pointer-events-none[aria-pressed='true']::after {
+    content: var(--tw-content);
+    pointer-events: none;
+  }
+  .aria-pressed\:after\:absolute[aria-pressed='true']::after {
+    content: var(--tw-content);
+    position: absolute;
+  }
+  .aria-pressed\:after\:inset-0\.5[aria-pressed='true']::after {
+    content: var(--tw-content);
+    inset: calc(var(--spacing) * 0.5);
+  }
+  .aria-pressed\:after\:rounded-\[inherit\][aria-pressed='true']::after {
+    content: var(--tw-content);
+    border-radius: inherit;
+  }
+  .aria-pressed\:after\:border-2[aria-pressed='true']::after {
+    content: var(--tw-content);
+    border-style: var(--tw-border-style);
+    border-width: 2px;
+  }
+  .aria-pressed\:after\:border-current[aria-pressed='true']::after {
+    content: var(--tw-content);
+    border-color: currentcolor;
+  }
   .aria-\[haspopup\=menu\]\:after\:ms-auto[aria-haspopup='menu']::after {
     content: var(--tw-content);
     margin-inline-start: auto;
