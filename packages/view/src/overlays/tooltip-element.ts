@@ -7,9 +7,10 @@
 //
 // WAI-ARIA APG "Tooltip": the content has `role="tooltip"`; the trigger is linked via
 // `aria-describedby`. It shows on both pointer hover and keyboard focus (a shortcut hint must be
-// reachable without a mouse), and hides on pointer-leave, blur, or Escape. A tooltip never takes
-// focus and never traps it (it is not a dialog), so there is no focus management beyond leaving the
-// trigger's focus untouched.
+// reachable without a mouse). It stays open while the trigger has focus or the pointer is over the
+// trigger or content, and hides once neither holds, or on Escape (WCAG 2.2 SC 1.4.13 Persistent).
+// A tooltip never takes focus and never traps it (it is not a dialog), so there is no focus
+// management beyond leaving the trigger's focus untouched.
 import { AnchorController, type Placement } from '../anchor-controller.js';
 import { defineElement, tag as resolveTag } from '../define-element.js';
 import { HTMLElementBase } from '../html-element-base.js';
@@ -24,8 +25,8 @@ import { initPopoverContent, setPopoverVisible } from './popover-visibility.js';
  * imprecise, or briefly overshoots": the population SC 1.4.13 exists to protect (screen
  * magnification, large pointers, motor-control differences). 200ms sits mid-range of the ~100-300ms
  * window other hoverable-tooltip implementations converge on: long enough to be forgiving, short
- * enough that an intentional leave-and-look-elsewhere doesn't read as a stuck tooltip. Only the
- * pointer path uses this delay; see the note on `hide` below for why focus/blur does not.
+ * enough that an intentional leave-and-look-elsewhere doesn't read as a stuck tooltip. Only a
+ * pointer leaving starts this delay: a blur with no pointer involved closes at once.
  */
 const HOVER_CLOSE_GRACE_MS = 200;
 
@@ -59,6 +60,8 @@ export class TooltipElement extends HTMLElementBase {
   // SC 1.4.13 Hoverable: pending close scheduled by a pointer leaving the trigger or content.
   // Non-null exactly while a `hideFromPointer`-scheduled close is in flight.
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Which of the trigger and content the pointer is over. */
+  private readonly hovered = new Set<EventTarget>();
 
   private readonly anchor = new AnchorController(null, {
     floating: () => this.content,
@@ -84,6 +87,7 @@ export class TooltipElement extends HTMLElementBase {
     // against the freshly-closed DOM, so the first post-reconnect show is a no-op (`setOpen`'s
     // `next === this.open` guard trips because both sides read `true`).
     this.open = false;
+    this.hovered.clear();
     // Additive describedby: preserve any the consumer already set, appending this tooltip's id. Guard
     // against re-adding our own id: on reconnect `id` is unchanged (`this.content.id` persists), so a
     // naive append would duplicate it every disconnect/reconnect cycle.
@@ -96,7 +100,7 @@ export class TooltipElement extends HTMLElementBase {
     this.trigger.addEventListener('pointerenter', this.showFromPointer);
     this.trigger.addEventListener('pointerleave', this.hideFromPointer);
     this.trigger.addEventListener('focus', this.show);
-    this.trigger.addEventListener('blur', this.hide);
+    this.trigger.addEventListener('blur', this.hideFromBlur);
     this.trigger.addEventListener('keydown', this.onKeydown);
     // The content itself also participates in the pointer contract: SC 1.4.13 requires the pointer
     // to be movable onto the additional content without it disappearing, so re-entering the content
@@ -110,7 +114,7 @@ export class TooltipElement extends HTMLElementBase {
     this.trigger?.removeEventListener('pointerenter', this.showFromPointer);
     this.trigger?.removeEventListener('pointerleave', this.hideFromPointer);
     this.trigger?.removeEventListener('focus', this.show);
-    this.trigger?.removeEventListener('blur', this.hide);
+    this.trigger?.removeEventListener('blur', this.hideFromBlur);
     this.trigger?.removeEventListener('keydown', this.onKeydown);
     this.content?.removeEventListener('pointerenter', this.showFromPointer);
     this.content?.removeEventListener('pointerleave', this.hideFromPointer);
@@ -119,35 +123,38 @@ export class TooltipElement extends HTMLElementBase {
     this.anchor.stop();
   }
 
-  // Discrete (focus/blur) path: no gap to traverse, so no grace period. Tab-away must close the
-  // tooltip immediately: delaying it would leave a stale tooltip open over unrelated content, and
-  // there's no analogous "travel onto the content" gesture for a keyboard user to protect (the
-  // content never receives focus; see the file header). Any timer a pointer interaction left
-  // pending is also cleared here so a stale scheduled close can't fire against a tooltip that focus
-  // has since reopened or kept open.
+  // SC 1.4.13 Persistent: focus and hover each keep the tooltip open, so losing one closes it only
+  // when the other is absent too.
   private readonly show = (): void => {
     this.cancelClose();
     this.setOpen(true);
   };
 
-  private readonly hide = (): void => {
-    this.cancelClose();
-    this.setOpen(false);
+  // A pending close means the pointer has just left and may be crossing to the content; that timer
+  // decides. Otherwise, with no pointer on either element, close at once.
+  private readonly hideFromBlur = (): void => {
+    if (this.hovered.size === 0 && this.closeTimer === null) {
+      this.setOpen(false);
+    }
   };
 
-  // Pointer path: re-entering (trigger or content) cancels any pending close and (re)shows; leaving
-  // either schedules a graced close rather than closing immediately, so the pointer can travel across
-  // the anchor gap onto the content (SC 1.4.13 Hoverable).
-  private readonly showFromPointer = (): void => {
-    this.cancelClose();
-    this.setOpen(true);
+  // Entering the trigger or content cancels any pending close and (re)shows; leaving either
+  // schedules a graced close, so the pointer can travel across the anchor gap onto the content (SC
+  // 1.4.13 Hoverable). Focus is read when the timer fires, as it can move during the grace period.
+  private readonly showFromPointer = (event: Event): void => {
+    this.hovered.add(event.currentTarget!);
+    this.show();
   };
 
-  private readonly hideFromPointer = (): void => {
+  private readonly hideFromPointer = (event: Event): void => {
+    this.hovered.delete(event.currentTarget!);
     this.cancelClose();
     this.closeTimer = setTimeout(() => {
       this.closeTimer = null;
-      this.setOpen(false);
+      const root = this.trigger!.getRootNode() as Document | ShadowRoot;
+      if (root.activeElement !== this.trigger) {
+        this.setOpen(false);
+      }
     }, HOVER_CLOSE_GRACE_MS);
   };
 
@@ -187,6 +194,8 @@ export class TooltipElement extends HTMLElementBase {
     } else {
       document.removeEventListener('keydown', this.onKeydown);
       this.anchor.stop();
+      // Hidden content cannot be hovered, and an engine may send it no `pointerleave`.
+      this.hovered.delete(content);
     }
   }
 }

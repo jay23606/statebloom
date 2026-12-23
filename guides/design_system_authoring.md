@@ -486,11 +486,15 @@ listening for `pointerenter`/`pointerleave` on **both** the trigger and the cont
 leaving either one schedules a close after a short, named grace period
 (`HOVER_CLOSE_GRACE_MS` in `tooltip-element.ts`, 200ms) rather than closing immediately, so the
 pointer has time to cross the `AnchorController`'s 6px anchor gap onto the content; re-entering either
-element cancels the pending close. Dismissal stays discrete for the
-keyboard path: `blur` and `Escape` close the tooltip immediately, with no grace period, because there
-is no spatial gap for a keyboard user to traverse; delaying those would just leave a stale tooltip
-open after the user has moved on. The tooltip still never receives or traps focus; only visibility is
-affected.
+element cancels the pending close.
+
+SC 1.4.13 also requires that the content stays visible until "the hover or focus trigger is removed,
+the user dismisses it, or its information is no longer valid" (Persistent). So focus and hover each
+keep the tooltip open: a pointer passing over a focused trigger does not close it, and a `blur` while
+the pointer is over the trigger or the content does not either. It closes once neither holds. A
+`blur` with no pointer on it closes at once, with no grace period, because there is no spatial gap
+for a keyboard user to traverse, and `Escape` always closes at once. The tooltip still never receives
+or traps focus; only visibility is affected.
 
 ---
 
