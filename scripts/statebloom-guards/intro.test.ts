@@ -10,26 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEFINITION_PAGES, generateIntro, INTRO_ARTIFACTS } from '../gen-statebloom-intro.mjs';
 import { checkGenerated } from '../lib/statebloom-generated.mjs';
-import {
-  COUNTER_SOURCE,
-  DEFINITION,
-  SB201_HELP_FIXTURE,
-  SB201_THROWN_FIXTURE,
-  SIZE_BUDGET,
-} from '../../site/scripts/lib/intro.mjs';
+import { COUNTER_SOURCE, DEFINITION, SIZE_BUDGET } from '../../site/scripts/lib/intro.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const scratch = mkdtempSync(join(tmpdir(), 'statebloom-intro-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-const INPUTS = [
-  ...INTRO_ARTIFACTS,
-  ...DEFINITION_PAGES,
-  COUNTER_SOURCE,
-  SB201_THROWN_FIXTURE,
-  SB201_HELP_FIXTURE,
-  SIZE_BUDGET,
-];
+const INPUTS = [...INTRO_ARTIFACTS, ...DEFINITION_PAGES, COUNTER_SOURCE, SIZE_BUDGET];
 
 let copies = 0;
 function copyRoot(): string {

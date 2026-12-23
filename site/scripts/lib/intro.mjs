@@ -8,8 +8,8 @@
 // `node scripts/check-statebloom-generated.mjs` fails when a stamped copy differs or one of the
 // two pages stops rendering `DEFINITION`. Change the wording here, then run it with `--write`.
 //
-// The other helpers turn tested files into the home page's code sample and its SB201 exchange, so
-// the home page and the README (which follows the home page's order) print the same text:
+// The other helpers turn tested files into the code sample of the home page and the README (which
+// follows the home page's order), and into the agents page's SB201 exchange:
 //   - the counter: the `defineView` docgen-example block of examples/devtools-demo/src/hello-counter.ts
 //     (hello-counter.test.ts exercises it), extracted by ./doc-examples.mjs;
 //   - the exchange: that counter's template line with the call removed, what it throws and what

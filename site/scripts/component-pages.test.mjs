@@ -65,7 +65,7 @@ describe('the section-to-element map (COMPONENT_MAP)', () => {
 describe('the component sidebar groups', () => {
   it('has the index, then one group per gallery group in gallery order, one page per section', () => {
     const nav = componentNavGroups(sections, groups);
-    expect(nav[0]).toEqual({ group: 'Components', pages: [{ href: '/components/', title: 'Component Gallery' }] });
+    expect(nav[0]).toEqual({ group: 'Components', pages: [{ href: '/components/', title: 'All components' }] });
     expect(nav.slice(1).map((entry) => entry.group)).toEqual(groups.map((group) => `Components: ${group}`));
     const hrefs = nav.slice(1).flatMap((entry) => entry.pages.map((page) => page.href));
     expect(hrefs.toSorted()).toEqual(sections.map((section) => `/components/${section.id}/`).toSorted());

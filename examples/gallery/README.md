@@ -113,8 +113,8 @@ The class `gallery-error` is reserved for the shell's section-failure state. A d
 ### Keys
 
 Every section whose primitive can take focus declares `keys`, one row per key or chord. The shell
-renders them as a table named "Keyboard" under the demo, and the docs page (`/components/`) renders
-the same rows in its keyboard reference, so there is one list to keep right.
+renders them as a table named "Keyboard" under the demo, and each component page of the docs site
+(`/components/<id>/`) renders the same rows, so there is one list to keep right.
 
 ```ts
 keys: [

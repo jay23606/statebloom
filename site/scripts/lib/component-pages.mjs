@@ -490,7 +490,7 @@ export function componentProblems(sections, elements, map = COMPONENT_MAP) {
  */
 export function componentNavGroups(sections, groups) {
   return [
-    { group: 'Components', pages: [{ href: '/components/', title: 'Component Gallery' }] },
+    { group: 'Components', pages: [{ href: '/components/', title: 'All components' }] },
     ...groups.flatMap((group) => {
       const members = sections.filter((section) => section.group === group);
       return members.length === 0
