@@ -18,6 +18,7 @@ import {
   emitWindow,
   isRendered,
   rowAt,
+  syncCursorReference,
   viewportHeight,
   type PoolEntry,
   type VListState,
@@ -345,6 +346,7 @@ function renderRows<Row>(s: VListState<Row>): void {
   // past it), close the editor cleanly rather than leave the grid inert under an editor nobody sees.
   const edit = s.editing.peek();
   if (edit !== null && !isRendered(s, edit.rank)) endEdit(s);
+  syncCursorReference(s);
 }
 
 /**

@@ -166,6 +166,8 @@ export function createVirtualList<Row>(options: VirtualListOptions<Row>): Virtua
     spacer: scaffold.spacer,
     live: scaffold.live,
     rowDomId: (pos) => `${rowIdPrefix}-row-${pos}`,
+    rowIdPrefix: `${rowIdPrefix}-row-`,
+    namesCursor: false,
     windowStart: 0,
     rows: [],
     count: 0,

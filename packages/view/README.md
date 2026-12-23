@@ -1089,7 +1089,16 @@ delegated click handler each, keyed by a `data-index` attribute.
 `createVirtualList` (and so `createTable`) lays out its own columns with inline styles: the header
 and every data row is a CSS grid whose tracks are the container's `--vlist-cols` custom property
 (`createTable`'s `gridTemplateColumns` sets it), or equal-width columns when it is unset, and each
-row clips to its fixed `rowHeight`. Cells may shrink below their content and clip what does not fit.
+row clips to its fixed `rowHeight`.
+
+Every header and body cell is one line: text that does not fit its column ends in an ellipsis. Rows
+are positioned by `rowHeight` and are not measured, so they do not grow, including under a reader's
+own text spacing (WCAG 1.4.12). What the ellipsis hides stays in the cell for a screen reader but
+cannot be seen, so give the full value somewhere else, such as the detail `onActivate` opens or the
+keymap's row preview. Choose a `rowHeight` of at least one line at a line height of 1.5 (21 px for
+14 px text), plus any cell padding. An element you render inside a cell that lays out its own text
+(a block with several lines, say) gets no ellipsis and is clipped.
+
 These styles are written through the CSSOM, so they apply under a strict `style-src` CSP.
 Everything else is theme: style it under the container's `[data-vlist]` attribute (gaps, padding,
 borders, the sticky header's background, `[data-selected]`/`[data-cursor]` rows). Inline styles win

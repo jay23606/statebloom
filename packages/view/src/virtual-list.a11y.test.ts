@@ -109,6 +109,87 @@ describe('VirtualList — ARIA grid multiselect + column identity', () => {
   });
 });
 
+describe('VirtualList — aria-activedescendant never names a missing row', () => {
+  /** The attribute, after checking that the id it holds is a row of this grid. */
+  const reference = (): string | null => {
+    const id = container.getAttribute('aria-activedescendant');
+    if (id !== null) expect(container.querySelector(`#${id}`), id).not.toBeNull();
+    return id;
+  };
+
+  const scrollTo = (top: number): void => {
+    container.scrollTop = top;
+    container.dispatchEvent(new Event('scroll'));
+  };
+
+  function mountScrollable() {
+    const list = mount();
+    container.style.height = '100px';
+    return list;
+  }
+
+  it('drops the reference while the cursor row is scrolled out, and restores it', () => {
+    const list = mountScrollable();
+    list.apply(reset(0, mkRows(0, 100), 100));
+    list.selectIndex(2);
+    expect(reference()).toBe(rowIdAt(2));
+
+    scrollTo(1000);
+    expect(reference()).toBeNull();
+
+    scrollTo(0);
+    expect(reference()).toBe(rowIdAt(2));
+  });
+
+  it('names a cursor row the data window does not hold only once it arrives', () => {
+    const list = mountScrollable();
+    list.apply(reset(0, mkRows(0, 10), 100));
+    list.selectIndex(0);
+    list.selectIndex(50);
+    expect(reference()).toBeNull();
+
+    list.apply({ type: 'window', start: 45, rows: mkRows(45, 12) });
+    expect(reference()).toBe(rowIdAt(50));
+  });
+
+  it('drops the reference when the result empties', () => {
+    const list = mount();
+    list.apply(reset(0, mkRows(0, 3), 3));
+    list.selectIndex(1);
+    list.apply(reset(0, [], 0));
+    expect(reference()).toBeNull();
+  });
+});
+
+describe('VirtualList — text spacing (WCAG 1.4.12)', () => {
+  it('keeps a cell to one line and marks what does not fit with an ellipsis', () => {
+    const spacing = document.createElement('style');
+    spacing.textContent = `* { line-height: 1.5 !important; letter-spacing: 0.12em !important;
+      word-spacing: 0.16em !important; }`;
+    document.head.append(spacing);
+    try {
+      const list = mount({
+        columns: [{ key: 'title', header: 'A long column header here', cell: (r) => r.title }],
+        rowHeight: 36,
+      });
+      container.style.width = '120px';
+      container.style.fontSize = '14px';
+      list.apply(reset(0, [{ id: 'a', title: 'several words that cannot fit this cell' }], 1));
+      const cells = container.querySelectorAll<HTMLElement>(
+        '[role="columnheader"], [role="gridcell"]'
+      );
+      expect(cells).toHaveLength(2);
+      for (const cell of cells) {
+        expect(cell.scrollHeight, cell.textContent!).toBeLessThanOrEqual(cell.clientHeight);
+        expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth);
+        expect(getComputedStyle(cell).textOverflow).toBe('ellipsis');
+      }
+    } finally {
+      spacing.remove();
+    }
+  });
+});
+
 describe('VirtualList — a list with no editable column keeps row-level focus', () => {
   it('ignores Left/Right — no cell-level navigation, cursor/activedescendant/selection unchanged', () => {
     const list = mount();

@@ -310,8 +310,8 @@ export function createTable<Row>(options: TableOptions<Row>): TableHandle<Row> {
 
   // Mark the focused header (`data-active-cell`, as an active body cell is) and point
   // `aria-activedescendant` at it. Called again after anything that may have rewritten the
-  // attribute while the header row has focus: the list names its cursor row whenever a delta
-  // moves it.
+  // attribute while the header row has focus: the list names its cursor row whenever a callback
+  // moves the cursor (`selectIndex`).
   const showHeaderFocus = (): void => {
     sortableCells.forEach(({ cell }, i) =>
       cell.toggleAttribute('data-active-cell', i === headerFocus)

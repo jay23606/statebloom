@@ -299,6 +299,19 @@ describe('Table — sortable columnheaders (net-new over virtual-list)', () => {
     expect(focusedHeader()).toBe(headerCell(1));
   });
 
+  it('keeps the header focused while the rows scroll', () => {
+    const list = mount();
+    container.style.height = '100px';
+    list.apply(reset(0, mkRows(0, 100), 100));
+    press('ArrowUp');
+
+    for (const top of [1000, 0]) {
+      container.scrollTop = top;
+      container.dispatchEvent(new Event('scroll'));
+      expect(focusedHeader()).toBe(headerCell(1));
+    }
+  });
+
   it('gives the rows focus back when the grid loses and regains it', () => {
     const table = mount();
     table.apply(reset(0, mkRows(0, 5), 5));

@@ -1,7 +1,7 @@
 // Inline cell editing for `createVirtualList`. The editor itself renders in vlist-rows.ts; this
 // module owns opening, closing, committing, and re-keying an open edit across deltas.
 import { buildRankIdMaps, remapEditingIdentity } from './vlist-identity.js';
-import { activeDescendantId, isRendered, type VListState } from './vlist-state.js';
+import { isRendered, nameCursor, type VListState } from './vlist-state.js';
 import type { Column } from './vlist-types.js';
 
 /**
@@ -27,9 +27,7 @@ export function beginEdit<Row>(s: VListState<Row>, columnKey?: string): void {
 export function setActiveColumn<Row>(s: VListState<Row>, columnKey: string | null): void {
   if (columnKey !== null && !s.columns.some((c) => c.key === columnKey && c.edit)) return;
   s.activeColumn.set(columnKey);
-  if (s.count > 0) {
-    s.container.setAttribute('aria-activedescendant', activeDescendantId(s, s.selected.peek()));
-  }
+  if (s.count > 0) nameCursor(s);
 }
 
 /**
