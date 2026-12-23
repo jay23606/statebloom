@@ -56,7 +56,7 @@ export const section: GallerySection = {
       (event.currentTarget as Element).closest<ContextMenuElement>('sb-context-menu')?.show();
 
     // The browser check opens each menu from its area with a right-click
-    // (`data-gallery-open="contextmenu"`).
+    // (`data-gallery-open="contextmenu"`), and the second also from its button.
     return html`<div class="gallery-stack gallery-narrow">
       <h3 class="gallery-label">Right-click the area, or focus it and press Enter or Shift+F10</h3>
       <sb-context-menu>
@@ -69,7 +69,9 @@ export const section: GallerySection = {
         </div>
         <div data-context-menu-content aria-label="File actions" class=${menuContentClass()}>
           ${item('Open')} ${item('Rename')} ${item('Download')}
-          <button type="button" data-context-menu-item class=${menuItemClass()}>Share</button>
+          <button type="button" data-context-menu-item data-gallery-open class=${menuItemClass()}>
+            Share
+          </button>
           <div data-context-menu-content class=${menuContentClass()}>
             ${item('Copy link')} ${item('Email')}
           </div>
@@ -97,6 +99,7 @@ export const section: GallerySection = {
           <button
             type="button"
             aria-haspopup="menu"
+            data-gallery-open
             class=${buttonClass({ size: 'sm', variant: 'outline' })}
             @click=${showMenu}
           >

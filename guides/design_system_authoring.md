@@ -1083,7 +1083,9 @@ the policy for which utility to use is:
 **Browser check**: `pnpm check:gallery`'s text-spacing pass injects the four overrides with
 `page.addStyleTag` on the whole gallery page at 1280 by 900 CSS px and compares every text run with
 the same page before the overrides. It fails on text that a `hidden` or `clip` overflow now cuts
-off, or that now overlaps another element's text. It runs at one viewport width, and does not
+off, or that now overlaps another element's text. A cell of a virtual list or table keeps one line in
+a row of fixed height and ends it in an ellipsis, so text cut at the end of such a cell is not
+reported; text cut above or below, or by an ellipsis anywhere else, is. It runs at one viewport width, and does not
 re-measure target size under the overrides.
 
 ### Deliberate truncation: `line-clamp-*` / `truncate`
@@ -1421,12 +1423,13 @@ host whose catalog registers a glyph as a bare fragment gets it unmirrored, and 
   marked.
 - **Rendered**: `pnpm check:gallery`'s `rtl` check loads the gallery at `?theme=light&dir=rtl` in
   Chromium, Firefox and WebKit and measures geometry with `getBoundingClientRect` ("does this
-  mirror?" has an exact answer that a pixel baseline would only approximate). The page does not
-  scroll horizontally at 320 CSS px; the focused skip link is on screen; each switch thumb is inside
+  mirror?" has an exact answer that a pixel baseline would only approximate). At 320 CSS px
+  the page does not scroll horizontally, no demo is wider than its frame and open overlays, submenus
+  included, stay on screen; the focused skip link is on screen; each switch thumb is inside
   its track with "on" left of "off", and right of it inside a `dir="ltr"` island; the toast stack is
   at the inline end; and directional icons are mirrored, the date picker's in its open calendar.
-  It does not render tab arrow direction, slider or calendar geometry, resizable panes or submenu
-  placement: for those, only the unit tests above hold.
+  It does not render tab arrow direction, slider or calendar geometry, resizable panes or the side a
+  submenu opens on: for those, only the unit tests above hold.
 
 ---
 

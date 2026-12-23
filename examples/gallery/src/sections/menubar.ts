@@ -76,7 +76,9 @@ export const section: GallerySection = {
         </button>
         <div data-menu-content class=${menuContentClass()}>
           ${item('New document')}
-          <button type="button" data-menu-item class=${menuItemClass()}>Open recent</button>
+          <button type="button" data-menu-item data-gallery-open class=${menuItemClass()}>
+            Open recent
+          </button>
           <div data-menu-content class=${menuContentClass()}>
             ${item('Budget.csv')} ${item('Notes.txt')} ${item('Roadmap.md')}
           </div>

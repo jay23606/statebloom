@@ -102,7 +102,9 @@ export const section: GallerySection = {
             <div role="group" aria-labelledby="menu-group-share">
               <div id="menu-group-share" class=${menuLabelClass()}>Share</div>
               ${item('Copy link')}
-              <button type="button" data-menu-item class=${menuItemClass()}>Export</button>
+              <button type="button" data-menu-item data-gallery-open class=${menuItemClass()}>
+                Export
+              </button>
               <div data-menu-content class=${menuContentClass()}>
                 ${item('PDF')} ${item('Plain text')}
               </div>

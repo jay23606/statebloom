@@ -85,8 +85,8 @@ so the distinction survives forced colors and a colour-only WCAG 1.4.1 check.
 For reflow at 320px (SC 1.4.10) a breadcrumb trail has no compact form that keeps the same
 information: dropping middle crumbs deletes navigation. The trail therefore wraps (`flex-wrap`)
 unconditionally, the same answer `pagination.ts` gives for its numbered range, and needs no
-container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a page that
-scrolls horizontally at 320 CSS px in the light theme.
+container query. The gallery's long-trail entry shows it, and `pnpm check:gallery` fails a demo
+that is wider than its frame at 320 CSS px in the light theme.
 
 ## button.ts
 
@@ -227,8 +227,8 @@ Both use it as the `@sb-sm:` variant, the `--container-sb-sm` token in `tokens.j
 The query measures a wrapper's `@container`, so a data list in a narrow sidebar
 degrades as it would in a narrow viewport: below the threshold it is a single column, never two
 squeezed ones, which is what breaks first under text-spacing overrides. The gallery's
-narrow-container demo shows it, and `pnpm check:gallery` fails a page that scrolls horizontally at
-320 CSS px in the light theme. No automated check in this repository applies text-spacing overrides.
+narrow-container demo shows it, and `pnpm check:gallery` fails a demo that is wider than its frame at
+320 CSS px in the light theme.
 
 Several `<dd>`s per `<dt>` (several phone numbers for one contact) is the textbook `<dl>` case, and
 each value renders its own `<dd>` right after the shared `<dt>`, the shape the description-list

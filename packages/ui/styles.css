@@ -2037,6 +2037,20 @@
   .data-\[selected\]\:text-\[color\:var\(--accent-contrast\)\][data-selected] {
     color: var(--accent-contrast);
   }
+  .data-\[selected\]\:before\:border-r-2[data-selected]::before {
+    content: var(--tw-content);
+    border-right-style: var(--tw-border-style);
+    border-right-width: 2px;
+  }
+  .data-\[selected\]\:before\:border-b-2[data-selected]::before {
+    content: var(--tw-content);
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 2px;
+  }
+  .data-\[selected\]\:before\:border-current[data-selected]::before {
+    content: var(--tw-content);
+    border-color: currentcolor;
+  }
   .data-\[state\=checked\]\:border-\[color\:var\(--accent-strong\)\][data-state='checked'] {
     border-color: var(--accent-strong);
   }
@@ -2431,6 +2445,9 @@
       }
       .motion-reduce\:forced-colors\:bg-\[repeating-linear-gradient\(135deg\,Highlight_0_4px\,transparent_4px_8px\)\] {
         background-image: repeating-linear-gradient(135deg, Highlight 0 4px, transparent 4px 8px);
+      }
+      .motion-reduce\:forced-colors\:forced-color-adjust-none {
+        forced-color-adjust: none;
       }
     }
   }

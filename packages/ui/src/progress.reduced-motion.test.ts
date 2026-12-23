@@ -53,6 +53,7 @@ describe.skipIf(server.browser !== 'chromium')('indeterminate progress, reduced 
     await emulate({ 'prefers-reduced-motion': 'reduce', 'forced-colors': forced });
     document.documentElement.dataset['theme'] = theme;
     const indeterminate = await shot({ indeterminate: true });
+    expect(indeterminate).not.toBe(await shot({ value: 0 }));
     expect(indeterminate).not.toBe(await shot({ value: 40 }));
     expect(indeterminate).not.toBe(await shot({ value: 100 }));
   });

@@ -417,22 +417,31 @@ comment is the full description. It checks:
 - **Axe**, in each of the eight gallery themes, on the page and again with each overlay open that a
   `data-gallery-open` trigger opens: WCAG 2.0, 2.1 and 2.2 A and AA rules, `color-contrast` included.
   Accepted violations are in `scripts/gallery-axe-exceptions.json`.
-- **Reflow**: the light theme does not scroll horizontally at 320 CSS px.
+- **Reflow**: the light theme again at 320 by 256 CSS px (a 1280 by 1024 screen at 400% zoom), axe
+  included. The page does not scroll horizontally, no demo is wider than its frame, and each open
+  overlay lies inside the viewport and holds nothing that scrolls sideways.
 - **Forced-colors focus**: with forced colors emulated, every control that Tab reaches on the page
   and inside each open overlay draws a computed focus outline (see "Focus indicators" below).
+- **Forced-colors state**: with forced colors emulated, in Chromium and Firefox, each state shown on
+  the page and in each open overlay (checked, selected, highlighted, current, invalid, filled up to a
+  value) can still be seen: the element is screenshotted with and without the state's styling, and
+  the two pictures must differ. `scripts/lib/gallery-states.mjs` lists the states; an element in a
+  state the list does not cover fails too.
 - **Target size**: every visible, enabled interactive element on the page and in each open overlay
   measures at least 24 by 24 CSS px, or has a `<label>` that does (SC 2.5.8).
 - **Text spacing**: with SC 1.4.12's line, letter, word and paragraph spacing applied over the
   page's styles, no text is cut off by an `overflow: hidden` or `clip` box, or overlaps other text,
-  where it was not before.
+  where it was not before. A virtual list or table cell may end its one line in an ellipsis.
 - **Keyboard**: Tab from the top of the page to the end finds no stop without a visible focus
   indicator, outside the viewport or second inside one composite widget, no focus on `<body>` before
   the end and no trap. Each overlay is opened with its pattern's key; focus must land in it, Tab
   must cycle inside a modal one, Escape must return focus to the trigger, and a non-modal one must
-  close when Tab leaves it. The Tab walk and the containment check are `tabWalk` and
+  close when Tab leaves it. An overlay opened from inside another (a submenu, a select in a dialog)
+  closes alone and returns focus the same way. A control with `aria-haspopup` and no
+  `data-gallery-open` fails, since nothing would open its popup. The Tab walk and the containment check are `tabWalk` and
   `expectFocusContained` from `@statebloom/testing`.
-- **Right to left**: at `?dir=rtl` in the light theme, measured geometry: no horizontal scroll at
-  320 CSS px, the focused skip link on screen, each switch thumb inside its track with "on" left of
+- **Right to left**: at `?dir=rtl` in the light theme, measured geometry: the reflow
+  measurements above at 320 CSS px, the focused skip link on screen, each switch thumb inside its track with "on" left of
   "off" (and the reverse inside a `dir="ltr"` island), the toast stack at the inline end and
   directional icons mirrored.
 
@@ -452,7 +461,9 @@ layout engine, so a unit test cannot stand in for any of these checks.
 Add one file, `examples/gallery/src/sections/<id>.ts`, as "Adding a section" in
 `examples/gallery/README.md` describes. Every file in that directory is rendered and checked; there
 is no list to update. Give each control that opens an overlay a `data-gallery-open` attribute (and
-`data-gallery-close` when Escape does not close the overlay) so that `pnpm check:gallery` opens it.
+`data-gallery-close` when Escape does not close the overlay) so that `pnpm check:gallery` opens it,
+a control inside another overlay included. A primitive with a new way to show a state needs an entry
+in `scripts/lib/gallery-states.mjs`.
 To check one section quickly: `pnpm check:gallery --browser chromium --section <id> --theme light`.
 <!-- /site:omit -->
 
@@ -461,8 +472,8 @@ To check one section quickly: `pnpm check:gallery --browser chromium --section <
 StateBloom is authored for `forced-colors: active` (Windows High Contrast and equivalents), not only tested for
 it: each covered component carries an explicit forced-colors rule. `pnpm check:gallery` renders the
 gallery with forced colors emulated and checks the focus outline of every control Tab reaches (see
-"Focus indicators," below); the state channels are checked by unit tests of the classes each component
-emits, and no browser check renders them. This section is the policy; the implementation lives at the
+"Focus indicators," below) and that each state the gallery shows can still be seen; unit tests check
+the classes each component emits. This section is the policy; the implementation lives at the
 call sites cited below and in no single central file (see "Where the rules live," below).
 
 ### What forced-colors actually does
@@ -550,7 +561,9 @@ disabled), input (invalid), virtual-list rows (selected, cursor), date-picker (s
 invalid trigger), slider (dragging), the compound controls radio-group/toggle-group/accordion
 (disabled, and radio-group/toggle-group's checked/pressed equivalent of "selected"), and the
 status surfaces: badge, card (both via the shared tone table), error-state (both variants), and
-toast (error/success). No browser check in this repository renders these states under forced colors;
-`pnpm check:gallery`'s forced-colors pass covers the focus outline only.
+toast (error/success). `pnpm check:gallery` also renders the states the gallery shows in forced colors
+(checked, pressed, selected, highlighted, current, invalid, and the extent of a slider or progress
+bar) and fails when one cannot be seen. It does not measure the disabled state, or the tones of the
+status surfaces.
 
 Not covered: accordion's own open/closed `data-state`, and any component not listed above.
