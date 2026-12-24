@@ -41,6 +41,14 @@ describe('resizableHandleClass', () => {
     expect(cls).toContain('hover:bg-surface-muted');
     expect(cls).not.toContain('hover:bg-accent-soft');
   });
+
+  describe('divider line uses the 3:1 control border', () => {
+    it('draws the divider in border-control, the 3:1 interactive boundary, not border-strong', () => {
+      const cls = resizableHandleClass();
+      expect(cls).toContain('before:border-border-control');
+      expect(cls).not.toMatch(/before:border-border-strong/);
+    });
+  });
 });
 
 describe('resizableStepClass', () => {
